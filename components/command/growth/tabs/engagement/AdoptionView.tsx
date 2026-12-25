@@ -427,16 +427,26 @@ function PromptResults({ prompts }: { prompts: AdoptionPrompts }) {
     <div className="bg-neutral-900 border border-neutral-800 rounded-xl px-4 py-3">
       <div className="flex items-center gap-1.5">
         <p className="text-[11px] uppercase tracking-wider text-neutral-500">Prompt results</p>
-        <InfoTip label="Prompt results">How the reworked install and notification prompts convert: how many clients were asked and how many said yes. Just went live, so it fills in over time. On iPhone we can&apos;t confirm the actual add, so &ldquo;installed&rdquo; here reflects Android; iPhone installs show in the &ldquo;App installed&rdquo; tile above.</InfoTip>
+        <InfoTip label="Prompt results">Shown and interested count automatic invitations and taps over time. Installed and opened count staff accounts or individual client files with a device signal. iPhone installs are confirmed on first launch. Alerts count those with a current registration.</InfoTip>
+      </div>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        {([["Clients on live files", prompts.install, prompts.install.registrations], ["Staff", prompts.staff, prompts.staff.enabled]] as const).map(([label, counts, enabled]) => {
+          return <div key={String(label)} className="rounded-lg bg-white/5 p-3 text-[13px]">
+            <strong>{String(label)}</strong>
+            <p className="mt-1 text-neutral-300">{counts.shown} install prompts · {counts.interested} interested</p>
+            <p>{"offered" in counts ? counts.offered : prompts.notif.shown} alert prompts</p>
+            <p>{counts.installed} installed · {counts.opened} opened · {String(enabled)} alerts enabled</p>
+          </div>;
+        })}
       </div>
       {any ? (
         <div className="mt-3 space-y-2">
-          <PromptLine label="Add to home screen" shown={prompts.install.shown} yes={prompts.install.completed} yesLabel="installed" />
+          <PromptLine label="Add to home screen" shown={prompts.install.shown} yes={prompts.install.completed} yesLabel="accepted in browser" />
           <PromptLine label="Turn on notifications" shown={prompts.notif.shown} yes={prompts.notif.enabled} yesLabel="turned on" />
           <PromptLine label="Information prompt" shown={prompts.task.shown} yes={prompts.task.clicked} yesLabel="tapped" />
         </div>
       ) : (
-        <p className="mt-3 text-[13px] text-neutral-600">No prompts shown yet. This fills in as clients reach the new install and notification prompts.</p>
+        <p className="mt-3 text-[13px] text-neutral-600">No client prompts recorded yet.</p>
       )}
     </div>
   );

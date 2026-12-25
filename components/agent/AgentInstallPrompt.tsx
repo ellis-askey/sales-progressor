@@ -1,383 +1,371 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
+import {
+  Guide,
+  InstallInvitation,
+  MoveInvitation,
+  type AlertStatus,
+  type HomeFile,
+} from "./InstallInvitation";
+import {
+  enableAlerts,
+  hasAlerts,
+  historyFor,
+  iosDevice,
+  nextAsk,
+  pushSupported,
+  read,
+  save,
+  standalone,
+  storageKey,
+  type Action,
+  type InstallEvent,
+  type Signals,
+} from "./installation";
 
-interface BeforeInstallPromptEvent extends Event {
-  prompt(): Promise<void>;
-  userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
-}
+type Props = {
+  id?: string;
+  token?: string;
+  file?: HomeFile;
+  signals?: Signals;
+  welcomePending?: boolean;
+  vapidPublicKey?: string;
+  onTrack?: (action: Action, variant: string) => void;
+  preview?: "android" | "ios";
+  simulatePush?: boolean;
+  previewStatus?: AlertStatus;
+  manual?: boolean;
+};
+type Offer = { kind: "install" | "push"; variant: string };
 
-const INSTALL_KEY  = "agent-install-dismissed";
-const SUBSCRIBED_KEY = "agent-push-subscribed";
-const PUSH_KEY     = "agent-push-dismissed";
-
-function isStandalone() {
-  return (
-    window.matchMedia("(display-mode: standalone)").matches ||
-    ("standalone" in navigator && (navigator as { standalone?: boolean }).standalone === true)
-  );
-}
-
-// ── Install prompt (shown when not yet installed) ─────────────────────────────
-
-export function AgentInstallPrompt({ preview }: { preview?: "android" | "ios" } = {}) {
-  const [ready, setReady]               = useState(false);
-  const [isIOS, setIsIOS]               = useState(false);
-  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
-  const [showIOSSheet, setShowIOSSheet] = useState(false);
+export function AgentInstallPrompt({
+  id = "",
+  token,
+  file,
+  signals = {},
+  welcomePending,
+  onTrack,
+  preview,
+  simulatePush,
+  previewStatus = "idle",
+  manual,
+  vapidPublicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || "",
+}: Props = {}) {
+  const client = !!file;
+  const key = storageKey({ id, token });
+  const [offer, setOffer] = useState<Offer | null>(null);
+  const [guide, showGuide] = useState(false);
+  const [status, setStatus] = useState<AlertStatus>("idle");
+  const [ios, setIos] = useState(false);
+  const [androidReady, setAndroidReady] = useState(false);
+  const [visible, setVisible] = useState(false);
+  const [installed, setInstalled] = useState(false);
+  const [successful, success] = useState(false);
+  const [finished, finish] = useState(false);
+  const event = useRef<InstallEvent | null>(null);
+  const trackRef = useRef(onTrack);
+  trackRef.current = onTrack;
+  function track(action: Action, variant: string) {
+    if (preview || variant === "manual") return;
+    if (trackRef.current) trackRef.current(action, variant);
+    else
+      void fetch("/api/agent/pwa", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, variant }),
+        keepalive: true,
+      }).catch(() => {});
+  }
 
   useEffect(() => {
-    // QA preview (/dev/sheets): force the banner visible, bypassing the browser
-    // install gating that never fires on demand. Production mounts this with no
-    // props, so this branch is dead there. See _registry/notifications.tsx.
     if (preview) {
-      setIsIOS(preview === "ios");
-      setReady(true);
+      setIos(preview === "ios");
+      setStatus(previewStatus);
+      setOffer({
+        kind: simulatePush ? "push" : "install",
+        variant: simulatePush
+          ? signals.near
+            ? "B2"
+            : "B1"
+          : signals.near
+            ? "A3"
+            : signals.fresh
+              ? "A_UPD"
+              : "A1",
+      });
       return;
     }
-
-    if (isStandalone()) return;
-    if (localStorage.getItem(INSTALL_KEY) === "1") return;
-    if (localStorage.getItem(SUBSCRIBED_KEY) === "1") return;
-
-    // Wait a few seconds before surfacing, matching the client portal's
-    // onboarding toast (PortalOnboardingToasts) so the banner doesn't slam in
-    // on first paint.
-    let timer: ReturnType<typeof setTimeout> | undefined;
-
-    const ua = navigator.userAgent;
-    if (/iPad|iPhone|iPod/.test(ua)) {
-      setIsIOS(true);
-      timer = setTimeout(() => setReady(true), 3000);
-      return () => { if (timer) clearTimeout(timer); };
-    }
-
-    const handler = (e: Event) => {
+    if (!id || (client && !token)) return;
+    const mobile = matchMedia("(max-width: 1023px)");
+    const check = () => setVisible(document.visibilityState === "visible" && (!client || mobile.matches));
+    const onInstall = (e: Event) => {
+      if (client && !mobile.matches) return;
       e.preventDefault();
-      setDeferredPrompt(e as BeforeInstallPromptEvent);
-      timer = setTimeout(() => setReady(true), 3000);
+      event.current = e as InstallEvent;
+      setAndroidReady(true);
     };
-    window.addEventListener("beforeinstallprompt", handler);
+    const markInstalled = () => {
+      save(key + ":installed", "1");
+      setInstalled(true);
+      setOffer(null);
+      showGuide(false);
+    };
+    const onSuccess = () => success(true);
+    const fromMenu = async () => {
+      if (!client) return;
+      const push = standalone();
+      showGuide(false);
+      let current: AlertStatus = "idle";
+      if (push) {
+        if (!vapidPublicKey) current = "offline";
+        else if (!pushSupported()) current = "denied";
+        else
+          try {
+            if (await hasAlerts({ id, token })) current = "enabled";
+          } catch {
+            current = "error";
+          }
+      }
+      setStatus(current);
+      setOffer({ kind: push ? "push" : "install", variant: "manual" });
+    };
+    window.addEventListener("portal:home-settings", fromMenu);
+    if (standalone()) markInstalled();
+    if (!client && !manual && !read(key + ":first")) {
+      save(key + ":first", ukDay());
+      // Give existing dismissals a cooling-off period during the migration.
+      for (const kind of ["install", "push"]) {
+        if (!read(key + ":" + kind) && read("agent-" + kind + "-dismissed") === "1")
+          save(key + ":" + kind, JSON.stringify({ n: 1, at: Date.now() }));
+      }
+    }
+    setIos(iosDevice());
+    check();
+    document.addEventListener("visibilitychange", check);
+    mobile.addEventListener("change", check);
+    window.addEventListener("beforeinstallprompt", onInstall);
+    window.addEventListener("appinstalled", markInstalled);
+    window.addEventListener("agent:work-saved", onSuccess);
     return () => {
-      window.removeEventListener("beforeinstallprompt", handler);
-      if (timer) clearTimeout(timer);
+      window.removeEventListener("portal:home-settings", fromMenu);
+      document.removeEventListener("visibilitychange", check);
+      mobile.removeEventListener("change", check);
+      window.removeEventListener("beforeinstallprompt", onInstall);
+      window.removeEventListener("appinstalled", markInstalled);
+      window.removeEventListener("agent:work-saved", onSuccess);
     };
-  }, [preview]);
+  }, [
+    key,
+    id,
+    client,
+    token,
+    preview,
+    manual,
+    simulatePush,
+    previewStatus,
+    signals.near,
+    signals.fresh,
+    vapidPublicKey,
+  ]);
 
-  function dismiss() {
-    // Don't persist the dismissal in preview mode, or inspecting the banner in
-    // /dev/sheets would suppress the real one for this browser.
-    if (!preview) localStorage.setItem(INSTALL_KEY, "1");
-    setReady(false);
-  }
-
-  async function handleTap() {
-    if (isIOS) { setShowIOSSheet(true); return; }
-    if (!deferredPrompt) return;
-    await deferredPrompt.prompt();
-    const { outcome } = await deferredPrompt.userChoice;
-    setDeferredPrompt(null);
-    if (outcome === "accepted") dismiss();
-    else setReady(false);
-  }
-
-  if (!ready) return null;
-
-  return (
-    <>
-      {/* Fixed bottom banner */}
-      <div style={{
-        position: "fixed", bottom: 24, left: 16, right: 16, zIndex: 50,
-        background: "rgba(255,245,236,0.96)",
-        backdropFilter: "blur(20px)", WebkitBackdropFilter: "blur(20px)",
-        border: "0.5px solid rgba(255,138,101,0.30)",
-        borderRadius: 16,
-        boxShadow: "0 12px 40px rgba(200,80,30,0.18)",
-        padding: "14px 16px",
-        display: "flex", alignItems: "center", gap: 12,
-      }}>
-        <div style={{
-          width: 36, height: 36, borderRadius: 10, flexShrink: 0,
-          background: "linear-gradient(135deg, #FF8A65 0%, #FF6B4A 100%)",
-          display: "flex", alignItems: "center", justifyContent: "center",
-        }}>
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <rect x="5" y="2" width="14" height="20" rx="2"/>
-            <polyline points="8 13 12 17 16 13"/>
-            <line x1="12" y1="9" x2="12" y2="17"/>
-          </svg>
-        </div>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <p style={{ margin: 0, fontSize: 13, fontWeight: 600, color: "#3D1F0E", lineHeight: 1.3 }}>
-            Add to your home screen
-          </p>
-          <p style={{ margin: "2px 0 0", fontSize: 12, color: "#7A4A2E" }}>
-            One tap to your files and reminders
-          </p>
-        </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
-          <button
-            onClick={handleTap}
-            style={{
-              padding: "7px 14px", borderRadius: 10, border: "none",
-              background: "#D85A35", color: "#fff",
-              fontSize: 12, fontWeight: 600, cursor: "pointer",
-            }}
-          >
-            {isIOS ? "Show me" : "Install"}
-          </button>
-          <button
-            onClick={dismiss}
-            style={{
-              width: 28, height: 28, display: "flex", alignItems: "center",
-              justifyContent: "center", border: "none", background: "none",
-              cursor: "pointer", color: "rgba(61,31,14,0.40)", borderRadius: 6,
-            }}
-            aria-label="Dismiss"
-          >
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
-              <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
-            </svg>
-          </button>
-        </div>
-      </div>
-
-      {/* iOS bottom sheet */}
-      {showIOSSheet && (
-        <div
-          style={{ position: "fixed", inset: 0, zIndex: 60, background: "rgba(0,0,0,0.45)", display: "flex", alignItems: "flex-end" }}
-          onClick={() => setShowIOSSheet(false)}
-        >
-          <div
-            style={{ width: "100%", borderRadius: "28px 28px 0 0", background: "#fff", padding: "24px 24px 0" }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div style={{ width: 40, height: 4, borderRadius: 2, background: "#E2E8F0", margin: "0 auto 20px" }} />
-            <p style={{ fontSize: 17, fontWeight: 600, color: "#3D1F0E", marginBottom: 4 }}>
-              Add to Home Screen
-            </p>
-            <p style={{ fontSize: 13, color: "#7A4A2E", marginBottom: 20 }}>Two quick steps in Safari:</p>
-            <div style={{ display: "flex", flexDirection: "column", gap: 16, marginBottom: 24 }}>
-              <IOSStep n={1}>
-                <>
-                  Tap the{" "}
-                  <svg style={{ display: "inline-block", verticalAlign: "text-top", marginInline: 2 }} width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#007AFF" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M4 12v8a2 2 0 002 2h12a2 2 0 002-2v-8"/>
-                    <polyline points="16 6 12 2 8 6"/>
-                    <line x1="12" y1="2" x2="12" y2="15"/>
-                  </svg>
-                  {" "}<strong>Share</strong> button at the bottom of your screen
-                </>
-              </IOSStep>
-              <IOSStep n={2}>Scroll down and tap <strong>&ldquo;Add to Home Screen&rdquo;</strong></IOSStep>
-            </div>
-            <button
-              onClick={() => { setShowIOSSheet(false); dismiss(); }}
-              style={{
-                width: "100%", padding: "14px 0", borderRadius: 16, border: "none",
-                background: "#D85A35", color: "#fff", fontSize: 15, fontWeight: 600, cursor: "pointer",
-              }}
-            >
-              Got it
-            </button>
-            <div style={{ height: "max(env(safe-area-inset-bottom), 16px)" }} />
-          </div>
-        </div>
-      )}
-    </>
-  );
-}
-
-function IOSStep({ n, children }: { n: number; children: React.ReactNode }) {
-  return (
-    <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
-      <div style={{
-        width: 28, height: 28, borderRadius: "50%", flexShrink: 0,
-        background: "rgba(216,90,53,0.12)", color: "#D85A35",
-        display: "flex", alignItems: "center", justifyContent: "center",
-        fontSize: 13, fontWeight: 700,
-      }}>
-        {n}
-      </div>
-      <p style={{ fontSize: 14, color: "#3D1F0E", flex: 1, lineHeight: 1.5, margin: 0 }}>{children}</p>
-    </div>
-  );
-}
-
-// ── Push prompt (shown after app is installed / standalone) ───────────────────
-
-function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
-  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
-  const base64  = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
-  const raw     = atob(base64);
-  return new Uint8Array([...raw].map((c) => c.charCodeAt(0)));
-}
-
-export function AgentPushPrompt() {
-  const [show, setShow]     = useState(false);
-  const [status, setStatus] = useState<"idle" | "asking" | "done" | "denied" | "error" | "unsupported">("idle");
+  const { confirmed, returning, near, fresh } = signals;
+  useEffect(() => {
+    if (preview || !visible || finished || offer || manual || welcomePending) return;
+    const kind = installed ? "push" : "install";
+    const sessionKey = key + ":" + kind + ":session";
+    if (kind === "install" && ((!ios && !androidReady) || read(key + ":installed"))) return;
+    if (kind === "push" && (!vapidPublicKey || !pushSupported())) return;
+    let cancelled = false;
+    let timer: number;
+    async function consider() {
+      if (cancelled || read(sessionKey, true)) return;
+      const history = historyFor(key + ":" + kind);
+      const firstDay = read(key + ":first");
+      const variant = nextAsk(
+        kind,
+        client,
+        history,
+        client
+          ? { confirmed, returning, near, fresh }
+          : { returning: !!firstDay && firstDay !== ukDay(), confirmed: successful },
+        Date.now(),
+      );
+      if (!variant) return;
+      if (kind === "push") {
+        try {
+          if (await hasAlerts({ id, token })) return;
+        } catch {
+          return;
+        }
+      }
+      if (cancelled || document.hidden || read(sessionKey, true)) return;
+      if (
+        Array.from(document.querySelectorAll('dialog[open], [aria-modal="true"], .agent-toast')).some(
+          (el) =>
+            !el.closest('[aria-hidden="true"], [hidden], [inert]') &&
+            el.getClientRects().length > 0 &&
+            getComputedStyle(el).visibility !== "hidden",
+        ) ||
+        document.activeElement?.matches("input, textarea, [contenteditable=true]")
+      ) {
+        timer = window.setTimeout(consider, 1500);
+        return;
+      }
+      if (kind === "install" && read(key + ":installed")) return;
+      save(key + ":" + kind, JSON.stringify({ n: history.n + 1, at: Date.now() }));
+      save(sessionKey, "1", true);
+      track(kind === "install" ? "shown" : "offered", variant);
+      setOffer({ kind, variant });
+    }
+    timer = window.setTimeout(consider, client ? 1500 : 3200);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [
+    id,
+    key,
+    token,
+    preview,
+    visible,
+    finished,
+    offer,
+    manual,
+    welcomePending,
+    installed,
+    ios,
+    androidReady,
+    vapidPublicKey,
+    client,
+    confirmed,
+    returning,
+    near,
+    fresh,
+    successful,
+  ]);
 
   useEffect(() => {
-    if (localStorage.getItem(PUSH_KEY) || localStorage.getItem(SUBSCRIBED_KEY)) return;
+    if (!client || !offer || !visible || preview || welcomePending) return;
+    const notify = (shown: boolean) =>
+      window.dispatchEvent(new CustomEvent("portal-overlay", { detail: { shown } }));
+    notify(true);
+    return () => {
+      notify(false);
+    };
+  }, [client, offer, visible, preview, welcomePending]);
 
-    const standalone = isStandalone();
-    const pushSupported =
-      typeof Notification !== "undefined" &&
-      "serviceWorker" in navigator &&
-      "PushManager" in window;
-
-    if (!pushSupported) {
-      const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
-      if (isIOS && standalone) {
-        const t = setTimeout(() => { setStatus("unsupported"); setShow(true); }, 3000);
-        return () => clearTimeout(t);
+  function dismiss() {
+    if (offer && status === "idle") track(offer.kind === "push" ? "declined" : "dismissed", offer.variant);
+    setOffer(null);
+    showGuide(false);
+    finish(true);
+  }
+  async function proceed() {
+    if (status === "asking") return;
+    const variant = offer?.variant ?? "manual";
+    if (offer?.kind === "push") {
+      setStatus("asking");
+      try {
+        if (!preview && !pushSupported()) {
+          setStatus("denied");
+          return;
+        }
+        const ok = preview
+          ? await new Promise<boolean>((r) => setTimeout(() => r(true), 720))
+          : await enableAlerts({ id, token }, vapidPublicKey);
+        setStatus(ok ? "enabled" : "denied");
+        track(ok ? "enabled" : "declined", variant);
+      } catch {
+        setStatus("error");
       }
       return;
     }
-
-    if (Notification.permission === "denied") return;
-
-    const t = setTimeout(() => setShow(true), 3000);
-    return () => clearTimeout(t);
-  }, []);
-
-  async function enable() {
-    setStatus("asking");
+    track("interested", variant);
+    if (ios || preview) {
+      showGuide(true);
+      return;
+    }
+    const prompt = event.current;
+    if (!prompt) {
+      if (client) setStatus("unavailable");
+      return;
+    }
+    event.current = null;
+    setAndroidReady(false);
     try {
-      const permission = await Notification.requestPermission();
-      if (permission !== "granted") { setStatus("denied"); return; }
-
-      const reg = await navigator.serviceWorker.register("/sw.js");
-      await navigator.serviceWorker.ready;
-
-      const vapidKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? "";
-      const sub = await reg.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(vapidKey),
-      });
-
-      await fetch("/api/agent/push-subscribe", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ subscription: sub.toJSON() }),
-      });
-
-      localStorage.setItem(SUBSCRIBED_KEY, "1");
-      setStatus("done");
-      setTimeout(() => setShow(false), 2000);
-    } catch (err) {
-      console.error("[AgentPushPrompt] subscribe failed:", err);
-      setStatus("error");
+      await prompt.prompt();
+      const { outcome } = await prompt.userChoice;
+      if (outcome !== "accepted") {
+        dismiss();
+        return;
+      }
+      track("accepted", variant);
+      setOffer(null);
+      // Only appinstalled or a standalone launch confirms installation.
+      finish(false);
+    } catch {
+      dismiss();
     }
   }
-
-  function dismiss() {
-    localStorage.setItem(PUSH_KEY, "1");
-    setShow(false);
-  }
-
-  if (!show) return null;
-
-  if (status === "done") {
-    return (
-      <div style={{
-        position: "fixed", bottom: 24, left: 16, right: 16, zIndex: 50,
-        background: "#D1FAE5", borderRadius: 14, padding: "12px 16px",
-        fontSize: 13, fontWeight: 500, color: "#065F46",
-        display: "flex", alignItems: "center", gap: 8,
-      }}>
-        <span>✓</span> Notifications enabled
-      </div>
-    );
-  }
-
-  if (status === "unsupported") {
-    return (
-      <div style={{
-        position: "fixed", bottom: 24, left: 16, right: 16, zIndex: 50,
-        background: "#FEF3C7", border: "1px solid #FDE68A", borderRadius: 14, padding: "14px 16px",
-      }}>
-        <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8 }}>
-          <div style={{ flex: 1 }}>
-            <p style={{ fontSize: 13, fontWeight: 600, color: "#92400E", margin: "0 0 4px" }}>Notifications not available</p>
-            <p style={{ fontSize: 12, color: "#B45309", margin: 0, lineHeight: 1.5 }}>
-              iOS 16.4+ required. Update your iPhone and re-add this page to your Home Screen.
-            </p>
-          </div>
-          <button onClick={dismiss} style={{ flexShrink: 0, width: 24, height: 24, display: "flex", alignItems: "center", justifyContent: "center", border: "none", background: "rgba(146,64,14,0.12)", borderRadius: "50%", cursor: "pointer", color: "#92400E" }} aria-label="Dismiss">
-            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
-              <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
-            </svg>
+  if (!preview && (!visible || (client && welcomePending))) return null;
+  if (manual)
+    return installed || standalone() ? null : (
+      <>
+        {ios || androidReady ? (
+          <button type="button" className="ai-manual" onClick={proceed}>
+            Add to Home Screen
           </button>
-        </div>
-      </div>
+        ) : (
+          <p className="text-sm">If available, choose Install in your browser menu.</p>
+        )}
+        {guide && <Guide close={() => showGuide(false)} done={() => showGuide(false)} />}
+      </>
     );
-  }
-
-  if (status === "denied") {
+  if (!offer) return null;
+  if (offer.kind === "push" || (client && !guide)) {
     return (
-      <div style={{
-        position: "fixed", bottom: 24, left: 16, right: 16, zIndex: 50,
-        background: "#FEF3C7", borderRadius: 14, padding: "12px 16px",
-        fontSize: 13, color: "#92400E",
-      }}>
-        Notifications blocked. Enable them in Settings → Safari → [this site].
-      </div>
+      <MoveInvitation
+        file={file}
+        variant={offer.variant}
+        push={offer.kind === "push"}
+        ios={ios}
+        status={status}
+        dismiss={dismiss}
+        proceed={proceed}
+      />
     );
   }
-
-  if (status === "error") {
+  if (client && ios)
     return (
-      <div style={{
-        position: "fixed", bottom: 24, left: 16, right: 16, zIndex: 50,
-        background: "#FEF2F2", borderRadius: 14, padding: "12px 16px",
-        fontSize: 13, color: "#991B1B",
-      }}>
-        Couldn&apos;t set up notifications. Try refreshing the page.
-      </div>
+      <Guide
+        client
+        close={() => showGuide(false)}
+        done={() => {
+          showGuide(false);
+          setOffer(null);
+          finish(true);
+        }}
+      />
     );
-  }
-
   return (
-    <div style={{
-      position: "fixed", bottom: 24, left: 16, right: 16, zIndex: 50,
-      background: "rgba(255,245,236,0.96)",
-      backdropFilter: "blur(20px)", WebkitBackdropFilter: "blur(20px)",
-      border: "0.5px solid rgba(255,138,101,0.30)",
-      borderRadius: 16,
-      boxShadow: "0 12px 40px rgba(200,80,30,0.18)",
-      padding: "16px",
-    }}>
-      <p style={{ fontSize: 13, fontWeight: 600, color: "#3D1F0E", margin: "0 0 4px" }}>
-        Get notified of updates
-      </p>
-      <p style={{ fontSize: 12, color: "#7A4A2E", margin: "0 0 14px", lineHeight: 1.5 }}>
-        We&apos;ll alert you when buyers, sellers, or solicitors act. No need to keep checking.
-      </p>
-      <div style={{ display: "flex", gap: 8 }}>
-        <button
-          onClick={enable}
-          disabled={status === "asking"}
-          style={{
-            flex: 1, padding: "10px 0", borderRadius: 10, border: "none",
-            background: "#D85A35", color: "#fff",
-            fontSize: 13, fontWeight: 600, cursor: "pointer",
-            opacity: status === "asking" ? 0.6 : 1,
-          }}
-        >
-          {status === "asking" ? "Setting up…" : "Enable notifications"}
-        </button>
-        <button
-          onClick={dismiss}
-          style={{
-            padding: "10px 16px", borderRadius: 10, border: "none",
-            background: "rgba(216,90,53,0.12)", color: "#D85A35",
-            fontSize: 13, fontWeight: 500, cursor: "pointer",
-          }}
-        >
-          Not now
-        </button>
-      </div>
-    </div>
+    <InstallInvitation
+      client={client}
+      ios={ios}
+      open={guide}
+      onOpen={proceed}
+      onClose={() => showGuide(false)}
+      onDismiss={() => {
+        if (guide) {
+          showGuide(false);
+          setOffer(null);
+          finish(true);
+        } else dismiss();
+      }}
+    />
   );
+}
+
+function ukDay() {
+  return new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London" }).format(new Date());
 }

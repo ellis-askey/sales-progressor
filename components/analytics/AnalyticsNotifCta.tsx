@@ -2,53 +2,25 @@
 
 import { useState, useEffect } from "react";
 
-const SUBSCRIBED_KEY = "agent-push-subscribed";
-
-function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
-  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
-  const base64  = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
-  const raw     = atob(base64);
-  return new Uint8Array([...raw].map((c) => c.charCodeAt(0)));
-}
+import { hasAlerts, enableAlerts, pushSupported } from "@/components/agent/installation";
 
 export function AnalyticsNotifCta() {
-  const [status, setStatus] = useState<"hidden" | "idle" | "asking" | "done" | "denied">("hidden");
+  const [status, setStatus] = useState<"hidden" | "idle" | "asking" | "done" | "denied" | "error">("hidden");
 
   useEffect(() => {
-    if (localStorage.getItem(SUBSCRIBED_KEY)) return;
-    const supported =
-      typeof Notification !== "undefined" &&
-      "serviceWorker" in navigator &&
-      "PushManager" in window;
-    if (!supported || Notification.permission === "denied") return;
-    setStatus("idle");
+    if (!pushSupported() || !process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY) return;
+    let live = true;
+    void hasAlerts({id:"staff"}).then(on => { if (live && !on) setStatus("idle"); }).catch(()=>{});
+    return () => { live=false; };
   }, []);
 
   async function subscribe() {
     setStatus("asking");
     try {
-      const permission = await Notification.requestPermission();
-      if (permission !== "granted") { setStatus("denied"); return; }
-
-      const reg = await navigator.serviceWorker.register("/sw.js");
-      await navigator.serviceWorker.ready;
-
-      const vapidKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? "";
-      const sub = await reg.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(vapidKey),
-      });
-
-      await fetch("/api/agent/push-subscribe", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ subscription: sub.toJSON() }),
-      });
-
-      localStorage.setItem(SUBSCRIBED_KEY, "1");
-      setStatus("done");
+      const ok = await enableAlerts({id:"staff"},process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || "");
+      setStatus(ok ? "done" : "denied");
     } catch {
-      setStatus("hidden");
+      setStatus("error");
     }
   }
 
@@ -82,7 +54,7 @@ export function AnalyticsNotifCta() {
         opacity: status === "asking" ? 0.6 : 1,
       }}
     >
-      {status === "asking" ? "Setting up…" : "🔔 Enable alerts"}
+      {status === "asking" ? "Setting up…" : status === "error" ? "Retry alerts" : "🔔 Enable alerts"}
     </button>
   );
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { PortalMenuDrawer } from "./PortalMenuDrawer";
 import { PortalTopNav } from "./PortalTopNav";
 import { PortalBottomNav } from "./PortalBottomNav";
@@ -34,6 +34,8 @@ type Props = {
   unreadCount?: number;
   // Portal Engagement v2 (Phase 2): signals that gate WHEN the install /
   // notification prompts may appear (see PortalOnboardingToasts).
+  contactId?: string;
+  allowNudges?: boolean;
   hasConfirmedStep?: boolean;
   isReturningVisit?: boolean;
   isNearExchange?: boolean;
@@ -82,7 +84,9 @@ function GreetingText({ text }: { text: string }) {
 // NOTE: agencyName is still passed in (Props) but no longer rendered in the
 // header — it truncated the greeting. It needs a new home elsewhere in the
 // portal (founder, 2026-08-16). Re-add when that lands.
-export function PortalShell({ token, contactName, roleType, propertyAddress, vapidPublicKey, welcomeSeen, photoUrl, unreadCount = 0, hasConfirmedStep = false, isReturningVisit = false, isNearExchange = false, children }: Props) {
+export function PortalShell({ contactId, allowNudges = true, token, contactName, roleType, propertyAddress, vapidPublicKey, welcomeSeen, photoUrl, unreadCount = 0, hasConfirmedStep = false, isReturningVisit = false, isNearExchange = false, children }: Props) {
+  const [welcomeClosed, setWelcomeClosed] = useState(false);
+  const markReady = useCallback(() => setWelcomeClosed(true), []);
   const pathname = usePathname();
   const base = `/portal/${token}`;
   const saleWord = roleType === "vendor" ? "sale" : "purchase";
@@ -208,6 +212,7 @@ export function PortalShell({ token, contactName, roleType, propertyAddress, vap
       <PortalMenuDrawer
         open={menuOpen}
         pushedDown={editOpen}
+        homeSettings={!readOnly && !isRespond && allowNudges && !!contactId}
         onClose={() => { setMenuOpen(false); setMenuSection(null); setMenuEdit(false); }}
         token={token}
         contactName={contactName}
@@ -225,32 +230,28 @@ export function PortalShell({ token, contactName, roleType, propertyAddress, vap
           6-tile progress row. The shell no longer paints its own photo —
           it would double up with the Overview hero on the home tab and
           look odd elsewhere. Progress + Updates pages get no photo hero,
-          which is the intended shape. `photoUrl` prop kept on the shell
-          signature for now; unused. Safe to strip in a later cleanup. */}
+          which is the intended shape. The invitation below also uses the file photo. */}
 
       {/* Page content */}
       <main className="max-w-lg mx-auto px-4 pt-5 pb-32">
         {children}
       </main>
 
-      {/* Onboarding toasts — replaces the inline PortalInstallPrompt +
-          PortalPushPrompt banners. Queued: Install first, then Push if
-          Install dismissed. 3s delay after page load. Mobile-only via
-          the .lg:hidden gate. See PortalOnboardingToasts for the queue
-          logic. 2026-08-09.
-          The original PortalInstallPrompt + PortalPushPrompt files
-          are kept on disk for revert; unused as of this change. */}
       {/* First-visit welcome (once per client, all viewports). Suppressed in the
           agent window: it would auto-open a modal over the very portal the agent
           wants to see, and dismissing it would stamp "welcome seen" on the
           client. */}
       {!isRespond && !readOnly && (
-        <PortalWelcomeSheet token={token} side={roleType === "vendor" ? "vendor" : "purchaser"} alreadySeen={welcomeSeen} />
+        <PortalWelcomeSheet onReady={markReady} token={token} side={roleType === "vendor" ? "vendor" : "purchaser"} alreadySeen={welcomeSeen} />
       )}
 
-      {!isRespond && !readOnly && (
+      {!isRespond && !readOnly && allowNudges && contactId && (
         <div className="lg:hidden">
           <PortalOnboardingToasts
+            key={contactId}
+            contactId={contactId}
+            welcomePending={menuOpen || editOpen || (!welcomeSeen && !welcomeClosed)}
+            photoUrl={photoUrl}
             token={token}
             vapidPublicKey={vapidPublicKey}
             saleWord={saleWord}

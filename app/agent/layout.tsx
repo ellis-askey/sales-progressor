@@ -234,7 +234,7 @@ export default async function AgentLayout({ children }: { children: React.ReactN
             themeMode={themeMode}
           />
         )}
-        <AgentInstallPrompt />
+        <AgentInstallPrompt key={session.user.id} id={session.user.id} />
         {/* Records staff PWA adoption (pwaInstalledAt / pwaLastOpenedAt on User),
             so we can see which team members actually run it as an app. */}
         <AgentPwaPing />

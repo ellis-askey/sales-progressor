@@ -1,4 +1,4 @@
-﻿import { withAuth } from "next-auth/middleware";
+import { withAuth } from "next-auth/middleware";
 import { NextResponse } from "next/server";
 import { isHybridSuperadminEmail } from "@/lib/security/hybrid-emails";
 
@@ -349,6 +349,7 @@ export default withAuth(
 
 export const config = {
   matcher: [
+    // The browser fetches the public staff manifest without the signed-in session.
     // sw.js MUST be excluded from middleware — service workers refuse to
     // register if their script comes through any redirect, and the agent-
     // route gate below would 307 /sw.js for agent users (no matching prefix
@@ -395,6 +396,6 @@ export const config = {
     // getServerSession check and redirect to /login themselves (preserving the exact
     // OAuth params / approval ref). They must bypass the blanket NextAuth gate or the
     // OAuth handshake + bearer resource calls get 307'd to /login. Added 2026-11-29.
-    "/((?!login|register|forgot-password|reset-password|terms|privacy|cookie-policy|legal|billing-terms|outsourced-terms|provider-terms|portal|quote|dev|api/dev|api/auth|api/portal|api/register|boardwalk|f/|api/forms|api/todo|proposal|api/proposal|\\.well-known|api/mcp|confirm-action|sw\\.js|_next/static|_next/image|favicon\\.ico|.*\\.(?:jpg|jpeg|png|svg|webp|gif|ico)).*)",
+    "/((?!login|register|forgot-password|reset-password|terms|privacy|cookie-policy|legal|billing-terms|outsourced-terms|provider-terms|portal|quote|dev|api/dev|api/auth|api/portal|api/register|boardwalk|f/|api/forms|api/todo|proposal|api/proposal|\\.well-known|api/mcp|confirm-action|sw\\.js|manifest\\.json$|_next/static|_next/image|favicon\\.ico|.*\\.(?:jpg|jpeg|png|svg|webp|gif|ico)).*)",
   ],
 };

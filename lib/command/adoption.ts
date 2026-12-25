@@ -168,7 +168,8 @@ export type AdoptionRecency = {
 // Prompt funnel from the Phase-2 events: how many were asked and how many said
 // yes. Fills in as the new prompts run; near-zero at first (honest, not broken).
 export type AdoptionPrompts = {
-  install: { shown: number; completed: number; dismissed: number };
+  staff: { shown: number; interested: number; installed: number; opened: number; enabled: number; offered: number };
+  install: { registrations: number; interested: number; opened: number; installed: number; shown: number; completed: number; dismissed: number };
   notif: { shown: number; enabled: number; dismissed: number };
   // Item B — the "something you can do" task prompts (e.g. the Information nudge).
   task: { shown: number; clicked: number; dismissed: number };
@@ -341,7 +342,7 @@ export async function getPortalAdoption(): Promise<PortalAdoption> {
   // ── Item 1: install / notification prompt funnel (Phase-2 events) ──
   // Excludes internal/test agencies to match the rest of the page. Near-zero at
   // first because the reworked prompts only just went live.
-  const prompts = await getPromptFunnel();
+  const prompts = await getPromptFunnel(notificationsCount, installedCount, clients.filter(c => c.lastOpened != null).length);
 
   return {
     totalClients: clients.length,
@@ -372,7 +373,7 @@ export async function getPortalAdoption(): Promise<PortalAdoption> {
 // Count the Phase-2 prompt events by type, excluding internal/test agencies so
 // the funnel matches the rest of the page. Returns zeros cleanly when nothing
 // has fired yet.
-async function getPromptFunnel(): Promise<AdoptionPrompts> {
+async function getPromptFunnel(registrations: number, installed: number, opened: number): Promise<AdoptionPrompts> {
   const internal = await commandDb.agency.findMany({ where: { isInternal: true }, select: { id: true } });
   const internalIds = internal.map((a) => a.id);
   const rows = await commandDb.event.groupBy({
@@ -395,9 +396,23 @@ async function getPromptFunnel(): Promise<AdoptionPrompts> {
     },
     _count: { _all: true },
   });
+  const staff = { deactivatedAt:null, OR:[{agencyId:null},{agencyId:{notIn:internalIds}}] };
+  const [attempts,staffInstalled,staffOpened,staffEnabled] = await Promise.all([
+    commandDb.featureEvent.groupBy({by:["feature"],where:{
+      feature:{in:["portal_install_interest","agent_home_shown","agent_home_interested","agent_home_offered"]},
+      ...(internalIds.length ? { OR:[{agencyId:null},{agencyId:{notIn:internalIds}}] } : {}),
+    },_count:{_all:true}}),
+    commandDb.user.count({where:{...staff,pwaInstalledAt:{not:null}}}),
+    commandDb.user.count({where:{...staff,pwaLastOpenedAt:{not:null}}}),
+    commandDb.user.count({where:{...staff,agentPushSubscriptions:{some:{}}}}),
+  ]);
+  const count = (feature:string) => attempts.find(a=>a.feature===feature)?._count._all ?? 0;
   const n = (t: string) => rows.find((r) => r.type === t)?._count._all ?? 0;
   return {
+    staff: {shown:count("agent_home_shown"),interested:count("agent_home_interested"),
+      installed:staffInstalled,opened:staffOpened,enabled:staffEnabled,offered:count("agent_home_offered")},
     install: {
+      registrations, installed, opened, interested:count("portal_install_interest"),
       shown: n("portal_install_prompt_shown"),
       completed: n("portal_install_completed"),
       dismissed: n("portal_install_dismissed"),

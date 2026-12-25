@@ -2,7 +2,8 @@ import { ImageResponse } from "next/og";
 
 export const runtime = "edge";
 
-export async function GET() {
+export async function GET(request: Request) {
+  const size = new URL(request.url).searchParams.get("size") === "192" ? 192 : 512;
   return new ImageResponse(
     (
       <div
@@ -13,13 +14,13 @@ export async function GET() {
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          borderRadius: "96px",
+          borderRadius: size * 96 / 512,
         }}
       >
         <svg
           viewBox="0 0 24 24"
-          width="280"
-          height="280"
+          width={size * 280 / 512}
+          height={size * 280 / 512}
           fill="none"
           stroke="white"
           stroke-width="1.5"
@@ -32,8 +33,8 @@ export async function GET() {
       </div>
     ),
     {
-      width: 512,
-      height: 512,
+      width: size,
+      height: size,
     }
   );
 }

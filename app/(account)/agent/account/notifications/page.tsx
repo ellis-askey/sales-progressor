@@ -102,7 +102,7 @@ export default async function AccountNotificationsPage() {
       />
       <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
         <EmailNotificationsSectionPlain initialPrefs={notificationPrefs} />
-        <MobilePushSection initialPrefs={notificationPrefs} initialDevices={pushDevices} />
+        <MobilePushSection userId={session.user.id} initialPrefs={notificationPrefs} initialDevices={pushDevices} />
         <SilencedFilesSectionPlain initialSilenced={silencedFiles} />
       </div>
     </>

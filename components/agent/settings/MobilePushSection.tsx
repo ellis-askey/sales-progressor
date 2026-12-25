@@ -17,7 +17,9 @@
 // gate the device-push duplicate.
 
 import { useState, useTransition, useEffect } from "react";
-import { DeviceMobile, Bell, UploadSimple, Info } from "@/components/icons/ph";
+import { enableAlerts, iosDevice, standalone as isInstalled } from "@/components/agent/installation";
+import { AgentInstallPrompt } from "@/components/agent/AgentInstallPrompt";
+import { DeviceMobile } from "@/components/icons/ph";
 import { updateAgentPushPrefAction, sendTestPushAction } from "@/app/actions/agent-preferences";
 import { Button } from "@/components/arc/button/button";
 import { Badge } from "@/components/ui/Badge";
@@ -61,8 +63,10 @@ type SubscribeStatus =
 
 export function MobilePushSection({
   initialPrefs,
+  userId,
   initialDevices,
 }: {
+  userId?: string;
   initialPrefs: NotificationPrefs;
   initialDevices: SubscribedDevice[];
 }) {
@@ -92,10 +96,8 @@ export function MobilePushSection({
       typeof Notification !== "undefined" &&
       "serviceWorker" in navigator &&
       "PushManager" in window;
-    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
-    const standalone =
-      window.matchMedia("(display-mode: standalone)").matches ||
-      ("standalone" in navigator && (navigator as { standalone?: boolean }).standalone === true);
+    const isIOS = iosDevice();
+    const standalone = isInstalled();
     setEnvCheck({ supported, isIOS, isStandalone: standalone });
 
     // Look up THIS browser's push subscription endpoint so we can render the
@@ -166,38 +168,20 @@ export function MobilePushSection({
     }
     setSubStatus({ kind: "asking" });
     try {
-      const permission = await Notification.requestPermission();
-      if (permission !== "granted") {
-        setSubStatus({ kind: "denied" });
-        return;
-      }
-      const reg = await navigator.serviceWorker.register("/sw.js");
-      await navigator.serviceWorker.ready;
       const vapidKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? "";
       if (!vapidKey) {
-        // Diagnostic detail goes to console; user sees the "unavailable" copy.
-        console.error("[push subscribe] NEXT_PUBLIC_VAPID_PUBLIC_KEY missing");
         setSubStatus({ kind: "unavailable" });
         return;
       }
-      const sub = await reg.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(vapidKey),
-      });
-      const subJson = sub.toJSON();
-      const res = await fetch("/api/agent/push-subscribe", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ subscription: subJson }),
-      });
-      if (!res.ok) throw new Error("Server save failed");
-
-      // Optimistically add the new device to the list. userAgent populated
-      // from navigator.userAgent — server will have done the same from the
-      // request header, so the persisted row will match on next reload.
-      const newEndpoint = subJson.endpoint ?? "new";
+      if (!await enableAlerts({id:userId ?? ""},vapidKey)) {
+        setSubStatus({ kind: "denied" });
+        return;
+      }
+      const reg = await navigator.serviceWorker.getRegistration("/");
+      const newEndpoint = (await reg?.pushManager.getSubscription())?.endpoint;
+      if (!newEndpoint) throw new Error("No subscription");
       setDevices((prev) => [
-        ...prev,
+        ...prev.filter(device => device.endpoint !== newEndpoint),
         {
           id: newEndpoint,
           endpoint: newEndpoint,
@@ -221,13 +205,16 @@ export function MobilePushSection({
     if (isPending) return;
     setRevokingId(device.id);
     try {
-      await fetch("/api/agent/push-subscribe", {
+      const res = await fetch("/api/agent/push-subscribe", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ endpoint: device.endpoint }),
       });
+      if (!res.ok) throw new Error("Could not disconnect device");
       setDevices((prev) => prev.filter((d) => d.id !== device.id));
-      if (device.endpoint === thisDeviceEndpoint) setThisDeviceEndpoint(null);
+      if (device.endpoint === thisDeviceEndpoint) { setThisDeviceEndpoint(null); setSubStatus({kind:"idle"}); }
+    } catch {
+      setTestStatus("Couldn’t disconnect the device. Try again.");
     } finally {
       setRevokingId(null);
     }
@@ -359,7 +346,8 @@ export function MobilePushSection({
         {subStatus.kind === "unsupported" && subStatus.reason === "browser" && (
           <div className="mt-2"><InlineAlert kind="info">Your browser doesn&apos;t support push notifications. Try Chrome, Edge, Firefox or Safari (macOS 13+).</InlineAlert></div>
         )}
-        {subStatus.kind === "unsupported" && subStatus.reason === "ios-needs-pwa" && <IosInstallGuide />}
+        {userId && <AgentInstallPrompt id={userId} manual/>}
+        {subStatus.kind === "unsupported" && subStatus.reason === "ios-needs-pwa" && <p>Open Sales Progressor from your Home Screen, then enable alerts in Settings.</p>}
         {subStatus.kind === "unavailable" && (
           <div className="mt-2"><InlineAlert kind="warning">Push notifications aren&apos;t available right now.</InlineAlert></div>
         )}
@@ -402,13 +390,6 @@ export function MobilePushSection({
   );
 }
 
-function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
-  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
-  const base64  = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
-  const raw     = atob(base64);
-  return new Uint8Array([...raw].map((c) => c.charCodeAt(0)));
-}
-
 function parseUserAgent(ua: string): string {
   // Lightweight browser + OS extraction. Not exhaustive — covers the common
   // agents we'd see (Chrome/Edge/Firefox/Safari on Mac/Windows/Android/iOS).
@@ -428,42 +409,3 @@ function parseUserAgent(ua: string): string {
 
   return `${browser} on ${os}`;
 }
-
-// iPhone (Safari-outside-PWA) install walkthrough — push needs the app on the
-// home screen first. A proper guide card (icon + heading + numbered steps),
-// shown in place of a broken-looking Enable button.
-function IosInstallGuide() {
-  return (
-    <div className="iig">
-      <style>{IIG_CSS}</style>
-      <span className="iig-ic"><Bell size={20} weight="regular" /></span>
-      <p className="iig-h">Enable notifications on your iPhone</p>
-      <p className="iig-sub">Stay up to date with new messages and important updates, even when you&apos;re not using the app.</p>
-      <div className="iig-div" />
-      <p className="iig-lead">First, add the app to your Home Screen</p>
-      <div className="iig-steps">
-        <div className="iig-step"><span className="iig-num">1.</span><span>Tap the <span style={{ whiteSpace: "nowrap" }}><b>Share</b> <UploadSimple size={13} weight="bold" className="iig-share" /></span> button in Safari.</span></div>
-        <div className="iig-step"><span className="iig-num">2.</span><span>Scroll down and select <b>Add to Home Screen</b>.</span></div>
-        <div className="iig-step"><span className="iig-num">3.</span><span>Tap <b>Add</b> in the top-right corner.</span></div>
-        <div className="iig-step"><span className="iig-num">4.</span><span>Open the app from your Home Screen.</span></div>
-        <div className="iig-step"><span className="iig-num">5.</span><span>Return to this page and select <b>Enable notifications</b>.</span></div>
-      </div>
-      <div className="iig-note"><Info size={14} weight="regular" /> You only need to do this once.</div>
-    </div>
-  );
-}
-
-const IIG_CSS = `
-  .iig { border: 1px solid var(--agent-border-default); border-radius: 16px; background: var(--agent-surface-elevated, #fff); padding: 22px 24px; margin-top: 12px; max-width: 480px; box-shadow: 0 1px 2px rgba(60,40,22,.04); }
-  .iig-ic { display: inline-flex; width: 40px; height: 40px; border-radius: 11px; align-items: center; justify-content: center; background: var(--agent-hover-shade-strong, rgba(45,24,16,0.06)); color: var(--agent-text-primary); margin-bottom: 14px; }
-  .iig-h { margin: 0 0 6px; font-size: 16.5px; font-weight: 720; color: var(--agent-text-primary); letter-spacing: -0.01em; }
-  .iig-sub { margin: 0; font-size: 13px; line-height: 1.5; color: var(--agent-text-muted); }
-  .iig-div { height: 1px; background: var(--agent-border-subtle); margin: 16px 0; }
-  .iig-lead { margin: 0 0 14px; font-size: 13px; font-weight: 700; color: var(--agent-text-primary); }
-  .iig-steps { display: flex; flex-direction: column; gap: 13px; }
-  .iig-step { display: flex; gap: 10px; font-size: 13.5px; line-height: 1.5; color: var(--agent-text-secondary); }
-  .iig-step b { color: var(--agent-text-primary); font-weight: 700; }
-  .iig-num { font-weight: 700; color: var(--agent-text-primary); flex-shrink: 0; }
-  .iig-share { vertical-align: -2px; }
-  .iig-note { display: flex; align-items: center; gap: 7px; margin-top: 16px; padding: 10px 12px; border-radius: 9px; background: var(--agent-hover-shade, rgba(45,24,16,0.04)); font-size: 12.5px; color: var(--agent-text-muted); }
-`;

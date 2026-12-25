@@ -16,8 +16,7 @@ self.addEventListener("push", (event) => {
     Promise.all([
       self.registration.showNotification(title, {
         body,
-        icon: "/icon-192.png",
-        badge: "/icon-192.png",
+        icon: new URL(url, self.location.origin).pathname.startsWith("/portal/") ? "/portal-icon" : "/app-icon.png",
         data: { url },
         vibrate: [200, 100, 200],
       }),

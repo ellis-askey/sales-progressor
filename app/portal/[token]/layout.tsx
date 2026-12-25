@@ -42,6 +42,7 @@ export async function generateMetadata({
     // Referer header to any external link/resource the page touches.
     referrer: "no-referrer",
     manifest: `/api/portal/manifest/${token}`,
+    icons: { apple: "/portal-icon" },
     appleWebApp: {
       capable: true,
       title: "My Property",
@@ -179,16 +180,16 @@ export default async function PortalLayout({
   // isNearExchange = a predicted/expected exchange date within ~4 weeks.
   const [confirmedCount, visitCount] = await Promise.all([
     prisma.milestoneCompletion.count({ where: { confirmedByContactId: contact.id } }).catch(() => 0),
-    prisma.portalVisit.count({ where: { contactId: contact.id } }).catch(() => 0),
+    prisma.portalVisit.count({ where: { contactId: contact.id, day: { lt: toUKDateStr(new Date()) } } }).catch(() => 0),
   ]);
   const hasConfirmedStep = confirmedCount > 0;
-  const isReturningVisit = visitCount >= 2;
+  const isReturningVisit = visitCount > 0;
   const exDate =
     (transaction as { overridePredictedDate?: Date | null }).overridePredictedDate ??
     (transaction as { expectedExchangeDate?: Date | null }).expectedExchangeDate ??
     null;
-  const msToExchange = exDate ? new Date(exDate).getTime() - Date.now() : null;
-  const isNearExchange = msToExchange != null && msToExchange > 0 && msToExchange <= 28 * 86400000;
+  const msToExchange = exDate ? Date.parse(toUKDateStr(exDate)) - Date.parse(toUKDateStr(new Date())) : null;
+  const isNearExchange = !transaction.exchangedAt && transaction.status === "active" && msToExchange != null && msToExchange >= 0 && msToExchange <= 28 * 86400000;
 
   // Founder-only Design Lab: read the global glass picks (applied for every
   // client) and decide if this viewer may edit them. Gate is the agent session
@@ -207,6 +208,9 @@ export default async function PortalLayout({
         <PortalSettingsProvider token={token} initial={portalSettings}>
           <PortalGlassProvider initialPicks={glassPicks} canEdit={canEditLab}>
             <PortalShell
+              key={contact.id}
+              contactId={contact.id}
+              allowNudges={transaction.status === "active" || transaction.status === "on_hold"}
               token={token}
               contactName={contact.name}
               roleType={contact.roleType}

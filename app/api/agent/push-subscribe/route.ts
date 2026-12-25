@@ -5,14 +5,24 @@ import { prisma } from "@/lib/prisma";
 export async function POST(req: NextRequest) {
   try {
     const session = await requireSession();
-    const { subscription } = await req.json() as {
+    const { subscription, check } = await req.json() as {
+      check?: boolean;
       subscription: { endpoint: string; keys: { p256dh: string; auth: string } };
     };
 
-    if (!subscription?.endpoint || !subscription.keys?.p256dh || !subscription.keys?.auth) {
+    if (typeof subscription?.endpoint !== "string" || !subscription.endpoint.startsWith("https://") ||
+        typeof subscription.keys?.p256dh !== "string" || typeof subscription.keys?.auth !== "string" ||
+        !subscription.keys.auth || !subscription.keys.p256dh) {
       return NextResponse.json({ error: "Invalid payload" }, { status: 400 });
     }
 
+    if (check) {
+      const subscribed = !!await prisma.agentPushSubscription.findFirst({
+        where: { userId: session.user.id, endpoint: subscription.endpoint, auth: subscription.keys.auth, p256dh: subscription.keys.p256dh },
+        select: { id: true },
+      });
+      return NextResponse.json({ subscribed });
+    }
     // Capture the user agent so the devices list in /agent/settings can show
     // a meaningful label ("Chrome on Mac") instead of a generic placeholder.
     // Nullable column — old subscriptions remain valid without a UA.
@@ -45,12 +55,13 @@ export async function POST(req: NextRequest) {
 
 export async function DELETE(req: NextRequest) {
   try {
+    const session = await requireSession();
     const { endpoint } = await req.json() as { endpoint: string };
-    if (endpoint) {
-      await prisma.agentPushSubscription.deleteMany({ where: { endpoint } });
+    if (typeof endpoint === "string" && endpoint) {
+      await prisma.agentPushSubscription.deleteMany({ where: { endpoint, userId: session.user.id } });
     }
     return NextResponse.json({ ok: true });
   } catch {
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: false }, { status: 500 });
   }
 }

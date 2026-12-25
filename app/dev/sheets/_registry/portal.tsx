@@ -35,9 +35,9 @@ import { PortalWelcomeSheet } from "@/components/portal/PortalWelcomeSheet";
 import { PortalMenuDrawer } from "@/components/portal/PortalMenuDrawer";
 import { PortalEditDrawer } from "@/components/portal/PortalEditDrawer";
 import { PortalTaskPrompt } from "@/components/portal/PortalTaskPrompt";
-import { PortalInstallPrompt } from "@/components/portal/PortalInstallPrompt";
-import { PortalPushPrompt } from "@/components/portal/PortalPushPrompt";
-import { PortalOnboardingToasts } from "@/components/portal/PortalOnboardingToasts";
+import { HomeScreenReview, alertStates, installStates } from "../_components/HomeScreenReview";
+
+
 import { ExchangeBanner, CompletionBanner } from "@/components/portal/ExchangeBanner";
 import { SearchesUpload } from "@/components/portal/SearchesUpload";
 import { PortalThingsToConfirm, type PortalCheckpoint } from "@/components/portal/PortalThingsToConfirm";
@@ -210,56 +210,46 @@ export const PORTAL_ENTRIES: SheetEntry[] = [
   },
   {
     id: "portal-install-prompt",
-    name: "Portal install prompt",
+    name: "Home Screen · My Property installation",
     type: "portal",
     area: "Client portal",
-    usedIn: "Portal · add-to-home-screen nudge",
-    file: "components/portal/PortalInstallPrompt.tsx",
-    componentName: "PortalInstallPrompt",
-    note: "Self-gating: it only shows on eligible mobile browsers that aren't already installed — on desktop it may correctly render nothing.",
+    usedIn: "Buyers and sellers · Add to Home Screen",
+    file: "components/portal/PortalOnboardingToasts.tsx",
+    componentName: "PortalOnboardingToasts",
+    note: "Open the three-step iPhone guide or Android preview. Switch between the property photo and illustrated street.",
     preview: "inline",
-    states: [{ id: "default", label: "Default (self-gating)" }],
-    render: () => <PortalInstallPrompt />,
+    states: [...installStates, { id:"unavailable", label:"Install unavailable" }],
+    render: ({stateId}) => <HomeScreenReview state={stateId} client />,
   },
   {
     id: "portal-push-prompt",
-    name: "Portal push prompt",
+    name: "Home Screen · My Property alerts",
     type: "portal",
     area: "Client portal",
-    usedIn: "Portal · enable notifications nudge",
-    file: "components/portal/PortalPushPrompt.tsx",
-    componentName: "PortalPushPrompt",
-    note: "Self-gating on Notification API support + permission state; granting would subscribe against the demo token (no-op server side).",
+    usedIn: "Buyers and sellers · Push notifications after installation",
+    file: "components/portal/PortalOnboardingToasts.tsx",
+    componentName: "PortalOnboardingToasts",
+    note: "Review the notification invitation and every permission outcome without changing your settings.",
     preview: "inline",
-    states: [{ id: "default", label: "Default (self-gating)" }],
-    render: () => <PortalPushPrompt token={DEMO_TOKEN} vapidPublicKey="demo-vapid-key" />,
+    states: [...alertStates, {id:"returning",label:"Near exchange"}],
+    render: ({stateId}) => <HomeScreenReview state={stateId} client alerts />,
   },
   {
     id: "portal-onboarding-toasts",
-    name: "Portal onboarding toasts",
+    name: "Home Screen · My Property reminders",
     type: "portal",
     area: "Client portal",
-    usedIn: "Portal · contextual toast nudges",
+    usedIn: "Buyers and sellers · Contextual install invitations",
     file: "components/portal/PortalOnboardingToasts.tsx",
     componentName: "PortalOnboardingToasts",
-    note: "Fires its eligible nudge shortly after mount (localStorage-gated per token — reopen the state to replay).",
+    note: "First confirmation and repeat visits share the standard invitation.",
     preview: "inline",
     states: [
-      { id: "fresh", label: "Fresh visit" },
-      { id: "returning", label: "Returning, near exchange" },
+      { id:"confirmed", label:"Confirmed step or return" },
+      { id:"fresh", label:"New update" },
+      { id:"returning", label:"Near exchange" },
     ],
-    render: (ctx) => (
-      <PortalOnboardingToasts
-        token={`${DEMO_TOKEN}-${ctx.stateId}`}
-        vapidPublicKey="demo-vapid-key"
-        saleWord="sale"
-        addressShort={ADDRESS.split(",")[0]}
-        hasConfirmedStep={ctx.stateId === "returning"}
-        isReturningVisit={ctx.stateId === "returning"}
-        isNearExchange={ctx.stateId === "returning"}
-        hasFreshUpdate={ctx.stateId === "fresh"}
-      />
-    ),
+    render: ({stateId}) => <HomeScreenReview state={stateId} client />,
   },
   {
     id: "portal-exchange-banner",

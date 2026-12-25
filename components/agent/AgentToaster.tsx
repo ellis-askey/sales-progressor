@@ -277,6 +277,7 @@ export function AgentToaster({ children }: { children: React.ReactNode }) {
     message: string,
     options: AgentToastOptions = {},
   ) => {
+    if (type === "success") window.dispatchEvent(new Event("agent:work-saved"));
     const id = options.id ?? `at-${++_counter}`;
     const baseDuration = options.duration ?? DEFAULT_DURATIONS[type];
     // If action present, minimum 6 seconds

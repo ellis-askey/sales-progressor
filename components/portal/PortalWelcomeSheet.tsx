@@ -16,12 +16,13 @@ import { House, Check, ChatCircle, Package, Key } from "@phosphor-icons/react/di
 import { P } from "./portal-ui";
 
 export function PortalWelcomeSheet({
-  token, side, alreadySeen,
+  token, side, alreadySeen, onReady,
   previewMode = false, previewOpen = false, onPreviewClose,
 }: {
   token: string;
   side: "vendor" | "purchaser";
   alreadySeen: boolean;
+  onReady?: () => void;
   // Preview (director "Client portal" settings): the parent controls open via
   // `previewOpen`, there's no auto-open, and dismissing never persists.
   previewMode?: boolean;
@@ -35,14 +36,15 @@ export function PortalWelcomeSheet({
     // Server gate wins: dismissed on any device -> never shows again.
     if (alreadySeen) return;
     const key = `portal-welcome-seen-${token}`;
-    if (localStorage.getItem(key)) return;
+    try { if (localStorage.getItem(key)) { onReady?.(); return; } } catch { /* server status still applies */ }
     const t = window.setTimeout(() => setOpen(true), 600);
     return () => window.clearTimeout(t);
-  }, [token, alreadySeen, previewMode]);
+  }, [token, alreadySeen, previewMode, onReady]);
 
   function dismiss() {
     if (previewMode) { onPreviewClose?.(); return; } // preview: don't persist.
-    localStorage.setItem(`portal-welcome-seen-${token}`, "1");
+    try { localStorage.setItem(`portal-welcome-seen-${token}`, "1"); } catch { /* server still records dismissal */ }
+    onReady?.();
     // Persist to the Contact so it never re-appears on their other devices.
     // Fire-and-forget: if it fails, localStorage still gates this device and
     // the stamp retries on the next dismiss.

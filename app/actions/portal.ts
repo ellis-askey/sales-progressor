@@ -15,6 +15,7 @@ import { toUKDateStr } from "@/lib/utils";
 import { forRound, milestoneScopeWhere } from "@/lib/services/milestone-scope";
 import { getSurveyBookingOptionsForTx, applySurveyBooking, type SurveyBookingOption, type SurveyBookingChoice } from "@/lib/services/survey-booking";
 import { assertLivePortalRound } from "@/lib/portal/round-guard";
+import { recordFeatureUse } from "@/lib/command/feature-usage-write";
 import { isAgentPortalView } from "@/lib/portal/preview";
 import { confirmCheckpoint } from "@/lib/services/checkpoints";
 
@@ -234,12 +235,22 @@ const ONBOARDING_EVENT: Record<OnboardingTrackKind, EventType> = {
 
 export async function portalTrackOnboardingAction(
   token: string,
-  kind: OnboardingTrackKind,
+  kind: OnboardingTrackKind | "install_interested",
   variant?: string,
 ): Promise<void> {
   try {
+    if (await isAgentPortalView()) return;
+    if (kind === "install_interested") {
+      const owner = await prisma.contact.findFirst({
+        where: { portalToken: token, portalEligible: true },
+        select: { id: true, propertyTransactionId: true, transaction: { select: { agencyId: true } } },
+      });
+      if (owner) await recordFeatureUse({feature:"portal_install_interest",surface:"portal",actorType:"client",
+        actorId:owner.id,transactionId:owner.propertyTransactionId,agencyId:owner.transaction.agencyId});
+      return;
+    }
+    if (!Object.hasOwn(ONBOARDING_EVENT, kind)) return;
     const type = ONBOARDING_EVENT[kind];
-    if (!type) return;
     const c = await prisma.contact.findFirst({
       where: { portalToken: token, portalEligible: true },
       select: { id: true },

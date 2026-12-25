@@ -13,7 +13,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tok
     const body = (await req.json().catch(() => ({}))) as { standalone?: boolean; installed?: boolean };
 
     const contact = await prisma.contact.findUnique({
-      where: { portalToken: token },
+      where: { portalToken: token, portalEligible: true },
       select: { id: true, pwaInstalledAt: true },
     });
     if (!contact) return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -24,7 +24,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tok
       data.pwaLastOpenedAt = now;
       if (!contact.pwaInstalledAt) data.pwaInstalledAt = now;
     }
-    if (body.installed) data.pwaInstalledAt = now;
+    if (body.installed && !contact.pwaInstalledAt) data.pwaInstalledAt = now;
 
     if (Object.keys(data).length > 0) {
       await prisma.contact.update({ where: { id: contact.id }, data });

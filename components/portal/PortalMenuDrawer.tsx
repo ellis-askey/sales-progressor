@@ -73,9 +73,10 @@ type Props = {
   // When the add-agent drawer stacks on top, slide this one down but keep it
   // logically open, so it restores to exactly where it was on return.
   pushedDown?: boolean;
+  homeSettings?: boolean;
 };
 
-export function PortalMenuDrawer({ open, onClose, token, contactName, contactRole, scrollToSection, editSolicitor, pushedDown }: Props) {
+export function PortalMenuDrawer({ homeSettings, open, onClose, token, contactName, contactRole, scrollToSection, editSolicitor, pushedDown }: Props) {
   const agentsRef = useRef<HTMLDivElement>(null);
   const solicitorRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -400,6 +401,10 @@ export function PortalMenuDrawer({ open, onClose, token, contactName, contactRol
             </div>
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+              {homeSettings && <button type="button" className="ai-manual lg:hidden" onClick={() => {
+                onClose();
+                window.dispatchEvent(new Event("portal:home-settings"));
+              }}>Home Screen and alerts</button>}
               {loading && !details ? (
                 <div aria-hidden style={{ display: "flex", flexDirection: "column", gap: 14, paddingTop: 4 }}>
                   {[0, 1, 2].map((i) => (
