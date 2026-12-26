@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import { signIn } from "next-auth/react";
 import Link from "next/link";
 import { Providers } from "@/components/auth/Providers";
-import { AuthFrame, Feedback, Tick } from "@/components/auth/AuthFrame";
+import { Arrival } from "@/components/auth/Arrival";
+import { AuthFrame, Feedback } from "@/components/auth/AuthFrame";
 import { loginPrecheck } from "@/app/actions/login-precheck";
 import { LabelInput } from "@/components/ui/LabelInput";
 import { InlineAlert } from "@/components/ui/InlineAlert";
@@ -110,7 +111,6 @@ export function WarmLoginForm({ apple, preview }: { apple?: boolean; preview?: s
         // paints a frame with the wrong theme (the "weird nav" on first sign-in).
         setSuccess(true);
         setLoading(false);
-        window.location.assign("/");
       }
     } catch {
       recover();
@@ -182,15 +182,7 @@ export function WarmLoginForm({ apple, preview }: { apple?: boolean; preview?: s
   // primary's ink/slab tokens turns it coral without touching the component.
   const coralVars = { "--foreground": CORAL, "--background": "#ffffff" } as React.CSSProperties;
 
-  if (success)
-    return (
-      <AuthFrame title="Signed in" preview={!!preview} trust>
-        <div className="auth-stack auth-in" style={{ alignItems: "center" }}>
-          <Tick />
-          <p className="auth-note">Opening your workspace…</p>
-        </div>
-      </AuthFrame>
-    );
+  if (success) return <Arrival state="signed" preview={preview} />;
   return (
     <AuthFrame
       title={

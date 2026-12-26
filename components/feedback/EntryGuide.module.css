@@ -1,0 +1,42 @@
+.trigger {
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 16px auto 0;
+  min-height: 44px;
+  padding: 10px 17px;
+  border: 1px solid #ffffffbc;
+  border-radius: 24px;
+  background: #ffffffdb;
+  backdrop-filter: blur(16px);
+  color: #2d2420;
+  box-shadow: 0 3px 14px #3525250a;
+  font: 500 14px/1.4 var(--font-geist-sans, Arial), sans-serif;
+  cursor: pointer;
+  transition: background .2s ease, box-shadow .2s ease, transform .2s ease;
+}
+.trigger svg { flex: none }
+.trigger:hover { background: white; box-shadow: 0 4px 16px #35252518 }
+.trigger:active { transform: scale(.98) }
+.trigger:focus-visible { outline: 2px solid currentColor; outline-offset: 3px }
+.content { color: #625b56; font: 400 15px/1.52 var(--font-geist-sans, Arial), sans-serif; letter-spacing: -.012em }
+.content p, .content ol, .content h3 { margin: 0; padding: 0 }
+.content h3 { color: #261f1b; font-size: 16px; font-weight: 600; line-height: 1.35; margin-bottom: 5px; letter-spacing: -.025em }
+.path, .content aside { display: grid; grid-template-columns: 24px 1fr; gap: 12px; align-items: start }
+.path { padding: 16px 0; animation: reveal .32s ease-out both }
+.path:first-child:not(li) { padding-top: 0 }
+.path + .path { border-top: 1px solid var(--gd-border-strong); animation-delay: .05s }
+.path:nth-child(3) { animation-delay: .1s }
+.path svg { color: #a8452d }
+.path span { color: #342d29; background: var(--gd-nested); border-radius: 50%; font-weight: 600; text-align: center }
+.content aside { background: var(--gd-nested); padding: 13px; font-size: 14px; grid-template-columns: 18px 1fr; gap: 9px; border-radius: 14px }
+.content aside svg { margin-top: 2px }
+.actions { width: 100%; padding-bottom: 4px }
+@keyframes reveal { from { opacity: 0; transform: translateY(4px) } }
+@media (prefers-reduced-motion: reduce) { .path { animation: none } .trigger { transition: none } .trigger:active { transform: none } }
+
+:global(.gdw-panel):has(.content) :global(.gdw-head) { background: #fffffff2 }
+:global(.gdw-panel):has(.content) :global(.gdw-title) { text-wrap: balance; padding-bottom: 0; overflow-wrap: anywhere }

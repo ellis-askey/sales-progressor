@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { signIn } from "next-auth/react";
 import Link from "next/link";
+import { Arrival, type ArrivalState } from "@/components/auth/Arrival";
 import { AuthFrame, Feedback } from "@/components/auth/AuthFrame";
 import { Providers } from "@/components/auth/Providers";
 import { checkSignupPassword } from "@/app/actions/check-signup-password";
@@ -106,7 +107,10 @@ export default function RegisterForm({
       ? "That password has appeared in a known data breach. Please choose another."
       : "",
   );
-  const [finished, finish] = useState(preview === "Account created");
+  const [arrival, finish] = useState<ArrivalState | null>(
+    preview === "Sign-in failed" ? "failed" : preview === "Join request" ? "pending"
+    : preview === "Account created" || preview === "Slow connection" ? "created" : null,
+  );
   useEffect(() => {
     if (preview !== "Step transition") return;
     const timer = setTimeout(() => move(2), 1000);
@@ -152,7 +156,7 @@ export default function RegisterForm({
         return;
       }
       if (example) {
-        finish(true);
+        finish("created");
         return;
       }
       const accountType = isProgressor ? "progressor" : "agency";
@@ -172,8 +176,9 @@ export default function RegisterForm({
           else setError(result.error);
           return;
         }
-        await getSession();
-        window.location.assign("/");
+        finish("created");
+        const session = await getSession();
+        finish(session?.user ? "signed" : "failed");
         return;
       }
       const res = await fetch("/api/register", {
@@ -202,20 +207,21 @@ export default function RegisterForm({
         } else setError(data.error || "Please try again.");
         return;
       }
-      finish(true);
+      finish("created");
       const result = await signIn("credentials", {
         email: email.trim().toLowerCase(),
         password,
         redirect: false,
       });
-      if (result?.ok && !result.error) window.location.assign(data.pending ? "/signup/pending" : "/");
-      else setError("Sign-in failed");
+      finish(result?.ok && !result.error ? (data.pending ? "pending" : "signed") : "failed");
     } catch {
+      finish(previous => previous === "created" ? "failed" : previous);
       setError("Couldn’t connect. Check your connection and try again.");
     } finally {
       setBusy(false);
     }
   }
+  if (arrival) return <Arrival state={arrival} preview={preview} provider={!!oauth} />;
   const nameField = (
     <LabelInput
       size="auth"
@@ -291,9 +297,8 @@ export default function RegisterForm({
   return (
     <AuthFrame
       preview={example}
-      title={finished ? "Account created" : oauth ? "Finish your account" : "Create your account"}
+      title={oauth ? "Finish your account" : "Create your account"}
       track={
-        !finished && (
           <>
             <p key={step + String(isProgressor)} className="auth-alt auth-in">
               {step === 1 ? "Your details" : isProgressor ? "Set up your business" : "Set up your agency"}
@@ -321,36 +326,18 @@ export default function RegisterForm({
               <i />
             </div>
           </>
-        )
       }
       footer={
-        !finished && (
-          <><p className="auth-note auth-foot">
+        <>
+          <div className="auth-guide-slot">{guidance}</div>
+          <p className="auth-note auth-foot">
             {isProgressor
               ? "Joining a colleague’s business? Ask them to invite you."
               : "Already part of an existing agency? Ask your administrator to invite you."}
-          </p>{guidance}</>
-        )
+          </p>
+        </>
       }
     >
-      {finished ? (
-        <div className="auth-stack">
-          {error && (
-            <InlineAlert kind="danger">
-              Your account was created, but we couldn’t sign you in. Try signing in below.
-            </InlineAlert>
-          )}
-          <p className="auth-note">
-            {example ? (
-              "Example complete"
-            ) : busy ? (
-              "Signing you in…"
-            ) : (
-              <Link href="/login">Sign in to your new account</Link>
-            )}
-          </p>
-        </div>
-      ) : (
         <div className="auth-stage" data-leaving={leaving} data-back={back}>
           <form key={step} className="auth-stack auth-in" data-back={back} onSubmit={submit}>
             {step === 1 && (
@@ -519,7 +506,6 @@ export default function RegisterForm({
             {(step === 1 || oauth || isProgressor) && choice}
           </form>
         </div>
-      )}
     </AuthFrame>
   );
 }

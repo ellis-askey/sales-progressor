@@ -1,3 +1,4 @@
+import { Arrival } from "@/components/auth/Arrival";
 import {LastUsed} from "@/components/auth/Providers";
 import { AuthInputSpecimen, FloatingLabelInputSpecimen, FutureGlassSwitchSpecimen } from "./InputSpecimens";
 import { AnalyticsMetricsSpecimen, AnalyticsComparisonSpecimen, AnalyticsActivitySpecimen, AnalyticsMissingFeesSpecimen, AnalyticsRiskSpecimen, AnalyticsSolicitorsSpecimen } from "./AnalyticsCardSpecimens";
@@ -167,6 +168,13 @@ const specimens: Specimen[] = [
     example: <FloatingLabelInputSpecimen />,
     usage: "Future Glass uses standard for forms and compact for dense tools. Focus or fill to lift the label. Current and authentication retain their existing sizing.",
     implementation: "LabelInput",
+  },
+  {
+    id: "shared-auth-arrival",
+    title: "Account confirmation",
+    example: <Arrival state="created" preview="Account created" />,
+    usage: "Account creation through confirmed sign-in. Replay success, delays and recovery in Auth.",
+    implementation: "Arrival",
   },
   {
     id: "shared-auth-last-used",

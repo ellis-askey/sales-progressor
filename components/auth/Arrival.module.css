@@ -1,0 +1,51 @@
+.card {
+  --ink: var(--auth-accent);
+  text-align: center;
+  border-radius: 21px;
+  padding: 36px clamp(18px, 7cqi, 28px);
+  border: 1px solid #2412200d;
+  background: radial-gradient(ellipse at 50% -25%, #ffe4d9, transparent 65%), white;
+  box-shadow: 0 16px 48px #35252518, 0 2px 8px #3525250c;
+  animation: settle .36s cubic-bezier(.2,.8,.2,1) both;
+}
+.mark {
+  width: 76px;
+  height: 76px;
+  display: block;
+  margin: 0 auto 18px;
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 3;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  filter: drop-shadow(0 4px 8px #ff704638);
+}
+.track { opacity: .14 }
+.ring {
+  transform-origin: center;
+  stroke-dasharray: 26 74;
+  animation: spin 1.15s linear infinite;
+  transition: stroke-dasharray .54s cubic-bezier(.16,.78,.22,1);
+}
+.mark path { stroke-dasharray: 1; stroke-dashoffset: 1; opacity: 0 }
+.card[data-ready=true] .ring, .card[data-error=true] .ring {
+  stroke-dasharray: 100 0;
+  animation: closeRing .52s ease-out both;
+}
+.card[data-ready=true] path, .card[data-error=true] path {
+  animation: draw .38s .12s ease-out both;
+  stroke-dashoffset: 0;
+  opacity: 1;
+}
+.card[data-error=true] { --ink: #ba4228 }
+.copy { animation: settle .32s ease-out both }
+.copy h1 { margin: 0; font-size: 24px; font-weight: 600; line-height: 1.2; letter-spacing: -.04em; text-wrap: balance }
+.copy p { margin: 9px auto 0; max-width: 32ch; font-size: 15px; line-height: 1.5; color: var(--auth-muted); text-wrap: pretty }
+.card button { margin-top: 20px }
+@keyframes settle { from { opacity: 0; transform: translateY(5px); filter: blur(3px) } }
+@keyframes spin { to { transform: rotate(360deg) } }
+@keyframes closeRing { from { stroke-dasharray: 26 74; transform: rotate(-100deg) } to { transform: rotate(30deg) } }
+@keyframes draw { from { stroke-dashoffset: 1 } }
+@media (prefers-reduced-motion: reduce) {
+  .card, .card * { animation: none !important; transition: none !important }
+}

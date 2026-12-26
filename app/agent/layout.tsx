@@ -51,7 +51,10 @@ import "@/app/styles/glass.css";
 // manifest icon. Without this, tapping "Add to home screen" produced a
 // generic, unbranded shortcut.
 export const viewport: Viewport = {
-  themeColor: "#FF6B4A",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#F7F7FA" },
+    { media: "(prefers-color-scheme: dark)", color: "#191A1D" },
+  ],
 };
 
 export const metadata: Metadata = {

@@ -4,6 +4,8 @@ import { useState } from "react";
 import { ArrowCounterClockwise, CaretLeft } from "@phosphor-icons/react";
 import { WarmLoginForm } from "@/components/login/WarmLoginForm";
 import RegisterForm from "@/app/register/RegisterForm";
+import { Arrival } from "@/components/auth/Arrival";
+import { EntryGuide } from "@/components/feedback/EntryGuide";
 import { Pending } from "@/components/auth/Pending";
 import { WorkEmail } from "@/components/auth/WorkEmail";
 import { Recovery } from "@/components/auth/Recovery";
@@ -22,8 +24,9 @@ const cards = [
       "Connecting",
       "Connection lost",
       "Success",
+      "Slow workspace",
     ],
-    render: (state: string) => <WarmLoginForm preview={state} />,
+    render: (state: string) => state === "Slow workspace" ? <Arrival state="signed" preview={state} /> : <WarmLoginForm preview={state} />,
   },
   {
     title: "Registration",
@@ -39,8 +42,17 @@ const cards = [
       "Connection lost",
       "Creating account",
       "Account created",
+      "Slow connection",
+      "Join request",
+      "Sign-in failed",
     ],
-    render: (state: string) => <RegisterForm progressorEnabled preview={state} />,
+    render: (state: string) => <RegisterForm progressorEnabled preview={state} guidance={<EntryGuide id="help.w001" copy={{
+      title: "Which account should I set up?",
+      answer: "Use your invitation email. Ask your administrator to invite you if you haven’t received one.",
+      start: "Choose Director to manage your agency or Negotiator to work on your own sales.",
+      finish: "Choose Set up a progression business on the first screen, even if you work alone.",
+      retry: "If you’re unsure, check with support before creating an account.",
+    }}/>} />,
   },
   {
     title: "Two-step sign-in",
@@ -49,7 +61,7 @@ const cards = [
   },
   {
     title: "Social registration",
-    states: ["Agency", "Business", "Name missing", "Name unavailable"],
+    states: ["Agency", "Business", "Name missing", "Name unavailable", "Account created", "Sign-in failed"],
     render: (state: string) => (
       <RegisterForm
         progressorEnabled

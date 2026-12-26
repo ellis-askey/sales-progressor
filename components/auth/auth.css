@@ -332,6 +332,7 @@ body:has([role="dialog"][aria-label="Manage cookies"]) .auth-live {
 .auth-stack > .auth-error {
   margin-top: calc(var(--auth-error-gap) - var(--auth-gap));
 }
+.auth-otp > div { grid-template-columns: minmax(0, 1fr) }
 .auth-otp [role="alert"] {
   padding-top: var(--auth-error-gap);
   color: #b1282b;
@@ -529,3 +530,6 @@ body:has([role="dialog"][aria-label="Manage cookies"]) .auth-live {
 .auth-track button:hover i {
   filter: brightness(0.9);
 }
+
+/* A streamed guide may resolve to null before publication. */
+.auth-view .auth-guide-slot:not(:empty) + .auth-foot { display: none }

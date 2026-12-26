@@ -30,10 +30,6 @@
 @keyframes arrive{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){.enter,.list button,.list button svg:last-child{animation:none;transition:none;transform:none}}
 
-.entry{font-size:14px;line-height:1.55;margin:14px auto;max-width:44ch;text-align:left;color:inherit}
-.entry summary{cursor:pointer;text-align:center;font-weight:500}
-.entry p,.entry ol{margin:10px 0}
-.entry ol{list-style:decimal;padding-left:22px}
 .result{display:grid;gap:2px;min-width:0}
 .result strong{font-weight:500}
 .result small,.article small{color:var(--agent-text-secondary);font-size:13px}
@@ -53,7 +49,7 @@
 .root .topics button svg{width:14px;height:14px;color:var(--agent-text-muted)}
 .root :global(.fg-search-field) input{font-size:16px;min-height:44px}
 .root small{font-weight:400}
-.root button:focus-visible,.entry summary:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.root button:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 .root .row select{flex:1}
 .loading i{display:block;border-radius:12px;height:20px;width:78%;margin:14px 0;background:color-mix(in srgb,currentColor 9%,transparent)}
 .loading i:nth-child(2){width:56%}

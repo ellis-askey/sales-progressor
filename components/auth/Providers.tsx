@@ -61,7 +61,7 @@ export function Providers({
       }
       document.cookie =
         "tsp-signup-choice=" + (progressor ? "progressor" : "agency") + "; Path=/; SameSite=Lax; Max-Age=900";
-      await signIn(id, { callbackUrl: "/" });
+      await signIn(id, { callbackUrl: "/?arrival=provider" });
     } catch {
       onFailure();
     } finally {
