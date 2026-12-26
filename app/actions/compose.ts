@@ -150,6 +150,10 @@ export async function sendComposedEmail(input: {
       .filter((c) => !isActiveRoundContact({ roleType: "purchaser", buyerRoundId: c.buyerRoundId }, tx.activeBuyerRoundId))
       .map((c) => c.email!.toLowerCase()),
   );
+  // A returning buyer can be on both rounds with one address: the live round wins.
+  for (const c of purchaserRows) {
+    if (isActiveRoundContact({ roleType: "purchaser", buyerRoundId: c.buyerRoundId }, tx.activeBuyerRoundId)) deadRoundEmails.delete(c.email!.toLowerCase());
+  }
   if ([...to, ...cc, ...bcc].some((e) => deadRoundEmails.has(e.toLowerCase()))) {
     return { ok: false, error: "That recipient is a buyer from a previous, fallen-through sale on this file, so we didn't send. Choose the current buyer." };
   }

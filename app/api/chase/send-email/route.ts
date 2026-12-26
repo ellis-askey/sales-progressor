@@ -78,6 +78,10 @@ export async function POST(req: NextRequest) {
       .filter((c) => !isActiveRoundContact({ roleType: "purchaser", buyerRoundId: c.buyerRoundId }, tx.activeBuyerRoundId))
       .map((c) => c.email!.toLowerCase()),
   );
+  // A returning buyer can be on both rounds with one address: the live round wins.
+  for (const c of purchaserEmails) {
+    if (isActiveRoundContact({ roleType: "purchaser", buyerRoundId: c.buyerRoundId }, tx.activeBuyerRoundId)) deadRoundEmails.delete(c.email!.toLowerCase());
+  }
   const targeted = [toEmail, ...validCcEmails].map((e) => String(e).toLowerCase());
   if (targeted.some((e) => deadRoundEmails.has(e))) {
     return NextResponse.json(
