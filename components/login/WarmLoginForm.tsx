@@ -17,6 +17,11 @@ const CORAL = "#FF6B4A";
 
 export function WarmLoginForm({ apple, preview }: { apple?: boolean; preview?: string }) {
   const [success, setSuccess] = useState(preview === "Success");
+  useEffect(() => {
+    if (preview !== "Full journey") return;
+    const timer = setTimeout(() => setSuccess(true), 1450);
+    return () => clearTimeout(timer);
+  }, [preview]);
   const [sso, setSso] = useState(false);
   const [problem, setProblem] = useState(
     preview === "Too many attempts"
@@ -38,10 +43,10 @@ export function WarmLoginForm({ apple, preview }: { apple?: boolean; preview?: s
     } catch {}
   }, [preview]);
   const [email, setEmail] = useState(
-    preview === "Incorrect password" || preview === "Connecting" ? "alex@example.com" : "",
+    preview === "Incorrect password" || preview === "Connecting" || preview === "Full journey" ? "alex@example.com" : "",
   );
   const [password, setPassword] = useState(
-    preview === "Incorrect password" || preview === "Connecting" ? "Example only" : "",
+    preview === "Incorrect password" || preview === "Connecting" || preview === "Full journey" ? "Example only" : "",
   );
   const [error, setError] = useState<string | null>(
     preview === "Invalid backup"
@@ -182,9 +187,10 @@ export function WarmLoginForm({ apple, preview }: { apple?: boolean; preview?: s
   // primary's ink/slab tokens turns it coral without touching the component.
   const coralVars = { "--foreground": CORAL, "--background": "#ffffff" } as React.CSSProperties;
 
-  if (success) return <Arrival state="signed" preview={preview} />;
   return (
     <AuthFrame
+      journey
+      arrival={success && <Arrival embedded state="signed" preview={preview} />}
       title={
         stage === "totp" ? (useBackupCode ? "Use a backup code" : "Verify your sign-in") : "Welcome back."
       }
@@ -383,7 +389,7 @@ export function WarmLoginForm({ apple, preview }: { apple?: boolean; preview?: s
           type="submit"
           variant="primary"
           size="lg"
-          loading={loading}
+          loading={loading || success}
           disabled={fieldsEmpty || success || sso}
           style={{ ...coralVars, width: "100%" }}
         >

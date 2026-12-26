@@ -85,6 +85,7 @@ export default function RegisterForm({
   const [step, setStep] = useState<Step>(
     oauth ||
       preview === "Name unavailable" ||
+      preview === "Full journey" ||
       preview === "Agency" ||
       preview === "Business" ||
       preview === "Creating account"
@@ -112,6 +113,10 @@ export default function RegisterForm({
     : preview === "Account created" || preview === "Slow connection" ? "created" : null,
   );
   useEffect(() => {
+    if (preview === "Full journey") {
+      const timer = setTimeout(() => finish("created"), 1450);
+      return () => clearTimeout(timer);
+    }
     if (preview !== "Step transition") return;
     const timer = setTimeout(() => move(2), 1000);
     return () => clearTimeout(timer);
@@ -221,7 +226,6 @@ export default function RegisterForm({
       setBusy(false);
     }
   }
-  if (arrival) return <Arrival state={arrival} preview={preview} provider={!!oauth} />;
   const nameField = (
     <LabelInput
       size="auth"
@@ -296,6 +300,8 @@ export default function RegisterForm({
   }
   return (
     <AuthFrame
+      journey
+      arrival={arrival && <Arrival embedded registration state={arrival} preview={preview} provider={!!oauth} />}
       preview={example}
       title={oauth ? "Finish your account" : "Create your account"}
       track={
@@ -476,7 +482,7 @@ export default function RegisterForm({
               variant="primary"
               size="lg"
               disabled={!valid || sso || leaving || (step === 2 && !firmName.trim())}
-              loading={busy}
+              loading={busy || !!arrival}
               style={{ ...coralVars, width: "100%" }}
             >
               {step === 1 ? "Continue" : "Create account"}

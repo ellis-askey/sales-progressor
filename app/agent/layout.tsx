@@ -22,6 +22,7 @@ import { getProgressorWelcomeState } from "@/lib/services/progressor-chase-prefs
 import { getAgentChasePrefs } from "@/lib/services/agent-chase-prefs";
 import { ProgressorWelcomeModal } from "@/components/agent/ProgressorWelcomeModal";
 import { SelfManagedWelcomeModal } from "@/components/agent/SelfManagedWelcomeModal";
+import { WorkspaceArrival } from "@/components/auth/WorkspaceArrival";
 import { ThemeModeBoot } from "@/components/theme/ThemeModeBoot";
 import { ThemeModeReapply } from "@/components/theme/ThemeModeReapply";
 import { AppBackground } from "@/components/decor/AppBackground";
@@ -164,6 +165,7 @@ export default async function AgentLayout({ children }: { children: React.ReactN
           state on client-side navigation into the agent app (the inline boot
           script only runs on a hard load), fixing the dimmed nav when returning
           from the Command Centre. */}
+      <WorkspaceArrival name={userName} />
       <ThemeModeReapply initialMode={themeMode} initialAuroraOpacity={backgroundOpacity} />
       {/* WebGL backdrop: SoftAurora on dark, Iridescence on light,
           CSS fallback on iOS. Reads data-theme on <html> and swaps live. */}

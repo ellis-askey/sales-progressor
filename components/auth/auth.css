@@ -543,3 +543,45 @@ body:has([role="dialog"][aria-label="Manage cookies"]) .auth-live {
 
 /* A streamed guide may resolve to null before publication. */
 .auth-view .auth-guide-slot:not(:empty) + .auth-foot { display: none }
+
+/* Login and registration share a single surface with their Canonical fixtures. */
+.auth-view[data-journey] .auth-last > span { position:relative; width:100%; text-align:center }
+.auth-view[data-journey] .auth-sheet {
+  position: relative;
+  border-radius: 22px;
+  background: linear-gradient(154deg,#fffdfbe8,#ffffffbf 42%,#f4f8ffca);
+  border: 1px solid #fffd;
+  -webkit-backdrop-filter: blur(24px) saturate(137%);
+  backdrop-filter: blur(24px) saturate(137%);
+  box-shadow: 0 28px 52px -14px #45373238, 0 6px 15px #442a3010, inset 0 2px 1px #ffffffeb;
+}
+.auth-view[data-journey] .auth-sheet { animation: auth-glass-in .48s .09s cubic-bezier(.19,.86,.25,1) backwards }
+.auth-view[data-journey] .auth-brand { animation: auth-glass-in .4s ease-out backwards }
+.auth-view[data-journey] .auth-methods button { animation: auth-glass-in .35s .21s backwards }
+.auth-view[data-journey] .auth-methods button:nth-child(2) { animation-delay:.26s }
+.auth-view[data-journey] .auth-methods button:nth-child(3) { animation-delay:.31s }
+.auth-view[data-journey] button[type=submit] { position:relative; overflow:hidden }
+.auth-view[data-journey] button[type=submit]::after {
+  content:"";
+  position:absolute;
+  inset:0;
+  pointer-events:none;
+  background:linear-gradient(112deg, transparent 30%,#fff3 46%,#ffffff63 51%,transparent 67%);
+  animation:auth-sheen 1.15s .54s ease-in-out both;
+}
+@keyframes auth-sheen { from{ transform:translateX(-110%) } to{ transform:translateX(110%) } }
+@keyframes auth-glass-in { from{ opacity:0; transform:translateY(8px) scale(.986) } }
+.auth-view[data-departing] .auth-center {
+  animation:auth-depart .44s ease-out both;
+  pointer-events:none;
+}
+.auth-view[data-departing] .auth-brand img { visibility:hidden }
+.auth-fixture[data-journey] { position:relative }
+.auth-fixture[data-departing] .auth-center { position:absolute; inset:0; overflow:hidden }
+@keyframes auth-depart {
+  to { opacity:0; filter:blur(5px); visibility:hidden }
+}
+@media(prefers-reduced-motion:reduce) {
+  .auth-view[data-journey] button[type=submit]::after { display:none }
+  .auth-view[data-departing] .auth-center { visibility:hidden }
+}

@@ -15,6 +15,8 @@ export const primary = {
 
 export function AuthFrame({
   title,
+  journey,
+  arrival,
   subtitle,
   children,
   track,
@@ -23,6 +25,8 @@ export function AuthFrame({
   trust,
 }: {
   title: string;
+  journey?: boolean;
+  arrival?: ReactNode;
   subtitle?: string;
   children: ReactNode;
   track?: ReactNode;
@@ -46,6 +50,8 @@ export function AuthFrame({
   return (
     <section
       className={preview ? "auth-view auth-fixture" : "auth-view auth-live"}
+      data-journey={journey || undefined}
+      data-departing={!!arrival || undefined}
       onPointerDown={(event) => {
         if (event.pointerType !== "touch" || !event.isPrimary || !(event.target instanceof Element)) return;
         const link = event.target.closest("a:not(.auth-return), .auth-link:enabled, .wlink:enabled, .wcreate");
@@ -62,8 +68,8 @@ export function AuthFrame({
         );
       }}
     >
-      <div className="auth-center">
-        {!preview && (
+      <div className="auth-center" inert={!!arrival}>
+        {(!preview || journey) && (
           <div className="auth-brand">
             <BrandMark size={38} />
             <span>
@@ -88,6 +94,7 @@ export function AuthFrame({
           </div>
         )}
       </div>
+      {arrival}
     </section>
   );
 }

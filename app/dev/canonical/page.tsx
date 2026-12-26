@@ -173,7 +173,7 @@ const specimens: Specimen[] = [
     id: "shared-auth-arrival",
     title: "Account confirmation",
     example: <Arrival state="created" preview="Account created" />,
-    usage: "Account creation through confirmed sign-in. Replay success, delays and recovery in Auth.",
+    usage: "Glass sign-in and registration handoff. Choose Full journey in Auth to replay the transition, or inspect slow and recovery states.",
     implementation: "Arrival",
   },
   {

@@ -17,6 +17,7 @@ const cards = [
     title: "Sign in",
     states: [
       "Default",
+      "Full journey",
       "Incorrect password",
       "Provider error",
       "Different method",
@@ -32,6 +33,8 @@ const cards = [
     title: "Registration",
     states: [
       "Step transition",
+      "Full journey",
+      "Slow workspace",
       "Your details",
       "Agency",
       "Business",
@@ -46,7 +49,7 @@ const cards = [
       "Join request",
       "Sign-in failed",
     ],
-    render: (state: string) => <RegisterForm progressorEnabled preview={state} guidance={<EntryGuide id="help.w001" copy={{
+    render: (state: string) => state === "Slow workspace" ? <Arrival state="signed" registration preview={state}/> : <RegisterForm progressorEnabled preview={state} guidance={<EntryGuide id="help.w001" copy={{
       title: "Which account should I set up?",
       answer: "Use your invitation email. Ask your administrator to invite you if you haven’t received one.",
       start: "Choose Director to manage your agency or Negotiator to work on your own sales.",

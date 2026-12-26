@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { BrandMark } from "@/components/brand/BrandMark";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Seal, Welcome, handoffKey } from "./WorkspaceArrival";
 import { Button } from "@/components/arc/button/button";
 import { primary } from "./AuthFrame";
 import styles from "./Arrival.module.css";
@@ -9,11 +9,20 @@ import styles from "./Arrival.module.css";
 export type ArrivalState = "created" | "signed" | "pending" | "failed";
 type Destination = "/" | "/signup/pending" | "/agent/hub" | "/command/overview";
 
-export function Arrival({ state, destination, preview, provider = false }: {
+export function Arrival({
+  state,
+  destination,
+  preview,
+  provider = false,
+  embedded = false,
+  registration = state === "created",
+}: {
   state: ArrivalState;
   destination?: Destination;
   preview?: string;
   provider?: boolean;
+  embedded?: boolean;
+  registration?: boolean;
 }) {
   const [delayed, setDelayed] = useState<ArrivalState>();
   const [demoDone, setDemoDone] = useState(false);
@@ -22,6 +31,25 @@ export function Arrival({ state, destination, preview, provider = false }: {
   const verified = current === "signed" || current === "pending";
   const failed = current === "failed";
   const target = destination ?? (state === "pending" ? "/signup/pending" : "/");
+
+  const stage = useRef<HTMLDivElement>(null);
+  const navigating = useRef(false);
+  const started = useRef(0);
+  const originOffset = useRef("0,0");
+  useLayoutEffect(() => {
+    const el = stage.current;
+    if (!el) return;
+    started.current = Date.now();
+    const brand = el.parentElement?.querySelector(".auth-brand img");
+    if (!brand || !embedded) return;
+    const origin = brand.getBoundingClientRect();
+    const box = el.getBoundingClientRect();
+    const x = origin.left + origin.width / 2 - box.left - box.width / 2;
+    const y = origin.top + origin.height / 2 - box.top - box.height * 0.46;
+    originOffset.current = [x, y].join(",");
+    el.style.setProperty("--left", x + "px");
+    el.style.setProperty("--top", y + "px");
+  }, [embedded]);
 
   useEffect(() => {
     if (preview) {
@@ -36,40 +64,76 @@ export function Arrival({ state, destination, preview, provider = false }: {
 
   useEffect(() => {
     // Start the actual page load immediately. Never wait for an animation.
-    if (verified && !preview) window.location.replace(target);
-  }, [verified, preview, target]);
+    if (!verified || preview || navigating.current) return;
+    navigating.current = true;
+    if (current === "signed" && (target === "/" || target === "/agent/hub")) {
+      try {
+        sessionStorage.setItem(
+          handoffKey,
+          (registration ? "r" : "s") + started.current + "," + originOffset.current,
+        );
+      } catch {
+        /* Storage may be disabled. Navigation is independent. */
+      }
+    }
+    window.location.replace(target);
+  }, [verified, preview, target, registration, current]);
 
-  const title = failed ? "We couldn’t sign you in" : verified ? "You’re signed in" : "Account created";
   const detail = failed
-    ? provider ? "Your account is saved. Sign in again using the same provider." : "Your account is saved. Use the email and password you just chose."
-    : current === "pending" ? "Opening your join request…"
-    : verified ? slow ? "This is taking longer than usual." : "Opening your workspace…"
-    : slow ? "Still signing you in. You don’t need to register again." : "Signing you in…";
+    ? provider
+      ? "Your account is saved. Sign in again using the same provider."
+      : "Your account is saved. Use the email and password you just chose."
+    : current === "pending"
+      ? "Opening your join request…"
+      : slow
+        ? verified
+          ? "This is taking longer than usual."
+          : "Still signing you in. You don’t need to register again."
+        : verified
+          ? "Opening your workspace…"
+          : "Signing you in…";
 
-  return (
-    <section className={preview ? "auth-view auth-fixture" : "auth-view auth-live"}>
-      <div className="auth-center">
-        {!preview && <div className="auth-brand"><BrandMark size={38}/><span>TSP<small>SALES PROGRESSOR</small></span></div>}
-        <div className={styles.card} data-ready={verified} data-error={failed}>
-          <svg aria-hidden viewBox="0 0 64 64" className={styles.mark}>
-            <circle cx="32" cy="32" r="26" pathLength="100" className={styles.track}/>
-            <circle cx="32" cy="32" r="26" pathLength="100" className={styles.ring}/>
-            <path pathLength="1" d={failed ? "M32 20v14m0 9v.1" : "M20 32l8 8 16-18"} />
-          </svg>
-          <div role={failed ? "alert" : "status"} aria-live="polite" aria-atomic="true">
-            <div className={styles.copy} key={current}>
-              <h1>{title}</h1>
-              <p>{detail}</p>
-            </div>
+  const content = (
+    <div ref={stage} className={styles.stage} data-preview={!!preview} data-state={current}>
+      {!failed && <Seal />}
+      <div className={styles.copy} role={failed ? "alert" : "status"} aria-atomic="true">
+        {failed ? (
+          <h1>We couldn’t sign you in</h1>
+        ) : current === "created" ? (
+          <h1>Account created</h1>
+        ) : current === "pending" ? (
+          <h1>You’re signed in</h1>
+        ) : preview && !slow ? (
+          <Welcome name="Alex" registration={registration} />
+        ) : null}
+        {(!preview || slow || current !== "signed") && (
+          <p key={current} className={current === "signed" && !slow ? styles.wait : undefined}>
+            {detail}
+          </p>
+        )}
+        {(failed || (slow && verified)) && (
+          <div className="arc-scope">
+            <Button
+              type="button"
+              size="lg"
+              variant="primary"
+              style={primary}
+              onClick={() => {
+                if (!preview) window.location.replace(verified ? target : "/login");
+              }}
+            >
+              {verified ? "Continue" : "Go to sign in"}
+            </Button>
           </div>
-          {(failed || (slow && verified)) && <div className="arc-scope">
-            <Button type="button" size="lg" variant="primary" style={primary} onClick={() => {
-              if (!preview) window.location.replace(verified ? target : "/login");
-            }}>{verified ? "Continue" : "Go to sign in"}</Button>
-          </div>}
-          {!preview && verified && <noscript><a href={target}>Continue</a></noscript>}
-        </div>
+        )}
+        {!preview && verified && (
+          <noscript>
+            <a href={target}>Continue</a>
+          </noscript>
+        )}
       </div>
-    </section>
+    </div>
   );
+  if (embedded) return content;
+  return <section className={preview ? "auth-view auth-fixture" : "auth-view auth-live"}>{content}</section>;
 }
