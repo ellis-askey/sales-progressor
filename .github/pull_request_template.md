@@ -12,3 +12,8 @@
 -->
 
 ## Verification
+
+## Professional Help
+<!-- Add one line in this format, choosing one decision and replacing the explanation.
+Help impact: none|update|new|retire|investigate — explain the decision, guide IDs and affected strings
+Include signed-in evidence, changed access and any pending Command drafts. -->

@@ -219,7 +219,7 @@ export default async function AgentLayout({ children }: { children: React.ReactN
             onboarding-checklist dodge applies to agency users, not business
             members (they have the ProgressorWelcomeModal, not the checklist). */}
         {Shell !== FutureGlassShell && (!isInternalStaff || isBusinessMember) && (
-          <FeedbackWidget checklistAware={!isInternalStaff} userId={session.user.id} />
+          <FeedbackWidget professional checklistAware={!isInternalStaff} userId={session.user.id} />
         )}
         {progressorWelcome && (
           <ProgressorWelcomeModal

@@ -1,3 +1,4 @@
+import { EntryHelp } from "@/components/feedback/EntryHelp";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -323,6 +324,7 @@ export default async function ClaimPage({
         }
         shareMode={isShareToken}
       />
+      {!isShareToken && <EntryHelp id="help.w047" />}
     </Shell>
   );
 }

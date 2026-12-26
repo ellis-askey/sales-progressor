@@ -45,6 +45,12 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Check professional Help coverage
+        if: github.event_name == 'pull_request'
+        env:
+          HELP_PR_BODY: ${{ github.event.pull_request.body }}
+        run: npm run help:impact -- --pr
+
       - name: Canonical reconciliation
         if: github.event_name == 'pull_request'
         env:

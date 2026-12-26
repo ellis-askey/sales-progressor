@@ -107,6 +107,10 @@ export async function POST(req: NextRequest) {
         .createSignedUrl(path, 60 * 60 * 24 * 7);
       screenshotUrl = signed?.signedUrl ?? null;
     }
+    if (!portalToken && !screenshotUrl) {
+      if (uploadedPath) await supabase.storage.from("feedback-screenshots").remove([uploadedPath]);
+      return NextResponse.json({error:"Attachment failed"},{status:422});
+    }
   }
 
   // ── Persist ───────────────────────────────────────────────────────────────

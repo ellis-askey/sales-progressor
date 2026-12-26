@@ -64,7 +64,8 @@ import { ConfirmReviewModal } from "@/components/confirm-review/ConfirmReviewMod
 import { BillingNegotiatorModal } from "@/components/billing/BillingNegotiatorModal";
 import { WelcomeModal } from "@/components/agent/WelcomeModal";
 import { AccountDangerZonePlain } from "@/components/account/v2/AccountDangerZonePlain";
-import { FeedbackWidget } from "@/components/feedback/FeedbackWidget";
+import { HelpPanel } from "@/components/feedback/HelpPanel";
+import { GlassDrawer as HelpDrawer } from "@/components/ui/GlassDrawer";
 import { MissingFeeRow } from "@/components/analytics/MissingFeeRow";
 // Completeness sweep additions (2026-09-19)
 import { ConfirmMilestoneDateModal } from "@/components/milestones/ConfirmMilestoneDateModal";
@@ -1185,16 +1186,16 @@ export const MODAL_ENTRIES: SheetEntry[] = [
   // ─────────────────────────────── Global chrome ─────────────────────────────
   {
     id: "modal-feedback-widget",
-    name: "Feedback widget",
+    name: "Help & feedback",
     type: "modal",
     area: "Global chrome",
-    usedIn: "Agent shell · floating feedback button",
-    file: "components/feedback/FeedbackWidget.tsx",
-    componentName: "FeedbackWidget",
-    note: "Renders the floating trigger (bottom-right). Click it to open the category → form → success/error panel.",
+    usedIn: "Professional navigation",
+    file: "components/feedback/HelpPanel.tsx",
+    componentName: "HelpPanel",
+    note: "Try search and reporting with sample content. Nothing is sent.",
     preview: "overlay",
     states: [{ id: "default", label: "Default" }],
-    render: () => <FeedbackWidget />,
+    render: ({open,onClose}) => <HelpDrawer open={open} mode="modal" width={520} title="Help & feedback" onClose={onClose}><HelpPanel sample={[{id:"example",version:1,area:"Example",title:"How do I try this preview?",answer:"Use the search field or choose a topic.",steps:["Open a result to see the instructions.","Try the feedback buttons below."],retry:"This preview never submits a report.",keywords:["demo"],relevant:true}]}/></HelpDrawer>,
   },
 
   // ───────────────── Completeness sweep additions (2026-09-19) ─────────────────

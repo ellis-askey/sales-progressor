@@ -1,3 +1,5 @@
+import { reviewer } from "@/lib/command/help/store";
+import { HelpTab } from "@/components/command/content/tabs/HelpTab";
 import { ParamTabs } from "@/components/command/ui/primitives";
 import { OverviewTab } from "@/components/command/content/tabs/OverviewTab";
 import { IdeasTab } from "@/components/command/content/tabs/IdeasTab";
@@ -28,6 +30,7 @@ const TABS = [
   { key: "plan", label: "Plan" },
   { key: "measure", label: "Measure" },
   { key: "brand", label: "Brand" },
+  { key: "help", label: "Help" },
 ] as const;
 type Tab = (typeof TABS)[number]["key"];
 
@@ -37,14 +40,17 @@ export default async function ContentWorkspacePage({
   searchParams: Promise<{ tab?: string; source?: string; build?: string; view?: string; item?: string; thought?: string; opp?: string; error?: string }>;
 }) {
   const sp = await searchParams;
-  const active: Tab = (TABS.some((t) => t.key === sp.tab) ? sp.tab : "overview") as Tab;
+  const canReview = await reviewer();
+  const tabs = TABS.filter(t => t.key !== "help" || canReview);
+  const active: Tab = (tabs.some((t) => t.key === sp.tab) ? sp.tab : "overview") as Tab;
   const hrefFor = (key: string) => `/command/content?tab=${key}`;
 
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-semibold text-neutral-100">Content</h1>
-      <ParamTabs options={[...TABS]} active={active} hrefFor={hrefFor} />
+      <ParamTabs options={tabs} active={active} hrefFor={hrefFor} />
 
+      {active === "help" && <HelpTab />}
       {active === "overview" && <OverviewTab />}
       {active === "ideas" && <IdeasTab source={sp.source} />}
       {active === "create" && (

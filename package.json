@@ -4,7 +4,8 @@
   "private": true,
   "scripts": {
     "dev": "next dev --turbopack",
-    "build": "node scripts/vercel-db-deploy.mjs && prisma generate && next build",
+    "help:impact": "node --import tsx scripts/help-impact.ts",
+    "build": "node --import tsx scripts/help-impact.ts --build && node scripts/vercel-db-deploy.mjs && prisma generate && next build",
     "start": "next start",
     "lint": "next lint",
     "db:generate": "prisma generate",

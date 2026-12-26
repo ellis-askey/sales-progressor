@@ -1,3 +1,4 @@
+import { EntryHelp } from "@/components/feedback/EntryHelp";
 import { getServerSession } from "next-auth";
 import { redirect } from "next/navigation";
 import { authOptions } from "@/lib/auth";
@@ -92,5 +93,5 @@ export default async function MoveInvitePage({ params }: { params: Promise<{ tok
     );
   }
 
-  return <MoveInviteClient token={token} agencyName={agencyName} invitedByName={invitedByName} />;
+  return <MoveInviteClient guidance={<EntryHelp id="help.w007" />} token={token} agencyName={agencyName} invitedByName={invitedByName} />;
 }

@@ -17,11 +17,12 @@ const coralVars = { "--foreground": CORAL, "--background": "#ffffff" } as React.
 interface Props {
   token: string;
   invitation: ValidatedNegotiatorInvitation;
+  guidance?:React.ReactNode;
   existingEmail: string | null;
   mismatch?: boolean;
 }
 
-export function NegotiatorInvitationLandingClient({ token, invitation, existingEmail, mismatch }: Props) {
+export function NegotiatorInvitationLandingClient({ token, invitation, existingEmail, mismatch, guidance }: Props) {
   const acceptUrl = `/invite-negotiator/${token}/accept`;
 
   return (
@@ -87,6 +88,7 @@ export function NegotiatorInvitationLandingClient({ token, invitation, existingE
             </div>
           )}
 
+          {guidance}
           {existingEmail && existingEmail.toLowerCase() !== invitation.negotiatorEmail.toLowerCase() ? (
             /* Signed in with a different account — ask them to sign out first */
             <div style={{ display: "flex", flexDirection: "column", gap: "1rem", textAlign: "center" }}>

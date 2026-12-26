@@ -635,3 +635,11 @@ One-shot Boardwalk→Moves By Wright onboarding scripts (connect the client link
   embedded DB and proves duplicate-OPEN rejection; concurrent approvals (one credit), invoice issued
   between request and approval, repeated charge lifecycles + multiple distinct-episode credits, atomic
   decision+audit. **Lifetime:** until Phase 4 closure. **Author:** Connected Intelligence. 2026-12-13.
+
+### scripts/help-impact.ts
+- Purpose — identify changed professional guidance dependencies and unmatched paths, validate pull request decisions and produce the private build evidence file.
+- Run — npm run help:impact locally, --pr in CI or --build during build. No network, credentials or database writes. Both --build and --propose write .help-evidence.json. Use --propose to review local label changes against HEAD.
+- **Lifetime:** ongoing
+- **Author:** Codex, 2026-12-26
+- **Deletion criteria:** permanent while releases depend on source evidence.
+- **Justification:** the build and CI need access to local files and Git history unavailable in Command.

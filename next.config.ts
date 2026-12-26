@@ -8,6 +8,7 @@ import { PLATFORM_REDIRECTS } from "./lib/platform-redirects";
 import { SYSTEM_REDIRECTS } from "./lib/system-redirects";
 
 const nextConfig: NextConfig = {
+  outputFileTracingIncludes: { "/**": ["./.help-evidence.json"] },
   serverExternalPackages: ["@prisma/client", "prisma"],
   // Isolated e2e harness only: when E2E_DIST_DIR is set, build/start write to that dir instead of
   // .next, so an isolated `next build`/`next start` never clobbers a running `next dev` (.next).

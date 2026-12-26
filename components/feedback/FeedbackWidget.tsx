@@ -2,6 +2,7 @@
 
 import { useContext, useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
+import { HelpPanel } from "./HelpPanel";
 import { HelpCircle } from "@/components/icons/lu";
 import { usePortalTheme } from "@/lib/agent/use-portal-theme";
 import { useAgentToastCount } from "@/components/agent/AgentToaster";
@@ -246,7 +247,7 @@ function SubmitBtn({ label, disabled, submitting }: { label: string; disabled: b
 
 // ── Main widget ───────────────────────────────────────────────────────────────
 
-export function FeedbackWidget({ navigation, portalToken, checklistAware, userId, glass = false }: { navigation?: { labelled: boolean; onOpen: () => void }; portalToken?: string; checklistAware?: boolean; userId?: string; glass?: boolean }) {
+export function FeedbackWidget({ navigation, portalToken, checklistAware, userId, glass = false, professional=false }: { professional?:boolean; navigation?: { labelled: boolean; onOpen: () => void }; portalToken?: string; checklistAware?: boolean; userId?: string; glass?: boolean }) {
   const { theme, isNight } = usePortalTheme();
   // Toasts share the bottom-right corner with this pill. Step aside while any are
   // up (0 outside the agent AgentToaster, so the portal widget is unaffected).
@@ -503,8 +504,6 @@ export function FeedbackWidget({ navigation, portalToken, checklistAware, userId
     if (stage === "categories") {
       return (
         <div style={{ padding: "14px 16px", display: "flex", flexDirection: "column", gap: 8 }}>
-          {/* Browse help tile + divider hidden 2026-07-07: the /help
-              surface is not finished yet. Uncomment when it ships. */}
           {/* Support messenger is the CONVERSATION with TSP (Business OS M1-M4);
               this widget keeps the quick contextual forms (screenshot of the
               current screen rides along). One coherent set of doors, no
@@ -609,6 +608,7 @@ export function FeedbackWidget({ navigation, portalToken, checklistAware, userId
     </div>
   );
 
+  const reader = !portalToken && (professional || !!navigation);
   const panel = createPortal(
     <>
       {/* Click-catcher — closes on outside click, but renders nothing visible:
@@ -618,14 +618,18 @@ export function FeedbackWidget({ navigation, portalToken, checklistAware, userId
         style={{
           position: "fixed", inset: 0, zIndex: navigation ? 2109 : 39,
           background: "transparent",
-          pointerEvents: isOpen ? "auto" : "none",
+          pointerEvents: isOpen && !reader ? "auto" : "none",
           visibility: capturing ? "hidden" : undefined,
         }}
         aria-hidden
       />
 
       {/* Panel */}
-      {glass ? (
+      {reader ? (
+        <GlassDrawer open={isOpen} mode="modal" width={520} onClose={close} dismissOnBackdrop={false} title="Help & feedback">
+          {isOpen && <HelpPanel close={close}/>}
+        </GlassDrawer>
+      ) : glass ? (
         <GlassDrawer open={isOpen} mode="modal" onClose={close} title={glassStageHeader.title} subtitle={glassStageHeader.subtitle}>
           {glassBody}
         </GlassDrawer>

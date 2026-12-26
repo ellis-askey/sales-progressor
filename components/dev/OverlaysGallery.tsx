@@ -45,7 +45,8 @@ import { BrokerPicker, type BrokerSelection } from "@/components/brokers/BrokerP
 import { StatusControl } from "@/components/transaction/StatusControl";
 import { ChangelogDropdown } from "@/components/layout/ChangelogDropdown";
 import { AgentGlobalSearch } from "@/components/layout/AgentGlobalSearch";
-import { FeedbackWidget } from "@/components/feedback/FeedbackWidget";
+import { HelpPanel } from "@/components/feedback/HelpPanel";
+import { GlassDrawer as HelpDrawer } from "@/components/ui/GlassDrawer";
 import { SubmissionOverlay } from "@/components/transactions-v2/SubmissionOverlay";
 import { AgentBanner } from "@/components/ui/AgentBanner";
 import { Button } from "@/components/ui/Button";
@@ -353,7 +354,7 @@ export function OverlaysGallery() {
           <Item label="Global search (⌘K)" where="Top bar · always mounted" onOpen={() => setOpen("globalSearch")} />
           <Item label="Submission overlay" where="Submitting a new sale" onOpen={() => { setOpen("submission"); setTimeout(() => setOpen((k) => (k === "submission" ? null : k)), 3500); }} />
           <Item label="Exchange celebration" where="On exchange" onOpen={() => setOpen("celebrate")} />
-          <Item label="Feedback widget" where="Floating pill, bottom-right" onOpen={() => setOpen("feedback")} />
+          <Item label="Help & feedback" where="Professional navigation" onOpen={() => setOpen("feedback")} />
         </Section>
 
         {/* BANNERS */}
@@ -398,7 +399,7 @@ export function OverlaysGallery() {
       {open === "trialExpired" && <TrialExpiredModal publishableKey="pk_test_placeholder" source="hub" onClose={close} termsAcknowledged={false} termsVersionId="tv1" termsVersionTag="v1" termsSections={MOCK_TERMS} />}
       {open === "trialBanner" && <TrialBannerWithModal publishableKey="pk_test_placeholder" termsAcknowledged={false} termsVersionId="tv1" termsVersionTag="v1" termsSections={MOCK_TERMS} />}
       {open === "celebrate" && <ExchangeCelebration address={MOCK_ADDR} onDismiss={close} />}
-      {open === "feedback" && <FeedbackWidget checklistAware={false} userId={MOCK_USER_ID} />}
+      {open === "feedback" && <HelpDrawer open mode="modal" width={520} title="Help & feedback" onClose={()=>setOpen(null)}><HelpPanel sample={[{id:"example",version:1,area:"Example",title:"How do I try this preview?",answer:"Use the search field or choose a topic.",steps:["Open a result to see the instructions.","Try the feedback buttons below."],retry:"This preview never submits a report.",keywords:["demo"],relevant:true}]}/></HelpDrawer>}
       <AgentGlobalSearch />
       <SubmissionOverlay isVisible={open === "submission"} />
     </main>

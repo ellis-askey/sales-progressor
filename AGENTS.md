@@ -53,3 +53,8 @@ edits are not is the worst case for a revert. Burned by this on 2026-05-21
 during the docs reorg (the moves landed in `7351ef0`; the sed sweeps and
 AGENTS.md updates were left unstaged, needing a follow-up `6721aa7`). See
 CLAUDE.md Law 2.
+
+## Professional Help Centre impact
+Run npm run help:impact before handoff. Run npm run help:impact -- --propose locally for working-tree label suggestions in Command. Only unambiguous single-line label changes are candidates. Inspect unsupported changes manually. For every changed workflow, label, navigation destination, account, permission, feature gate, validation, error and automation, check both linked guides and unmatched paths. Include a Help impact line in the pull request. Record a reason for no impact. Investigate unresolved cases before release.
+For new, changed or retired guidance, list stable guide IDs and affected string keys. Record the current and proposed words, evidence, roles, release and reason in a private Command draft or an explicit retirement proposal. Update registry dependencies and reader restrictions with the feature. Never copy old articles or automatically approve or publish. Verify with eligible and restricted signed-in accounts. A matching fingerprint alone cannot verify meaning.
+Before release, review Command for missing or changed evidence, and withdraw stale instructions before incompatible changes. Only the owner approves and separately publishes against the matching build. Recheck on rollback. Monthly, inspect missed searches and low ratings, review the 90-day check queue and sample unchanged workflows for drift.

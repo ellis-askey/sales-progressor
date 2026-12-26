@@ -22,11 +22,12 @@ interface InvitationLandingClientProps {
     directorEmail: string;
     invitedByName: string;
   };
+  guidance?:React.ReactNode;
   existingEmail: string | null;
   mismatch?: boolean;
 }
 
-export function InvitationLandingClient({ token, invitation, existingEmail, mismatch }: InvitationLandingClientProps) {
+export function InvitationLandingClient({ token, invitation, existingEmail, mismatch, guidance }: InvitationLandingClientProps) {
   const acceptUrl = `/invite/${token}/accept`;
 
   return (
@@ -92,6 +93,7 @@ export function InvitationLandingClient({ token, invitation, existingEmail, mism
             </div>
           )}
 
+          {guidance}
           {existingEmail ? (
             /* Already signed in — ask them to sign out first */
             <div style={{ display: "flex", flexDirection: "column", gap: "1rem", textAlign: "center" }}>

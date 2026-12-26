@@ -8795,3 +8795,36 @@ model OperationalExceptionEvent {
 
   @@index([recordId, at])
 }
+
+// Command decisions and restores append immutable snapshots.
+model HelpRevision {
+  release HelpRelease?
+  guide       String
+  version     Int
+  decision    String
+  copy        Json
+  reason      String
+  actor       String?
+  createdAt   DateTime @default(now())
+  source      String
+  fingerprint String
+
+  @@id([guide, version])
+}
+
+model HelpRelease {
+  guide String @id
+  version Int
+  releasedAt DateTime @default(now())
+  revision HelpRevision @relation(fields:[guide,version], references:[guide,version], onDelete: Restrict, onUpdate: NoAction)
+  @@unique([guide,version])
+}
+
+model HelpMetric {
+  guide String
+  version Int
+  event String
+  day DateTime @default(dbgenerated("CURRENT_DATE")) @db.Date
+  total Int @default(1)
+  @@id([guide,version,event,day])
+}

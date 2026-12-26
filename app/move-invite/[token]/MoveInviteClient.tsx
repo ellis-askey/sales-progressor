@@ -8,6 +8,7 @@ import { InlineAlert } from "@/components/ui/InlineAlert";
 import { Button, buttonClasses } from "@/components/arc/button/button";
 
 interface Props {
+  guidance?:React.ReactNode;
   token: string;
   agencyName: string;
   invitedByName: string;
@@ -25,7 +26,7 @@ const wrap: React.CSSProperties = { minHeight: "100vh", display: "flex", alignIt
 const card: React.CSSProperties = { width: "100%", maxWidth: 440, background: "#fff", borderRadius: 16, padding: "2.25rem 2rem", boxShadow: "0 18px 50px rgba(45,24,16,0.10), 0 4px 14px rgba(45,24,16,0.05)", border: "1px solid rgba(23,23,30,0.06)", textAlign: "center" };
 const body: React.CSSProperties = { margin: "10px 0 20px", fontSize: 14, lineHeight: 1.6, color: "rgba(45,24,16,0.60)" };
 
-export function MoveInviteClient({ token, agencyName, invitedByName, mismatchEmail, inviteEmail }: Props) {
+export function MoveInviteClient({ token, agencyName, invitedByName, mismatchEmail, inviteEmail, guidance }: Props) {
   const [state, setState] = useState<"idle" | "working" | "moved" | "flagged" | "error">("idle");
   const [error, setError] = useState("");
 
@@ -116,6 +117,7 @@ export function MoveInviteClient({ token, agencyName, invitedByName, mismatchEma
         >
           Join {agencyName}
         </Button>
+        {guidance}
         <div style={{ marginTop: 6 }}>
           <Button variant="ghost" size="sm" onClick={() => signOut({ callbackUrl: "/login" })}>
             Not now

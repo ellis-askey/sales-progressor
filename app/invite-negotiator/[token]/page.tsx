@@ -1,3 +1,4 @@
+import { EntryHelp } from "@/components/feedback/EntryHelp";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { validateNegotiatorInvitationToken } from "@/lib/auth/validate-negotiator-invitation-token";
@@ -107,7 +108,7 @@ export default async function NegotiatorInvitePage({ params, searchParams }: Inv
     <NegotiatorInvitationLandingClient
       token={token}
       invitation={result.invitation}
-      existingEmail={existingEmail}
+      guidance={<EntryHelp id="help.w006" />} existingEmail={existingEmail}
       mismatch={mismatch === "1"}
     />
   );

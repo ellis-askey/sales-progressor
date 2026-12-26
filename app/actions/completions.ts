@@ -9,6 +9,7 @@
 // completion notifications. Scope is re-derived from the session inside those
 // actions, so this is permission-safe.
 
+import { roundScopedOR } from "@/lib/services/round-scope";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/session";
@@ -26,13 +27,24 @@ export async function setKeysReleasedAction(transactionId: string, released: boo
   const scope = getAccessScope(session);
   const tx = await prisma.propertyTransaction.findFirst({
     where: scopeOwnershipWhere(scope, transactionId),
-    select: { id: true },
+    select: { id:true, status:true, completionDate:true, activeBuyerRoundId:true },
   });
   if (!tx) throw new Error("Transaction not found");
-  await prisma.propertyTransaction.update({
-    where: { id: transactionId },
-    data: { keysReleasedAt: released ? new Date() : null },
+  // Only the same two surfaces as the diary: completed files and exchanged sales due today.
+  const completed = tx.status === "completed";
+  if (!completed && (tx.status !== "active" || !tx.completionDate ||
+    toUKDateStr(tx.completionDate) !== toUKDateStr(new Date()))) throw Error("Refresh the completion schedule.");
+  const result = await prisma.propertyTransaction.updateMany({
+    where: { AND: [scopeOwnershipWhere(scope, transactionId), {
+      status: tx.status, activeBuyerRoundId: tx.activeBuyerRoundId, completionDate: tx.completionDate,
+      ...(completed ? {} : { milestoneCompletions:{ some:{ state:"complete" as const,
+        milestoneDefinition:{code:{in:["VM19","PM26"]}},
+        OR:roundScopedOR(tx.activeBuyerRoundId ? [tx.activeBuyerRoundId] : [])
+      }}}),
+    }] },
+    data:{ keysReleasedAt: released ? new Date() : null },
   });
+  if (!result.count) throw Error("Refresh the completion schedule.");
   revalidatePath("/agent/completions");
   return { ok: true };
 }

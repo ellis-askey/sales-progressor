@@ -1,3 +1,4 @@
+import { EntryHelp } from "@/components/feedback/EntryHelp";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { validateInvitationToken } from "@/lib/auth/validate-invitation-token";
@@ -117,7 +118,7 @@ export default async function InvitePage({ params, searchParams }: InvitePagePro
     <InvitationLandingClient
       token={token}
       invitation={result.invitation}
-      existingEmail={existingEmail}
+      guidance={<EntryHelp id="help.w005" />} existingEmail={existingEmail}
       mismatch={mismatch === "1"}
     />
   );

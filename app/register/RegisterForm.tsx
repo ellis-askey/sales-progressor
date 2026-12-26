@@ -42,11 +42,13 @@ function stripNameChars(v: string): string {
 }
 
 export default function RegisterForm({
+  guidance,
   progressorEnabled = false,
   apple,
   oauth,
   preview,
 }: {
+  guidance?: React.ReactNode;
   progressorEnabled?: boolean;
   apple?: boolean;
   oauth?: { email: string; defaultName: string; progressor?: boolean };
@@ -323,11 +325,11 @@ export default function RegisterForm({
       }
       footer={
         !finished && (
-          <p className="auth-note auth-foot">
+          <><p className="auth-note auth-foot">
             {isProgressor
               ? "Joining a colleague’s business? Ask them to invite you."
               : "Already part of an existing agency? Ask your administrator to invite you."}
-          </p>
+          </p>{guidance}</>
         )
       }
     >

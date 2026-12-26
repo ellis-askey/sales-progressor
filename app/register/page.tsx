@@ -1,3 +1,4 @@
+import { EntryHelp } from "@/components/feedback/EntryHelp";
 import { getSession } from "@/lib/session";
 import { redirect } from "next/navigation";
 import { appleEnabled } from "@/lib/auth/apple";
@@ -11,5 +12,5 @@ import { progressionBusinessesEnabled } from "@/lib/progression/flags";
 export default async function RegisterPage() {
   const session = await getSession();
   if (session?.user?.id) redirect("/");
-  return <RegisterForm apple={appleEnabled} progressorEnabled={progressionBusinessesEnabled()} />;
+  return <RegisterForm guidance={<EntryHelp id="help.w001" />} apple={appleEnabled} progressorEnabled={progressionBusinessesEnabled()} />;
 }

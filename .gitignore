@@ -93,3 +93,5 @@ e2e/.isolated-results.json
 e2e/.isolated-storage.json
 # Isolated new-sale wizard harness (scripts/local-acceptance-serve.ts) build output
 .next-acceptance-serve/
+
+.help-evidence.json
