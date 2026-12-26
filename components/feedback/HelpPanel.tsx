@@ -6,7 +6,8 @@ import { CookieSettings } from "@/components/analytics/CookieSettings";
 import { getConsent } from "@/lib/analytics/consent";
 import { SearchField } from "@/components/ui/SearchField";
 import { Button } from "@/components/ui/Button";
-import { helpSignal, loadHelp } from "@/app/agent/help/actions";
+import { broadTopic,handoffKey } from "@/lib/help/topics";
+import { beginSupport,helpSignal, loadHelp } from "@/app/agent/help/actions";
 import { searchHelp, type Article } from "@/lib/help/reader";
 import { ReportForm } from "./ReportForm";
 import styles from "./HelpPanel.module.css";
@@ -46,7 +47,7 @@ export function HelpPanel({sample,close,full=false}:{sample?:Article[];close?:()
   const noResults=!!items?.length&&matches.length===0;
   useEffect(()=>{
     if(sample||!noResults||query.trim().length<3||missed.current||!getConsent().analytics)return;
-    const timer=setTimeout(()=>{missed.current=true;void helpSignal("miss",area?"topic:"+area:"",0).catch(()=>{})},1300);
+    const timer=setTimeout(()=>{missed.current=true;void helpSignal("miss","topic:"+(area||broadTopic(query)),0).catch(()=>{})},1300);
     return ()=>clearTimeout(timer);
   },[query,area,noResults,sample]);
   function signal(type:string,item?:Article){
@@ -67,8 +68,23 @@ export function HelpPanel({sample,close,full=false}:{sample?:Article[];close?:()
     try{setVote(sample||await helpSignal(value,article.id,article.version)?"saved":"failed")}
     catch{setVote("failed")}
   }
+  const [opening,setOpening]=useState(false);
+  async function contact(){
+    if(sample){go("/agent/support");return}
+    if(opening)return;
+    setOpening(true);
+    try{
+      sessionStorage.removeItem(handoffKey);
+      if(getConsent().analytics){
+        signal("support",article);
+        const token=await Promise.race([beginSupport(article?.id??"",article?.version??0),new Promise<null>(resolve=>setTimeout(()=>resolve(null),1200))]);
+        if(token)sessionStorage.setItem(handoffKey,token);
+      }
+    }catch{ /* Privacy mode and reporting failures must never block support. */ }
+    go("/agent/support");
+  }
   const controls=<div className={styles.list}>
-    <button onClick={()=>{signal("support",article);go("/agent/support")}}><ChatCircle/>Message us<CaretRight/></button>
+    <button disabled={opening} onClick={contact}><ChatCircle/>Message us<CaretRight/></button>
     <button onClick={e=>{lastButton.current=e.currentTarget;report("bug")}}><Bug/>Report an issue<CaretRight/></button>
     <button onClick={e=>{lastButton.current=e.currentTarget;report("suggestion")}}><Lightbulb/>Suggest an improvement<CaretRight/></button>
   </div>;

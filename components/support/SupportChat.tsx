@@ -14,6 +14,7 @@
 // an honest out-of-hours line (no SLA promises), and resolved threads grouped
 // under "Previous conversations".
 
+import {handoffKey} from "@/lib/help/topics";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   listSupportConversationsAction,
@@ -240,6 +241,14 @@ export function SupportChat({
   initialConversations: ConversationRow[];
   currentUserId: string;
 }) {
+  const fromHelp=useRef<string|null>(null);
+  useEffect(()=>{
+    try{
+      const token=sessionStorage.getItem(handoffKey);
+      sessionStorage.removeItem(handoffKey);
+      if(token)fromHelp.current=token;
+    }catch{ /* Storage is optional. */ }
+  },[]);
   void currentUserId; // sender identity is server-derived; kept for parity/debug
   const [conversations, setConversations] = useState<ConversationRow[]>(initialConversations);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -424,6 +433,7 @@ export function SupportChat({
     setStartBusy(true);
     setStartError(null);
     const res = await startSupportConversationAction({
+      helpReferral:fromHelp.current,
       subject: newSubject.trim() || undefined,
       body,
       clientMsgId: crypto.randomUUID(),
@@ -436,6 +446,7 @@ export function SupportChat({
       return;
     }
     setComposer("");
+    fromHelp.current=null;
     setNewSubject("");
     setNewKind("question");
     setPendingAttachments([]);

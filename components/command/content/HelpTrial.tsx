@@ -14,15 +14,26 @@ export function HelpTrial({data,inspect,locked}:{data:Snapshot;inspect:(id:strin
       mailbox:all,messages:all&&path.includes("/sample"),hasClients:!first,file:path.includes("/sample")?"sample":undefined});
     const review=guides.map(g=>{
       const count=(event:string)=>data.metrics?.find(m=>m.guide===g.id&&m.event===event)?.total??0;
-      return {id:g.id,title:latest.find(r=>r.guide===g.id)?.copy.title??g.area,no:count("unhelpful"),yes:count("helpful"),support:count("support"),views:count("view")};
-    }).filter(r=>r.no||r.support||r.views||r.yes).sort((a,b)=>b.no-a.no||b.support-a.support||b.views-a.views);
+      return {id:g.id,title:latest.find(r=>r.guide===g.id)?.copy.title??g.area,no:count("unhelpful"),yes:count("helpful"),sent:count("after_help"),support:count("support"),views:count("view")};
+    }).filter(r=>r.no||r.sent||r.support||r.views||r.yes).sort((a,b)=>b.sent-a.sent||b.no-a.no||b.support-a.support||b.views-a.views);
     return {articles,review};
   },[all,first,data,path,person]);
+  const metrics=data.metrics??[];
+  const total=(event:string)=>metrics.filter(m=>m.event===event).reduce((sum,m)=>sum+m.total,0);
+  const topics=metrics.filter(m=>m.event==="enquiry").sort((a,b)=>b.total-a.total);
+  const pending=data.pending??[];
   return <>
+    {!!pending.length&&<details open><summary>{pending.length} application changes to review</summary>
+      {pending.map(p=><div key={p.file}><b>{p.reason}</b><p>{p.question}</p><code>{p.file}</code>
+        {p.ids.length?p.ids.map(id=><button key={id} disabled={locked} onClick={()=>inspect(id)}>{data.history.find(r=>r.guide===id)?.copy.title||id}</button>):<p>Not linked to a guide yet. Check whether a new guide is needed.</p>}
+      </div>)}
+    </details>}
     <details><summary>Where readers need help · last 30 days</summary>
-      <p>Guides with negative votes come first, followed by support clicks and views. A click does not confirm a message was sent.</p>
+      <p>{total("enquiry")} new conversations · {total("after_help")} started within 15 minutes of opening support from Help.</p>
+      <p>Only consenting visits count towards usage. Topics are estimates. No message or search text is stored here.</p>
+      {topics.map(m=><p key={m.guide}>{m.guide.slice(6)} · {m.total} new {m.total===1?"conversation":"conversations"}{m.total>=3?" · Check coverage":""}</p>)}
       {data.metrics?.filter(m=>m.event==="miss"&&m.guide.startsWith("topic:")).sort((a,b)=>b.total-a.total).map(m=><p key={m.guide}>{m.guide.slice(6)} · {m.total} searches without results</p>)}
-      {review.length?review.map(r=><p key={r.id}><button disabled={locked} onClick={()=>inspect(r.id)}>{r.title}</button> {r.no} unhelpful · {r.yes} helpful · {r.support} support clicks · {r.views} views</p>):<p>No responses recorded yet.</p>}
+      {review.length?review.map(r=><p key={r.id}><button disabled={locked} onClick={()=>inspect(r.id)}>{r.title}</button> {r.sent} conversations after Help · {r.no} unhelpful · {r.yes} helpful · {r.support} support clicks · {r.views} views</p>):<p>No guide activity recorded yet.</p>}
     </details>
     <details><summary>Try the private Help Centre</summary>
       <p>Includes matching drafts. All actions are simulated. Invitation guides appear only on their own screens.</p>

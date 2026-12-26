@@ -16,7 +16,7 @@ export async function collectEvidence(){
       return [guide.id, hash.digest("hex")] as const;
     } catch { return [guide.id, ""] as const; }
   })));
-  return {source, fingerprints,changes:[] as Rename[]};
+  return {source, fingerprints,changes:[] as Rename[],pending:[] as import("./coverage").Change[]};
 }
 
 
@@ -25,6 +25,7 @@ export async function evidence(){
     const current=await collectEvidence();
     try{
       const saved=JSON.parse(await readFile(".help-evidence.json","utf8"));
+      current.pending=saved.pending??[];
       current.changes=(saved.changes??[]).filter((x:Rename)=>guides.some(g=>g.evidence.includes(x.file)&&current.fingerprints[g.id]===saved.fingerprints[g.id]));
     }catch{ /* A fresh checkout has no generated proposals yet. */ }
     return current;

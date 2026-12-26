@@ -643,3 +643,10 @@ One-shot Boardwalk→Moves By Wright onboarding scripts (connect the client link
 - **Author:** Codex, 2026-12-26
 - **Deletion criteria:** permanent while releases depend on source evidence.
 - **Justification:** the build and CI need access to local files and Git history unavailable in Command.
+
+### scripts/help-coverage.ts
+- **Purpose:** compare professional application files to the last explicit Help review. Used by help-impact.ts during CI, builds and weekly reviews. Only --review writes the reviewed file hashes and a reason log.
+- **Lifetime:** ongoing
+- **Author:** Codex, 2026-12-26
+- **Deletion criteria:** permanent while application change reviews rely on this catalogue.
+- **Justification:** requires a complete source checkout, including new files with no guide yet.

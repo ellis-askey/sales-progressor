@@ -35,9 +35,10 @@ export function HelpReview({initial}:{initial:Snapshot}) {
   const [error,setError]=useState("");
   const records=guides.map(g=>{
     const history=data.history.filter(r=>r.guide===g.id);
-    const latest=history[0];
+    const latest:Revision=history[0]??{guide:g.id,version:0,decision:"draft",reason:"New guidance",source:data.source,
+      fingerprint:data.fingerprints[g.id],createdAt:"",copy:Object.fromEntries(g.parts.map(p=>[p.key,""]))};
     const changed=latest && (!data.fingerprints[g.id] || latest.fingerprint!==data.fingerprints[g.id]);
-    const state=!latest?"Missing":changed?"Check source":labels[latest.decision];
+    const state=!latest.version?"Missing":changed?"Check source":labels[latest.decision];
     return {g,history,latest,state,due:!!latest && Date.now()-Date.parse(latest.createdAt)>=90*86400000};
   });
   const found=records.filter(r=>(!topic||r.g.area===topic) &&
@@ -83,7 +84,7 @@ export function HelpReview({initial}:{initial:Snapshot}) {
       const result=await reviewHelp({decision,reason,items:items.map(r=>({guide:r.guide,version:r.version,
         fingerprint:data.fingerprints[r.guide],...(decision==="draft"?{copy}:{})}))});
       if("error" in result){setError(result.error);return;}
-      setData(result.snapshot);setEdit(null);setSelected([]);clear();setMode("Preview");
+      setData(result.snapshot);if(!latest.version){setFilter("All");setId(id)}setEdit(null);setSelected([]);clear();setMode("Preview");
       setNotice(decision==="publish"?"Guide published for eligible accounts.":decision==="withdraw"?"Guide withdrawn.":decision==="draft"?"Draft saved for review.":(decision==="approved"?"Approved":"Rejected")+" in Command. Nothing was published.");
     }catch{setError("Connection lost. Keep your edits and check the latest history before retrying.");}
     finally{setPending(false);}
@@ -95,6 +96,7 @@ export function HelpReview({initial}:{initial:Snapshot}) {
         <progress max={records.length} value={records.filter(r=>r.state==="Approved").length} aria-label="Approved guides"/></div>
     </div>
     <p>{data.releases?.length??0} selected for publication · {metrics.filter(m=>m.event==="miss").reduce((sum,m)=>sum+m.total,0)} searches with no results in the last 30 days</p>
+    {records.some(r=>r.due)&&<p className={styles.warn}>{records.filter(r=>r.due).length} guides are due for a 90-day check. <button disabled={dirty||locked} onClick={()=>{setTopic("");setSearch("");setAudience("");setFilter("90-day check");resetList()}}>Review now</button></p>}
     <HelpTrial data={data} inspect={next=>{setFilter("All");setAudience("");setSearch("");setTopic("");choose(next)}} locked={dirty||locked}/>
     <div aria-live="polite">{notice&&<p className={styles.ok}>{notice}</p>}</div>
     <div className={styles.columns}>
@@ -120,7 +122,7 @@ export function HelpReview({initial}:{initial:Snapshot}) {
             onChange={e=>setSelected(e.target.checked?[...selected,g.id]:selected.filter(k=>k!==g.id))}/>}
           <button disabled={locked||dirty||!latest} aria-current={id===g.id} onClick={()=>choose(g.id)}>
             <span>{g.area}</span><small data-state={state}>{state}</small>
-            <b>{latest?.copy.title || "No draft"}</b>
+            <b>{latest?.copy.title || g.aliases[0] || g.id}</b>
           </button>
         </div>)}
         </div>
@@ -164,7 +166,8 @@ export function HelpReview({initial}:{initial:Snapshot}) {
           <details><summary>Evidence and references</summary><code>{workflowId(g)} · {g.id} · {latest.source} · {latest.fingerprint.slice(0,10)||"Initial proposal"}</code>
             {g.evidence.map(path=><code key={path}>{path}</code>)}</details>
         </div>
-        {mode==="Preview"&&<Section title={dirty?"Unsaved preview":"Reader preview"}>
+        {!latest.version&&!dirty&&<p className={styles.box}>This workflow has no guide yet. Start a private draft and complete each field before saving.</p>}
+        {mode==="Preview"&&(latest.version>0||dirty)&&<Section title={dirty?"Unsaved preview":"Reader preview"}>
           <div className={styles.actions}><select value={person} onChange={e=>setPerson(e.target.value as Person)} aria-label="Preview as">
             {roles.map(role=><option value={role} key={role}>{people[role]}</option>)}</select>
             <select aria-label="Test a change" value={scenario} onChange={e=>setScenario(e.target.value as Scenario)}>
@@ -204,7 +207,7 @@ export function HelpReview({initial}:{initial:Snapshot}) {
           {!dirty&&live&&<button onClick={()=>begin("withdraw",[latest])}>Withdraw published guide</button>}
           {dirty&&<button onClick={()=>setEdit(null)}>Discard edits</button>}
           {dirty||state==="Check source"||records.find(r=>r.g.id===id)?.due?<button className={styles.primary} disabled={!validCopy(g,copy)} onClick={()=>begin("draft",[latest])}>Save draft</button>
-            :latest.decision==="draft"?<>
+            :!latest.version?<button onClick={()=>{setMode("Compare & edit");setEdit({...copy})}}>Start first draft</button>:latest.decision==="draft"?<>
               <button onClick={()=>begin("rejected",[latest])}>Reject</button>
               <button className={styles.primary} onClick={()=>begin("approved",[latest])}>Approve guide</button>
             </>:<button onClick={()=>{setMode("Compare & edit");setEdit(copy);}}>Create new draft</button>}

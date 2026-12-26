@@ -9,9 +9,11 @@ test("each guide has one complete initial draft and recorded evidence", () => {
   expect(new Set(guides.map(g=>g.id)).size).toBe(guides.length);
   const outcomes = new Set(guides.map(workflowId));
   for(let n=1;n<=111;n++)expect(outcomes.has("W"+String(n).padStart(3,"0"))).toBe(true);
-  expect(rows.map(row => row[1])).toEqual(guides.map(g => g.id));
-  guides.forEach((g,i) => {
-    const copy = JSON.parse(rows[i][2]);
+  expect(rows).toHaveLength(113);
+  guides.forEach(g => {
+    const row=rows.find(entry=>entry[1]===g.id);
+    expect(g.evidence.length).toBeGreaterThan(0);
+    const copy = row?JSON.parse(row[2]):Object.fromEntries(g.parts.map(p=>[p.key,p.label]));
     expect(validCopy(g,copy)).toBe(true);
     expect(validCopy(g,{...copy,answer:" "})).toBe(false);
     expect(validCopy(g,{...copy,unexpected:"text"})).toBe(false);

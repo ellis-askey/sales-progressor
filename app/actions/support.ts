@@ -104,6 +104,7 @@ export async function getSupportConversationAction(
 }
 
 export async function startSupportConversationAction(input: {
+  helpReferral?:string|null;
   subject?: string;
   body: string;
   clientMsgId?: string;
@@ -122,6 +123,10 @@ export async function startSupportConversationAction(input: {
       kind: input.kind ?? null,
       attachments: input.attachments ?? [],
     });
+    try{
+      const {recordEnquiry}=await import("@/lib/help/enquiries");
+      await recordEnquiry(gate.actor.userId,input.helpReferral,input.subject??"",input.body);
+    }catch{ /* A saved conversation always takes priority over aggregate counts. */ }
     // The opening message is a customer message — notify the admin's devices.
     const firstMessage = detail.messages[0];
     if (firstMessage) await dispatchSupportPushSafe(firstMessage.id);

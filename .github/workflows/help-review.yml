@@ -1,0 +1,27 @@
+name: Weekly professional Help review
+on:
+  schedule:
+    - cron: "17 7 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  drift:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: staging
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Review changes and rotate a sample of unchanged guides
+        shell: bash
+        run: |
+          set -eo pipefail
+          node --import tsx scripts/help-impact.ts --weekly | tee -a "$GITHUB_STEP_SUMMARY"
+      - run: node node_modules/jest/bin/jest.js --runInBand lib/command/help/__tests__

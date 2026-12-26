@@ -11,7 +11,7 @@ const input = z.object({
   decision:z.enum(["approved","draft","rejected","publish","withdraw"]),
   reason:z.string().trim().min(1).max(500),
   items:z.array(z.object({
-    guide:z.string(), version:z.number().int().positive(), fingerprint:z.string(),
+    guide:z.string(), version:z.number().int().nonnegative(), fingerprint:z.string(),
     copy:z.record(z.string(), z.string().trim().min(1).max(900)).optional(),
   })).min(1).max(guides.length),
 });
@@ -32,10 +32,12 @@ export async function reviewHelp(raw:unknown):Promise<Result>{
     await commandDb.$transaction(async tx=>{
       for(const item of items.sort((a,b)=>a.guide.localeCompare(b.guide))){
         const guide=guides.find(g=>g.id===item.guide)!;
-        const [last]=await tx.$queryRaw<{version:number;decision:string;copy:Record<string,string>;fingerprint:string}[]>`
+        const [existing]=await tx.$queryRaw<{version:number;decision:string;copy:Record<string,string>;fingerprint:string}[]>`
           SELECT version,decision,copy,fingerprint FROM "HelpRevision"
           WHERE guide=${item.guide} ORDER BY version DESC LIMIT 1 FOR UPDATE`;
-        if(!last || last.version!==item.version)throw Error(conflict);
+        if(!existing&&(decision!=="draft"||item.version!==0||!item.fingerprint))throw Error(conflict);
+        const last=existing??{version:0,decision:"draft",copy:{},fingerprint:item.fingerprint};
+        if(last.version!==item.version)throw Error(conflict);
         if(decision==="publish" || decision==="withdraw"){
           if(decision==="publish"){
             if((!hasReader(guide)&&!isEntry(guide.id)) || last.decision!=="approved" || last.fingerprint!==item.fingerprint || !validCopy(guide,last.copy))throw Error(conflict);

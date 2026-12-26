@@ -1,11 +1,17 @@
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { guides } from "../lib/command/help/registry";
+import { inspectCoverage } from "./help-coverage";
 import { labelChanges } from "../lib/command/help/proposals";
 import { collectEvidence } from "../lib/command/help/evidence";
 
 async function main(){
   const evidence=await collectEvidence();
+  const pending=inspectCoverage();
+  for(const p of pending)console.log(p.reason,p.file,p.ids.join(",")||p.question);
+  if(process.argv.includes("--review"))return;
+  if((process.argv.includes("--weekly")||process.argv.includes("--gate")||process.argv.includes("--pr"))&&pending.length)
+    throw Error("Outstanding Help checks. See AGENTS.md. Review each file before merging.");
   const missing=guides.filter(g=>!evidence.fingerprints[g.id]);
   if(missing.length)throw Error("Missing Help evidence: "+missing.map(g=>g.id).join(", "));
   if(process.argv.includes("--build")||process.argv.includes("--propose")){
@@ -22,7 +28,7 @@ async function main(){
       console.log(evidence.changes.length,"potential label changes for Command review");
     }catch{console.warn("No comparable Git history. Review changed guides manually.")}
 
-    writeFileSync(".help-evidence.json",JSON.stringify(evidence));
+    writeFileSync(".help-evidence.json",JSON.stringify({...evidence,pending}));
     return;
   }
   const ci=process.argv.includes("--pr");

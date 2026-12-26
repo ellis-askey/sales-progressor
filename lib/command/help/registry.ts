@@ -90,7 +90,7 @@ export interface Revision {
   guide:string; version:number; decision:Decision; copy:Copy; reason:string;
   createdAt:string; source:string; fingerprint:string;
 }
-export type Snapshot = {changes?:import("./proposals").Rename[];releases?:{guide:string;version:number}[];metrics?:{guide:string;event:string;total:number}[];history:Revision[]; fingerprints:Record<string,string>; source:string};
+export type Snapshot = {pending?:import("./coverage").Change[];changes?:import("./proposals").Rename[];releases?:{guide:string;version:number}[];metrics?:{guide:string;event:string;total:number}[];history:Revision[]; fingerprints:Record<string,string>; source:string};
 export function validCopy(guide:Guide,copy:Copy){
   return Object.keys(copy).length===guide.parts.length && guide.parts.every(({key})=>
     Object.prototype.hasOwnProperty.call(copy,key) && !!copy[key].trim() && copy[key].length<=(key==="title"?140:900));

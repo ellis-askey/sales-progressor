@@ -1,3 +1,4 @@
+import {entryPages} from "../../../help/entry";
 import {hasReader,canPreviewReader} from "../availability";
 import {guides} from "../registry";
 import {forReader, type Access} from "../../../help/filter";
@@ -24,7 +25,7 @@ test("question phrasing, synonyms, no hits and blank queries",()=>{
 });
 
 test("Command reserves sign-up and invitation drafts and checks role restrictions",()=>{
-  expect(guides.filter(g=>!hasReader(g)).map(g=>g.id)).toEqual(["help.w001","help.w004","help.w005","help.w006","help.w007","help.w047"]);
+  expect(guides.filter(g=>!hasReader(g)).map(g=>g.id)).toEqual(Object.keys(entryPages));
   const fees=guides.find(g=>g.id==="help.w026")!;
   expect(canPreviewReader(fees,"member")).toBe(false);
   expect(canPreviewReader(fees,"owner")).toBe(true);
