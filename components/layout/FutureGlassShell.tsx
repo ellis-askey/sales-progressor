@@ -37,6 +37,7 @@ import { buildNavGroups, type AgentShellProps } from "@/components/layout/AgentS
 import { FutureGlassRail, RailBackdrop, useRailDrawer, type FgRailCta } from "@/components/layout/futureglass/FutureGlassRail";
 import { FutureGlassTopBar, TopBarRefreshButton, TopBarActionButton } from "@/components/layout/futureglass/FutureGlassTopBar";
 import { useShellFeedback, ShellFeedbackProvider, ShellFeedbackIsland } from "@/components/layout/futureglass/shell-feedback";
+import { FeedbackWidget } from "@/components/feedback/FeedbackWidget";
 import { FgAccount } from "@/components/layout/futureglass/FgAccount";
 import { FgWorkspace } from "@/components/layout/futureglass/FgWorkspace";
 import { ThemeSwitch } from "@/components/ui/ThemeSwitch";
@@ -228,7 +229,7 @@ function FutureGlassShellInner(props: AgentShellProps) {
     </>
   );
   const accountSlot = (
-    <FgAccount session={session} role={role} userName={displayName} userImage={userImage ?? null} isBusinessOwner={showClientsNav} isBusinessMember={isBusinessMember} expanded={labelled} />
+    <FgAccount onDismissRail={() => setNavOpen(false)} session={session} role={role} userName={displayName} userImage={userImage ?? null} isBusinessOwner={showClientsNav} isBusinessMember={isBusinessMember} expanded={labelled} />
   );
   const searchSlot = <AgentGlobalSearch shellLauncher showSelfPages={hasSelfManagedFiles} />;
 
@@ -254,6 +255,9 @@ function FutureGlassShellInner(props: AgentShellProps) {
             <FutureGlassVisibilitySelector labelled={showLabels} mode={fileVisibility.mode} onChange={next => { if (next !== fileVisibility.mode) { fileVisibility.choose(next); setNavOpen(false); } }} />
           ) : undefined}
           accountSlot={accountSlot}
+          helpSlot={props.showRailHelp && (
+            <FeedbackWidget userId={session.user.id} navigation={{ labelled, onOpen: () => setNavOpen(false) }} />
+          )}
           themeSlot={themeSlot}
           workspaceSlot={<FgWorkspace firmName={session.user.firmName} role={role} isBusinessOwner={showClientsNav} isBusinessMember={isBusinessMember} />}
           onNavigate={() => setNavOpen(false)}

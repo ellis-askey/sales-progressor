@@ -233,13 +233,13 @@ function RailScroller({ children, expanded, pathname }: { children: ReactNode; e
 export function FutureGlassRail({
   main, secondary, pathname, search = "", expanded, onToggleExpanded,
   ctas = [], recents = [], resolveContext,
-  searchSlot, visibilitySlot, accountSlot, themeSlot, workspaceSlot, onNavigate,
+  searchSlot, visibilitySlot, accountSlot, helpSlot, themeSlot, workspaceSlot, onNavigate,
 }: {
   main: FgNavItem[]; secondary: FgNavItem[]; pathname: string; search?: string;
   expanded: boolean; onToggleExpanded?: () => void;
   ctas?: FgRailCta[]; recents?: FgRecentItem[];
   resolveContext: (href: string) => NavContext | null;
-  searchSlot?: ReactNode; visibilitySlot?: (labelled: boolean) => ReactNode; accountSlot?: ReactNode; themeSlot?: ReactNode; workspaceSlot?: ReactNode;
+  searchSlot?: ReactNode; visibilitySlot?: (labelled: boolean) => ReactNode; accountSlot?: ReactNode; helpSlot?: ReactNode; themeSlot?: ReactNode; workspaceSlot?: ReactNode;
   onNavigate?: () => void;
 }) {
   // Below the desktop breakpoint the rail is an off-canvas drawer that is ALWAYS
@@ -455,6 +455,7 @@ export function FutureGlassRail({
           </RailScroller>
 
           <div className="fgsh-rail-foot">
+            {helpSlot}
             {themeSlot && <div className="fgsh-rail-theme" data-collapsed={!showLabels}>{themeSlot}</div>}
             {accountSlot}
           </div>

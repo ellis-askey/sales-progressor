@@ -174,7 +174,7 @@ export default async function AgentLayout({ children }: { children: React.ReactN
       <GlassPicksProvider initialPicks={glassPicks} initialStyles={glassStyles} initialMode={themeMode}>
       <AiEnabledProvider enabled={aiOn}>
       <AgentToaster>
-        <Shell session={session} showWelcome={showWelcome} theme={theme} mobileTheme={mobileTheme} userName={userName} userImage={userImage} nightModePref={nightModePref} themeMode={themeMode} backgroundOpacity={backgroundOpacity} agencyModeProfile={agencyModeProfile} progressorName={progressorName} suppressSimpleWelcome={!!selfManagedWelcomePrefs} hasSelfManagedFiles={hasSelfManagedFiles} todoDueCount={badges.todo} enquiriesOpenCount={badges.enquiries} remindersCount={badges.reminders} chainsCount={badges.chains} completionsCount={badges.completions} agentBellClearedAt={agentBellClearedAt} whatsNewVisible={badges.whatsNewVisible} whatsNewUnread={badges.whatsNewUnread} showClientsNav={showClientsNav} isBusinessMember={isBusinessMember} businessMemberHasClients={businessMemberHasClients} canMigrateSale={canMigrateSale(session)} canToggleViewAll={canToggleViewAll} fileViewMode={fileViewMode} hasSales={hasSales}>
+        <Shell showRailHelp={!isInternalStaff || isBusinessMember} session={session} showWelcome={showWelcome} theme={theme} mobileTheme={mobileTheme} userName={userName} userImage={userImage} nightModePref={nightModePref} themeMode={themeMode} backgroundOpacity={backgroundOpacity} agencyModeProfile={agencyModeProfile} progressorName={progressorName} suppressSimpleWelcome={!!selfManagedWelcomePrefs} hasSelfManagedFiles={hasSelfManagedFiles} todoDueCount={badges.todo} enquiriesOpenCount={badges.enquiries} remindersCount={badges.reminders} chainsCount={badges.chains} completionsCount={badges.completions} agentBellClearedAt={agentBellClearedAt} whatsNewVisible={badges.whatsNewVisible} whatsNewUnread={badges.whatsNewUnread} showClientsNav={showClientsNav} isBusinessMember={isBusinessMember} businessMemberHasClients={businessMemberHasClients} canMigrateSale={canMigrateSale(session)} canToggleViewAll={canToggleViewAll} fileViewMode={fileViewMode} hasSales={hasSales}>
           {session.user.viewAsOperatorId && (
             <div style={{ padding: "12px 24px 0" }}>
               <div
@@ -218,7 +218,7 @@ export default async function AgentLayout({ children }: { children: React.ReactN
             (isBusinessMember). Stays hidden for TSP internal staff only. The
             onboarding-checklist dodge applies to agency users, not business
             members (they have the ProgressorWelcomeModal, not the checklist). */}
-        {(!isInternalStaff || isBusinessMember) && (
+        {Shell !== FutureGlassShell && (!isInternalStaff || isBusinessMember) && (
           <FeedbackWidget checklistAware={!isInternalStaff} userId={session.user.id} />
         )}
         {progressorWelcome && (

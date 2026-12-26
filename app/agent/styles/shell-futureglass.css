@@ -384,12 +384,12 @@ html[data-theme-reveal]::view-transition-new(root) { z-index: 1; }
   background: var(--fgsh-control); color: var(--fgsh-text-2); cursor: pointer; border-radius: 12px;
 }
 .fgsh-launcher kbd { margin-left: auto; padding: 2px 5px; font-family: inherit; font-size: 10px; background: var(--fgsh-hover-bg); border-radius: 5px; }
-.fgsh-rail-head { gap: 4px; }
-.fgsh-ws-group { gap: 3px; padding-left: 4px; }
+.fgsh-rail-head { gap: 10px; }
+.fgsh-ws-group { gap: 8px; padding-left: 4px; }
 .fgsh-ws-group .ui-pop-anchor, .fgsh-rail-foot > .ui-pop-anchor { display: flex; min-width: 0; flex: 1; }
 .fgsh-rail-foot > .ui-pop-anchor { justify-content: center; }
 .fgsh-rail-foot .fgsh-account-caret { display: inline-flex; }
-.fgsh-ws { justify-content: space-between; padding: 5px 6px; }
+.fgsh-ws { flex: 0 1 auto; gap: 10px; padding: 5px 8px; }
 .fgsh-ws-text { gap: 2px; }
 .fgsh-ws[aria-expanded="true"] .fgsh-ws-caret { rotate: 180deg; }
 .fgsh-account[aria-expanded="true"] .fgsh-account-caret { rotate: 180deg; }
@@ -403,6 +403,10 @@ html[data-theme-reveal]::view-transition-new(root) { z-index: 1; }
   .fgsh-cup:not([data-active="true"]):hover::before { opacity: .72; }
   .fgsh-tbx-refresh:hover::before, .fgsh-cup[aria-expanded="true"]:hover::before { opacity: 1; }
 }
+.fgsh-navrow-main .fgsh-cup::before, .fgsh-sub-item.fgsh-cup::before,
+.fgsh-root .fgsh-active-pill { inset-block: 1px; }
+.fgsh-root .agent-newsale-badge { width: 22px; height: 22px; }
+@keyframes fgshHelpDraw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 @keyframes fgshPlusLift {
   0%,100% { transform: none; }
   36% { transform: translateY(-2px) scale(1.16); }
@@ -423,7 +427,13 @@ html[data-theme-reveal]::view-transition-new(root) { z-index: 1; }
       .fgsh-collapse[aria-expanded="false"]:hover .fgsh-cupboard g { transform: scaleX(.88); }
       .fgsh-collapse[aria-expanded="true"]:hover .fgsh-cupboard g { transform: scaleX(.65); }
       .fgsh-rail-search :is(.agent-search-trigger,.fgsh-rail-search-icon):hover svg { transform: translate(1px,-1px) scale(1.06); }
-      :is(.fgsh-cup.agent-newsale-cta,.fgsh-new-sale):hover svg { animation: fgshPlusLift 420ms ease-out; }
+      .fgsh-help:hover path { stroke-dasharray: 1; animation: fgshHelpDraw 400ms ease-out; }
+      .fgsh-root .agent-newsale-badge { transition: scale 220ms ease-out; }
+      .fgsh-cup.agent-newsale-cta:hover .agent-newsale-badge {
+        scale: 1.12;
+        transition: scale 420ms cubic-bezier(.2,1.9,.35,1);
+      }
+      .fgsh-new-sale:hover svg { animation: fgshPlusLift 420ms ease-out; }
       .fgsh-tbx-refresh:hover:not([aria-expanded="true"]) .fgsh-bell-icon { transform-origin: 50% 15%; animation: fgshBellRock 460ms ease-out; }
       .fgsh-tbx-refresh:hover:enabled .fgsh-refresh-icon { animation: fgshSwoosh 480ms cubic-bezier(.3,.75,.25,1); }
     }

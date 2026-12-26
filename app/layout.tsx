@@ -92,8 +92,7 @@ export default async function RootLayout({
         <Script src="/mobile-focus.js" strategy="beforeInteractive" />
         <SessionProvider session={session}>
           <PostHogProvider>
-            {!isTspStaff && <CookieConsentBanner />}
-            {children}
+            <CookieConsentBanner disabled={isTspStaff}>{children}</CookieConsentBanner>
             {showCritique && <CritiqueLauncher />}
           </PostHogProvider>
         </SessionProvider>

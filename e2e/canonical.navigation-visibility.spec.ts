@@ -13,6 +13,8 @@ test.beforeAll(async ({}, testInfo) => {
       import { Plus } from "@phosphor-icons/react";
       import { FutureGlassRail, useRailDrawer, RailBackdrop } from "./components/layout/futureglass/FutureGlassRail";
       import { FutureGlassVisibilitySelector } from "./components/layout/futureglass/FutureGlassVisibilitySelector";
+      import { CookieConsentBanner } from "./components/analytics/CookieConsentBanner";
+      import { FeedbackWidget } from "./components/feedback/FeedbackWidget";
       import { FgAccount } from "./components/layout/futureglass/FgAccount";
       import { FgWorkspace } from "./components/layout/futureglass/FgWorkspace";
       import { SearchLauncher } from "./components/layout/futureglass/SearchLauncher";
@@ -36,7 +38,8 @@ test.beforeAll(async ({}, testInfo) => {
             <FutureGlassRail main={Array.from({length: 24}, (_,i) => ({href: "#page-" + i, label: "Page " + i, Icon: Plus}))} secondary={[]} resolveContext={href => href === "#page-3" ? {title:"Page 3",groups:[{items:[{id:"sample",href:"#details",label:"Details"}]}]} : null} pathname="/agent/hub"
               expanded={expanded} onToggleExpanded={() => setExpanded(!expanded)}
               workspaceSlot={<FgWorkspace role="director" firmName="A very long name for an agency in London" />}
-              accountSlot={<FgAccount role="director" userName="Test account" userImage={null} session={{user:{firmName:"Example"}}} expanded={expanded}/>}
+              helpSlot={<FeedbackWidget navigation={{labelled:expanded,onOpen:()=>setExpanded(false)}} />}
+              accountSlot={<FgAccount onDismissRail={()=>setExpanded(false)} role="director" userName="Test account" userImage={null} session={{user:{firmName:"Example"}}} expanded={expanded}/>}
               searchSlot={<SearchLauncher onOpen={() => {}}/>}
               ctas={[{ href: "#new", label: "New sale", Icon: Plus, active: false }]}
               visibilitySlot={labelled => <FutureGlassVisibilitySelector labelled={labelled} mode={mode} onChange={setMode} />} />
@@ -45,21 +48,21 @@ test.beforeAll(async ({}, testInfo) => {
           <main className="agent-main-content fgsh-main">Workspace</main>
         </div>;
       }
-      createRoot(document.getElementById("fixture")!).render(<Example />);
+      createRoot(document.getElementById("fixture")!).render(<CookieConsentBanner><Example /></CookieConsentBanner>);
     ` },
     bundle: true, write: false, outfile: "navigation-fixture.js", platform: "browser", jsx: "automatic",
     plugins: [{ name: "fixture-imports", setup(context) {
       context.onResolve({ filter: /^@\/(components\/(icons\/ph|ui\/(Pill|LinkArrow))|app\/actions\/agent-preferences)$/ }, () => ({path:"bellMocks",namespace:"fixture"}));
       context.onLoad({filter:/^bellMocks$/,namespace:"fixture"},()=>({contents:'export const Pill=()=>null, Bell=()=>null, LinkArrow=()=>null, markAgentBellReadAction=async()=>{if(window.failRead)throw Error();window.didRead=true;return {clearedAt:new Date().toISOString()}};'}));
-      context.onResolve({ filter: /^(next\/navigation|next-auth\/react|@\/components\/(brand\/BrandMark|ui\/Avatar))$/ }, () => ({path:"shellMocks",namespace:"fixture"}));
-      context.onLoad({filter:/^shellMocks$/,namespace:"fixture"},()=>({contents:'export const useRouter = () => ({ push() {} }), signOut = () => {}, BrandMark = () => null, ContactAvatar = () => null, ActorAvatar = () => null, UserAvatar = () => null;'}));
+      context.onResolve({ filter: /^(@\/lib\/(analytics\/consent|agent\/use-portal-theme)|next\/navigation|next-auth\/react|@\/components\/(brand\/BrandMark|ui\/(GlassDrawer|SheetHeader)|agent\/AgentToaster|icons\/lu))$/ }, () => ({path:"shellMocks",namespace:"fixture"}));
+      context.onLoad({filter:/^shellMocks$/,namespace:"fixture"},()=>({contents:'export const usePathname=()=>"/agent/hub", getConsent=()=>({decided:true,analytics:false}), setConsent=()=>{}, usePortalTheme=()=>({theme:"light"}), useAgentToastCount=()=>0, HelpCircle=()=>null, GlassDrawer=()=>null, SheetBandHeader=()=>null, SHEET_BAND_STYLE={}, useRouter = () => ({ push() {} }), signOut = () => {}, BrandMark = () => null;'}));
       context.onResolve({ filter: /^next\/link$/ }, () => ({ path: "link", namespace: "fixture" }));
       context.onLoad({ filter: /^link$/, namespace: "fixture" }, () => ({ loader: "jsx", resolveDir: process.cwd(),
         contents: 'export default function Link({ prefetch, children, ...props }) { return <a {...props}>{children}</a>; }' }));
       context.onResolve({ filter: /^@phosphor-icons\/react$/ }, () => ({ path: "icons", namespace: "fixture" }));
       context.onLoad({ filter: /^icons$/, namespace: "fixture" }, () => ({
         resolveDir: process.cwd(),
-        contents: ("Gauge Tray ChatCircleDots CalendarCheck CheckSquare BellSimple Envelope FolderOpen LinkSimple ChartBar Buildings Handshake Target GearSix CalendarBlank ClockCounterClockwise Warning ChartLineUp Stack PlayCircle CheckCircle XCircle ListChecks Plus PaperPlaneTilt SidebarSimple CaretRight MagnifyingGlass User Users CreditCard UsersThree Bell EnvelopeSimple Lock DeviceMobile PlugsConnected Phone ArrowsLeftRight CaretDown UserPlus SignOut ArrowsClockwise List Check X")
+        contents: ("Gauge Tray ChatCircleDots CalendarCheck CheckSquare BellSimple Envelope FolderOpen LinkSimple ChartBar Buildings Handshake Target GearSix CalendarBlank ClockCounterClockwise Warning ChartLineUp Stack PlayCircle CheckCircle XCircle ListChecks Plus PaperPlaneTilt SidebarSimple CaretRight MagnifyingGlass User Users CreditCard UsersThree Cookie Bell EnvelopeSimple Lock DeviceMobile PlugsConnected Phone ArrowsLeftRight CaretDown UserPlus SignOut ArrowsClockwise List Check X")
           .split(" ").map((name) => `export { ${name} } from "@phosphor-icons/react/dist/csr/${name}";`).join("\n"),
       }));
     } }],
@@ -264,4 +267,20 @@ test("bell restores unread updates on failure and keeps glass until closed", asy
   await page.evaluate(() => { Object.assign(window, { failRead: false }); });
   await bell.click();
   await expect(bell).not.toHaveAttribute("aria-description","4 unread updates");
+});
+
+test("rail identity, help and cookie settings replace the floating controls", async ({page}) => {
+  await open(page, true, 1300);
+  const account = page.getByRole("button", {name:"Account menu"});
+  await expect(account.locator('[data-avatar-role="agent"]')).toHaveText("TA");
+  await expect(page.locator(".feedback-trigger-wrap")).toHaveCount(0);
+  await expect(page.locator('[data-face="chip"]')).toHaveCount(0);
+  await account.click();
+  await page.getByRole("menuitem", {name:"Cookie settings"}).click();
+  await expect(page.getByText("Manage cookies").first()).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", {name:"Help & feedback"}).click();
+  await expect(page.getByText("Report an issue").first()).toBeVisible();
+  await page.getByRole("button", {name:"Cookie settings",exact:true}).click();
+  await expect(page.getByText("Manage cookies").first()).toBeVisible();
 });

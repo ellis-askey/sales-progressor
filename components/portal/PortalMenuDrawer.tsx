@@ -13,7 +13,8 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { X, User, Buildings, Bell, CaretDown, Check, Wrench, ArrowRight, Camera, PencilSimple } from "@phosphor-icons/react/dist/ssr";
+import { useCookieDestination } from "@/components/analytics/CookieSettings";
+import { Cookie, X, User, Buildings, Bell, CaretDown, Check, Wrench, ArrowRight, Camera, PencilSimple } from "@phosphor-icons/react/dist/ssr";
 import type { EditDrawerConfig } from "./PortalEditDrawer";
 
 function openEditDrawer(config: EditDrawerConfig) {
@@ -77,6 +78,7 @@ type Props = {
 };
 
 export function PortalMenuDrawer({ homeSettings, open, onClose, token, contactName, contactRole, scrollToSection, editSolicitor, pushedDown }: Props) {
+  const openCookies = useCookieDestination();
   const agentsRef = useRef<HTMLDivElement>(null);
   const solicitorRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -452,6 +454,13 @@ export function PortalMenuDrawer({ homeSettings, open, onClose, token, contactNa
                   <NotificationsSection details={details} token={token} onSaved={reload} />
                 </>
               ) : null}
+              {openCookies && (
+                <button type="button" onClick={() => { onClose(); openCookies(); }}
+                  style={{ width: "100%", display: "flex", alignItems: "center", gap: 10, minHeight: 46, padding: "0 16px", background: "transparent", border: 0, cursor: "pointer", color: P.textSecondary, fontSize: 14, fontWeight: 500 }}>
+                  <Cookie size={18} /> Cookie settings
+                  <ArrowRight size={16} style={{ marginLeft: "auto" }} />
+                </button>
+              )}
               <p style={{ margin: "8px 0 0", fontSize: 11, color: P.textMuted, textAlign: "center" }}>
                 Signed in as {contactName}.
               </p>
