@@ -1,4 +1,5 @@
 "use server";
+import { readerSource } from "@/lib/help/reader-source";
 import {issueReferral} from "@/lib/help/enquiries";
 import {topicNames} from "@/lib/help/topics";
 import { guides } from "@/lib/command/help/registry";
@@ -27,7 +28,7 @@ export async function helpSignal(event:string,guide:string,version:number){
   const n=await prisma.$executeRaw`INSERT INTO "HelpMetric" (guide,version,event)
     SELECT ${guide},${version}::int,${event} WHERE
     (${event}='miss' AND ${version}=0) OR EXISTS (
-      SELECT FROM "HelpRelease" WHERE guide=${guide} AND version=${version})
+      SELECT FROM (${readerSource()}) r WHERE guide=${guide} AND version=${version})
     ON CONFLICT (guide,version,event,day) DO UPDATE SET total="HelpMetric".total+1`;
   return n===1;
 }

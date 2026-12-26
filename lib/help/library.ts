@@ -1,3 +1,4 @@
+import { readerSource } from "@/lib/help/reader-source";
 import "server-only";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/session";
@@ -21,8 +22,7 @@ export async function readLibrary(path:string){
   const person:Person|null=business?(business.isOwner?"owner":"member"):
     (u.role==="director"||u.role==="negotiator")&&u.agencyId?u.role:null;
   if(!person)return null;
-  const rows=await prisma.$queryRaw<Released[]>`SELECT r.guide,r.version,r.copy,r.fingerprint FROM "HelpRelease" l
-    JOIN "HelpRevision" r ON l.guide=r.guide AND l.version=r.version WHERE r.decision='approved' ORDER BY r.guide`;
+  const rows=await prisma.$queryRaw<Released[]>`SELECT * FROM (${readerSource()}) r ORDER BY r.guide`;
   if(!rows.length)return [];
   const id=path.match(/^\/agent\/transactions\/([a-zA-Z0-9_-]{1,100})(?:\/|$)/)?.[1];
   const [proof,queue,news,client,appearance,clients,file,mailbox]=await Promise.all([

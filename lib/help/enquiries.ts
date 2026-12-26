@@ -1,3 +1,4 @@
+import { readerSource } from "@/lib/help/reader-source";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { requireSession } from "@/lib/session";
@@ -20,7 +21,7 @@ export async function issueReferral(guide:string,version:number){
   const user=await eligible();
   if(!user||typeof guide!=="string"||guide.length>70||!Number.isSafeInteger(version))return null;
   if(guide){
-    const released=await prisma.$queryRaw<unknown[]>`SELECT 1 FROM "HelpRelease" WHERE guide=${guide} AND version=${version}`;
+    const released=await prisma.$queryRaw<unknown[]>`SELECT 1 FROM (${readerSource()}) r WHERE guide=${guide} AND version=${version}`;
     if(!released.length)return null;
   }else if(version!==0)return null;
   const payload=JSON.stringify([guide,version,Date.now()+900000]);

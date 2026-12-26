@@ -14,7 +14,7 @@
 // fit, truncating only when the viewport is genuinely too narrow). All CSS is
 // scoped under .qdock-root so nothing global changes.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { NotePencil, PaperPlaneTilt } from "@phosphor-icons/react";
 import { LiquidGlass } from "@/components/quick-dock/LiquidGlass";
@@ -73,37 +73,25 @@ export function QuickActionDock({ isFounder = false, hasSales = true }: { isFoun
   const [emailWin, setEmailWin] = useState<{ min: boolean; fileId: string | null } | null>(null);
   const [noteWin, setNoteWin] = useState<{ min: boolean; fileId: string | null } | null>(null);
   const [down, setDown] = useState(false);
-  const lastY = useRef(0);
 
-  // Slide the dock away while reading down the page, bring it back on scroll-up
-  // or near the top. Works for window scroll and inner scroll containers (file
-  // pages) via capture. If nothing scrolls, the dock simply stays — "sticky at
-  // all times" is the default.
+  // Keep an independent movement threshold for the page and each file pane.
+  // No frame lock: small trackpad movements must never stop the next event.
   useEffect(() => {
-    lastY.current = window.scrollY;
-    const glassShell = document.querySelector(".fgsh-root .fgsh-main");
-    let ticking = false;
-    function handle(e: Event) {
-      const t = e.target as HTMLElement | Document;
-      const y = t && t !== document && (t as HTMLElement).scrollTop != null
-        ? (t as HTMLElement).scrollTop
-        : window.scrollY;
-      if (ticking) return;
-      ticking = true;
-      requestAnimationFrame(() => {
-        const dy = y - lastY.current;
-        // Accumulate small trackpad and keyboard movements in the glass shell.
-        if (glassShell && y >= 60 && Math.abs(dy) <= 6) return;
-        if (y < 60) setDown(false);
-        else if (dy > 6) setDown(true);
-        else if (dy < -6) setDown(false);
-        lastY.current = y;
-        ticking = false;
-      });
+    const positions = new WeakMap<EventTarget, number>();
+    positions.set(document, Math.max(0, window.scrollY));
+    setDown(false);
+    function handle({ target }: Event) {
+      if (target !== document && !(target instanceof HTMLElement)) return;
+      const y = Math.max(0, target instanceof HTMLElement ? target.scrollTop : window.scrollY);
+      const previous = positions.get(target) ?? 0;
+      if (y === previous) return;
+      if (y >= 60 && Math.abs(y - previous) <= 6) return;
+      positions.set(target, y);
+      setDown(y >= 60 && y > previous);
     }
     window.addEventListener("scroll", handle, { passive: true, capture: true });
-    return () => window.removeEventListener("scroll", handle, { capture: true } as EventListenerOptions);
-  }, []);
+    return () => window.removeEventListener("scroll", handle, true);
+  }, [pathname]);
 
   const theme = isDark ? "dark" : "light";
   // Keep it up while a composer is open (the modal covers it) so it doesn't

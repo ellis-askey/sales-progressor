@@ -1,3 +1,4 @@
+import { readerSource } from "@/lib/help/reader-source";
 import "server-only";
 import {prisma} from "@/lib/prisma";
 import {guides,validCopy,type Copy} from "@/lib/command/help/registry";
@@ -13,8 +14,7 @@ export async function EntryHelp({id}:{id:EntryId}){
   if(!g)return null;
   try{
     const [r]=await prisma.$queryRaw<{copy:Copy;fingerprint:string}[]>`SELECT r.copy,r.fingerprint
-      FROM "HelpRelease" l JOIN "HelpRevision" r USING(guide,version)
-      WHERE l.guide=${id} AND r.decision='approved'`;
+      FROM (${readerSource()}) r WHERE r.guide=${id}`;
     if(!r?.fingerprint||!validCopy(g,r.copy)||r.fingerprint!==(await evidence()).fingerprints[id])return null;
     const {title,answer,start,finish,retry}=r.copy;
     return <details className={styles.entry}><summary>{title}</summary>
