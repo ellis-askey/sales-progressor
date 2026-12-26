@@ -1017,7 +1017,7 @@
   "components/arc/usage-meter/usage-meter.tsx": "700b5740:0edd3408:e6a8d823",
   "components/arc/user-menu/user-menu.tsx": "24bc67c4:780e94e8:ee0d0815",
   "components/auth/Arrival.tsx": "c753eb12:b46826c1:c26e23c9",
-  "components/auth/AuthFrame.tsx": "c723208e:bd9b02c2:72150a6c",
+  "components/auth/AuthFrame.tsx": "28e84cd2:cb23c0c4:1186337a",
   "components/auth/PasswordStrength.tsx": "eba162fe:c1fd2c1a:a2cbeb0d",
   "components/auth/Pending.tsx": "2388c158:8c13f2fe:2ca47bc6",
   "components/auth/Providers.tsx": "30849a3d:24ed01bc:0bf7c8f8",

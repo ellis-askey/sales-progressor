@@ -44,7 +44,24 @@ export function AuthFrame({
     return () => observer.disconnect();
   }, []);
   return (
-    <section className={preview ? "auth-view auth-fixture" : "auth-view auth-live"}>
+    <section
+      className={preview ? "auth-view auth-fixture" : "auth-view auth-live"}
+      onPointerDown={(event) => {
+        if (event.pointerType !== "touch" || !event.isPrimary || !(event.target instanceof Element)) return;
+        const link = event.target.closest("a:not(.auth-return), .auth-link:enabled, .wlink:enabled, .wcreate");
+        if (!link || window.matchMedia("(prefers-reduced-motion: reduce), (forced-colors: active)").matches) return;
+        // A short tap can end before :active paints. Never delay the link's action.
+        link.animate(
+          [
+            { backgroundPosition: "100% 50%" },
+            { backgroundPosition: "0% 50%", offset: 0.36 },
+            { backgroundPosition: "0% 50%", offset: 0.55 },
+            { backgroundPosition: "100% 50%" },
+          ],
+          { duration: 340, easing: "ease-out" },
+        );
+      }}
+    >
       <div className="auth-center">
         {!preview && (
           <div className="auth-brand">

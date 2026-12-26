@@ -93,23 +93,3 @@
     max-width: 510px;
   }
 }
-
-/* Canonical trial only. Sweep a narrow highlight through the glyphs
-   and leave a more saturated orange behind it. */
-@supports (background-clip: text) {
-  @media (forced-colors: none) {
-    .auth-gallery .auth-view :is(a:not(.auth-return), button.auth-link:enabled) {
-      background-image: linear-gradient(100deg, #ed460e 0% 40%, #ff8547 48%, #ffae60 50%, var(--auth-accent) 56% 100%);
-      background-size: 260% 100%;
-      background-position: 100% 50%;
-      background-clip: text;
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-      transition: background-position 310ms cubic-bezier(.35, .1, .28, 1);
-    }
-    .auth-gallery .auth-view :is(a:not(.auth-return), button.auth-link:enabled):is(:hover, :focus-visible) {
-      background-position: 0% 50%;
-      transition-duration: 460ms;
-    }
-  }
-}

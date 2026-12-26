@@ -128,30 +128,40 @@ body:has([role="dialog"][aria-label="Manage cookies"]) .auth-live {
 }
 /* A soft line resolves into a hairline. Painting each text fragment keeps
    wrapped terms links intact without blurring the letters. */
-@property --auth-line {
-  syntax: "<percentage>";
-  inherits: false;
-  initial-value: 0%;
-}
 .auth-view :is(a:not(.auth-return), .auth-link:enabled, .wlink:enabled, .wcreate) {
-  --line-ink: color-mix(in srgb, currentColor var(--auth-line), transparent);
   color: var(--auth-accent);
   font-weight: 500;
   text-decoration: none;
-  background-image: linear-gradient(transparent, var(--line-ink) 42% 58%, transparent);
-  background-repeat: no-repeat;
-  background-position: center calc(100% + 2px);
-  background-size: 100% 6px;
   padding-bottom: 2px;
-  transition:
-    --auth-line 180ms ease,
-    background-size 240ms ease,
-    background-position 240ms ease;
 }
-.auth-view :is(a:not(.auth-return), .auth-link:enabled, .wlink:enabled, .wcreate):is(:hover, :focus-visible) {
-  --auth-line: 100%;
-  background-size: 100% 2px;
-  background-position: center bottom;
+.auth-view :is(a:not(.auth-return), .auth-link:enabled, .wlink:enabled, .wcreate):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+  border-radius: 3px;
+}
+@supports (background-clip: text) or (-webkit-background-clip: text) {
+  @media (forced-colors: none) {
+    .auth-view :is(a:not(.auth-return), .auth-link:enabled, .wlink:enabled, .wcreate) {
+      background-image: linear-gradient(100deg, #ed460e 0% 40%, #ff8547 48%, #ffae60 50%, var(--auth-accent) 56% 100%);
+      background-size: 260% 100%;
+      background-position: 100% 50%;
+      background-clip: text;
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      transition: background-position 310ms cubic-bezier(.35, .1, .28, 1);
+    }
+    .auth-view :is(a:not(.auth-return), .auth-link:enabled, .wlink:enabled, .wcreate):focus-visible {
+      background-position: 0% 50%;
+      transition-duration: 460ms;
+    }
+    /* Touch browsers can retain :hover after release. Only follow a real pointer. */
+    @media (hover: hover) and (pointer: fine) {
+      .auth-view :is(a:not(.auth-return), .auth-link:enabled, .wlink:enabled, .wcreate):hover {
+        background-position: 0% 50%;
+        transition-duration: 460ms;
+      }
+    }
+  }
 }
 .auth-view button:is(.auth-link, .wlink) {
   width: fit-content;
