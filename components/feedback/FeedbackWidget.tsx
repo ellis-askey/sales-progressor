@@ -247,7 +247,7 @@ function SubmitBtn({ label, disabled, submitting }: { label: string; disabled: b
 
 // ── Main widget ───────────────────────────────────────────────────────────────
 
-export function FeedbackWidget({ navigation, portalToken, checklistAware, userId, glass = false, professional=false }: { professional?:boolean; navigation?: { labelled: boolean; onOpen: () => void }; portalToken?: string; checklistAware?: boolean; userId?: string; glass?: boolean }) {
+export function FeedbackWidget({ navigation, portalToken, checklistAware, glass = false, professional=false }: { professional?:boolean; navigation?: { labelled: boolean; onOpen: () => void }; portalToken?: string; checklistAware?: boolean; userId?: string; glass?: boolean }) {
   const { theme, isNight } = usePortalTheme();
   // Toasts share the bottom-right corner with this pill. Step aside while any are
   // up (0 outside the agent AgentToaster, so the portal widget is unaffected).
@@ -266,8 +266,6 @@ export function FeedbackWidget({ navigation, portalToken, checklistAware, userId
   const [capturing, setCapturing] = useState(false);
   const [capturedCtx, setCapturedCtx] = useState<{ url: string; browser: string; viewportSize: string; userAgent: string } | null>(null);
   const [triggerPosition, setTriggerPosition] = useState<"left" | "right">("right");
-  // Hidden while the onboarding checklist is active; starts hidden to avoid flash
-  const [checklistActive, setChecklistActive] = useState(!!checklistAware);
   // Render into <body> so the fixed trigger + panel escape any transformed or
   // clipped ancestor — the portal mounts this widget deep inside the page's
   // ordered layout, which was pinning it mid-content. Guards SSR (portals need a DOM).
@@ -282,7 +280,7 @@ export function FeedbackWidget({ navigation, portalToken, checklistAware, userId
     return () => window.removeEventListener("portal-overlay", onOverlay as EventListener);
   }, []);
 
-  const triggerHidden = (checklistAware && checklistActive) || overlayVisible || (toastCount > 0 && !isOpen);
+  const triggerHidden = overlayVisible || (toastCount > 0 && !isOpen);
 
   const triggerRef    = useRef<HTMLButtonElement>(null);
   const triggerWrapRef = useRef<HTMLDivElement>(null);
@@ -317,16 +315,6 @@ export function FeedbackWidget({ navigation, portalToken, checklistAware, userId
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stage]);
 
-  // Hide while onboarding checklist is active; show when it's dismissed
-  useEffect(() => {
-    if (!checklistAware || !userId) return;
-    // Correct initial state from localStorage (key is user-specific)
-    setChecklistActive(!localStorage.getItem(`sp_onboarding_dismissed_${userId}`));
-    const handler = () => setChecklistActive(false);
-    window.addEventListener("sp_checklist_dismissed", handler);
-    return () => window.removeEventListener("sp_checklist_dismissed", handler);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [checklistAware, userId]);
 
   function open() {
     setCapturedCtx({
@@ -673,6 +661,7 @@ export function FeedbackWidget({ navigation, portalToken, checklistAware, userId
       {!navigation && <div
         ref={triggerWrapRef}
         className="feedback-trigger-wrap"
+        data-checklist-aware={checklistAware || undefined}
         data-surface={portalToken ? "portal" : undefined}
         data-night={isNight ? "" : undefined}
         aria-hidden={triggerHidden}
@@ -729,6 +718,8 @@ export function FeedbackWidget({ navigation, portalToken, checklistAware, userId
       </div>}
 
       <style>{`
+        /* The floating checklist may be absent even before dismissal. */
+        body:has([data-onboarding-checklist]) .feedback-trigger-wrap[data-checklist-aware] { display: none; }
         .feedback-panel-wrap, .feedback-trigger-wrap {
           --fw-panel-bg: #ffffff;
           --fw-border: rgba(15,23,42,0.10);
