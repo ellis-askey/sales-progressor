@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 
 // Run against a disposable local instance with a seeded Canonical reviewer.
-// All interactions after sign-in are with the sample gallery.
+// Exercise the signed-out page separately. The gallery uses sample data only.
 const origin = process.env.WELCOME_E2E_ORIGIN;
 test.skip(!origin, "Set WELCOME_E2E_ORIGIN for the isolated welcome check");
 test.use({ viewport: { width: 390, height: 844 } });
@@ -40,6 +40,49 @@ test("all five switches stay off on return, and a sample sale never writes to th
   await dialog.getByRole("button", { name: "Add sale" }).click();
   await expect(page.getByRole("status").filter({ hasText: "14 Rose Lane is on your Hub" })).toBeVisible();
   expect(writes).toEqual([]);
+});
+
+test("the mobile list clears the footer and preview stays separate from the switch", async ({ page }) => {
+  await page.goto(origin + "/dev/canonical?view=welcome&chapter=choices");
+  const frame = page.locator('iframe[title="Welcome to The Sales Progressor"]');
+  const stage = frame.contentFrame();
+  await expect(stage.locator(".choice")).toHaveCount(5, { timeout: 30000 });
+  // Allow for the review toolbar above the actual welcome viewport.
+  const inset = await frame.evaluate(el => innerHeight - el.clientHeight);
+  await page.setViewportSize({ width: 390, height: 690 + inset });
+  await expect.poll(() => stage.locator(".pick-scroll").evaluate(el =>
+    el.scrollHeight - el.clientHeight,
+  )).toBeLessThanOrEqual(1);
+  const last = stage.locator(".choice").last();
+  await expect(last).toBeInViewport({ ratio: 0.99 });
+  await last.getByRole("button", { name: "Preview chain updates" }).click();
+  await expect(stage.locator("#reading")).toBeVisible();
+  await expect(stage.locator('.choice[data-on="true"]')).toHaveCount(5);
+});
+
+test("the memorandum fixture stays sample-only", async ({ page }) => {
+  await page.goto(origin + "/dev/canonical?view=welcome&chapter=start");
+  const stage = page.frameLocator('iframe[title="Welcome to The Sales Progressor"]');
+  await stage.getByRole("button", { name: "Upload memorandum of sale" }).click({ timeout: 30000 });
+  await expect(stage.getByRole("button", { name: /Use sample/ })).toBeVisible();
+  await expect(stage.locator('input[type="file"]')).toHaveCount(0);
+});
+
+test("sign-in fits a phone but scrolls when there is too little room", async ({ browser }) => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 690 }, isMobile: true, hasTouch: true });
+  try {
+    await page.goto(origin + "/login");
+    await page.getByRole("button", { name: "Essential only" }).first().click();
+    await expect(page.locator(".auth-trust")).toBeInViewport();
+    const overflow = () => page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
+    await expect.poll(overflow).toBe(0);
+    await page.setViewportSize({ width: 320, height: 492 });
+    await expect.poll(overflow).toBeGreaterThan(0);
+    await page.locator(".auth-trust").scrollIntoViewIfNeeded();
+    await expect(page.locator(".auth-trust")).toBeInViewport();
+  } finally {
+    await page.close();
+  }
 });
 
 test("the frame review remembers the exact frame after a refresh", async ({ page }) => {

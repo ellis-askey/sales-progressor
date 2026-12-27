@@ -270,8 +270,8 @@ export const PAGE_REVIEWS: Readonly<Record<string, Review>> = {
 
 export const SPECIMEN_REVIEWS: Readonly<Record<string, Review>> = {
   "welcome-journey": {
-    revision:"Integrated welcome · local review",
-    requirements:[{state:"not_verified",requirement:"page.manual-evidence",component:"welcome-journey",revision:"Integrated welcome · local review",variant:"Onboarding and replay",theme:"both",viewport:"not applicable",accountRole:"Professional",evidence:["static"],artifacts:["docs/design-system/WELCOME_JOURNEY.md"],note:"Local integration awaiting owner review and physical device checks."}],
+    revision:"Mobile welcome and first sale · staging review",
+    requirements:[{state:"not_verified",requirement:"page.manual-evidence",component:"welcome-journey",revision:"Mobile welcome and first sale · staging review",variant:"Onboarding and replay",theme:"both",viewport:"not applicable",accountRole:"Professional",evidence:["static"],artifacts:["docs/design-system/WELCOME_JOURNEY.md"],note:"Checked phone layouts, separate example and switch controls, delayed sign-in and local document handover. Physical device and owner review remain open."}],
   },
   "shared-floating-label-input": {
     revision:"Paired fields 2026-12-18",

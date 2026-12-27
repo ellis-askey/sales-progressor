@@ -35,25 +35,25 @@
 .arcLight{
   stroke-dasharray:177 240;
   transform-origin:50px 50px;
-  animation:traceSeal 910ms cubic-bezier(.25,.05,.2,1) var(--arrival-offset,0ms) both;
+  animation:traceSeal 910ms cubic-bezier(.25,.05,.2,1) var(--arc-offset,0ms) both;
 }
 .checkLight{
   stroke-dasharray:46 240;
-  animation:tick 470ms linear 510ms both;
+  animation:tick 470ms linear calc(510ms + var(--tick-offset, 0ms)) both;
 }
 .stage[data-state="created"] .checkLight{
   opacity:0;
   animation:none;
 }
 .stage[data-state="created"] .arcLight{
-  animation:traceSeal 910ms ease-out both,breathe 1.45s 910ms ease-in-out infinite alternate;
+  animation:traceSeal 910ms cubic-bezier(.25,.05,.2,1) both,breathe 1.45s 910ms ease-in-out infinite alternate;
 }
 @keyframes traceSeal{
   from{stroke-dashoffset:173;transform:rotate(-12deg)}
   52%{transform:rotate(-31deg)}
   to{stroke-dashoffset:0;transform:rotate(0)}
 }
-@keyframes breathe{to{opacity:.56}}
+@keyframes breathe{to{opacity:.85}}
 @keyframes land {
   from {
     transform: translate3d(var(--left, 0px), var(--top, 0px), 0) scale(0.396);
@@ -135,7 +135,7 @@
   background: #fff9f0a6;
   backdrop-filter: blur(15px);
   -webkit-backdrop-filter: blur(15px);
-  animation: resolve 2.48s var(--arrival-offset, 0ms) both;
+  animation: resolve 2.48s var(--tick-offset, 0ms) both;
 }
 :global(html[data-tsp-arrival="new"]) .back,
 :global(html[data-tsp-arrival="back"]) .newAccount {
@@ -144,10 +144,7 @@
 .reveal .orb {
   --left: var(--arrival-x, 0px);
   --top: var(--arrival-y, 0px);
-  animation-delay: var(--arrival-offset, 0ms);
-}
-.reveal .checkLight {
-  animation-delay: calc(0.53s + var(--arrival-offset, 0ms));
+  animation-delay: var(--arc-offset, 0ms);
 }
 .reveal h1 {
   display: -webkit-box;
@@ -157,7 +154,24 @@
 }
 .reveal .back,
 .reveal .newAccount {
-  animation-delay: max(0ms, calc(735ms + var(--arrival-offset, 0ms)));
+  animation-delay: max(0ms, calc(735ms + var(--tick-offset, 0ms)));
+}
+/* Continue the account confirmation against the same room until Welcome
+   takes over. Only the introduction greets a new member by name. */
+:global(html[data-tsp-arrival]) .reveal[data-intro="true"] {
+  background: #fff9f0 url("/auth-bg-desktop.png") center/cover;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  animation: none;
+}
+.reveal[data-intro="true"] .newAccount {
+  animation-delay: calc(460ms + var(--arc-offset, 0ms));
+}
+@media (max-width: 1024px) {
+  :global(html[data-tsp-arrival]) .reveal[data-intro="true"] { background-image: url("/auth-bg-tablet.png"); }
+}
+@media (max-width: 640px) {
+  :global(html[data-tsp-arrival]) .reveal[data-intro="true"] { background-image: url("/auth-bg-mobile.png"); }
 }
 @keyframes resolve {
   0%,
@@ -174,19 +188,17 @@
     overflow: auto;
     pointer-events: auto;
   }
-  .stage:not([data-preview="true"]) .orb {
+  .stage:not([data-preview="true"]) .orb,
+  .reveal .orb {
     top: 57px;
   }
   .stage:not([data-preview="true"]) .copy {
     top: 116px;
     padding-bottom: 22px;
   }
-  .reveal .orb {
-    top: 32%;
-  }
   .reveal .back,
   .reveal .newAccount {
-    top: calc(32% + 52px);
+    top: 116px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

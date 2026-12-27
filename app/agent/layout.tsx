@@ -170,7 +170,7 @@ export default async function AgentLayout({ children }: { children: React.ReactN
           state on client-side navigation into the agent app (the inline boot
           script only runs on a hard load), fixing the dimmed nav when returning
           from the Command Centre. */}
-      <WorkspaceArrival name={userName} />
+      <WorkspaceArrival name={userName} intro={welcome?.step === "intro" && !welcome.deferred} />
       <ThemeModeReapply initialMode={themeMode} initialAuroraOpacity={backgroundOpacity} />
       {/* WebGL backdrop: SoftAurora on dark, Iridescence on light,
           CSS fallback on iOS. Reads data-theme on <html> and swaps live. */}

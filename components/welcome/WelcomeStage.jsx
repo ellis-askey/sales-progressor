@@ -49,7 +49,6 @@ import {
   UserPlus,
   FileText,
   ArrowLineDown,
-  FolderOpen,
   MapPinLine,
   PencilSimple,
   FileArrowUp,
@@ -466,7 +465,7 @@ export function createWelcomeStage(window, api) {
     [
       Users,
       company ? "Buyer & seller chases" : "Client chases",
-      "Ask buyers and sellers to confirm outstanding steps.",
+      "Ask buyers and sellers to confirm steps.",
       ["buyer", "seller"],
     ],
     [
@@ -474,22 +473,22 @@ export function createWelcomeStage(window, api) {
       "Solicitor chases",
       company
         ? "Chase legal steps and ask if enquiries have been raised."
-        : "Follow up on outstanding legal milestones.",
+        : "Chase outstanding legal steps.",
       company ? ["solicitor", "raiseBuyer", "raise"] : ["solicitor"],
     ],
     [
       Chats,
       "Enquiry chases",
-      company ? "Follow up on outstanding replies." : "Check enquiries are raised and chase outstanding replies.",
+      company ? "Follow up on outstanding replies." : "Check enquiries are raised and chase replies.",
       company ? ["reply"] : ["raiseBuyer", "raise", "reply"],
     ],
     [
       EnvelopeSimple,
       "Weekly client updates",
-      "Keep clients informed in quieter weeks.",
+      "Email clients in quieter weeks.",
       ["weeklyBuyer", "weeklySeller"],
     ],
-    [LinkSimple, "Chain updates", "Share progress with connected agents.", ["chain"]],
+    [LinkSimple, "Chain updates", "Update connected agents.", ["chain"]],
   ];
   const names = {
     buyer: ["Buyer", "Alex Taylor", "Buyer"],
@@ -1225,95 +1224,116 @@ export function createWelcomeStage(window, api) {
       </div>
     );
   }
-  function PickFile({ start, issue, to }) {
+  // Keep the native picker on the initiating tap, including in iOS Safari.
+  // Canonical stays sample-only, without opening or reading a local file.
+  function MemoUpload({ post, start, issue, to }) {
     const picker = ref(null);
-    const sample = ref(null);
     const [over, drag] = useState(false);
+    const choose = () => live ? picker.current?.click() : to("memo");
     const next = (file) => {
       if (file) start({ file });
     };
+    return (
+      <div
+        className="memo-upload"
+        data-hover={over}
+        onDragOver={live ? (e) => {
+          e.preventDefault();
+          drag(true);
+        } : undefined}
+        onDragLeave={() => drag(false)}
+        onDrop={live ? (e) => {
+          e.preventDefault();
+          drag(false);
+          next(e.dataTransfer.files?.[0]);
+        } : undefined}
+      >
+        {live && (
+          <input
+            ref={picker}
+            type="file"
+            hidden
+            accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/png,image/jpeg,image/webp"
+            onChange={(e) => {
+              const file = e.currentTarget.files?.[0];
+              e.currentTarget.value = "";
+              next(file);
+            }}
+          />
+        )}
+        {post ? (
+          <button className="second-route" type="button" onClick={choose}>
+            <FileArrowUp size={19} />
+            Use a memorandum
+            <CaretRight size={15} />
+          </button>
+        ) : (
+          <Button
+            type="button"
+            size="lg"
+            variant="primary"
+            className="big-action send-doc"
+            aria-describedby={live && !issue ? "memo-formats" : undefined}
+            onClick={choose}
+          >
+            <UploadSimple weight="bold" size={20} />
+            Upload memorandum of sale
+          </Button>
+        )}
+        {live && !post && !issue && (
+          <small id="memo-formats">
+            <span>Or drop a file here · </span>PDF, JPG, PNG or WebP · up to 10 MB
+          </small>
+        )}
+        {live && issue && <FileIssue message={issue} />}
+      </div>
+    );
+  }
+
+  function FileIssue({ message }) {
+    return (
+      <div className="file-issue" role="alert">
+        <WarningCircle size={20} />
+        <span>{message}</span>
+      </div>
+    );
+  }
+
+  function SampleMemo({ start, issue, to }) {
+    const sample = ref(null);
     return (
       <div className="choose-file">
         <h1 tabIndex={-1}>
           Memorandum of sale<span>.</span>
         </h1>
-        <p>
-          {live
-            ? "We’ll read your document and fill in the details for you to check."
-            : "Try the sample below. No sale will be created."}
-        </p>
-        <input
-          ref={picker}
-          type="file"
-          hidden
-          accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/png,image/jpeg,image/webp"
-          onChange={(e) => {
-            const f = e.currentTarget.files?.[0];
-            e.currentTarget.value = "";
-            next(f);
-          }}
-        />
-        {live && (
-          <div
-            className="drop"
-            data-hover={over}
-            onDragOver={(e) => {
-              e.preventDefault();
-              drag(true);
-            }}
-            onDragLeave={() => drag(false)}
-            onDrop={(e) => {
-              e.preventDefault();
-              drag(false);
-              next(e.dataTransfer.files?.[0]);
-            }}
+        <p>Try the sample below. No sale will be created.</p>
+        {issue && <FileIssue message={issue} />}
+        <div className="sample-well">
+          <button
+            type="button"
+            className="sample-file"
+            onClick={() => start({ sample: true, rect: sample.current.getBoundingClientRect() })}
           >
-            <Button
-              size="lg"
-              variant="primary"
-              className="big-action send-doc"
-              onClick={() => picker.current?.click()}
-            >
-              <FolderOpen size={21} />
-              Choose a file
-            </Button>
-            <small>PDF, JPG, PNG or WebP · up to 10 MB</small>
-          </div>
-        )}
-        {issue && (
-          <div className="file-issue" role="alert">
-            <WarningCircle size={20} />
-            <span>{issue}</span>
-          </div>
-        )}
-        {!live && (
-          <div className="sample-well">
-            <button
-              type="button"
-              className="sample-file"
-              onClick={() => start({ sample: true, rect: sample.current.getBoundingClientRect() })}
-            >
-              <div className="little-doc" ref={sample}>
-                <FileFace src="/welcome/rose-lane.jpg" />
-              </div>
-              <span className="sample-title">
-                <strong>14 Rose Lane</strong>
-                <small>Pinner, HA5 3QP</small>
-                <span className="take-sample">
-                  Use sample <CaretRight size={15} weight="bold" />
-                </span>
+            <div className="little-doc" ref={sample}>
+              <FileFace src="/welcome/rose-lane.jpg" />
+            </div>
+            <span className="sample-title">
+              <strong>14 Rose Lane</strong>
+              <small>Pinner, HA5 3QP</small>
+              <span className="take-sample">
+                Use sample <CaretRight size={15} weight="bold" />
               </span>
-            </button>
-            <a
-              className="file-download hw-action-circle tool"
-              download="14 Rose Lane.pdf"
-              href="/welcome/rose-lane.pdf"
-              aria-label="Download sample PDF"
-            >
-              <ArrowLineDown size={19} />
-            </a>
-          </div>
-        )}
+            </span>
+          </button>
+          <a
+            className="file-download hw-action-circle tool"
+            download="14 Rose Lane.pdf"
+            href="/welcome/rose-lane.pdf"
+            aria-label="Download sample PDF"
+          >
+            <ArrowLineDown size={19} />
+          </a>
+        </div>
         <div className="split-nav">
           <button className="back-entry" onClick={() => to("start")}>
             <ArrowLeft size={17} />
@@ -1440,6 +1460,7 @@ export function createWelcomeStage(window, api) {
           fail("Choose a PDF, JPG, PNG or WebP up to 10 MB.");
           return;
         }
+        fail("");
         api.leave({ kind: "memo", file: job.file });
         return;
       }
@@ -1545,32 +1566,17 @@ export function createWelcomeStage(window, api) {
                     <Plus size={19} weight="bold" />
                     {action}
                   </Button>
-                ) : post ? (
-                  <>
-                    {input}
-                    <button className="second-route" type="button" onClick={() => to("memo")}>
-                      <FileArrowUp size={19} />
-                      Use a memorandum
-                      <CaretRight size={15} />
-                    </button>
-                  </>
                 ) : (
                   <>
-                    <Button
-                      type="button"
-                      size="lg"
-                      variant="primary"
-                      className="big-action send-doc"
-                      onClick={() => to("memo")}
-                    >
-                      <UploadSimple weight="bold" size={20} />
-                      Upload memorandum of sale
-                    </Button>
-                    <button className="second-route" type="button" onClick={showPost}>
-                      <MapPinLine size={19} />
-                      Start with a postcode
-                      <CaretRight size={15} />
-                    </button>
+                    {post && input}
+                    <MemoUpload {...{ post, start, issue, to }} />
+                    {!post && (
+                      <button className="second-route" type="button" onClick={showPost}>
+                        <MapPinLine size={19} />
+                        Start with a postcode
+                        <CaretRight size={15} />
+                      </button>
+                    )}
                   </>
                 )}
               </div>
@@ -1588,7 +1594,7 @@ export function createWelcomeStage(window, api) {
         ) : (
           <div className="arrival-copy" key={scene}>
             {scene === "memo" ? (
-              <PickFile {...{ to, start, issue }} />
+              <SampleMemo {...{ to, start, issue }} />
             ) : scene === "read" ? (
               <ReaderView
                 job={desk ? { sample: true } : job}
@@ -2376,7 +2382,7 @@ export function createWelcomeStage(window, api) {
                       off your hands?
                     </h1>
                     <p>
-                      These choices apply across <span>{orgName}.</span> You can change them in Settings.
+                      For everyone at <span>{orgName}.</span> Edit in Settings.
                     </p>
                   </div>
                   {[
@@ -2737,7 +2743,7 @@ export function createWelcomeStage(window, api) {
               <h1>
                 {api.replay
                   ? "How we work together"
-                  : live && identity.first && identity.first !== "there"
+                  : identity.first && identity.first !== "there"
                     ? "Welcome, " + identity.first
                     : "Let’s get to work"}
                 <span>.</span>

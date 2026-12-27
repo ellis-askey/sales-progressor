@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { signIn } from "next-auth/react";
 import { GlassLayer } from "@/components/futureglass/liquid-glass/glass-layer";
 import { GlassBadge } from "@/components/futureglass/liquid-glass/glass-badge";
@@ -37,6 +37,20 @@ export function Providers({
 }) {
   const [last, setLast] = useState(preview ? "azure-ad" : "");
   const [busy, setBusy] = useState("");
+  const methods = useRef<HTMLDivElement>(null);
+  const [glassReady, setGlassReady] = useState(false);
+
+  useEffect(() => {
+    // The hidden hover lenses share a renderer with the badge. Warming it
+    // during the entrance can swallow the whole fade on a cold phone.
+    const tiles = Array.from(methods.current?.querySelectorAll("button") ?? []);
+    const entrances = tiles.flatMap((tile) => tile.getAnimations?.() ?? []);
+    let active = true;
+    Promise.allSettled(entrances.map((animation) => animation.finished)).then(() => {
+      if (active) setGlassReady(true);
+    });
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     if (preview) return;
@@ -71,7 +85,7 @@ export function Providers({
   }
   return (
     <>
-      <div className="auth-methods">
+      <div className="auth-methods" ref={methods}>
         {(Object.keys(names) as Method[])
           .filter((id) => id !== "apple" || apple || preview)
           .map((id) => (
@@ -84,7 +98,9 @@ export function Providers({
               onClick={() => start(id)}
             >
               <span aria-hidden="true" className="auth-method-glass" data-glass-host="">
-                <GlassLayer material="clear" trigger="button" backdrop=".auth-sheet" except=".auth-methods button" />
+                {glassReady && (
+                  <GlassLayer material="clear" trigger="button" backdrop=".auth-sheet" except=".auth-methods button" />
+                )}
               </span>
               <span className="auth-tip">{names[id]}</span>
               {busy === id ? (
@@ -96,7 +112,9 @@ export function Providers({
               ) : (
                 <MicrosoftIcon />
               )}
-              {last === id && <LastUsed />}
+              {last === id && (glassReady ? <LastUsed /> : (
+                <span className="auth-last inline-flex rounded-full" data-glass-host="">Last used</span>
+              ))}
             </button>
           ))}
       </div>

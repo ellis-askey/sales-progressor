@@ -16,6 +16,14 @@ WelcomeProvider owns one modal dialog and restores the Hub on exit. WelcomeFrame
 
 The Hub offers a return to incomplete setup. Help replays only the film. Email recommendations are a private draft until explicitly confirmed. Check the selected delivery categories separately from invitations and introductions on a new file. The first sale check reads live settings again. Uploaded files pass to New sale in memory and use the normal parser. The user can also enter a missing address manually. Normal sale validation, draft recovery, duplicates, assignment and payment checks remain in the sale flow.
 
+### Mobile handover and document review
+
+The sign-in page fits the available screen when it can. Allow scrolling when the keyboard, error text or cookie choices need room. The sign-in tiles fade into place before their glass hover effect loads. Follow the circle and tick across the Hub transition. The first personal greeting belongs to Welcome. The Hub can load while the mark finishes, and reduced motion skips the drawing.
+
+Keep the example button distinct from its switch. All five choices fit at 390 × 690 with a short agency name. At shorter heights or with longer text, scroll the list above the actions. In the live welcome, **Upload memorandum of sale** opens the file picker immediately. Cancelling leaves the current route and any postcode intact. The Canonical version uses a sample and has no file input.
+
+Local checks covered Chromium and WebKit at phone sizes, light and dark choices, reduced motion, delayed sign-in and desktop drop. A synthetic PDF reached the New sale parser request once with its contents intact. The test supplied a simulated extraction result. A physical iPhone check and a live extraction check remain separate.
+
 ## Release checks
 
 Read the [product decisions](../PRODUCT_TRUTH.md) before enabling any offer. Apply the agency allowance and private Help revision migrations before deploying matching code. Keep the payment configuration, terms and email delivery configuration aligned with the release. Test a verified self-address in the email sandbox, a real parser response on a synthetic document, a provider return and a Stripe test-mode card before release. Review the Command drafts for the matching build. No product or pricing switch is changed by Canonical.

@@ -77,12 +77,38 @@ function Overlay({
   }, [failed, loaded]);
   useEffect(() => {
     const el = dialog.current!;
-    el.showModal();
     const previous = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    let cancelled = false;
+    let settle: number | undefined;
+    const open = () => {
+      if (cancelled || el.open) return;
+      el.showModal();
+      document.body.style.overflow = "hidden";
+    };
+
+    // The frame can load in parallel. A native dialog sits above every
+    // z-index, so wait for the real pen stroke before opening it.
+    const arrival = document.querySelector<HTMLElement>("html[data-tsp-arrival] [data-workspace-arrival]");
+    const tick = arrival?.querySelector("[data-ink]")?.getAnimations?.()[0];
+    if (arrival?.dataset.intro === "true") el.dataset.continuation = "";
+    let fallback: number | undefined;
+    if (tick) {
+      fallback = window.setTimeout(open, 2600);
+      tick.finished.then(() => {
+        if (!cancelled) settle = window.setTimeout(open, 160);
+      }, open);
+    } else {
+      open();
+    }
     return () => {
-      el.close();
-      document.body.style.overflow = previous;
+      cancelled = true;
+      window.clearTimeout(settle);
+      window.clearTimeout(fallback);
+      if (el.open) {
+        if (el.hasAttribute("data-continuation")) delete document.documentElement.dataset.tspArrival;
+        el.close();
+        document.body.style.overflow = previous;
+      }
     };
   }, []);
   return (
@@ -90,6 +116,11 @@ function Overlay({
       ref={dialog}
       aria-label="Welcome to TSP"
       className={styles.overlay}
+      onAnimationEnd={(event) => {
+        if (event.target === event.currentTarget && event.currentTarget.hasAttribute("data-continuation")) {
+          delete document.documentElement.dataset.tspArrival;
+        }
+      }}
       onCancel={(e) => {
         e.preventDefault();
         close();

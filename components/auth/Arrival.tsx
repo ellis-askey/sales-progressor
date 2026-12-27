@@ -34,12 +34,10 @@ export function Arrival({
 
   const stage = useRef<HTMLDivElement>(null);
   const navigating = useRef(false);
-  const started = useRef(0);
   const originOffset = useRef("0,0");
   useLayoutEffect(() => {
     const el = stage.current;
     if (!el) return;
-    started.current = Date.now();
     const brand = el.parentElement?.querySelector(".auth-brand img");
     if (!brand || !embedded) return;
     const origin = brand.getBoundingClientRect();
@@ -67,14 +65,36 @@ export function Arrival({
     if (!verified || preview || navigating.current) return;
     navigating.current = true;
     if (current === "signed" && (target === "/" || target === "/agent/hub")) {
-      try {
-        sessionStorage.setItem(
-          handoffKey,
-          (registration ? "r" : "s") + started.current + "," + originOffset.current,
-        );
-      } catch {
-        /* Storage may be disabled. Navigation is independent. */
-      }
+      const el = stage.current;
+      // Signing in may take seconds before the tick even exists. Carry only
+      // the time the two strokes have played, never the network wait.
+      const arc = el?.querySelector("[data-arc]")?.getAnimations?.()[0];
+      let arcTime = Number(arc?.currentTime) || 0;
+      const lead = Math.min(510, arcTime);
+      el?.style.setProperty("--tick-offset", -lead + "ms");
+      const tick = el?.querySelector("[data-ink]")?.getAnimations?.()[0];
+      let tickTime = lead;
+      const capture = () => {
+        try {
+          sessionStorage.setItem(
+            handoffKey,
+            (registration ? "r" : "s") + [Date.now(), originOffset.current, arcTime, tickTime].join(","),
+          );
+        } catch {
+          /* Storage may be disabled. Navigation is independent. */
+        }
+      };
+      // Chrome can detach both CSS animations before pagehide. Keep the last
+      // frame we actually showed, so a completed tick never starts again.
+      const observe = () => {
+        arcTime = Math.max(arcTime, Number(arc?.currentTime) || 0);
+        tickTime = Math.max(tickTime, lead + (Number(tick?.currentTime) || 0));
+        if ([arc, tick].some((a) => a?.playState === "running")) requestAnimationFrame(observe);
+        else capture();
+      };
+      capture();
+      window.addEventListener("pagehide", capture, { once: true });
+      requestAnimationFrame(observe);
     }
     window.location.replace(target);
   }, [verified, preview, target, registration, current]);
@@ -99,7 +119,7 @@ export function Arrival({
       <div className={styles.copy} role={failed ? "alert" : "status"} aria-atomic="true">
         {failed ? (
           <h1>We couldn’t sign you in</h1>
-        ) : current === "created" ? (
+        ) : current === "created" || (registration && current === "signed" && (!preview || preview === "Walkthrough")) ? (
           <h1>Account created</h1>
         ) : current === "pending" ? (
           <h1>You’re signed in</h1>

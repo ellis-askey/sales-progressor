@@ -58,11 +58,11 @@ export function Welcome({ name, registration }: { name?: string | null; registra
 
 // The agent shell deliberately boots in a fresh document. Only carry dimensions, timing
 // and the greeting type across that boundary, never identity or session data.
-export const handoffKey = "tsp:arrival:v1";
+export const handoffKey = "tsp:arrival:v2";
 
-export function WorkspaceArrival({ name }: { name?: string | null }) {
-  // Same pre-paint pattern as ThemeModeBoot. CSS completes and dismisses the
-  // reveal independently of hydration, even when the page streams slowly.
+export function WorkspaceArrival({ name, intro }: { name?: string | null; intro: boolean }) {
+  // Like ThemeModeBoot, start before React hydrates. A slow first render
+  // must not spend the remaining pen stroke while the screen is frozen.
   const boot = `(function(){
     try {
       var key = "${handoffKey}", saved = sessionStorage.getItem(key);
@@ -70,33 +70,65 @@ export function WorkspaceArrival({ name }: { name?: string | null }) {
       sessionStorage.removeItem(key);
       var parts = saved.slice(1).split(",");
       var age = Date.now() - Number(parts[0]);
-      if (location.pathname !== "/agent/hub" || !(age >= 0 && age < 60000)
+      if (location.pathname !== "/agent/hub" || parts.length !== 5 || !(age >= 0 && age < 60000)
           || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
       var root = document.documentElement;
-      root.style.setProperty("--arrival-offset", -Math.min(age, 1050) + "ms");
-      if (age < 840 && parts.length === 3) {
+      var arc = Math.min(910, Math.max(0, Number(parts[3]) || 0));
+      var tick = Math.min(980, Math.max(0, Number(parts[4]) || 0));
+      root.style.setProperty("--arc-offset", -arc + "ms");
+      root.style.setProperty("--tick-offset", -tick + "ms");
+      if (arc < 840) {
         root.style.setProperty("--arrival-x", (Number(parts[1]) || 0) + "px");
         root.style.setProperty("--arrival-y", (Number(parts[2]) || 0) + "px");
       }
       root.dataset.tspArrival = saved[0] === "r" ? "new" : "back";
-      setTimeout(function(){
+      var panel = document.querySelector("[data-workspace-arrival]");
+      var expire = function(){
         delete root.dataset.tspArrival;
-        ["--arrival-offset","--arrival-x","--arrival-y"].forEach(function(key){root.style.removeProperty(key)});
-      },3200);
+        ["--arc-offset","--tick-offset","--arrival-x","--arrival-y"].forEach(function(key){root.style.removeProperty(key)});
+      };
+      var intro = panel && panel.dataset.intro === "true";
+      // The first welcome covers this layer as soon as it is ready. Keep a
+      // bounded escape hatch even if that bundle never reaches the device.
+      var limit = setTimeout(expire, intro ? 12000 : 6500);
+      var release = function(){
+        if (intro) return;
+        clearTimeout(limit);
+        setTimeout(expire, 3200);
+      };
+      if (tick >= 980 || !panel || !panel.getAnimations) return release();
+      // Keep the CSS curves and give them one clock. Only the short, unfinished
+      // drawing is frame paced. Normal motion resumes after the last stroke.
+      var clips = panel.getAnimations({subtree:true});
+      clips.forEach(function(a){a.pause()});
+      var played = 0, last;
+      requestAnimationFrame(function draw(now){
+        if (!root.dataset.tspArrival || !panel.isConnected) return;
+        played += Math.min(50, now - (last || now));
+        last = now;
+        clips.forEach(function(a){
+          if (!a.effect || a.playState === "idle" || a.playState === "finished") return;
+          if (played >= a.effect.getComputedTiming().endTime) a.finish();
+          else a.currentTime = played;
+        });
+        if (played < 980 - tick) return requestAnimationFrame(draw);
+        clips.forEach(function(a){if (a.playState === "paused") a.play()});
+        release();
+      });
     } catch {}
   })();`;
   return (
     <>
-      <script dangerouslySetInnerHTML={{ __html: boot }} />
-      <div className={styles.reveal} aria-hidden="true">
+      <div className={styles.reveal} data-workspace-arrival="" data-intro={intro} aria-hidden="true">
         <Seal />
         <div className={styles.back}>
-          <Welcome name={name} registration={false} />
+          {!intro && <Welcome name={name} registration={false} />}
         </div>
         <div className={styles.newAccount}>
-          <Welcome name={name} registration />
+          {intro ? <h1>Account created</h1> : <Welcome name={name} registration />}
         </div>
       </div>
+      <script dangerouslySetInnerHTML={{ __html: boot }} />
     </>
   );
 }

@@ -1,4 +1,11 @@
-.overlay[open] {
+/* Give the scene its final dimensions while the registration mark settles. */
+.overlay:not([open]) {
+  display: block;
+  opacity: 0;
+  pointer-events: none;
+  visibility: hidden;
+}
+.overlay {
   position: fixed;
   inset: 0;
   width: 100%;
@@ -217,7 +224,22 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   :global(html[data-tsp-arrival]) .overlay[open] {
-    animation: resolveWait 0.44s max(0ms, calc(1500ms + var(--arrival-offset, 0ms))) both;
+    animation: resolveWait 0.44s both;
+  }
+  /* Keep the original seal in place until the film can replace it. */
+  :global(html[data-tsp-arrival]) .overlay[data-continuation]:has(.waiting) {
+    animation: none;
+    background: transparent;
+  }
+  :global(html[data-tsp-arrival]) .overlay[data-continuation] .waiting {
+    position: absolute;
+    top: calc(46% + 112px);
+    color: #514642;
+    animation-delay: 0.8s;
+  }
+  :global(html[data-tsp-arrival]) .overlay[data-continuation] .waiting img { display: none; }
+  @media (max-height: 520px) {
+    :global(html[data-tsp-arrival]) .overlay[data-continuation] .waiting { top: 158px; }
   }
   :global(html[data-tsp-arrival]) .overlay::backdrop {
     background: transparent;

@@ -10,6 +10,14 @@
     400 14px/1.45 var(--font-geist-sans, Arial),
     sans-serif;
 }
+/* Safari's 100vh can include the space beneath the browser bars. Let the
+   document grow for errors, cookies, zoom and the keyboard, only as needed. */
+html:has(.auth-live) {
+  overscroll-behavior-y: none;
+}
+body:has(.auth-live) {
+  min-height: 100dvh;
+}
 .auth-live {
   min-height: 100svh;
   position: relative;
@@ -557,9 +565,9 @@ body:has([role="dialog"][aria-label="Manage cookies"]) .auth-live {
 }
 .auth-view[data-journey] .auth-sheet { animation: auth-glass-in .48s .09s cubic-bezier(.19,.86,.25,1) backwards }
 .auth-view[data-journey] .auth-brand { animation: auth-glass-in .4s ease-out backwards }
-.auth-view[data-journey] .auth-methods button { animation: auth-glass-in .35s .21s backwards }
-.auth-view[data-journey] .auth-methods button:nth-child(2) { animation-delay:.26s }
-.auth-view[data-journey] .auth-methods button:nth-child(3) { animation-delay:.31s }
+.auth-view[data-journey] .auth-methods button { animation: auth-glass-in .44s .32s cubic-bezier(.32,0,.2,1) backwards }
+.auth-view[data-journey] .auth-methods button:nth-child(2) { animation-delay:.375s }
+.auth-view[data-journey] .auth-methods button:nth-child(3) { animation-delay:.43s }
 .auth-view[data-journey] button[type=submit] { position:relative; overflow:hidden }
 .auth-view[data-journey] button[type=submit]::after {
   content:"";

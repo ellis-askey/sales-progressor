@@ -37,9 +37,11 @@
 .choose-file{width:100%;max-width:358px}
 #trust .first-steps .choose-file h1{max-width:9em;font-size:clamp(30px,8.25vw,40px)}
 #trust .choose-file p{font-size:16px;max-width:325px}
-.drop{width:100%;margin:24px 0 0;position:relative;transition:transform .27s var(--snap)}
-.drop[data-hover=true]{transform:scale(1.035)}
-.drop small{display:block;font-size:13px;color:var(--soft);margin-top:11px;line-height:1.5}
+.memo-upload{width:100%;position:relative;transition:transform .27s var(--snap)}
+.memo-upload[data-hover=true]{transform:scale(1.025)}
+.memo-upload[data-hover=true]>*{pointer-events:none}
+.memo-upload small{display:block;font-size:13px;color:var(--soft);margin:10px auto 0;line-height:1.5;text-wrap:balance}
+@media (hover:none){.memo-upload small span{display:none}}
 .file-issue{display:flex;align-items:flex-start;color:var(--red);font-size:15px;text-align:left;line-height:1.45;gap:9px;margin-top:15px}
 .file-issue svg{flex:none;margin-top:1px}
 .sample-well{position:relative;display:flex;align-items:center;justify-content:stretch;background:var(--glass);border-radius:22px;box-shadow:var(--inset),0 1px 3px #2a214910,0 16px 32px -14px #37304d26;backdrop-filter:blur(28px) saturate(132%);-webkit-backdrop-filter:blur(28px) saturate(132%);margin:24px auto 14px;height:clamp(116px,17.9dvh,146px)}
@@ -140,7 +142,6 @@
  .sample-well{margin-top:18px;margin-bottom:5px}
  .how-buy{margin-top:18px}
  .demo-stop{margin-top:14px}
- .drop{margin-top:18px}
 }
 @media(max-height:630px){
  #trust .first-steps[data-view=start] .return-seat,#trust .first-steps[data-view=memo] .return-seat{width:12dvh}
@@ -149,8 +150,7 @@
  .first-steps h1{line-height:1.07}
  #trust .first-steps .choose-file h1{font-size:27px}
  #trust .first-steps p{margin-top:9px}
- .drop{margin-top:14px}
- .drop small{margin-top:8px}
+ .memo-upload small{margin-top:8px}
 }
 @media(max-width:355px){
  #trust .first-steps .big-action.send-doc{font-size:14px;gap:7px;padding-inline:7px}
@@ -224,4 +224,3 @@
  #trust .first-steps:is([data-view=start],[data-view=post],[data-view=memo]){gap:5vw}
 }
 #trust .first-steps[data-view=post] .lookup{animation:none}
-.last-act .choose-file .drop small{margin-inline:auto}

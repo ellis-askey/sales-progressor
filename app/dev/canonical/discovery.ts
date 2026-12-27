@@ -292,8 +292,8 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
   "shared-auth-arrival": {
     source: "components/auth/Arrival.tsx", exportName: "Arrival",
     variants: ["Account created", "Signed in", "Joining an agency"],
-    states: ["Signing in", "Opening workspace", "Slow connection", "Recovery"],
-    ruleIds: ["contract.components","contract.interaction"], dependencies: ["shared-action-buttons"],
+    states: ["Signing in", "Opening workspace", "Slow connection", "Continue into Welcome", "Recovery"],
+    ruleIds: ["contract.components","contract.interaction","contract.motion"], dependencies: ["shared-action-buttons"],
     applicability: "shared", replacementGuidance: "Use Arrival for account confirmation and the handoff into Welcome.", gallery: true,
   },
   "shared-auth-last-used": {"source":"components/auth/Providers.tsx","exportName":"LastUsed","variants":["Provider hint"],"states":["Last successful method"],"ruleIds":["contract.components"],"dependencies":[],"applicability":"shared","replacementGuidance":"Use on the last successful provider on this device only.","gallery":true},
