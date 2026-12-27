@@ -14,6 +14,7 @@ test.beforeAll(async ({}, testInfo) => {
       import { FutureGlassRail, useRailDrawer, RailBackdrop } from "./components/layout/futureglass/FutureGlassRail";
       import { FutureGlassVisibilitySelector } from "./components/layout/futureglass/FutureGlassVisibilitySelector";
       import { CookieConsentBanner } from "./components/analytics/CookieConsentBanner";
+      import { WelcomeProvider } from "./components/welcome/WelcomeProvider";
       import { FeedbackWidget } from "./components/feedback/FeedbackWidget";
       import { FgAccount } from "./components/layout/futureglass/FgAccount";
       import { FgWorkspace } from "./components/layout/futureglass/FgWorkspace";
@@ -48,23 +49,24 @@ test.beforeAll(async ({}, testInfo) => {
           <main className="agent-main-content fgsh-main">Workspace</main>
         </div>;
       }
-      createRoot(document.getElementById("fixture")!).render(<CookieConsentBanner><Example /></CookieConsentBanner>);
+      createRoot(document.getElementById("fixture")!).render(<CookieConsentBanner><WelcomeProvider initial={null} enabled><Example /></WelcomeProvider></CookieConsentBanner>);
     ` },
     bundle: true, write: false, outfile: "navigation-fixture.js", platform: "browser", jsx: "automatic",
     plugins: [{ name: "fixture-imports", setup(context) {
       context.onResolve({ filter: /^@\/(components\/(icons\/ph|ui\/(Pill|LinkArrow))|app\/actions\/agent-preferences)$/ }, () => ({path:"bellMocks",namespace:"fixture"}));
       context.onLoad({filter:/^bellMocks$/,namespace:"fixture"},()=>({contents:'export const Pill=()=>null, Bell=()=>null, LinkArrow=()=>null, markAgentBellReadAction=async()=>{if(window.failRead)throw Error();window.didRead=true;return {clearedAt:new Date().toISOString()}};'}));
-      context.onResolve({ filter: /^(@\/lib\/(analytics\/consent|agent\/use-portal-theme)|next\/navigation|next-auth\/react|@\/components\/(brand\/BrandMark|ui\/(GlassDrawer|SheetHeader)|agent\/AgentToaster|icons\/lu))$/ }, () => ({path:"shellMocks",namespace:"fixture"}));
-      context.onLoad({filter:/^shellMocks$/,namespace:"fixture"},()=>({contents:'export const usePathname=()=>"/agent/hub", getConsent=()=>({decided:true,analytics:false}), setConsent=()=>{}, usePortalTheme=()=>({theme:"light"}), useAgentToastCount=()=>0, HelpCircle=()=>null, GlassDrawer=()=>null, SheetBandHeader=()=>null, SHEET_BAND_STYLE={}, useRouter = () => ({ push() {} }), signOut = () => {}, BrandMark = () => null;'}));
+      context.onResolve({ filter: /^(@\/lib\/(analytics\/consent|agent\/use-portal-theme)|next\/navigation|next-auth\/react|@\/components\/(brand\/BrandMark|ui\/SheetHeader|agent\/AgentToaster|icons\/lu))$/ }, () => ({path:"shellMocks",namespace:"fixture"}));
+      context.onLoad({filter:/^shellMocks$/,namespace:"fixture"},()=>({contents:'export const usePathname=()=>"/agent/hub", getConsent=()=>({decided:true,analytics:false}), setConsent=()=>{}, usePortalTheme=()=>({theme:"light"}), useAgentToastCount=()=>0, HelpCircle=()=>null, SheetBandHeader=()=>null, SHEET_BAND_STYLE={}, useRouter = () => ({ push() {} }), signOut = () => {}, BrandMark = () => null;'}));
+      // Next supplies server action proxies and serves public assets. Keep the
+      // real Help drawer, replay entry and cookie controls in this browser build.
+      context.onResolve({ filter: /^\/(auth-bg-mobile|welcome\/night)\.png$/ }, args => ({ path: args.path, external: true }));
+      context.onResolve({ filter: /^@\/app\/(agent\/help\/actions|actions\/welcome-(journey|examples))$/ }, () => ({path:"helpActions",namespace:"fixture"}));
+      context.onLoad({ filter:/^helpActions$/, namespace:"fixture" }, () => ({
+        contents:'export const loadHelp=async()=>[], helpSignal=async()=>{}, beginSupport=async()=>null, loadWelcome=async()=>null, checkpointWelcome=async()=>false, welcomeAddresses=async()=>[], welcomePreview=async()=>null, welcomeTest=async()=>false;'
+      }));
       context.onResolve({ filter: /^next\/link$/ }, () => ({ path: "link", namespace: "fixture" }));
       context.onLoad({ filter: /^link$/, namespace: "fixture" }, () => ({ loader: "jsx", resolveDir: process.cwd(),
         contents: 'export default function Link({ prefetch, children, ...props }) { return <a {...props}>{children}</a>; }' }));
-      context.onResolve({ filter: /^@phosphor-icons\/react$/ }, () => ({ path: "icons", namespace: "fixture" }));
-      context.onLoad({ filter: /^icons$/, namespace: "fixture" }, () => ({
-        resolveDir: process.cwd(),
-        contents: ("Gauge Tray ChatCircleDots CalendarCheck CheckSquare BellSimple Envelope FolderOpen LinkSimple ChartBar Buildings Handshake Target GearSix CalendarBlank ClockCounterClockwise Warning ChartLineUp Stack PlayCircle CheckCircle XCircle ListChecks Plus PaperPlaneTilt SidebarSimple CaretRight MagnifyingGlass User Users CreditCard UsersThree Cookie Bell EnvelopeSimple Lock DeviceMobile PlugsConnected Phone ArrowsLeftRight CaretDown UserPlus SignOut ArrowsClockwise List Check X")
-          .split(" ").map((name) => `export { ${name} } from "@phosphor-icons/react/dist/csr/${name}";`).join("\n"),
-      }));
     } }],
     define: { "process.env.NODE_ENV": '"production"' },
   });
@@ -280,6 +282,8 @@ test("rail identity, help and cookie settings replace the floating controls", as
   await expect(page.getByText("Manage cookies").first()).toBeVisible();
   await page.keyboard.press("Escape");
   await page.getByRole("button", {name:"Help & feedback"}).click();
+  await page.getByRole("button", {name:"Replay welcome"}).click();
+  await expect(page.getByText("The welcome is no longer available for this account.")).toBeVisible();
   await expect(page.getByText("Report an issue").first()).toBeVisible();
   await page.getByRole("button", {name:"Cookie settings",exact:true}).click();
   await expect(page.getByText("Manage cookies").first()).toBeVisible();
