@@ -30,7 +30,8 @@
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
 import { isTspBusiness } from "@/lib/progression/business";
-import { isFlatFiftyVersion } from "@/lib/billing/pricing-version";
+import { claimFirstExchange } from "@/lib/billing/welcome-offer";
+import { WELCOME_EXCHANGE_VERSION, isFlatFiftyVersion } from "@/lib/billing/pricing-version";
 import { computeFee } from "@/lib/billing/fee";
 
 export const EXCHANGE_CODES = new Set(["VM19", "PM26"]);
@@ -48,6 +49,9 @@ export async function maybeStampExchange(
     where: { id: transactionId },
     select: { freeOnExchange: true, purchasePrice: true, isDemo: true, serviceType: true, agencyId: true, progressionBusinessId: true, isMigrated: true, businessPerSaleChargedAt: true, pricingVersion: true },
   });
+  if (!tx && txn?.pricingVersion === WELCOME_EXCHANGE_VERSION) {
+    return prisma.$transaction(db => maybeStampExchange(transactionId,milestoneCode,db));
+  }
   if (!txn) return; // defensive — completeMilestone shouldn't fire on a missing row
 
   const now = new Date();
@@ -113,6 +117,10 @@ export async function maybeStampExchange(
 
   // 2. Trial files exchange but don't bill
   if (txn.freeOnExchange) return;
+
+  // One per agency, at actual exchange. Ignore the order the files were added.
+  if (txn.pricingVersion === WELCOME_EXCHANGE_VERSION && !txn.isMigrated &&
+      await claimFirstExchange(db, txn.agencyId, transactionId, now)) return;
 
   // 3. First outsourced file free (D3/D4/D5). The agency's FIRST outsourced
   //    file to reach exchange is on us; agencies that have already exchanged an
@@ -298,7 +306,8 @@ export async function describeExchangeBilling(
     select: { feeTier: true, legacyOutsourcedFeePence: true, firstOutsourcedFreeEligible: true, vatRegisteredAt: true, vatRateBps: true },
   });
 
-  if (!agency) {
+  // The restricted preview client has no access to the private offer ledger.
+  if (!agency || (db !== prisma && txn.pricingVersion === WELCOME_EXCHANGE_VERSION && !txn.isMigrated)) {
     // CONFIDENTIAL: this scope may not see the agency's billing config. Do NOT assert a definite fee —
     // first-outsourced-free or another exemption may apply but cannot be determined here. Disclose the
     // material possibility honestly; the exact outcome is finalised on the agency's invoice at execute.
@@ -314,6 +323,13 @@ export async function describeExchangeBilling(
   }
 
   // Agency scope — authorised to see its own figures. First-outsourced-free giveaway (mirrors step 3).
+  if (txn.pricingVersion === WELCOME_EXCHANGE_VERSION && !txn.isMigrated) {
+    const offer = await db.agencyExchangeOffer.findUnique({where:{agencyId:txn.agencyId}});
+    if (offer && (!offer.awardedSaleId || offer.awardedSaleId === transactionId)) return {
+      willBillAgency:false,amountPence:0,amountKnown:true,alreadyBilled:false,kind:"trial-free",
+      businessPerSaleAtAdd:false,note:"The first sale your agency exchanges is free.",bindingKey:"first-agency-exchange"
+    };
+  }
   if (txn.serviceType === "outsourced" && !isFlatFiftyVersion(txn.pricingVersion)) {
     const ineligible = agency.feeTier === "legacy" || agency.firstOutsourcedFreeEligible === false;
     const priorOutsourcedExchanged = ineligible

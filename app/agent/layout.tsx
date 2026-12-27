@@ -1,5 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { SpeedInsights } from "@vercel/speed-insights/next";
+import { WelcomeProvider } from "@/components/welcome/WelcomeProvider";
+import { welcomeEnabled, welcomeContext } from "@/lib/welcome/context";
 import { AgentShell } from "@/components/layout/AgentShell";
 import { AgentShellExperimental } from "@/components/layout/AgentShellExperimental";
 import { FutureGlassShell } from "@/components/layout/FutureGlassShell";
@@ -68,7 +70,7 @@ export const metadata: Metadata = {
 };
 
 export default async function AgentLayout({ children }: { children: React.ReactNode }) {
-  const { session, isInternalStaff, showWelcome, theme, brandColor, appColour, userName, userImage, mobileTheme, nightModePref, themeMode, backgroundOpacity, glassPicks, glassStyles, chainDeclineNotif, agentBellClearedAt, agencyModeProfile, progressorName, fileViewMode } =
+  const { session, isInternalStaff, showWelcome, unseenBusinessWelcome, theme, brandColor, appColour, userName, userImage, mobileTheme, nightModePref, themeMode, backgroundOpacity, glassPicks, glassStyles, chainDeclineNotif, agentBellClearedAt, agencyModeProfile, progressorName, fileViewMode } =
     await resolveAgentSession();
   void theme; void mobileTheme; void brandColor; // legacy preset/hex fields; the app now runs on the App Colour config
 
@@ -111,17 +113,20 @@ export default async function AgentLayout({ children }: { children: React.ReactN
     ? await businessHasClients(businessMember.businessId)
     : true;
 
-  // First-run welcome for an external progression-business OWNER (critiques #1+#3).
-  // Resolved only for owners (so no extra query for anyone else), and returns null
-  // once seen. Agents / TSP staff never qualify.
-  const progressorWelcome = businessMember?.isOwner ? await getProgressorWelcomeState(session) : null;
+  // Completed users resolve the film only if they ask to replay it from Help.
+  // Keep the previous modals available for an independent visual rollback.
+  const useNewWelcome = welcomeEnabled();
+  const journey = useNewWelcome && !session.user.viewAsOperatorId &&
+    !session.user.demoSandboxTransactionIds?.length && (!isInternalStaff || isBusinessMember);
+  const welcome = journey && (isBusinessMember ? unseenBusinessWelcome : showWelcome)
+    ? await welcomeContext(session)
+    : null;
+  const progressorWelcome = !useNewWelcome && businessMember?.isOwner
+    ? await getProgressorWelcomeState(session)
+    : null;
 
-  // First-run 3-step welcome for a SELF-MANAGED agency DIRECTOR (not progressor-
-  // managed, not a negotiator). Seeds the chase toggles from the agency's current
-  // flags so the welcome reflects reality. Everyone else — negotiators, and agents
-  // whose files are progressor-managed — keeps the simpler one-step welcome.
   const selfManagedWelcomePrefs =
-    showWelcome && !progressorWelcome && !progressorName && session.user.role === "director" && session.user.agencyId
+    !useNewWelcome && showWelcome && !progressorWelcome && !progressorName && session.user.role === "director" && session.user.agencyId
       ? await getAgentChasePrefs(session.user.agencyId, session.user.id)
       : null;
 
@@ -179,7 +184,8 @@ export default async function AgentLayout({ children }: { children: React.ReactN
       <GlassPicksProvider initialPicks={glassPicks} initialStyles={glassStyles} initialMode={themeMode}>
       <AiEnabledProvider enabled={aiOn}>
       <AgentToaster>
-        <Shell showRailHelp={!isInternalStaff || isBusinessMember} session={session} showWelcome={showWelcome} theme={theme} mobileTheme={mobileTheme} userName={userName} userImage={userImage} nightModePref={nightModePref} themeMode={themeMode} backgroundOpacity={backgroundOpacity} agencyModeProfile={agencyModeProfile} progressorName={progressorName} suppressSimpleWelcome={!!selfManagedWelcomePrefs} hasSelfManagedFiles={hasSelfManagedFiles} todoDueCount={badges.todo} enquiriesOpenCount={badges.enquiries} remindersCount={badges.reminders} chainsCount={badges.chains} completionsCount={badges.completions} agentBellClearedAt={agentBellClearedAt} whatsNewVisible={badges.whatsNewVisible} whatsNewUnread={badges.whatsNewUnread} showClientsNav={showClientsNav} isBusinessMember={isBusinessMember} businessMemberHasClients={businessMemberHasClients} canMigrateSale={canMigrateSale(session)} canToggleViewAll={canToggleViewAll} fileViewMode={fileViewMode} hasSales={hasSales}>
+        <WelcomeProvider key={session.user.id} enabled={journey} initial={welcome}>
+        <Shell showRailHelp={!isInternalStaff || isBusinessMember} session={session} showWelcome={showWelcome && !useNewWelcome} theme={theme} mobileTheme={mobileTheme} userName={userName} userImage={userImage} nightModePref={nightModePref} themeMode={themeMode} backgroundOpacity={backgroundOpacity} agencyModeProfile={agencyModeProfile} progressorName={progressorName} suppressSimpleWelcome={!!selfManagedWelcomePrefs} hasSelfManagedFiles={hasSelfManagedFiles} todoDueCount={badges.todo} enquiriesOpenCount={badges.enquiries} remindersCount={badges.reminders} chainsCount={badges.chains} completionsCount={badges.completions} agentBellClearedAt={agentBellClearedAt} whatsNewVisible={badges.whatsNewVisible} whatsNewUnread={badges.whatsNewUnread} showClientsNav={showClientsNav} isBusinessMember={isBusinessMember} businessMemberHasClients={businessMemberHasClients} canMigrateSale={canMigrateSale(session)} canToggleViewAll={canToggleViewAll} fileViewMode={fileViewMode} hasSales={hasSales}>
           {session.user.viewAsOperatorId && (
             <div style={{ padding: "12px 24px 0" }}>
               <div
@@ -243,6 +249,7 @@ export default async function AgentLayout({ children }: { children: React.ReactN
           />
         )}
         <AgentInstallPrompt key={session.user.id} id={session.user.id} />
+        </WelcomeProvider>
         {/* Records staff PWA adoption (pwaInstalledAt / pwaLastOpenedAt on User),
             so we can see which team members actually run it as an app. */}
         <AgentPwaPing />

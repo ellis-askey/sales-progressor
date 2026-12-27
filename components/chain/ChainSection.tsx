@@ -28,6 +28,7 @@ type Props = {
   // can sit as the left half of the full-width shared "builder + map" card in
   // the new-sale flow. Collapsed prompt is unaffected.
   bare?: boolean;
+  reviewInvitations?: boolean;
   // When set, the section opened itself because the purchase type makes a
   // chain likely (audit #5). Reframes the header as a direct question and
   // shows the reason so the open state never feels arbitrary.
@@ -141,6 +142,7 @@ export function ChainSection({
   originatorAddress,
   autoOpenReason,
   bare = false,
+  reviewInvitations = false,
 }: Props) {
   const [position, setPosition] = useState<ChainPosition>("unknown");
   const [addNodeDir, setAddNodeDir] = useState<"above" | "below" | null>(null);
@@ -239,7 +241,7 @@ export function ChainSection({
             Is this sale part of a chain?
           </p>
           <p style={{ margin: "4px 0 0", fontSize: 12.5, color: "var(--agent-text-muted)", lineHeight: 1.45 }}>
-            Add the chain and we&rsquo;ll send invite links to the other agents involved.
+            {reviewInvitations ? "Add the chain. You can choose whether to invite other agents before you finish." : "Add the chain and we’ll send invite links to the other agents involved."}
           </p>
         </div>
       </div>
@@ -292,7 +294,7 @@ export function ChainSection({
         </div>
         {autoOpenReason && (
           <p className="text-xs text-slate-900/50 mt-1.5 leading-relaxed">
-            This looks like a chain, because {autoOpenReason}, so we&rsquo;ve opened it for you. Add the linked sales and we&rsquo;ll invite their agents.
+            This looks like a chain, because {autoOpenReason}, so we&rsquo;ve opened it for you. {reviewInvitations ? "You can choose whether to invite other agents before you finish." : "Add the linked sales and we’ll invite their agents."}
           </p>
         )}
       </div>

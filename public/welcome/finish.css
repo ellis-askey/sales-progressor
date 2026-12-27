@@ -1,0 +1,79 @@
+/* Preview-only mark and interaction surfaces. */
+#join [data-studio-mark]{overflow:visible;transform-origin:center}
+#join .auth-live [data-preview][data-state] [role="status"]>*{
+ opacity:var(--name-alpha,1);
+ transform:translateY(var(--name-y,0));
+}
+#join .auth-live div[data-preview=true] h1{font-family:Geist,system-ui,sans-serif;font-weight:558;letter-spacing:-.045em}
+#join .auth-live [role=status] p{font-family:Geist,system-ui,sans-serif;font-weight:430;letter-spacing:-.017em}
+#wordmark img{border-radius:0}
+#join [data-preview] div:has(>[data-studio-mark]){box-shadow:0 9px 13px -9px #cb3b203b,0 18px 24px -12px #c1582a29}
+
+/* The animated stroke is the only mark. The status already owns the colour. */
+.proof{display:block;flex:none;color:var(--green);overflow:visible}
+#sent{gap:6px;letter-spacing:-.022em}
+#sent .proof{width:20px;height:20px}
+#sent .trace-check{stroke-width:2.55}
+#response>span{gap:4px}
+#response>span:first-child{padding-right:2px}
+#response .proof{width:15px;height:15px;color:inherit}
+#response .trace-check{stroke-width:2.77}
+#ack .proof,.receipt .proof{color:inherit}
+#list-label{gap:8px}
+#list-label>svg{font-size:21px}
+#relay{position:absolute;left:50%;top:0;z-index:16;width:24px;height:24px;margin:-12px;pointer-events:none}
+#relay .proof{filter:drop-shadow(0 1px 2px var(--glass))}
+.cleared{isolation:isolate}
+.cleared::before{content:"";position:absolute;inset:1.5px;border-radius:50%;background:var(--mint);z-index:-1;opacity:var(--reveal,0);transform:scale(calc(.61 + .39*var(--reveal,0)))}
+.cleared .proof{width:22px;height:22px}
+
+/* Same default and branded colours as the client's confirmation action. */
+#confirm{
+ color:var(--portal-btn-text,#fff);
+ background:var(--portal-btn-bg,linear-gradient(180deg,#ff6f4e 0%,#f04e2c 100%));
+ border-radius:0;
+ font-size:16px;
+}
+#confirm span{font-weight:615;text-shadow:0 .6px .8px #95331447}
+#confirm i{left:72%;background:radial-gradient(transparent 31%,#fff2 46%,#fff5 52%,#fff1 54%,transparent 61%)}
+#touch{left:72%;height:33px;width:33px;background:radial-gradient(ellipse 85% 85% at 33% 18%,#fff6,transparent 70%),#fff1}
+#success{color:var(--green);gap:7px;letter-spacing:-.02em;font-weight:552}
+#success:before{clip-path:none;background:var(--mint);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--green) 6%,transparent)}
+#success .proof{width:22px;height:22px}
+#success .trace-check{stroke-width:2.5}
+#profile{z-index:1}
+#profile img,.person img{object-fit:cover;border-radius:50%}
+#profile .echo{box-shadow:0 0 0 1px #ffffffc0,0 0 7px #fff6,inset 0 0 4px #fff9}
+
+/* A moving facet, with a short, soft reflection in the nearest glass edge. */
+#comet .folded{fill:url(#threadGlass)}
+#comet .wash{fill:url(#threadGlass);opacity:.37;filter:blur(2.55px)}
+#comet .line-light{fill:none;stroke:white;stroke-width:.88;opacity:.9}
+#comet .line-edge{fill:none;stroke:var(--leading);stroke-width:.61;opacity:.74}
+#glow{background:radial-gradient(closest-side,color-mix(in srgb,var(--tip) 67%,transparent),transparent 89%);width:32px;height:32px;margin:-16px}
+.economy #comet .wash{display:none}
+
+/* Keep the secondary receipts light in the email reader, sale and Hub too. */
+.tick .todo-tick-path{--write:0}
+body :is(#trust,#journey-home) .tick .tint{background:var(--mint);box-shadow:none}
+body :is(#trust,#journey-home) .tick{color:var(--green)}
+body #trust .j-filing .j-mark{background:var(--bg);box-shadow:0 2px 7px #1524261c,inset 0 0 0 3px var(--bg)}
+body #trust .j-filing .j-mark .tick{color:var(--green)}
+body #trust .j-filing .j-mark .tick svg{width:27px;height:27px}
+body :is(#trust,#journey-home) .tick .tint::after{display:none}
+
+/* The header once, then the two lines cross on the mark's clock. */
+.film-desk #join [data-preview][data-state=signed] [role=status],.film-desk #join [data-preview][data-state=signed] [role=status]>*{animation:none!important}
+
+#portal #home-name{
+ background:linear-gradient(to right,#fff 0 var(--edge,340px),var(--fg) var(--edge,340px));
+ -webkit-background-clip:text;background-clip:text;color:transparent;
+}
+@media(forced-colors:active){#portal #home-name{background:none;color:CanvasText}}
+
+#portal .confirm-wrap{border-radius:13px;overflow:hidden;isolation:isolate;box-shadow:var(--portal-btn-shadow-sm,0 1px 0 rgba(198,62,32,var(--cast-alpha,0)),0 3px 8px rgba(240,78,44,calc(.28*var(--cast-alpha,0))))}
+#portal #success{background:var(--mint);border-radius:0}
+
+/* Keep layout anchors measurable. Avoid compositing the next act behind the
+   opaque sign-up screen, including on a backward seek over the transition. */
+body.in-signup:not(.reveal-film) #app,body.in-signup:not(.reveal-film) #room{opacity:0;visibility:hidden}

@@ -1,0 +1,24 @@
+<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" data-studio-mark="">
+  <defs>
+    <linearGradient id="shell" x1=".28" y1="0" x2=".66" y2="1">
+      <stop stop-color="#ffab7b"/><stop offset=".32" stop-color="#ff8157"/><stop offset=".68" stop-color="#ff6540"/><stop offset="1" stop-color="#f95635"/>
+    </linearGradient>
+    <linearGradient id="lip" x1=".4" y1="0" x2=".65" y2="1">
+      <stop stop-color="#fff0d9"/><stop offset=".21" stop-color="#ffba91"/><stop offset=".62" stop-color="#ff7552"/><stop offset="1" stop-color="#e94b2e"/>
+    </linearGradient>
+    <linearGradient id="skim" x1="0" y1="0" x2=".22" y2="1">
+      <stop stop-color="#fff7e7" stop-opacity=".46"/><stop offset="1" stop-color="white" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <circle cx="50" cy="50" r="49.7" fill="url(#lip)"/>
+  <circle cx="50" cy="50" r="48.6" fill="url(#shell)"/>
+  <path d="M3 56A47.2 47.2 0 0 1 91.8 28Q51 18 3 56" fill="url(#skim)"/>
+  <g fill="none" stroke="white" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M13.5 20Q31 -1.4 59.8 4.2" stroke-width="1" opacity=".6"/>
+    <path d="M44 96C62 99 80 89 88.4 76" stroke-width=".95" opacity=".38"/>
+    <g stroke-width="6.85">
+      <path data-arc="" d="M79.13 66.25A33.45 33.45 0 1 1 79.13 33.75"/>
+      <path data-ink="" d="M35.3 50.4L45.55 60.65L65.95 38.5"/>
+    </g>
+  </g>
+</svg>

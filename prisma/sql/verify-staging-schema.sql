@@ -4,8 +4,8 @@
 -- lists below as new raw-SQL-guarded or financially-critical tables are added.
 DO $$
 DECLARE
-  required_tables text[] := ARRAY['BillingAdjustmentRequest'];
-  required_indexes text[] := ARRAY['BillingAdjustmentRequest_open_per_charge_uq'];
+  required_tables text[] := ARRAY['BillingAdjustmentRequest', 'AgencyExchangeOffer'];
+  required_indexes text[] := ARRAY['BillingAdjustmentRequest_open_per_charge_uq', 'AgencyExchangeOffer_awardedSaleId_key'];
   t text;
   i text;
 BEGIN
@@ -19,5 +19,12 @@ BEGIN
       RAISE EXCEPTION 'Schema verification FAILED: required index "%" is missing after deploy', i;
     END IF;
   END LOOP;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_class t JOIN pg_constraint c ON c.conrelid = t.oid
+    WHERE t.oid = 'public."AgencyExchangeOffer"'::regclass AND t.relrowsecurity
+      AND c.conname = 'offer_dates' AND c.convalidated
+  ) THEN
+    RAISE EXCEPTION 'Schema verification FAILED: missing first exchange protections';
+  END IF;
   RAISE NOTICE 'Schema verification passed: all required tables and raw-SQL constraints present.';
 END $$;

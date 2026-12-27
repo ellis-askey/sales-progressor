@@ -92,6 +92,7 @@ const pageIcons = {
 };
 const standaloneViews = [
   { value: "auth", label: "Auth", Icon: SignIn },
+  { value: "welcome", label: "Welcome", Icon: Sparkle },
   { value: "first-looks", label: "First looks", Icon: Sparkle },
 ];
 const galleryNav: FgNavItem[] = [

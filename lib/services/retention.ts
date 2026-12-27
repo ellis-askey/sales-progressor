@@ -17,6 +17,7 @@ import { createHmac } from "crypto";
 import { prisma } from "@/lib/prisma";
 import { sendAgentEmail } from "@/lib/email/agent-log";
 import { outsourcedIntakeEnabled } from "@/lib/progression/flags";
+import { isFlatFiftyVersion, WELCOME_EXCHANGE_VERSION } from "@/lib/billing/pricing-version";
 import { extractFirstName } from "@/lib/contacts/displayName";
 import {
   buildRetentionEmail,
@@ -131,6 +132,7 @@ async function sendRetentionEmail({
     address?: string;
     ctaUrl?: string;
     addSaleUrl?: string;
+    welcome?: boolean;
     unsubscribeUrl?: string;
     property?: PropertyCardVars;
   };
@@ -140,6 +142,7 @@ async function sendRetentionEmail({
 
   const template = buildRetentionEmail(emailKey, {
     firstName,
+    welcome:vars.welcome,
     address: vars.address,
     addSaleUrl: vars.addSaleUrl,
     ctaUrl: vars.ctaUrl,
@@ -222,9 +225,14 @@ export async function maybeFireFirstExchangeEmail(
         id: transactionId,
         OR: [{ agentUserId: userId }, { assignedUserId: userId }],
       },
-      select: { id: true, propertyAddress: true, serviceType: true },
+      select: { id: true, propertyAddress: true, serviceType: true, agencyId:true, pricingVersion:true, isDemo:true, isMigrated:true },
     });
     if (!tx || tx.serviceType !== "self_managed") return;
+    if(tx.isDemo || tx.isMigrated) return;
+    const welcome = tx.pricingVersion === WELCOME_EXCHANGE_VERSION;
+    if(isFlatFiftyVersion(tx.pricingVersion)){
+      if(!welcome || !await prisma.agencyExchangeOffer.count({where:{agencyId:tx.agencyId,awardedSaleId:tx.id}})) return;
+    }
 
     const base = process.env.NEXTAUTH_URL ?? "";
     const ctaUrl = `${base}/agent/transactions/${transactionId}`;
@@ -232,7 +240,7 @@ export async function maybeFireFirstExchangeEmail(
     await sendRetentionEmail({
       user,
       emailKey: "first_exchange",
-      vars: { address: tx.propertyAddress, ctaUrl, addSaleUrl: `${base}/agent/transactions/new` },
+      vars: { welcome, address: tx.propertyAddress, ctaUrl, addSaleUrl: `${base}/agent/transactions/new` },
     });
   } catch (err) {
     console.error("[retention] maybeFireFirstExchangeEmail error:", err);

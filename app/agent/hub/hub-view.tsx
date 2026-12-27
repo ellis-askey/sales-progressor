@@ -11,6 +11,7 @@
 // containers with a small "Loading X…" line — no grey skeleton blocks.
 // See components/hub/SectionReveal.tsx + components/hub/SectionLoading.tsx.
 
+import { WelcomeHub } from "@/components/welcome/WelcomeProvider";
 import type React from "react";
 import { Suspense } from "react";
 import { extractFirstName } from "@/lib/contacts/displayName";
@@ -336,6 +337,7 @@ export default async function Hub() {
 
   return (
     <div className="agent-shell-aligned" data-hub-page={fgMode || undefined} data-testid={firstRun ? "hub-empty-state" : "hub-full-state"} style={{ display: "flex", flexDirection: "column", minHeight: "100vh" }}>
+      <WelcomeHub />
 
       {/* Typed in on mount: the header only renders once the greeting + subtitle
           are known (the loader stays blank), so there's no name-pops-in-late or

@@ -143,6 +143,7 @@ export async function POST(req: NextRequest) {
     }
 
     const { userId, agencyId } = await createDirectorWithAgency({
+      independentSignup: true,
       name: toTitleCase(name),
       email,
       password: hashedPassword,

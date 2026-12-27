@@ -6,7 +6,7 @@ export function Seal() {
   const id = useId();
   return (
     <div className={styles.orb}>
-      <svg viewBox="0 0 100 100" aria-hidden="true">
+      <svg data-studio-mark="" viewBox="0 0 100 100" aria-hidden="true">
         <defs>
           <linearGradient id={id + "rim"} x2=".36" y2="1">
             <stop stopColor="white" />
@@ -36,9 +36,9 @@ export function Seal() {
           fill="none"
           strokeWidth="1.1"
         />
-        <g fill="none" stroke="white" strokeWidth="7" strokeLinecap="round" strokeLinejoin="round">
-          <path pathLength="1" className={styles.arcLight} d="M79 34A33 33 0 1 0 79 66" />
-          <path className={styles.checkLight} pathLength="1" d="M36 50L46 60.5 68 35" />
+        <g fill="none" stroke="white" strokeWidth="6.85" strokeLinecap="round" strokeLinejoin="round">
+          <path data-arc="" className={styles.arcLight} d="M79.13 66.25A33.45 33.45 0 1 1 79.13 33.75" />
+          <path data-ink="" className={styles.checkLight} d="M35.3 50.4L45.55 60.65L65.95 38.5" />
         </g>
       </svg>
     </div>

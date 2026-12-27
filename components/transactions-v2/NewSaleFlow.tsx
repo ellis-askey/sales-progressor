@@ -1,5 +1,9 @@
 ﻿"use client";
 
+import {loadWelcome} from "@/app/actions/welcome-journey";
+import {isSetup, type WelcomeContext} from "@/lib/welcome/model";
+import {useWelcomeFlow} from "@/components/welcome/WelcomeProvider";
+import {FirstSaleReview} from "@/components/welcome/FirstSaleReview";
 import { useState, useRef, useCallback, useEffect } from "react";
 import type { CSSProperties } from "react";
 import { useRouter } from "next/navigation";
@@ -390,6 +394,15 @@ type Props = {
 export function NewSaleFlow({ recommendedFirms, preferredBroker, preferredBrokerDefaultFee, initialDrafts, allMilestoneDefinitions, showPortalPrompt, defaultProgressedBy, isDirector, currentUserId, assignableAgents, inHouseProgressionEnabled, inHouseProgressors, showDemoHero, feeTier, legacyOutsourcedFeePence, withinTrial, clientAgencyId, progressorName = null, progressorFeeModel = null, progressors = [], outsourcingToTspAllowed = true, isProgressorCreate = false, clientAgencies = [], businessMembers = [], needsCard = false, salesNotice = null, publishableKey = "", cardGatePreview = null }: Props) {
   const { toast } = useAgentToast();
   const router = useRouter();
+  const welcome = useWelcomeFlow();
+  const onboarding = !!welcome?.account && welcome.account.step !== "complete" && isSetup(welcome.account.kind);
+  const presented=useRef(false);
+  const inviteChain=useRef(false);
+  const [reviewFirst,showReview]=useState<WelcomeContext|null>(null);
+  const [checkingFirst,checkFirst]=useState(false);
+  const [needsAgencyCard,showBilling]=useState(false);
+  const manualAddress=useRef({postcode:"",streetAddress:""});
+
 
   // ── Flow state ────────────────────────────────────────────────────────────
   const [flowState, setFlowState] = useState<FlowState>("hero");
@@ -478,6 +491,7 @@ export function NewSaleFlow({ recommendedFirms, preferredBroker, preferredBroker
   const [relistOpen, setRelistOpen] = useState(false);
 
   // ── Draft state ───────────────────────────────────────────────────────────
+  const firstSaleUpload = useRef<string | null>(null);
   const [currentDraftId, setCurrentDraftId] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<DraftEntry[]>(initialDrafts);
   const [isSavingDraft, setIsSavingDraft] = useState(false);
@@ -764,6 +778,7 @@ export function NewSaleFlow({ recommendedFirms, preferredBroker, preferredBroker
       const mosDraftInput = buildDraftInput(newFields, data, undefined);
       saveDraftAction(mosDraftInput).then((result) => {
         if (result.id === null) return; // internal account, no agency: silent skip (manual save shows the message)
+        if (onboarding) firstSaleUpload.current = result.id;
         setCurrentDraftId(result.id);
         setSavedSnapshot(JSON.stringify(newFields));
         upsertDraftInList(result.id, mosDraftInput.propertyAddress, {
@@ -885,6 +900,24 @@ export function NewSaleFlow({ recommendedFirms, preferredBroker, preferredBroker
     }
   }
 
+  // Defer consumption until after StrictMode's mount/unmount probe. Keep
+  // the File in memory and send it once through the normal memo parser.
+  useEffect(() => {
+    if (!onboarding || !welcome || presented.current) return;
+    const t = setTimeout(() => {
+      const intent = welcome.take();
+      if (!intent) return;
+      presented.current = true;
+      if (intent.kind === "memo") {
+        void handleFile(intent.file);
+      } else {
+        manualAddress.current = { postcode: formatPostcode(intent.postcode), streetAddress: intent.street || "" };
+        handleFillManually();
+      }
+    }, 0);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onboarding, welcome]);
   function handleFillManually() {
     // Card gate: same as the memo drop — prompt for a card before the form, and
     // resume into the manual form once a card is saved.
@@ -893,7 +926,8 @@ export function NewSaleFlow({ recommendedFirms, preferredBroker, preferredBroker
     setStage(1);
     setExtractedData(null);
     setExtractionError(null);
-    setFormFields(defaultFormFields(defaultProgressedBy));
+    setFormFields({...defaultFormFields(defaultProgressedBy),...manualAddress.current});
+    manualAddress.current={postcode:"",streetAddress:""};
     setManuallyEditedFields(new Set());
     setOutsourcedError(null);
     extractedSnapshotRef.current = null;
@@ -1030,7 +1064,8 @@ export function NewSaleFlow({ recommendedFirms, preferredBroker, preferredBroker
     }
   }
 
-  async function handleSubmit(forceCreate = false) {
+  async function handleSubmit(forceCreate = false, checked = false) {
+    if (isSubmitting || checkingFirst) return;
     setOutsourcedError(null);
 
     // Billing gate backstop: open the modal instead of submitting, and resume the
@@ -1089,6 +1124,26 @@ export function NewSaleFlow({ recommendedFirms, preferredBroker, preferredBroker
       return;
     }
 
+    if (onboarding && !checked && !forceCreate) {
+      // Review the live settings, even when the user opened New sale directly
+      // after saving an unfinished selection or returning from Settings.
+      checkFirst(true);
+      try {
+        const current = await loadWelcome();
+        if (!current || current.workspace !== welcome.account?.workspace ||
+            current.userId !== welcome.account.userId || !isSetup(current.kind) || current.step === "complete") {
+          toast.error("Your workspace has changed. Refresh before creating this sale.");
+          return;
+        }
+        showReview(current);
+      } catch {
+        toast.error("We couldn’t check your email settings. Try again before adding the sale.");
+      } finally {
+        checkFirst(false);
+      }
+      return;
+    }
+    showBilling(false);
     setIsSubmitting(true);
     if (!forceCreate) setDuplicateInfo(null);
 
@@ -1168,7 +1223,7 @@ export function NewSaleFlow({ recommendedFirms, preferredBroker, preferredBroker
         // single primary exactly as before).
         progressionBusinessId: (isOutsourced && multiProgressor) ? (progressorBusinessId || undefined) : undefined,
         chain: formFields.chainStubs.length > 0
-          ? { stubs: formFields.chainStubs, sendInvites: true }
+          ? { stubs: formFields.chainStubs, sendInvites: !onboarding || inviteChain.current }
           : undefined,
       });
 
@@ -1178,6 +1233,7 @@ export function NewSaleFlow({ recommendedFirms, preferredBroker, preferredBroker
       // reason here — show it instead of the generic "didn't save" toast.
       if ("error" in result) {
         setIsSubmitting(false);
+        if ("needsAgencyCard" in result) showBilling(true);
         toast.error(result.error);
         return;
       }
@@ -1212,6 +1268,19 @@ export function NewSaleFlow({ recommendedFirms, preferredBroker, preferredBroker
         return;
       }
 
+      if (onboarding && welcome) {
+        // Retire only the temporary copy created by this upload, after the live file is safe.
+        if (currentDraftId && firstSaleUpload.current === currentDraftId && flowState === "extracted") {
+          await discardDraftAction(currentDraftId).catch(e => Sentry.captureException(e));
+        }
+        await welcome.created({
+          id: result.id,
+          address: propertyAddress,
+          mos: !!result.mosAutoConfirmed,
+          chainFailed: !!result.chainFailed,
+        });
+        return;
+      }
       const qs = result.mosAutoConfirmed ? "?mosConfirmed=1" : "?newFile=1";
       const chainParam = result.chainFailed ? "&chainSetupFailed=1" : "";
       router.push(`/agent/transactions/${result.id}${qs}${chainParam}`);
@@ -1387,6 +1456,7 @@ export function NewSaleFlow({ recommendedFirms, preferredBroker, preferredBroker
   }, [formFields.purchaseType]);
   const chainOriginatorAddress = [formFields.streetAddress, formFields.city, formFields.postcode].map((s) => s.trim()).filter(Boolean).join(", ");
   const chainSectionProps = {
+    reviewInvitations: onboarding,
     stubs: formFields.chainStubs as InMemoryStub[],
     expanded: formFields.chainExpanded,
     autoOpenReason: chainReason,
@@ -1521,12 +1591,15 @@ export function NewSaleFlow({ recommendedFirms, preferredBroker, preferredBroker
         {isOutsourced && !outsourcedReady && !isSubmitting && (
           <OutsourcedHintCard text={submitButtonText} />
         )}
+        {needsAgencyCard&&<div className="glass-card" style={{padding:16,marginBottom:14}} role="alert">
+         {isDirector?<><p>Save this draft before opening Billing. You can finish it once you’ve added a card.</p><a style={{textDecoration:"underline"}} href="/agent/account/billing#payment-method">Open Billing</a></>:<p>Ask an agency director to add a payment card in Billing before you start this sale.</p>}
+        </div>}
         {/* Action row — Submit (primary) + Save draft (secondary) share a row on
             wider screens and wrap to stacked full-width on narrow ones (flex-wrap
             + flex-basis; each grows to fill its line). */}
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "stretch" }}>
           <SubmitButton
-            isSubmitting={isSubmitting}
+            isSubmitting={isSubmitting || checkingFirst}
             isDisabled={isSubmitDisabled}
             buttonText={needsCard ? "Add a card to continue" : salesNotice ? "Set up billing to continue" : submitButtonText}
             onClick={() => handleSubmit()}
@@ -1572,6 +1645,27 @@ export function NewSaleFlow({ recommendedFirms, preferredBroker, preferredBroker
 
   return (
     <div className="nv2-night new-sale-flow">
+      {reviewFirst && onboarding && welcome?.account && (
+        <FirstSaleReview
+          sale={{
+            address: [formFields.streetAddress, formFields.city, formFields.postcode].filter(Boolean).join(", "),
+            price: formFields.purchasePricePence ?? null,
+            seller: formFields.vendors.map(v => v.name).filter(Boolean).join(" & "),
+            buyer: formFields.purchasers.map(p => p.name).filter(Boolean).join(" & "),
+            mask: reviewFirst.liveMask,
+            offer: reviewFirst.offer,
+            chain: formFields.chainStubs.some(s => !s.linkTransactionId && !!s.stubAgentEmail),
+            external: isOutsourced,
+            organisation: isProgressorCreate,
+          }}
+          close={() => showReview(null)}
+          onConfirm={invite => {
+            inviteChain.current = invite;
+            showReview(null);
+            void handleSubmit(false, true);
+          }}
+        />
+      )}
 
       {/* Add-a-card gate modal. Rendered at the ROOT so it shows in EVERY flow
           state — especially "hero", where the "Drop a memo" / "Fill in manually"

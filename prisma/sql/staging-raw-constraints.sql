@@ -7,3 +7,14 @@
 CREATE UNIQUE INDEX IF NOT EXISTS "BillingAdjustmentRequest_open_per_charge_uq"
   ON "BillingAdjustmentRequest" ("transactionId", "chargedAt")
   WHERE "status" IN ('pending', 'info_requested');
+
+-- Preview uses schema push. Preserve the same protections as the allowance migration.
+ALTER TABLE "AgencyExchangeOffer" ENABLE ROW LEVEL SECURITY;
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint
+      WHERE conrelid = 'public."AgencyExchangeOffer"'::regclass AND conname = 'offer_dates') THEN
+    ALTER TABLE "AgencyExchangeOffer" ADD CONSTRAINT "offer_dates"
+      CHECK (("awardedSaleId" IS NULL) = ("awardedAt" IS NULL));
+  END IF;
+END $$;

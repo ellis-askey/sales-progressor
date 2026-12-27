@@ -466,7 +466,7 @@ export default function RegisterForm({
                         {
                           value: "negotiator",
                           label: "Negotiator",
-                          description: "View your sales and request support from your sales progressor.",
+                          description: "You’ll also administer this new agency. Use your invitation instead if you’re joining a team.",
                         },
                       ]}
                     />

@@ -7,6 +7,15 @@
 
 ---
 
+## 27 December 2026 · Welcome integration under local review
+
+This section describes the proposed release in this checkout. The deployed configuration has not been changed or revalidated.
+
+- Creating a new independent estate agency gives its creator director access, including when their job title is Negotiator. Joining an existing team and accepting an invitation retain the assigned permissions. See [account creation](../lib/auth/create-director-with-agency.ts) and [registration](../app/api/register/route.ts).
+- New independent agencies and external progression owners can confirm scheduled email choices. Team members, progressor-managed agencies and existing workspaces get the introduction without setup rights. [Eligibility](../lib/welcome/context.ts) and [confirmation](../app/actions/welcome-journey.ts) enforce these distinctions.
+- Under the flat £50 arrangement, only newly enrolled independent agencies receive the first exchange allowance. The first eligible exchange consumes it, regardless of file creation order. A second live file or a new file after redemption requires a current card. No time-based trial is added. The old pricing branch, previous sales and external progression business billing keep their own rules. See [pricing versions](../lib/billing/pricing-version.ts), [offer](../lib/billing/welcome-offer.ts), [creation](../lib/services/transactions.ts) and [exchange](../lib/services/billing-trigger.ts).
+- The [review instructions](design-system/WELCOME_JOURNEY.md) describe the separate UI rollback and remaining external checks.
+
 ## How to read this document
 
 **Every fact carries an anchor** — a `file:line` or a commit hash — so a reader can confirm it against the code, and so staleness is detectable when the anchor moves. If a fact here has no anchor, treat it as unverified.

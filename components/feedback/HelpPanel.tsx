@@ -1,4 +1,5 @@
 "use client";
+import {WelcomeReplay} from "@/components/welcome/WelcomeProvider";
 import { useContext, useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { ArrowLeft, ArrowRight, BookOpen, Lifebuoy, Bug, ChatCircle, Lightbulb, CaretRight, Cookie } from "@phosphor-icons/react";
@@ -122,6 +123,7 @@ export function HelpPanel({sample,close,full=false}:{sample?:Article[];close?:()
           {!full&&<Button variant="ghost" onClick={()=>go("/agent/help")}>Open Help Centre<ArrowRight/></Button>}
           <hr/></>:error?<div role="alert">We couldn’t load guides. <Button size="sm" variant="ghost" onClick={()=>retry(attempt+1)}>Try again</Button></div>
           :!items?<div role="status" aria-label="Loading guides" className={styles.loading}><i/><i/><i/></div>:null}
+        {!sample&&<WelcomeReplay/>}
         <h3>How can we help?</h3>{controls}
         {(cookies||sample)&&<Button variant="ghost" size="sm" onClick={()=>{if(sample)setPreview("Cookie preferences preview");else{close?.();cookies?.open()}}}><Cookie/>Cookie settings</Button>}
       </>}

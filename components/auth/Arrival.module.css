@@ -32,22 +32,28 @@
   display: block;
   width: 100%;
 }
-.checkLight {
-  stroke-dasharray: 1;
-  animation: tick 0.36s 0.53s ease-out both;
+.arcLight{
+  stroke-dasharray:177 240;
+  transform-origin:50px 50px;
+  animation:traceSeal 910ms cubic-bezier(.25,.05,.2,1) var(--arrival-offset,0ms) both;
 }
-.stage[data-state="created"] .checkLight {
-  visibility: hidden;
-  animation: none;
+.checkLight{
+  stroke-dasharray:46 240;
+  animation:tick 470ms linear 510ms both;
 }
-.stage[data-state="created"] .arcLight {
-  animation: breathe 1.4s ease-in-out infinite alternate;
+.stage[data-state="created"] .checkLight{
+  opacity:0;
+  animation:none;
 }
-@keyframes breathe {
-  to {
-    opacity: 0.46;
-  }
+.stage[data-state="created"] .arcLight{
+  animation:traceSeal 910ms ease-out both,breathe 1.45s 910ms ease-in-out infinite alternate;
 }
+@keyframes traceSeal{
+  from{stroke-dashoffset:173;transform:rotate(-12deg)}
+  52%{transform:rotate(-31deg)}
+  to{stroke-dashoffset:0;transform:rotate(0)}
+}
+@keyframes breathe{to{opacity:.56}}
 @keyframes land {
   from {
     transform: translate3d(var(--left, 0px), var(--top, 0px), 0) scale(0.396);
@@ -56,13 +62,13 @@
     transform: translate3d(0, 0, 0) scale(1);
   }
 }
-@keyframes tick {
-  from {
-    stroke-dashoffset: 1;
-  }
-  to {
-    stroke-dashoffset: 0;
-  }
+@keyframes tick{
+  0%{stroke-dashoffset:46;opacity:0}
+  5%{opacity:1}
+  34%{stroke-dashoffset:31}
+  40%{stroke-dashoffset:30}
+  80%{stroke-dashoffset:3}
+  100%{stroke-dashoffset:0}
 }
 .copy,
 .back,

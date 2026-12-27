@@ -4,7 +4,10 @@ import { recordEvent } from "@/lib/command/events/write";
 import type { SignupAttribution } from "@/lib/analytics/attribution";
 import { assertCompanyNameAvailable } from "@/lib/auth/company-name";
 
+import { outsourcedIntakeEnabled } from "@/lib/progression/flags";
+
 interface CreateDirectorWithAgencyInput {
+  independentSignup?: boolean;
   userId?: string;       // if provided, updates existing user (OAuth path)
   name: string;
   email: string;
@@ -45,12 +48,18 @@ export async function createDirectorWithAgency(
     // on the signup form).
     await assertCompanyNameAvailable(tx, input.agencyName, "agency");
 
+    // Only the creator of a brand new, independent workspace administers it.
+    // Never derive rights for an invited, linked or provisioned user from a job title.
+    const independent = input.independentSignup === true && !input.clientLink;
+    const access = { role: (independent ? "director" : input.role) as UserRole,
+      ...(independent && input.role === "negotiator" ? { jobTitle: "Negotiator" } : {}) };
     const a = input.attribution;
     const agency = await tx.agency.create({
       data: {
         name: input.agencyName,
         signupAt: new Date(),
-        ...(!input.clientLink && input.role === "director" ? {
+        ...(independent && !outsourcedIntakeEnabled() ? { exchangeOffer: { create: {} } } : {}),
+        ...(!input.clientLink && access.role === "director" ? {
           chaseEmailsEnabled: false, solicitorChaseEnabled: false,
           enquiryRaiseChaseEnabled: false, enquiryReplyChaseEnabled: false,
           weeklyClientUpdatesEnabled: false, chainNeighbourUpdatesEnabled: false,
@@ -74,7 +83,7 @@ export async function createDirectorWithAgency(
     const previous = input.userId ? (await tx.user.findUnique({
       where: { id: input.userId }, select: { agentPreferences: true },
     }))?.agentPreferences : null;
-    const welcome = !input.clientLink && input.role === "director" ? { agentPreferences: {
+    const welcome = !input.clientLink && access.role === "director" ? { agentPreferences: {
       ...(previous && typeof previous === "object" && !Array.isArray(previous) ? previous : {}),
       welcomeRecommendations: agency.id,
     } } : {};
@@ -85,7 +94,7 @@ export async function createDirectorWithAgency(
         where: { id: input.userId },
         data: {
           name: input.name,
-          role: input.role as UserRole,
+          ...access,
           agencyId: agency.id,
           firmName,
           ...welcome,
@@ -99,7 +108,7 @@ export async function createDirectorWithAgency(
           name: input.name,
           email: input.email.toLowerCase().trim(),
           password: input.password,
-          role: input.role as UserRole,
+          ...access,
           agencyId: agency.id,
           firmName,
           ...welcome,
@@ -126,7 +135,7 @@ export async function createDirectorWithAgency(
     }
 
     console.log(
-      `[AUDIT] agency_user_created userId=${userId} agencyId=${agency.id} role=${input.role} via=${input.userId ? "oauth" : "password"}`
+      `[AUDIT] agency_user_created userId=${userId} agencyId=${agency.id} role=${access.role} via=${input.userId ? "oauth" : "password"}`
     );
 
     return { userId, agencyId: agency.id };
@@ -141,7 +150,7 @@ export async function createDirectorWithAgency(
     isInternalUser: false,
     entityType: "Agency",
     entityId: result.agencyId,
-    metadata: { role: input.role, via: input.userId ? "oauth" : "password", source: input.attribution?.source ?? null },
+    metadata: { role: input.independentSignup && !input.clientLink ? "director" : input.role, via: input.userId ? "oauth" : "password", source: input.attribution?.source ?? null },
   });
 
   return result;

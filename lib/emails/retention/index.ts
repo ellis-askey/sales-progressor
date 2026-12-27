@@ -48,6 +48,7 @@ type TemplateVars = {
   firstName: string;
   address?: string;
   ctaUrl?: string;
+  welcome?: boolean;
   addSaleUrl?: string; // first_exchange only — the "add another sale" link
   unsubscribeUrl?: string;
   property?: PropertyCardVars;
@@ -1035,6 +1036,7 @@ export function buildRetentionEmail(key: RetentionEmailKey, vars: TemplateVars):
     case "stuck_day_3":         return buildStuckDay3(vars);
     case "first_exchange":      return {
       ...buildFirstExchangeHero({
+        welcome:vars.welcome,
         firstName: vars.firstName,
         addressLine1: vars.address ?? "",
         fileUrl: vars.ctaUrl ?? "",

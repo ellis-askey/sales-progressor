@@ -23,7 +23,7 @@ import { nameWithoutTitle } from "@/lib/contacts/displayName";
 import { solicitorPairViolation, solicitorHandlerRequiredMessage } from "@/lib/services/handover-readiness";
 import { saveSolicitorsForScope, saveBrokerReferralForScope } from "@/lib/services/professional-assign";
 import { savePriceForScope, saveReferralForScope, saveIsShareOfFreeholdForScope } from "@/lib/services/mcp-sale-edit";
-import { CURRENT_PRICING_VERSION } from "@/lib/billing/pricing-version";
+import { CURRENT_PRICING_VERSION, WELCOME_EXCHANGE_VERSION, PRICING_VERSION_FLAT_FIFTY } from "@/lib/billing/pricing-version";
 import { createChainV2, getManagedChainSiblingIds, selfLinkOwnSale } from "@/lib/services/chains";
 import { sendChainInvite } from "@/lib/chain/invite";
 import { evaluateTransactionReminders, createInitialRemindersInline } from "@/lib/services/reminders";
@@ -144,6 +144,8 @@ async function buildChainSnapshotForWithdrawal(
   } as Prisma.InputJsonValue;
 }
 
+import { AgencyCardRequired, readEnrolment, requireCardForAdditionalSale } from "@/lib/billing/welcome-offer";
+
 export async function createTransactionAction(
   input: Parameters<typeof createSaleFlow>[1],
 ) {
@@ -162,9 +164,11 @@ export async function createTransactionAction(
       revalidatePath("/transactions");
       revalidatePath("/agent/transactions");
       revalidatePath("/dashboard");
+      revalidatePath("/agent/hub", "page");
     }
     return result;
   } catch (err) {
+    if (err instanceof AgencyCardRequired) return { error: err.message, needsAgencyCard: true };
     if (err instanceof SaleCreateError) {
       return { error: err.message };
     }
@@ -811,7 +815,7 @@ export async function createSaleFlow(session: Session, input: {
           where: { id: chainBusinessId },
           select: { autoChainInvitesEnabled: true },
         });
-        autoSendInvites = invBiz?.autoChainInvitesEnabled ?? true;
+        autoSendInvites = input.chain.sendInvites && (invBiz?.autoChainInvitesEnabled ?? true);
       }
       // suppressPostCommitSends (MCP): the chain structure is still created; only the external
       // invite emails are withheld so the bridge governs delivery under the intercept story.
@@ -2816,7 +2820,7 @@ export async function promoteDraftAction(
     // Solicitor columns feed the handover gate (they live on the draft row,
     // persisted by saveDraftAction — not in this action's input).
     select: {
-      id: true, activeBuyerRoundId: true, notes: true, agencyId: true, serviceType: true,
+      id: true, activeBuyerRoundId: true, notes: true, agencyId: true, serviceType: true, progressionBusinessId: true, isDemo: true, isMigrated: true,
       vendorSolicitorFirmId: true, vendorSolicitorContactId: true,
       purchaserSolicitorFirmId: true, purchaserSolicitorContactId: true,
     },
@@ -2887,39 +2891,50 @@ export async function promoteDraftAction(
     });
   }
 
-  // Delete existing contacts on the draft and recreate
-  await prisma.contact.deleteMany({ where: { propertyTransactionId: draftId } });
-  if (data.contacts.length > 0) {
-    await prisma.contact.createMany({
-      data: data.contacts.map((c) => ({
-        propertyTransactionId: draftId,
-        name: c.name,
-        companyName: c.companyName?.trim() || null,
-        isBusiness: !!c.companyName?.trim(),
-        phone: c.phone,
-        email: c.email ?? null,
-        roleType: c.roleType,
-        portalToken: randomUUID(),
-        buyerRoundId: c.roleType === "purchaser" ? activeBuyerRoundId : null,
-      })),
-    });
+  // Promotion is also a go-live path. Do not alter any contacts if billing
+  // blocks the promotion, or if another tab already promoted this draft.
+  const intake = outsourcedIntakeEnabled();
+  if (!intake && finalServiceType === "outsourced" && !draft.progressionBusinessId) {
+    throw new SaleCreateError("Choose an available progression option before starting this sale.");
   }
+  const enrolment = !intake && !draft.progressionBusinessId && !draft.isMigrated && !draft.isDemo
+    ? await readEnrolment(draft.agencyId) : null;
+  await prisma.$transaction(async db => {
+    if (enrolment) await requireCardForAdditionalSale(db, draft.agencyId, enrolment.customer);
+    // Delete existing contacts on the draft and recreate
+    await db.contact.deleteMany({ where: { propertyTransactionId: draftId } });
+    if (data.contacts.length > 0) {
+      await db.contact.createMany({
+        data: data.contacts.map((c) => ({
+          propertyTransactionId: draftId,
+          name: c.name,
+          companyName: c.companyName?.trim() || null,
+          isBusiness: !!c.companyName?.trim(),
+          phone: c.phone,
+          email: c.email ?? null,
+          roleType: c.roleType,
+          portalToken: randomUUID(),
+          buyerRoundId: c.roleType === "purchaser" ? activeBuyerRoundId : null,
+        })),
+      });
+    }
 
-  await prisma.propertyTransaction.update({
-    where: { id: draftId },
-    data: {
-      propertyAddress: normaliseAddressString(data.propertyAddress),
-      tenure: data.tenure,
-      purchaseType: data.purchaseType,
-      purchasePrice: data.purchasePrice,
-      status: "active",
-      freeReason: promotedFreeReason,
-      pricingVersion: CURRENT_PRICING_VERSION,
-      ...(data.progressedBy ? {
-        progressedBy: data.progressedBy,
-        serviceType: data.progressedBy === "progressor" ? "outsourced" : "self_managed",
-      } : {}),
-    },
+    await db.propertyTransaction.update({
+      where: { id: draftId, agencyId: draft.agencyId, status: DRAFT_STATUS },
+      data: {
+        propertyAddress: normaliseAddressString(data.propertyAddress),
+        tenure: data.tenure,
+        purchaseType: data.purchaseType,
+        purchasePrice: data.purchasePrice,
+        status: "active",
+        freeReason: intake ? promotedFreeReason : null,
+        pricingVersion: enrolment ? WELCOME_EXCHANGE_VERSION : intake ? CURRENT_PRICING_VERSION : PRICING_VERSION_FLAT_FIFTY,
+        ...(data.progressedBy ? {
+          progressedBy: data.progressedBy,
+          serviceType: data.progressedBy === "progressor" ? "outsourced" : "self_managed",
+        } : {}),
+      },
+    });
   });
 
   // Sale-setup notes → the file's Notes feed, same as the direct-create

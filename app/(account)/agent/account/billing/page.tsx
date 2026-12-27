@@ -207,7 +207,9 @@ export default async function AccountBillingPage() {
   // they can never generate a TSP invoice to fail. Show a reassuring note rather
   // than an "add a card" nudge, unless they've actually been billed by TSP or
   // already hold a card.
+  const offer = !outsourcedIntakeEnabled() ? await prisma.agencyExchangeOffer.findUnique({where:{agencyId:agency.id}}) : null;
   const showNoCardNeeded =
+    outsourcedIntakeEnabled() &&
     ackedTerms &&
     progressors.length > 0 &&
     lifetime.billedLifetimePence === 0 &&
@@ -220,7 +222,7 @@ export default async function AccountBillingPage() {
     // Read the real card from Stripe; null when Stripe isn't configured here
     // (shows "Card on file" rather than fabricated placeholder digits).
     const realCard = await getDefaultCard(agency.stripeCustomerId);
-    paymentPanelProps = { kind: "card_on_file", publishableKey, card: realCard };
+    paymentPanelProps = offer && !realCard ? { kind:"add_card", publishableKey } : { kind: "card_on_file", publishableKey, card: realCard };
   } else {
     paymentPanelProps = { kind: "add_card", publishableKey };
   }
@@ -233,6 +235,8 @@ export default async function AccountBillingPage() {
       />
       <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
         <PaymentBlockBanner agencyId={agency.id} />
+        {offer && <AccountCard><h2>{offer.awardedSaleId ? "First exchange used" : "Your first exchange is on us"}</h2>
+          <p>{offer.awardedSaleId ? "You’ve used your free exchange." : "The first sale your agency exchanges is free. Add a card before starting a second live sale or a new sale after your free exchange."} After that, it’s £50 per exchange. No exchange, no fee.</p></AccountCard>}
 
         <MetricsStrip
           thisMonthPence={runningTotal.totalPence}

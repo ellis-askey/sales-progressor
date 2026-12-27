@@ -1,0 +1,36 @@
+/* Final film and first-run adaptations, after the shared component styles. */
+header[data-production=true] #tools{display:none!important}
+#world .skip-intro,.commit .later{
+ display:block;margin:6px auto 0;font:inherit;font-weight:500;font-size:14px;color:var(--soft);line-height:1.3;
+ background:none;border:0;padding:11px 15px;cursor:pointer;min-height:40px
+}
+#world .skip-intro[hidden]{display:none}
+.wide #world .skip-intro{margin-left:-13px}
+#world .skip-intro:hover,.commit .later:hover{color:var(--fg)}
+#world #welcome h1{overflow-wrap:anywhere;text-wrap:balance}
+.commit .later{margin:0 auto;padding-block:5px;min-height:34px}
+.commit .promise{flex-wrap:wrap;row-gap:1px}
+.commit .promise strong{font-weight:550}
+#reading .postcard span{overflow-wrap:anywhere}
+#trust .present-results{max-height:min(35vh,280px);overflow-y:auto}
+#trust .present-results .address-result strong{min-width:0;overflow-wrap:anywhere}
+#trust .pick-scroll{scroll-padding-block:14px}
+#trust .pick-scroll:focus-visible{outline-offset:-3px}
+#app button:focus-visible{outline:2px solid var(--fg);outline-offset:2px}
+@media(max-height:670px){.commit .later{min-height:32px}.choices .promise{font-size:12px}}
+@media(prefers-reduced-motion:reduce){#app *,#app *:before,#app *:after{scroll-behavior:auto!important}}
+
+#join [data-studio-mark] [data-arc],#join [data-studio-mark] [data-ink]{animation:none;visibility:visible}
+#trust .conditions strong{display:inline-flex;gap:6px;align-items:center}
+#trust .conditions strong svg{display:inline-block;flex:none}
+#trust .promise{font-weight:400}
+
+/* Keep a fifth option visible above a short laptop viewport. */
+.choices{container-type:inline-size}
+@container (min-width:410px){
+ #trust .commit:has(.later){display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:8px;align-items:center;row-gap:5px}
+ #trust .commit .later{grid-column:2;grid-row:1;min-height:40px;padding:4px 2px 4px 9px}
+ #trust .commit:has(.later) :is(.promise,.problem){grid-row:1;grid-column:1;margin:0;justify-content:flex-start;text-align:left}
+ #trust .commit .commit-button{grid-column:1/-1}
+}
+#trust .pick-scroll.more-below{--bottom:15px}

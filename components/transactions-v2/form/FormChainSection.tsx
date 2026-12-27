@@ -17,6 +17,7 @@ type Props = {
   // Render the expanded builder bare (no card chrome) so it can be the left half
   // of the shared full-width "builder + map" card.
   bare?: boolean;
+  reviewInvitations?: boolean;
   onExpand: () => void;
   onCollapse: () => void;
   onAddStub: (stub: InMemoryStub) => void;
@@ -25,11 +26,12 @@ type Props = {
 };
 
 export function FormChainSection({
-  stubs, expanded, originatorAddress, autoOpenReason, bare = false,
+  stubs, reviewInvitations, expanded, originatorAddress, autoOpenReason, bare = false,
   onExpand, onCollapse, onAddStub, onEditStub, onRemoveStub,
 }: Props) {
   return (
     <ChainSection
+      reviewInvitations={reviewInvitations}
       expanded={expanded}
       autoOpenReason={autoOpenReason}
       bare={bare}

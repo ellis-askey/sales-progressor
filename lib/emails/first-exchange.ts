@@ -27,6 +27,7 @@ export function buildFirstExchange(vars: {
   // agency's first outsourced sale, free as a one-off giveaway — the free line
   // reads "Your first outsourced sale is on us." Layout is identical; only the
   // two free-pricing lines differ, so the honest copy matches who receives it.
+  welcome?: boolean;
   variant?: "self" | "outsourced";
 }): { subject: string; html: string; text: string } {
   const firstName = escapeHtml(vars.firstName.trim());
@@ -34,13 +35,14 @@ export function buildFirstExchange(vars: {
   const subject = "Your first sale has exchanged";
 
   const isOutsourced = vars.variant === "outsourced";
-  const freeSubtext = isOutsourced
+  const freeSubtext = vars.welcome ? "Your agency’s first exchange is on us." : isOutsourced
     ? "Your first outsourced sale is on us."
     : "Self-progressed sales are completely free.";
-  const nextSubtextHtml = isOutsourced
+  const follow = "After your first exchange, it’s £50 per exchange. No exchange, no fee.";
+  const nextSubtextHtml = vars.welcome ? follow : isOutsourced
     ? "Add your next sale whenever you’re ready.<br>We’ll progress it with you, start to finish."
     : "Add your next sale whenever you’re ready.<br>Self-progress as many as you like, <strong style=\"color:#1a1d29;\">completely free.</strong>";
-  const nextSubtextText = isOutsourced
+  const nextSubtextText = vars.welcome ? follow : isOutsourced
     ? "Add your next sale whenever you’re ready, and we’ll progress it with you, start to finish."
     : "One down. Keep the rest moving. Add your next sale whenever you’re ready, and self-progress as many as you like, completely free.";
 

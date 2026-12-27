@@ -106,6 +106,7 @@ export type AgentSessionContext = {
   role: UserRole;
   isInternalStaff: boolean;
   showWelcome: boolean;
+  unseenBusinessWelcome: boolean;
   theme: AgentTheme;
   brandColor: string;
   appColour: AppColourConfig;
@@ -163,6 +164,8 @@ export const resolveAgentSession = cache(async (): Promise<AgentSessionContext> 
     select: {
       name: true,
       hasSeenAgentWelcome: true,
+      hasSeenProgressorWelcome: true,
+      progressionBusinessRole: true,
       agentPreferences: true,
       image: true,
       chainDeclineNotificationAddress: true,
@@ -210,6 +213,9 @@ export const resolveAgentSession = cache(async (): Promise<AgentSessionContext> 
     role,
     isInternalStaff,
     showWelcome,
+    unseenBusinessWelcome: userRecord?.progressionBusinessRole === "owner"
+      ? !userRecord.hasSeenProgressorWelcome
+      : !userRecord?.hasSeenAgentWelcome,
     theme,
     brandColor,
     appColour,

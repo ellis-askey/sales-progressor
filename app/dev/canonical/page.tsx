@@ -116,7 +116,7 @@ const specimens: Specimen[] = [
     usage:"Clients · "+entry.states.join(", "),wide:true
   })),
   { id: "automation-information", title: "Automation information popovers", example: <AutomationInformationSpecimen />, wide: true, usage: "Hover to preview, click or tap to keep open. Press Escape to dismiss.", implementation: "AutomationInformation" },
-  { id: "welcome-automations", title: "Welcome · Automation preferences", example: <WelcomeSpecimen />, wide: true, usage: "Review examples and simulated actions for both account types.", implementation: "WelcomeAutomations" },
+  { id: "welcome-automations", title: "Welcome · Previous automation preferences", example: <WelcomeSpecimen />, wide: true, usage: "Rollback reference only. Use Welcome in the left navigation for the full current journey.", implementation: "WelcomeAutomations" },
   { id: "automation-email-row", title: "Email activity row", example: <AutomationRowSpecimen />, wide: true, usage: "Compare queued, past-due, conditional and recorded delivery states.", implementation: "ScheduledEmailRow" },
   { id: "automation-email-inspection", title: "Email inspection drawer", example: <AutomationInspectionSpecimen />, usage: "Inspect a fixture email using the read-only drawer.", implementation: "EmailDetailDrawer" },
   { id: "todo-collections-menu", title: "Collections menu", example: <CollectionsPatternSpecimen />, usage: "Open Requests, Reviews or Completed from the compact To-Do navigation.", implementation: "TaskCollectionsMenu" },
@@ -639,6 +639,10 @@ export default async function CanonicalPage({ searchParams }: {
   if (!(await isExperimentalAppearanceAuthorized())) notFound();
 
   const params = await searchParams;
+  if(params.view==="welcome"){
+    const {WelcomeGallery}=await import("./WelcomeGallery");
+    return <WelcomeGallery/>;
+  }
   if(params.view==="auth"){
     const {AuthGallery}=await import("./AuthGallery")
     return <AuthGallery/>
@@ -706,7 +710,7 @@ export default async function CanonicalPage({ searchParams }: {
 
 const componentGroups = [
   { title: "Search, sorting and filters", ids: ["reminders-search-field", "enquiry-sort", "files-filter-menu", "sortable-heading", "enquiry-summary-filters", "hub-attention-tabs", "todo-collections-menu", "automation-export-action"] },
-  { title: "Inputs and buttons", ids: [...clientExamples.filter(entry=>entry.shared&&entry.group==="Inputs and buttons").map(entry=>entry.id), "shared-date-field", "shared-single-line-input", "shared-floating-label-input", "shared-auth-input", "shared-auth-last-used", "shared-future-glass-switch", "shared-resizable-textarea", "shared-fixed-textarea", "shared-action-buttons", "shared-contextual-pill", "shared-account-primary-button", "shared-split-button", "snooze-quick-choices"] },
+  { title: "Inputs and buttons", ids: [...clientExamples.filter(entry=>entry.shared&&entry.group==="Inputs and buttons").map(entry=>entry.id), "shared-date-field", "shared-single-line-input", "shared-floating-label-input", "shared-auth-input", "shared-auth-last-used", "shared-auth-arrival", "shared-future-glass-switch", "shared-resizable-textarea", "shared-fixed-textarea", "shared-action-buttons", "shared-contextual-pill", "shared-account-primary-button", "shared-split-button", "snooze-quick-choices"] },
   { title: "Navigation and status", ids: [...clientExamples.filter(entry=>entry.shared&&entry.group==="Navigation and status").map(entry=>entry.id), "navigation-visibility-expanded", "navigation-visibility-collapsed", "navigation-menu-pending-work", "top-bar-refresh", "top-bar-notifications", "top-bar-new-sale", "shared-count-badge", "enquiry-navigation", "reminders-action-feedback"] },
   { title: "Identity, rows and activity", ids: [...clientExamples.filter(entry=>entry.shared&&entry.group==="Identity, rows and activity").map(entry=>entry.id), "role-avatar-fallbacks", "person-picker", "enquiry-contact", "enquiry-ownership", "enquiry-queue-rows", "enquiry-activity", "enquiry-activity-toggle", "updates-date-disclosure", "chain-check-in-progress", "chain-exchange-checklist", "automation-information", "welcome-automations", "automation-email-row", "shared-property-thumb", "hub-attention-property", "hub-attention-requirement", "reminders-property-header", "reminders-expanded-row", "reminders-long-context"] },
   { title: "Charts and empty states", ids: [...clientExamples.filter(entry=>entry.shared&&entry.group==="Charts and empty states").map(entry=>entry.id), "shared-ratio-meter", "pipeline-stage-chart", "pipeline-weekly-exchanges", "pipeline-exchange-trend", "exchange-forecast-bars", "service-split-donut", "service-split-legend", "diary-positive-empty", "positive-empty-icon", "neutral-card-empty", "calendar-date-tile", "todo-progress-meter"] },

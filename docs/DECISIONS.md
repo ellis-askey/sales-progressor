@@ -146,3 +146,7 @@ A running log of decisions made once and re-applied across arcs. Append new entr
 ---
 
 *Append new entries at the bottom. Don't edit historical entries — supersede them with a follow-up.*
+
+## 2026-12-27 · Professional welcome integration for local review
+
+Ellis approved the welcome, independent workspace administration, the first exchange offer, the first-sale Hub return and film replay in Help. A user can pause setup without authorising messages. The actual sale still goes through New sale and a final check. Keep the visual rollback independent of billing and never reprice an existing transaction. See [product scope](PRODUCT_TRUTH.md) and [review steps](design-system/WELCOME_JOURNEY.md). Release remains subject to owner review.

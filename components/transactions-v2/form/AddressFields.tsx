@@ -106,9 +106,8 @@ export function AddressFields({
         {memoSources && <FieldHint source={memoSources.streetAddress} />}
       </div>
 
-      {/* City + Postcode — side by side. The editor box is sized wide enough
-          (SaleHeroEditable / chain drawer) for two default-min fields. */}
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+      {/* Allow a full UK postcode, including when the edit actions take space. */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(138px, 100%), 1fr))", gap: 12 }}>
         <div>
           <LabelInput
             field="city"

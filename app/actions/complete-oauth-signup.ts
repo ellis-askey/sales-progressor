@@ -112,6 +112,7 @@ export async function completeOAuthSignup(
     }
 
     await createDirectorWithAgency({
+      independentSignup: true,
       userId: session.user.id,
       name: toTitleCase(rawName),
       email: session.user.email,

@@ -1,0 +1,23 @@
+# Professional welcome
+
+## Review locally
+
+Use **Welcome** in [Canonical](/dev/canonical?view=welcome). Full walkthrough starts with a simulated account. The chapter menu jumps to a particular step. The example uses fictional people and property details. No account, file, payment or email is created there. The real welcome begins on the signed-in Hub following the normal authentication handoff.
+
+- [Frame review](/dev/canonical?view=welcome&chapter=desk) includes the time slider. Frame, appearance and chapter can be shared without any user details. This control belongs to review only.
+- [Email choices](/dev/canonical?view=welcome&chapter=choices) includes examples, a simulated test and failure cases in the options menu. Change switches, choose **Finish later**, then **Continue your welcome** to check the selection.
+- [First exchange](/dev/canonical?view=welcome&chapter=exchange) and [a sale without the offer](/dev/canonical?view=welcome&chapter=standard) show the difference in terms.
+- [Progression business](/dev/canonical?view=welcome&chapter=progressor), [missing client fee](/dev/canonical?view=welcome&chapter=fee), [team member](/dev/canonical?view=welcome&chapter=team), [linked agency](/dev/canonical?view=welcome&chapter=linked) and [replay](/dev/canonical?view=welcome&chapter=replay) cover different levels of access.
+- [Final sale check](/dev/canonical?view=welcome&chapter=final) and [Hub receipt](/dev/canonical?view=welcome&chapter=receipt) use the application components with sample callbacks. The scripted sale editor, completion and Hub in the full walkthrough remain simulations. Check actual data entry on a disposable local account.
+
+## Composition
+
+WelcomeProvider owns one modal dialog and restores the Hub on exit. WelcomeFrame mounts the same React scene in an isolated document to keep its global styles and animation clock out of the shell. The real switches, buttons, tabs, ticks, avatar and email rendering are shared. The animation uses sample transactions. Film actions cannot write to a sale. The reduced motion treatment uses manually advanced scenes. Artwork substitutes for the glass renderer if WebGL is unavailable. Release checks should include a physical iPhone with the browser controls visible and the keyboard open, Android, keyboard navigation, dark appearance, reduced motion, interrupted loading and a lost connection during save.
+
+The Hub offers a return to incomplete setup. Help replays only the film. Email recommendations are a private draft until explicitly confirmed. Check the selected delivery categories separately from invitations and introductions on a new file. The first sale check reads live settings again. Uploaded files pass to New sale in memory and use the normal parser. The user can also enter a missing address manually. Normal sale validation, draft recovery, duplicates, assignment and payment checks remain in the sale flow.
+
+## Release checks
+
+Read the [product decisions](../PRODUCT_TRUTH.md) before enabling any offer. Apply the agency allowance and private Help revision migrations before deploying matching code. Keep the payment configuration, terms and email delivery configuration aligned with the release. Test a verified self-address in the email sandbox, a real parser response on a synthetic document, a provider return and a Stripe test-mode card before release. Review the Command drafts for the matching build. No product or pricing switch is changed by Canonical.
+
+Setting WELCOME_JOURNEY to false restores the earlier UI on the next server render. It does not reprice a sale, undo consent, delete a saved file or remove a used allowance. Keep the billing code and ledger when rolling back the welcome. Recheck Help against the active UI and preserve any owner edits.

@@ -11,7 +11,18 @@ datasource db {
   directUrl = env("DIRECT_URL")
 }
 
+// Only independent sign-ups enrolled under the flat exchange tariff. A durable
+// award survives a reopened exchange and does not follow a user to a new team.
+model AgencyExchangeOffer {
+  agencyId      String @id
+  agency        Agency @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  enrolledAt    DateTime @default(now())
+  awardedSaleId String? @unique
+  awardedAt     DateTime?
+}
+
 model Agency {
+  exchangeOffer AgencyExchangeOffer?
   id        String   @id @default(cuid())
   name      String
   createdAt DateTime @default(now())

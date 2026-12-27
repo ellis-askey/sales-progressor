@@ -19,6 +19,8 @@ export const PRICING_VERSION_FLAT_FIFTY = "2027-01_flat_fifty";
 // The flat per-exchange fee, in pence. Lives beside the version it belongs to.
 export const FLAT_EXCHANGE_FEE_PENCE = 5000; // £50
 
+// Only sales in the new independent sign-up cohort participate. Do not reprice historical files.
+export const WELCOME_EXCHANGE_VERSION = "2027-01_first_exchange";
 export function isFlatFiftyVersion(pricingVersion: string | null | undefined): boolean {
-  return pricingVersion === PRICING_VERSION_FLAT_FIFTY;
+  return pricingVersion === PRICING_VERSION_FLAT_FIFTY || pricingVersion === WELCOME_EXCHANGE_VERSION;
 }

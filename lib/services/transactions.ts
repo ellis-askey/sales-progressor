@@ -17,6 +17,8 @@ import { stampTrialState } from "@/lib/services/trial";
 import { assertCanCreateFile } from "@/lib/billing/payment-block";
 import { isTspBusiness } from "@/lib/progression/business";
 import { businessBillingActive, BillingSetupRequiredError } from "@/lib/progression/business-stripe";
+import { readEnrolment, requireCardForAdditionalSale } from "@/lib/billing/welcome-offer";
+import { WELCOME_EXCHANGE_VERSION } from "@/lib/billing/pricing-version";
 import { progressionBillingCollectEnabled, outsourcedIntakeEnabled } from "@/lib/progression/flags";
 import { CURRENT_PRICING_VERSION, PRICING_VERSION_FLAT_FIFTY } from "@/lib/billing/pricing-version";
 import { recordEvent } from "@/lib/command/events/write";
@@ -1214,6 +1216,9 @@ export async function createTransaction(input: CreateTransactionInput) {
     }
   }
 
+  const enrolment = !input.isDemo && !input.progressionBusinessId && !input.isMigrated && !outsourcedIntakeEnabled()
+    ? await readEnrolment(input.agencyId) : null;
+
   const newTx = await prisma.$transaction(async (tx) => {
     // Concurrency guard (opt-in, ordinary create flows only). FIRST act of the transaction: take a
     // transaction-scoped advisory lock keyed on (agency, dedupe-normalised address), then re-check
@@ -1253,6 +1258,7 @@ export async function createTransaction(input: CreateTransactionInput) {
     // REAL sale) and are never billed on exchange.
     if (!input.isDemo && paymentBlockApplies) {
       await assertCanCreateFile(input.agencyId, tx);
+      if (enrolment) await requireCardForAdditionalSale(tx, input.agencyId, enrolment.customer);
     }
 
     // Stamp the frozen-trial state. If this is the agency's first-ever
@@ -1314,7 +1320,7 @@ export async function createTransaction(input: CreateTransactionInput) {
         outsourcedIntakeEnabled() && !input.isDemo && (input.progressedBy ?? "progressor") === "agent"
           ? "permanent_free_self"
           : null,
-      pricingVersion: outsourcedIntakeEnabled() ? CURRENT_PRICING_VERSION : PRICING_VERSION_FLAT_FIFTY,
+      pricingVersion: enrolment ? WELCOME_EXCHANGE_VERSION : outsourcedIntakeEnabled() ? CURRENT_PRICING_VERSION : PRICING_VERSION_FLAT_FIFTY,
       // When it becomes outsourced, stamp the SP waiting clock. Anchored to
       // createdAt (like assignedAt) so backdated files measure from the right moment.
       outsourcedAt: (input.progressedBy ?? "progressor") === "agent" ? null : (input.createdAt ?? new Date()),

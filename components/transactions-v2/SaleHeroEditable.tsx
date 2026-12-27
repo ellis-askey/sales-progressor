@@ -125,7 +125,7 @@ export function SaleHeroEditable({
   const [busy, setBusy] = useState(false);
 
   const addressLine = [fields.streetAddress, fields.city, fields.postcode].map((s) => s.trim()).filter(Boolean).join(", ");
-  const [editingAddress, setEditingAddress] = useState<boolean>(!addressLine);
+  const [editingAddress, setEditingAddress] = useState<boolean>(!fields.streetAddress.trim());
   // Snapshot the address when the editor opens, so the cancel (X) can revert to it.
   // Editing writes live via onUpdate, so without this there's nothing to roll back to.
   const addressSnapshot = useRef<{ streetAddress: string; city: string; postcode: string } | null>(null);
