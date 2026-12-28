@@ -3,7 +3,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import Anthropic from "@anthropic-ai/sdk";
 import { aiEnabled } from "@/lib/ai/enabled";
-import { uploadToStorage } from "@/lib/supabase-storage";
+import { uploadToStorage, getSignedUrl } from "@/lib/supabase-storage";
 import { randomUUID } from "crypto";
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
@@ -56,7 +56,19 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "We couldn't process this file. Please try uploading it again or enter the details manually." }, { status: 400 });
   }
 
-  const file = formData.get("file") as File | null;
+  let file = formData.get("file") as File | null;
+  const stored = formData.get("stored");
+  if (typeof stored === "string") {
+    const prefix = "intake/" + session.user.id + "/";
+    const key = stored.slice(prefix.length);
+    if (session.user.role==="viewer" || !stored.startsWith(prefix) || !/^(?:[a-f0-9-]{36}|legacy-[a-z0-9]{15,40})\/[a-f0-9-]{36}\.(pdf|png|webp|jpeg)$/.test(key)) {
+      return NextResponse.json({error:"Invalid memo."},{status:403});
+    }
+    const response = await fetch(await getSignedUrl(stored,120),{cache:"no-store"});
+    if(!response.ok || Number(response.headers.get("content-length"))>10485760) return NextResponse.json({error:"Please choose a memo up to 10 MB."},{status:400});
+    const blob=await response.blob();
+    file = new File([blob],"Memorandum of Sale",{type:blob.type});
+  }
   if (!file) return NextResponse.json({ error: "No file was attached. Please select your memo and try again." }, { status: 400 });
 
   if (!ALLOWED_TYPES.has(file.type)) {
@@ -99,7 +111,7 @@ export async function POST(req: NextRequest) {
     try {
       const ext = file.type === "application/pdf" ? "pdf" : file.type.split("/")[1] ?? "bin";
       const path = `mos/${session.user.agencyId}/${randomUUID()}.${ext}`;
-      mosStoragePath = await uploadToStorage(path, Buffer.from(bytes), file.type);
+      mosStoragePath = typeof stored === "string" ? stored : await uploadToStorage(path, Buffer.from(bytes), file.type);
     } catch {
       // Storage upload is optional — continue without it
     }

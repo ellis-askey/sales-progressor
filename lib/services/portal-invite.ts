@@ -55,7 +55,7 @@ export interface RenderedPortalInvite {
  * path and the MCP bridge use, so the two can never drift. Returns `{ error }` when the token
  * is invalid or the contact has no email.
  */
-export async function renderPortalInviteByToken(token: string, origin: string, db: Db = prisma): Promise<RenderedPortalInvite | { error: string }> {
+export async function renderPortalInviteByToken(token: string, origin: string, db: Db = prisma, override?: Awaited<ReturnType<typeof resolvePortalInviteContent>>): Promise<RenderedPortalInvite | { error: string }> {
   const contact = await db.contact.findUnique({ where: { portalToken: token }, select: PORTAL_INVITE_CONTACT_SELECT });
   if (!contact) return { error: "Invalid token" };
   if (!contact.email) return { error: "Contact has no email" };
@@ -78,7 +78,7 @@ export async function renderPortalInviteByToken(token: string, origin: string, d
   });
   // Editable copy — the business's own version on an outsourced file, else the
   // agency's, else our default wording.
-  const inviteContent = await resolvePortalInviteContent(contact.transaction.agencyId, contact.transaction.progressionBusinessId, db);
+  const inviteContent = override ?? await resolvePortalInviteContent(contact.transaction.agencyId, contact.transaction.progressionBusinessId, db);
   const invite = buildPortalInviteEmail({ agencyName, address, saleWord, greeting, portalUrl, theme, logoBand, studioTheme, identityName: brandName ?? agencyName, logoUrl: resolvedLogoUrl, tileColor: resolvedTileColor, content: inviteContent });
   return { contact, subject: invite.subject, html: invite.html, text: invite.text, fromAddr, replyTo, firstName: greetingFirstName(contact.name) };
 }
@@ -141,9 +141,9 @@ export async function recordPortalInviteOutbound(
 // gates on its own server action. Returns a plain result (no HTTP coupling).
 export async function sendPortalInviteByToken(
   token: string,
-  opts: { origin: string; actingUserId: string | null; actingUserRole: string | null },
+  opts: { origin: string; copy?: Awaited<ReturnType<typeof resolvePortalInviteContent>>; actingUserId: string | null; actingUserRole: string | null },
 ): Promise<{ ok: true; transactionId: string } | { ok: false; error: string; transactionId?: string }> {
-  const rendered = await renderPortalInviteByToken(token, opts.origin);
+  const rendered = await renderPortalInviteByToken(token, opts.origin, prisma, opts.copy);
   if ("error" in rendered) return { ok: false, error: rendered.error };
   const contact = rendered.contact;
 

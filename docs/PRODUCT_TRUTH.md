@@ -177,3 +177,7 @@ Recent but not settled; do not treat as stable (recent ≠ correct):
 Facts in this document were checked directly against: `lib/billing/fee.ts`, `lib/security/access-scope.ts`, `lib/progression/flags.ts`, `prisma/schema.prisma` (role/enum block), `package.json`, the model constants under `lib/`, `app/dashboard/page.tsx`, and `vercel env ls production` (names/presence only). The Oct-3 inventory was used as the starting draft and corrected where code had moved since (notably the `platform` scope, added 2026-10-19).
 
 **Maintenance:** when product behaviour, pricing, permissions, business types, surfaces, flags or stack change, update this file in the same change and record the *why* in `docs/DECISIONS.md`. (The automatic hook + `/record-decision` command that would enforce this are proposed as Phase 2 and not yet in place.)
+
+## Add Sale on staging
+
+Welcome, New sale and connected Clients share the professional [Add Sale journey](design-system/ADD_SALE.md). Staff can resume their own drafts. An agency handing over to a linked progressor supplies the same reachable contacts and named case handlers as an eligible TSP handover. A progression business adding a client's file itself can continue setting it up after creation. The review separates portal invitations, introductions and optional chain invitations. Buyer and seller memorandum receipt are independent. Only an eligible first exchange consumes the offer.

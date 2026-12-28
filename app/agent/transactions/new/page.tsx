@@ -1,3 +1,5 @@
+import SaleEntry from "@/components/add-sale/SaleEntry";
+import {saleSettings} from "@/lib/sale-intake/settings";
 import { redirect } from "next/navigation";
 import { requireSession } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
@@ -317,6 +319,22 @@ export default async function AgentNewSaleV2Page({ searchParams }: { searchParam
     }).catch(() => []),
   ]);
 
+  if(session.user.role==="viewer")redirect("/agent/hub");
+  const enabled=process.env.ADD_SALE_GLASS!=="false" && (process.env.VERCEL_ENV!=="production"||process.env.ADD_SALE_GLASS==="true");
+  if(enabled && (isProgressorCreate || isDirector || session.user.role==="negotiator") && !session.user.demoSandboxTransactionIds?.length){
+    const settings=await saleSettings(session.user.agencyId||null,businessMember,outsourcingToTspAllowed);
+    const preferred=preferredBrokerRow?.brokerFirm;
+    return <SaleEntry config={{
+      ...settings, actor:session.user.name||"You", agencyId:isProgressorCreate?clientAgencyId:session.user.agencyId,
+      entry:isProgressorCreate?"client":"new",profile:businessMember?(businessMember.isOwner?"owner":"member"):isDirector?"director":"negotiator",
+      canDesign:businessMember?businessMember.isOwner:isDirector, isDirector, currentUserId:session.user.id,
+      defaultProgressedBy, inHouseProgressionEnabled, agents:assignableAgents,
+      team:businessMember?progressorMembers:inHouseProgressors,initialDrafts:businessMember?[]:drafts,
+      override:{feeTier,legacyOutsourcedFeePence}, withinTrial,
+      brokers:preferred?[{id:preferred.id,name:preferred.name,preferred:true,fee:preferredBrokerRow.defaultReferralFeePence==null?"":String(preferredBrokerRow.defaultReferralFeePence/100)}]:[],
+      needsCard: saleGate.needsCard,salesNotice:saleGate.salesNotice,publishableKey:process.env.STRIPE_PUBLISHABLE_KEY??"",cardGatePreview
+    }}/>
+  }
   return (
     <>
       <PageHeader

@@ -1035,6 +1035,7 @@ export type CreateTransactionInput = {
   // The MCP create_sale path uses it to consume its bound approval (+ idempotency key) atomically with
   // the new file, so approval-consume and core-insert co-commit (crash-safe, exactly-once). Receives
   // the create transaction client + the new transaction id. Omitted by the UI + every other caller.
+  ownsSolicitorReferrals?: boolean;
   coreTxHook?: (tx: import("@prisma/client").Prisma.TransactionClient, createdId: string) => Promise<void>;
 };
 
@@ -1391,7 +1392,7 @@ export async function createTransaction(input: CreateTransactionInput) {
     // caller (behaviour unchanged). A throw here rolls the whole create back (the approval stays usable).
     if (input.coreTxHook) await input.coreTxHook(tx, created.id);
     return updated;
-  });
+  }, { timeout: 15000 });
 
   // Command Centre event log — fires after the $transaction commits. Demo
   // showcase files are not real activity, so they emit no activation event.
@@ -1440,7 +1441,7 @@ export async function createTransaction(input: CreateTransactionInput) {
   // a ledger hiccup must never fail file creation.
   try {
     const roundId = newTx.activeBuyerRoundId;
-    if (input.referredFirmId || input.referralFee != null) {
+    if (!input.ownsSolicitorReferrals && (input.referredFirmId || input.referralFee != null)) {
       const solKind = input.referredFirmId && input.referredFirmId === input.purchaserSolicitorFirmId
         ? "buyer_solicitor" : "seller_solicitor";
       await syncReferralRow(prisma, {

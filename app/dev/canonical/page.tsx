@@ -639,6 +639,10 @@ export default async function CanonicalPage({ searchParams }: {
   if (!(await isExperimentalAppearanceAuthorized())) notFound();
 
   const params = await searchParams;
+  if(params.view==="add-sale"){
+    const {SaleGallery}=await import("./SaleGallery");
+    return <SaleGallery/>;
+  }
   if(params.view==="welcome"){
     const {WelcomeGallery}=await import("./WelcomeGallery");
     return <WelcomeGallery/>;

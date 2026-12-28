@@ -424,7 +424,7 @@ function coalescePortalInvite(raw: unknown): PortalInviteContent {
     cta: str(c.cta, PORTAL_INVITE_DEFAULT.cta),
   };
 }
-function validatePortalInvite(raw: unknown): PortalInviteContent | null {
+export function validatePortalInvite(raw: unknown): PortalInviteContent | null {
   const c = (raw ?? {}) as Record<string, unknown>;
   const f = (k: string) => (typeof c[k] === "string" ? (c[k] as string).trim() : "");
   const subject = f("subject"), headline = f("headline"), body = f("body"), note = f("note"), cta = f("cta");

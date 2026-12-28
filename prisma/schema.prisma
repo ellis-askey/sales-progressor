@@ -22,6 +22,7 @@ model AgencyExchangeOffer {
 }
 
 model Agency {
+  saleIntakes SaleIntake[]
   exchangeOffer AgencyExchangeOffer?
   id        String   @id @default(cuid())
   name      String
@@ -590,6 +591,7 @@ enum ProgressionBusinessRole {
 }
 
 model User {
+  saleIntakes SaleIntake[]
   id                       String                   @id @default(cuid())
   name                     String
   email                    String                   @unique
@@ -872,6 +874,7 @@ model ClientCarePlan {
 }
 
 model PropertyTransaction {
+  saleIntake SaleIntake?
   clientCarePlans ClientCarePlan[]
   id                              String            @id @default(cuid())
   propertyAddress                 String
@@ -8838,4 +8841,22 @@ model HelpMetric {
   day DateTime @default(dbgenerated("CURRENT_DATE")) @db.Date
   total Int @default(1)
   @@id([guide,version,event,day])
+}
+
+// Private, versioned work in progress. The creation receipt is committed with the sale.
+model SaleIntake {
+  id        String @id
+  authorId  String
+  author    User @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  workspace String
+  agencyId  String
+  agency    Agency @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  revision  Int @default(1)
+  payload   Json
+  saleId    String? @unique
+  sale      PropertyTransaction? @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  outcome   Json?
+  updatedAt DateTime @default(now()) @updatedAt
+
+  @@index([authorId, workspace, updatedAt])
 }

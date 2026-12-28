@@ -319,7 +319,10 @@ export async function createSaleFlow(session: Session, input: {
   // story (held on staging, dispatched post-commit only on production-live). The UI passes nothing,
   // so its behaviour is byte-identical. The file + its £5-at-add stamp still commit exactly as before.
   suppressPostCommitSends?: boolean;
+  // Interactive intake stores contacts, files and referrals inside coreTxHook.
+  intake?: { receiptCodes: ("VM2" | "PM2")[]; inviteIndexes: number[] };
 }) {
+  if (opts?.intake && !opts.coreTxHook) throw new SaleCreateError("Reopen the draft before continuing.");
   // `session` is the already-resolved, authenticated actor (passed in by the caller) — NOT fetched
   // here. UI: requireSession() (post login/signup gates + applyViewAs). MCP: a session-shaped actor
   // built from the authenticated OAuth identity. The body below is unchanged from createTransactionImpl.
@@ -481,7 +484,7 @@ export async function createSaleFlow(session: Session, input: {
   // a file to a progression team. When a progression business creates its OWN
   // file (clientCreate), it is the team from the start, so the gate is skipped
   // (like migration) — the solicitor pair invariant above still applies.
-  if (resolvedProgressedBy === "progressor" && !hasMigrationOverride && !clientCreate && !invitingProgressorBusinessId) {
+  if (resolvedProgressedBy === "progressor" && !hasMigrationOverride && !clientCreate) {
     const readiness = checkOutsourcedHandoverReadiness({
       tenure: input.tenure,
       purchaseType: input.purchaseType,
@@ -614,7 +617,7 @@ export async function createSaleFlow(session: Session, input: {
   // Contact pairwise-conflict guard — same returned-failure pattern. Checked
   // BEFORE the transaction is created: this previously ran after the insert,
   // so a conflicting batch left an orphaned file behind the error.
-  if (input.contacts.length > 0) {
+  if (!opts?.intake && input.contacts.length > 0) {
     const conflict = findFirstPairwiseConflict(input.contacts);
     if (conflict) {
       return {
@@ -678,6 +681,7 @@ export async function createSaleFlow(session: Session, input: {
       ? { normalisedAddress: input.propertyAddress.toLowerCase().replace(/\s+/g, " ").trim(), forceCreate: !!input.forceCreate }
       : undefined,
     // MCP create_sale: consume the bound approval + idempotency key atomically with the core insert.
+    ownsSolicitorReferrals: !!opts?.intake,
     coreTxHook: opts?.coreTxHook,
   });
   } catch (err) {
@@ -717,10 +721,11 @@ export async function createSaleFlow(session: Session, input: {
   // created, and auto-confirming VM2/PM2 against that empty set crashed the whole create (the
   // real cause of Laura's "file didn't save"). The new-sale form now also blocks a purchaseType-
   // less save, but this guard means no path can hit that crash again.
+  const receiptCodes = opts?.intake?.receiptCodes ?? ["VM2", "PM2"];
   let mosAutoConfirmed = false;
-  if (input.mosUploaded && input.tenure && input.purchaseType) {
+  if ((opts?.intake ? receiptCodes.length : input.mosUploaded) && input.tenure && input.purchaseType) {
     const mosDefs = await prisma.milestoneDefinition.findMany({
-      where: { code: { in: ["VM2", "PM2"] } },
+      where: { code: { in: receiptCodes } },
       select: { id: true },
     });
     const mosConfirmer = { kind: "user" as const, id: session.user.id, name: session.user.name ?? "" };
@@ -754,7 +759,7 @@ export async function createSaleFlow(session: Session, input: {
   // Fast inline creation: batch creates logs + tasks synchronously (~3 queries).
   // Phase 1 commit 3: purchaser-side ReminderLog/ChaseTask rows get the
   // active round stamp; vendor-side stay file-level.
-  const completedCodes = mosAutoConfirmed ? ["VM2", "PM2"] : [];
+  const completedCodes = mosAutoConfirmed ? receiptCodes : [];
   // A sale HELD pending a card (item 9 — agent sent it while the business was at the
   // day-7 blocked stage) stays inert: no chasing and no client email until the owner
   // adds a card. releaseHeldSales runs these on card-add.
@@ -769,9 +774,11 @@ export async function createSaleFlow(session: Session, input: {
   // queue / DB hiccup doesn't fail the new-sale response. The orchestrator
   // gates on serviceType internally too as a belt-and-braces check, but
   // the trigger guard here keeps the call path narrow.
+  let introductionFailed = false;
   if (resolvedProgressedBy === "progressor" && !tx.heldPendingCardAt && !opts?.suppressPostCommitSends) {
     const { sendOutsourceIntroForTransaction } = await import("@/lib/emails/send-outsource-intro");
-    void sendOutsourceIntroForTransaction(tx.id, session.user.id).catch(console.error);
+    const intro = sendOutsourceIntroForTransaction(tx.id, session.user.id, () => { introductionFailed = true; }).catch(console.error);
+    if (opts?.intake) await intro;
   }
 
   // Chain creation — runs after transaction is fully committed; failure is non-fatal
@@ -819,12 +826,23 @@ export async function createSaleFlow(session: Session, input: {
       }
       // suppressPostCommitSends (MCP): the chain structure is still created; only the external
       // invite emails are withheld so the bridge governs delivery under the intercept story.
-      if (autoSendInvites && !opts?.suppressPostCommitSends) {
+      if (autoSendInvites && !tx.heldPendingCardAt && !opts?.suppressPostCommitSends) {
+        // Separate links can share an agent. Only the rows selected in review may send.
+        const permitted = opts?.intake && new Set<number>();
+        if (permitted && opts?.intake) {
+          const origin = placeholderStubs.filter(s => s.direction === "above").length;
+          let above = origin, below = origin;
+          input.chain.stubs.forEach((stub, i) => {
+            if (stub.linkTransactionId) return;
+            const position = stub.direction === "above" ? --above : ++below;
+            if (opts.intake?.inviteIndexes.includes(i)) permitted.add(position);
+          });
+        }
         const invitableLinks = createdChain.links.filter(
           (l) =>
             l.transactionId === null &&
             l.stubAgentEmail &&
-            CHAIN_EMAIL_RE.test(l.stubAgentEmail),
+            CHAIN_EMAIL_RE.test(l.stubAgentEmail) && (!permitted || permitted.has(l.position)),
         );
         for (const link of invitableLinks) {
           await sendChainInvite({
@@ -950,7 +968,7 @@ export async function createSaleFlow(session: Session, input: {
 
   // revalidatePath moved to the thin caller (createTransactionAction) — it is Next-request-only and
   // must not run on the MCP path; createSaleFlow returns the result and the caller revalidates on success.
-  return { id: tx.id, mosAutoConfirmed, chainFailed };
+  return { id: tx.id, mosAutoConfirmed, chainFailed, ...(introductionFailed ? {introductionFailed:true}:{}), held: !!tx.heldPendingCardAt };
 }
 
 function revalidateTx(id: string) {
@@ -2814,7 +2832,7 @@ export async function promoteDraftAction(
   const session = await requireSession();
 
   const draft = await prisma.propertyTransaction.findFirst({
-    where: { id: draftId, agencyId: session.user.agencyId, status: DRAFT_STATUS },
+    where: { id: draftId, agentUserId: session.user.id, agencyId: session.user.agencyId, status: DRAFT_STATUS },
     // notes feeds the sale-setup note write-through below; serviceType resolves
     // the free label when the promotion doesn't itself change progressedBy.
     // Solicitor columns feed the handover gate (they live on the draft row,

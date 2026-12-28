@@ -94,6 +94,7 @@ function splitAgentName(name: string | null | undefined): {
 export async function sendOutsourceIntroForTransaction(
   transactionId: string,
   creatorUserId: string,
+  onFailure?: () => void,
 ): Promise<void> {
   try {
     const tx = await prisma.propertyTransaction.findUnique({
@@ -297,6 +298,7 @@ export async function sendOutsourceIntroForTransaction(
         emailedThisRun.add(emailKey);
         console.log(`[outsourceIntro] enqueued tx=${transactionId} contact=${contact.id} role=${contact.roleType} deliverAt=${deliverAt.toISOString()}`);
       } catch (enqueueErr) {
+        onFailure?.();
         // Roll back the stamp so a future call can retry. Errors from
         // enqueueEmail are infrastructure-level (DB unreachable etc.),
         // not "this email shouldn't be sent" decisions.
@@ -310,6 +312,7 @@ export async function sendOutsourceIntroForTransaction(
       }
     }
   } catch (err) {
+    onFailure?.();
     // Fire-and-forget — never throw back to createTransactionAction.
     console.error(`[outsourceIntro] failed for tx ${transactionId}:`, err);
   }

@@ -525,7 +525,8 @@ export async function initializeMilestoneCompletions(
   // edit-sale-details cascade (confirmSaleDetailsAction) and the
   // ReconcileMilestonePicker client mirror — adding a new rule there
   // propagates here automatically.
-  const autoNrCodes = computeAutoNrCodes(purchaseType, tenure);
+  const flags = await client.propertyTransaction.findUnique({where:{id:transactionId},select:{hasManagementPack:true,isSharedOwnership:true}});
+  const autoNrCodes = computeAutoNrCodes(purchaseType, tenure,flags?.hasManagementPack,flags?.isSharedOwnership);
 
   // Available = no prerequisites (or all prereqs are auto-NR), AND not an exchange gate
   const availableCodes = new Set<string>();
