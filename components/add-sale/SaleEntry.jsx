@@ -51,6 +51,14 @@ function relistProps(existing, d, c) {
   const tenure = d.tenure.toLowerCase();
   return {
     transactionId: existing.duplicateId,
+    intakeTransfer: {
+      ref: { id:c.book.id, revision:c.book.m.revision },
+      joint: ["buyer2","buyer3","buyer4"].map(k=>d[k]).filter(Boolean),
+      memo: d.memo?.name,
+      papers: (d.papers || []).map(p=>p.name),
+      photo: !!d.picture && !existing.fileHasPhoto,
+      receipts: [d.sellerReceived && "seller", d.buyerReceived && "buyer"].filter(Boolean)
+    },
     inChain: existing.inChain,
     previousPurchasePrice: existing.previousPurchasePrice,
     initialBuyerName: d.buyerRep || d.buyer,
@@ -73,7 +81,7 @@ function relistProps(existing, d, c) {
         enteredVendorContacts: seller,
         enteredVendorSolicitorFirmId: d.sellerLaw?.firmId,
         enteredVendorSolicitorContactId: d.sellerLaw?.contactId,
-        photoStoragePath: !existing.fileHasPhoto ? d.picture?.path : null,
+        photoStoragePath: null, // transferred by the server after ownership checks
       },
       safeUpdates: [
         ...(d.note ? [{ label: "Note", value: d.note }] : []),
@@ -99,7 +107,7 @@ export default function SaleEntry({ config: initial }) {
   const router = useRouter(),
     welcome = useWelcomeFlow();
   const [config, mount] = useState(null),
-    [card, gate] = useState(false),
+    [card, gate] = useState(!!(initial.canonical && initial.specimen?.gate)),
     [relist, setRelist] = useState(null);
   const seen = useRef(false),
     paid = useRef(false),
@@ -120,7 +128,7 @@ export default function SaleEntry({ config: initial }) {
         intent?.kind === "memo"
           ? { file: intent.file }
           : intent
-            ? { street: intent.street || "", pc: intent.postcode, manual: true }
+            ? { street: intent.street || "", town: intent.town || "", pc: intent.postcode, manual: true }
             : initial.handoff;
       const entry = first ? "welcome" : initial.entry;
       const route = (id) => "/agent/transactions/" + id;
@@ -129,6 +137,7 @@ export default function SaleEntry({ config: initial }) {
         entry,
         handoff,
         retired: new Set(),
+        refreshReview: (settings) => mount(prev => ({...prev, ...settings})),
         dark: initial.dark ?? document.querySelector(".agent-shell-root")?.dataset.theme === "dark",
         gate: () => {
           if ((live.current.needsCard || live.current.salesNotice) && !paid.current) {
@@ -137,8 +146,8 @@ export default function SaleEntry({ config: initial }) {
           }
           return false;
         },
-        open: (id) => router.push(route(id)),
-        openBilling: () => router.push("/agent/account/billing#payment-method"),
+        open: initial.open || ((id) => router.push(route(id))),
+        openBilling: initial.openBilling || (() => router.push("/agent/account/billing#payment-method")),
         leave: initial.leave || (() => router.push(entry === "client" ? "/agent/clients" : "/agent/hub")),
         prefetch: (r) => {
           if (!initial.canonical) router.prefetch(first ? "/agent/hub" : route(r.id));
@@ -163,12 +172,16 @@ export default function SaleEntry({ config: initial }) {
           }),
         relist: async (existing, c) => {
           try {
-            const d = await preparePeople(c.d, c.fund);
+            await c.book.m.pending;
+            const d = initial.canonical ? c.d : c.book.m.saved?.d ?? await preparePeople(c.d, c.fund);
             const props = relistProps(existing, d, c);
             setRelist({
               ...props,
+              demo:!!initial.canonical,
+              previewFollowUp: !!initial.canonical && !!initial.specimen?.followUp,
               onRelisted: async () => {
-                await c.book.drop({ id: c.book.id });
+                c.book.m.done = true;
+                c.book.m.dirty = false;
                 setRelist(null);
                 await cfg.complete({ id: existing.duplicateId }, d);
               },
@@ -200,6 +213,8 @@ export default function SaleEntry({ config: initial }) {
       </div>
       {card && (
         <AddCardGateModal
+          glass
+          demo={!!initial.canonical}
           publishableKey={initial.publishableKey}
           preview={initial.cardGatePreview}
           notice={initial.salesNotice}
@@ -209,11 +224,12 @@ export default function SaleEntry({ config: initial }) {
           }}
           onClose={() => {
             gate(false);
-            router.refresh();
+            if (!initial.canonical) router.refresh();
+            else initial.leave();
           }}
         />
       )}
-      {relist && <RelistFileModal open glass {...relist} onClose={() => setRelist(null)} />}
+      {relist && <RelistFileModal open glass {...relist} onClose={() => {setRelist(null); if(initial.canonical && initial.specimen)initial.leave();}} />}
     </>,
     document.body,
   );

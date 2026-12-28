@@ -41,7 +41,6 @@ import { FeedbackWidget } from "@/components/feedback/FeedbackWidget";
 import { FgAccount } from "@/components/layout/futureglass/FgAccount";
 import { FgWorkspace } from "@/components/layout/futureglass/FgWorkspace";
 import { ThemeSwitch } from "@/components/ui/ThemeSwitch";
-import { revealTheme } from "@/components/ui/theme-reveal";
 import { PageSectionsProvider, usePublishedContexts, usePublishedContext, type NavContext } from "@/lib/agent/nav-sections";
 import { contextForDestination, fgPageContext, fileIdFromPath, type Crumb } from "@/lib/agent/nav-model.client";
 import "@/app/agent/styles/shell-experimental.css";
@@ -224,7 +223,7 @@ function FutureGlassShellInner(props: AgentShellProps) {
         iconOnly={!labelled}
         bare
         className={labelled ? "fgsh-theme-row" : "fgsh-item fgsh-rail-item"}
-        onThemeChange={(nextTheme, _variant, trigger) => revealTheme(trigger, () => setDark(nextTheme === "dark"))}
+        onThemeChange={(nextTheme, _variant, trigger) => setDark(nextTheme === "dark", trigger)}
       />
     </>
   );

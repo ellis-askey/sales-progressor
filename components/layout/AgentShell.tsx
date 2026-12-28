@@ -673,7 +673,7 @@ export function AgentShell({ children, session, showWelcome, suppressSimpleWelco
           flexShrink: 0,
         }}>
           <button
-            onClick={() => setDark(!isDark)}
+            onClick={(e) => setDark(!isDark, e.currentTarget)}
             style={{
               display: "flex", alignItems: "center", width: "100%",
               background: "none", border: "none", cursor: "pointer",

@@ -6,7 +6,7 @@ import { discardDraftAction } from "@/app/actions/transactions";
 const clean = (data) =>
   JSON.parse(
     JSON.stringify(data, (k, v) =>
-      ["pages", "photo", "photoBlob", "undoPaper", "_removed"].includes(k) || v instanceof Blob ? undefined : v,
+      ["pages", "photo", "photoBlob", "_removed"].includes(k) || v instanceof Blob ? undefined : v,
     ),
   );
 function legacy(r, agencyId) {
@@ -173,6 +173,7 @@ export function useNotebook({ config, agency, entry, reopen, announce }) {
           () => {},
         );
         r.s.pages = sheets.pages;
+      if (readonly && r.example) r.s.refs=sheets.refs || {};
         r.d.file = r.s.file = doc.name;
         if (!path) r.d.memo = doc;
       }
@@ -226,6 +227,8 @@ export function useNotebook({ config, agency, entry, reopen, announce }) {
       const d = { ...row.d };
       if (d.photoBlob) d.picture = await upload(d.photoBlob);
       if (d.memo) d.memo = await upload(d.memo);
+      // Retain the latest removal until Undo is replaced or the draft is closed.
+      if (d.undoPaper) d.undoPaper = await upload(d.undoPaper);
       if (d.papers) d.papers = await Promise.all(d.papers.map((f) => upload(f)));
       const payload = clean({ ...row, d });
       const result = await api("save", { id, revision: m.revision, agencyId: row.agencyId, payload });
@@ -235,6 +238,7 @@ export function useNotebook({ config, agency, entry, reopen, announce }) {
         return true;
       }
       m.revision = result.revision;
+      m.saved = payload;
       await retire(id);
       if (!m.done) {
         list((prev) => [
@@ -268,6 +272,23 @@ export function useNotebook({ config, agency, entry, reopen, announce }) {
       return false;
     }
   }
+  function accept(result) {
+    if(!result?.id) return result;
+    m.done=true;
+    m.dirty=false;
+    clearTimeout(m.timer);
+    list(prev=>prev.filter(r=>r.id!==id));
+    return {record:result};
+  }
+  async function checkStatus() {
+    try {
+      const { result } = await api("status",{id});
+      if(result?.id) return accept(result);
+      return {error:"No saved sale was found. Your draft is safe. You can try again."};
+    } catch {
+      return { uncertain:true };
+    }
+  }
   async function submit(c, duplicateId) {
     if (m.locked) return { error: "Already saving." };
     clearTimeout(m.timer);
@@ -275,14 +296,15 @@ export function useNotebook({ config, agency, entry, reopen, announce }) {
     try {
       const d = readonly ? c.d : await preparePeople(c.d, c.fund);
       if (!(await flush(true, { ...c, d }))) throw Error(m.failure || "Couldn’t save your draft.");
-      const result = m.existing || (await api("create", { id, revision: m.revision, duplicateId })).result;
-      if (result.id) {
-        m.done = true;
-        m.dirty = false;
-        list((prev) => prev.filter((r) => r.id !== id));
-        return { record: result };
+      if(m.existing) return accept(m.existing);
+      try {
+        const {result} = await api("create",{ id, revision:m.revision, duplicateId, reviewVersion:config.reviewVersion });
+        if (!result) return {uncertain:true};
+        return accept(result);
+      } catch(error) {
+        if (error.status && error.status < 500) throw error;
+        return {uncertain:true};
       }
-      return result;
     } catch (e) {
       return { error: e.message || "Check your connection and try saving again." };
     } finally {
@@ -309,6 +331,7 @@ export function useNotebook({ config, agency, entry, reopen, announce }) {
     upload,
     read,
     submit,
+    checkStatus,
     request: api,
     writeMail: async (c) => {
       m.ctx = c;

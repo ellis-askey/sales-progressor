@@ -1,3 +1,5 @@
+import { ownsObject, clearUndo } from "./transfers";
+import { saleAddressKey } from "@/lib/utils/address";
 import { randomUUID } from "node:crypto";
 import type { Session } from "next-auth";
 import type { Prisma, SaleIntake } from "@prisma/client";
@@ -16,10 +18,7 @@ import { IntakeError, mapSale, submission } from "./input";
 export function savedResult(row: SaleIntake) {
   return { id: row.saleId, ...((row.outcome as object) ?? { incomplete: true }) };
 }
-export function ownsObject(author: string, id: string, path: string) {
-  const prefix = "intake/" + author + "/" + id + "/";
-  return path.startsWith(prefix) && /^[\da-f-]{36}\.(pdf|jpeg|webp|png)$/.test(path.slice(prefix.length));
-}
+export { ownsObject } from "./transfers";
 function checkedCopy(content: unknown) {
   if (!content) return undefined;
   const copy = validatePortalInvite(content);
@@ -85,8 +84,7 @@ export async function submitDraft(session: Session, row: SaleIntake, duplicateId
       where: { AND: [scopeOwnershipWhere(scope, duplicateId), { agencyId }] },
       select: { propertyAddress: true },
     });
-    const normal = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
-    if (file && normal(file.propertyAddress) === normal(input.propertyAddress)) input.forceCreate = true;
+    if (file && saleAddressKey(file.propertyAddress) === saleAddressKey(input.propertyAddress)) input.forceCreate = true;
   }
   const vat = await Promise.all(
     professionals.slice(0, 2).map((p) => resolveSolicitorReferralVat(agencyId, p?.firmId)),
@@ -206,6 +204,7 @@ export async function submitDraft(session: Session, row: SaleIntake, duplicateId
     }
     const outcome = { ...result, mosAutoConfirmed: result.mosAutoConfirmed && receiptCodes.length === 2, failed };
     await prisma.saleIntake.update({ where: { id }, data: { outcome, payload: {} } });
+    await clearUndo(row);
     for (const route of ["/agent/hub", "/agent/transactions", "/agent/chains", "/agent/work-queue"])
       revalidatePath(route, "page");
     return outcome;

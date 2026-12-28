@@ -126,19 +126,6 @@ export async function welcomeAddresses(postcode: string) {
     return [];
   const pc = postcode.toUpperCase().replace(/\s/g, "");
   if (!/^[A-Z]{1,2}\d[A-Z0-9]?\d[A-Z]{2}$/.test(pc)) return [];
-  const { fetchPricePaid } = await import("@/lib/services/property-intel");
-  const rows = await fetchPricePaid(pc.slice(0, -3) + " " + pc.slice(-3));
-  return Array.from(
-    new Set(
-      rows
-        .filter((r) => r.paon && r.street)
-        .map((r) =>
-          [r.saon, r.paon, r.street]
-            .filter(Boolean)
-            .join(" ")
-            .toLowerCase()
-            .replace(/\b[a-z]/g, (c) => c.toUpperCase()),
-        ),
-    ),
-  ).sort((a, b) => a.localeCompare(b, "en-GB", { numeric: true }));
+  const { findPropertyAddresses } = await import("@/lib/services/property-intel");
+  return findPropertyAddresses(pc.slice(0, -3) + " " + pc.slice(-3));
 }

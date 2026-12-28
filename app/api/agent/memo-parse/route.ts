@@ -27,7 +27,7 @@ Use null for any field you cannot find or are not confident about.
 Notes:
 - purchasePricePence: convert the sale price to pence. £325,000 → 32500000
 - postcode: always include the space (e.g. "BS6 7TH")
-- vendors/purchasers: include up to 2 of each if present
+- vendors/purchasers: include every named person, up to four per side. If more are listed, return a fifth so the reviewer can enter them manually. Never merge joint parties.
 - If a vendor or purchaser is a company or organisation (the name contains Ltd, Limited, LLP, PLC, Developments, Properties, Homes, Estates, Holdings, Group, Partners, Investments, Trustees, Construction, and similar), put the company's full name in companyName and put the individual signatory or director named for that company in name if one is given, otherwise leave name as null. For a private individual, leave companyName null and put their full name in name.
 - If a field contains only a role label (e.g. "Vendor") with no actual name, use null
 - For solicitors: extract the firm name, the individual solicitor's name, their direct phone, and email if present`;
@@ -92,7 +92,7 @@ export async function POST(req: NextRequest) {
     const msg = await anthropic.messages.create(
       {
         model: "claude-sonnet-4-6",
-        max_tokens: 1024,
+        max_tokens: 2048,
         messages: [{ role: "user", content: [fileBlock, { type: "text", text: PROMPT }] }],
       },
       isPDF ? { headers: { "anthropic-beta": "pdfs-2024-09-25" } } : undefined,

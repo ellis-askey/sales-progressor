@@ -329,7 +329,7 @@ export function DesignLabDrawer({ open, onClose }: { open: boolean; onClose: () 
               return (
                 <button
                   key={m}
-                  onClick={() => setDark(m === "dark")}
+                  onClick={(e) => setDark(m === "dark",e.currentTarget)}
                   style={{
                     display: "inline-flex", alignItems: "center", gap: 5,
                     padding: "4px 12px", borderRadius: 999, border: "none", cursor: "pointer",

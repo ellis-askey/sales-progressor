@@ -16,7 +16,7 @@ export function ThemeModeToggle({ initialMode }: { initialMode: ThemeMode }) {
   return (
     <button
       type="button"
-      onClick={() => setDark(!isDark)}
+      onClick={(e) => setDark(!isDark, e.currentTarget)}
       title={label}
       aria-label={label}
       aria-pressed={isDark}

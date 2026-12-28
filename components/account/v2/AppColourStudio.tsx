@@ -15,6 +15,7 @@
 // sandbox). Button SIZE stays app-managed (sm/md/lg classes); only corner radius
 // is designable, so there are no size sliders that wouldn't affect the real app.
 
+import { revealTheme } from "@/components/ui/theme-reveal";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Palette, SquaresFour, Cursor, ArrowCounterClockwise, Check, Warning, ArrowRight, ArrowLeft } from "@/components/icons/ph";
 import { LiquidToggle } from "@/components/ui/LiquidToggle";
@@ -413,7 +414,7 @@ export function AppColourStudio({ initial = DEFAULT_APP_COLOUR, onSave, onChange
         <div className="acs-right">
           <div className="acs-pv-top">
             <span className="acs-eyebrow">Live preview</span>
-            <Seg value={dark ? "dark" : "light"} options={[{ v: "light", label: "Light" }, { v: "dark", label: "Dark" }]} onChange={(v) => setDark(v === "dark")} />
+            <Seg value={dark ? "dark" : "light"} options={[{ v: "light", label: "Light" }, { v: "dark", label: "Dark" }]} onChange={(v) => revealTheme(document.activeElement as HTMLElement, () => setDark(v === "dark"))} />
           </div>
           <div className={`acs-stage${dark ? " dark" : ""}`} style={{ ["--acc" as string]: accent, ["--accrgb" as string]: rgbStr(accent) }}>
             <div className="acs-card">

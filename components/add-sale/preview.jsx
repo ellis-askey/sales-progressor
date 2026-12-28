@@ -1,5 +1,8 @@
 "use client";
 import "./intake.css";
+import { flushSync } from "react-dom";
+import { revealTheme } from "@/components/ui/theme-reveal";
+import { ScrollFade } from "@/components/ui/ScrollFade";
 import { request, extractMemo, useDirectory } from "./gateway";
 import { usePropertyIntel } from "@/lib/hooks/usePropertyIntel";
 import { branch, invitees, reviewIssues, responsibility } from "./business";
@@ -229,17 +232,34 @@ function Row({ label, Icon, onClick, hint, selected }) {
   );
 }
 function Modal({ title, children, close, wide = false, sub = null, locked = false }) {
+  const heading = React.useId();
   const dlg = useRef(null);
   useLayoutEffect(() => {
     const n = dlg.current;
+    const vv = window.visualViewport;
+    const position = () => {
+      if (!vv) return;
+      n.style.setProperty("--sale-available", Math.max(160,vv.height-20)+"px");
+      const keyboard = window.innerHeight-vv.height>100;
+      n.toggleAttribute("data-keyboard",keyboard);
+      n.style.setProperty("--sale-keyboard-y",vv.offsetTop+10+"px");
+      if(keyboard && n.contains(document.activeElement)) document.activeElement.scrollIntoView({block:"nearest"});
+    };
     n.showModal();
     n.querySelector("h2")?.focus({ preventScroll: true });
-    return () => n.close();
+    position();
+    vv?.addEventListener("resize",position);
+    vv?.addEventListener("scroll",position);
+    return () => {
+      vv?.removeEventListener("resize",position);
+      vv?.removeEventListener("scroll",position);
+      n.close();
+    };
   }, []);
   return (
     <dialog
       ref={dlg}
-      aria-labelledby="dialog-name"
+      aria-labelledby={heading}
       className={wide ? "sheet wide" : "sheet"}
       onCancel={(e) => {
         e.preventDefault();
@@ -252,7 +272,7 @@ function Modal({ title, children, close, wide = false, sub = null, locked = fals
       <div className="sheetbody">
         <header>
           <div>
-            <h2 tabIndex={-1} id="dialog-name">
+            <h2 tabIndex={-1} id={heading}>
               {title}
             </h2>
             {sub && <p>{sub}</p>}
@@ -497,8 +517,9 @@ function Details({ d, setD, type, close, src, initial }) {
       }
       close={close}
     >
+      <ScrollFade className="sale-property-scroll">
       {type !== "manual" && <Compare s={src} k={field} d={v} view={() => C(true)} />}
-      <form onSubmit={done} className="edit fields" onKeyDown={moveNext}>
+      <form id="sale-property-form" onSubmit={done} className="edit fields" onKeyDown={moveNext}>
         {(person
           ? [
               [type, "Name or company"],
@@ -556,10 +577,9 @@ function Details({ d, setD, type, close, src, initial }) {
             {msg}
           </div>
         )}
-        <Button type="submit" size="lg">
-          Done
-        </Button>
       </form>
+      </ScrollFade>
+      <Button form="sale-property-form" type="submit" size="lg">Done</Button>
     </Modal>
   );
 }
@@ -804,12 +824,15 @@ function Research() {
 function Search({ close, open, type, canonical }) {
   const [code, set] = useState(""),
     [lookup2, find] = useState(""),
+    [failed, fail] = useState(false),
+    [attempt, retry] = useState(0),
     [tried, T] = useState(false);
   const normalized = code.replace(/\s/g, "").toUpperCase();
   const full = /^[A-Z]{1,2}\d[A-Z0-9]?\d[A-Z]{2}$/.test(normalized);
   const [opts, results] = useState([]);
   useEffect(() => {
     find("");
+    fail(false);
     results([]);
     if (!full) return;
     let live = true;
@@ -820,9 +843,9 @@ function Search({ close, open, type, canonical }) {
           : request("addresses", { q: normalized })
         )
           .then((r) => {
-            if (live) results(r.addresses.map((street) => ({ street, pc: postcode, town: "" })));
+            if (live) results(r.addresses.map((item) => ({ ...(typeof item === "string" ? {street:item,town:""} : item), pc:postcode })));
           })
-          .catch(() => {})
+          .catch(() => { if(live) fail(true); })
           .finally(() => {
             if (live) find(normalized);
           }),
@@ -832,7 +855,7 @@ function Search({ close, open, type, canonical }) {
       live = false;
       clearTimeout(t);
     };
-  }, [normalized]);
+  }, [normalized, attempt]);
   const ready = full && normalized === lookup2;
   const postcode = full ? normalized.replace(/(\d[A-Z]{2})$/, " $1") : "";
   const choose = (t, el) => {
@@ -884,7 +907,7 @@ function Search({ close, open, type, canonical }) {
               <Facade pc={postcode} />
             </div>
             <strong>{postcode}</strong>
-            <p>No addresses found. Enter the street and we’ll keep this postcode.</p>
+            {failed ? <><p>Address lookup is unavailable. You can still enter the street below.</p><button className="textact" type="button" onClick={()=>retry(n=>n+1)}>Try again</button></> : <p>No addresses found. Enter the street and we’ll keep this postcode.</p>}
           </div>
         ) : ready ? (
           <div key={lookup2} className="search-hit">
@@ -2640,6 +2663,9 @@ export default function Sale({ config }) {
   const [agency, Agency] = useState(config.clients.find((x) => x.id === config.agencyId) || config.clients[0]);
   const [field, Field] = useState(""),
     [target, Target] = useState("street");
+  useEffect(()=>{
+    Agency(current=>config.clients.find(x=>x.id===current?.id) || current);
+  },[config.clients]);
   const [outsource, Out] = useState(config.defaultProgressedBy === "progressor" && config.firms.length > 0);
   const profile = config.profile,
     allowance = config.allowance,
@@ -2712,6 +2738,7 @@ export default function Sale({ config }) {
       D(r.d);
       F(r.fund);
       recent.current = true;
+      if (config.canonical && r.example?.modal) { Target("tenure"); U(r.example.modal); }
     },
   });
   const requireAccess = (fn) => fn();
@@ -2783,9 +2810,11 @@ export default function Sale({ config }) {
     O(true);
     control.start(reduced, elapsed);
   }
-  function changeTheme() {
-    N(!night);
-    scene.current?.redraw();
+  function changeTheme(event) {
+    revealTheme(event.currentTarget, () => {
+      flushSync(() => N(v=>!v));
+      scene.current?.redraw();
+    });
   }
   function manual(code = "") {
     A({ ...blank, pc: code });
@@ -2950,6 +2979,16 @@ export default function Sale({ config }) {
     if (started.current) return;
     const startTimer = setTimeout(() => {
       started.current = true;
+      const fixture = config.canonical && config.specimen;
+      if (fixture?.home) {
+        fail("We couldn’t find a property on this copy. Try the original PDF.");
+        U(fixture.home);
+        return;
+      }
+      if (fixture?.row) {
+        book.resume(fixture.row).then(() => { if (fixture.snack) announce(fixture.snack); });
+        return;
+      }
       const transfer = config.handoff;
       if (transfer?.file) fileIn(transfer.file);
       else if (transfer?.street) openFile({ ...empty, ...transfer });
@@ -3063,7 +3102,7 @@ export default function Sale({ config }) {
           <div className="brandLine">
             {home ? (
               <>
-                <img src="/welcome/tsp-mark.svg" alt="" /> TSP
+                {book.rows.length > 0 && <span>New sale</span>}
               </>
             ) : (
               <>

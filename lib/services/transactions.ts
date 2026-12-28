@@ -1,3 +1,4 @@
+import { saleAddressKey } from "@/lib/utils/address";
 // lib/services/transactions.ts — Sprint 6: includes tenure/purchaseType/purchasePrice fields
 
 import { prisma } from "@/lib/prisma";
@@ -1234,7 +1235,8 @@ export async function createTransaction(input: CreateTransactionInput) {
       // (two unrelated addresses sharing both hashes — astronomically unlikely), never under-serialise.
       // $executeRaw (not $queryRaw): pg_advisory_xact_lock returns void, which $queryRaw cannot
       // deserialize; $executeRaw runs the statement for its lock side-effect and returns a count.
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${input.agencyId}), hashtext(${input.dedupeGuard.normalisedAddress}))`;
+      const addressKey = saleAddressKey(input.propertyAddress);
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${input.agencyId}), hashtext(${addressKey}))`;
       if (!input.dedupeGuard.forceCreate) {
         // Same status set + same normalisation as the callers' pre-scan, so this is the authoritative
         // in-lock twin of that check (not a new rule). Compared in JS to match the pre-scan exactly.
@@ -1243,7 +1245,7 @@ export async function createTransaction(input: CreateTransactionInput) {
           select: { id: true, propertyAddress: true },
         });
         const clash = existingRows.find(
-          (t) => t.propertyAddress.toLowerCase().replace(/\s+/g, " ").trim() === input.dedupeGuard!.normalisedAddress,
+          (t) => saleAddressKey(t.propertyAddress) === addressKey,
         );
         if (clash) throw new DuplicateAddressError(clash.id);
       }

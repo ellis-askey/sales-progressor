@@ -160,15 +160,15 @@ export function Letter({ item, close, c }) {
   const shared = author(c) && editable(kind) && !c.live && !c.readOnly;
   const individual = portal && !c.live && !c.readOnly;
   const repair = request && !c.live && !c.readOnly && !["Opted out", "Already invited"].includes(item.reason);
-  const [tab, select] = useState(item.email ? "view" : "address"),
+  const [tab, select] = useState(item.example?.tab || (item.email ? "view" : "address")),
     [address, A] = useState(item.email || "");
   const [revision] = useState(current);
   const [brand, B] = useState(current),
     [copy, W] = useState(override || templateFor(kind, current)),
-    [scope, S] = useState(individual ? "single" : "shared");
+    [scope, S] = useState(item.example?.shared ? "shared" : individual ? "single" : "shared");
   const [err, E] = useState(""),
     [busy, wait] = useState(false),
-    [ask, confirm] = useState(null);
+    [ask, confirm] = useState(item.example?.discard ? "close" : null);
   const body = useRef(null);
   const single = scope === "single",
     style = tab === "style",

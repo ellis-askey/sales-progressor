@@ -109,7 +109,7 @@ function Assignment() {
   const { client, internal, display, name, me, assigned, provider } = responsibility(c2);
   const { charge, issue } = statement(c2);
   const [choosing, choose] = useState(false),
-    [pending, ask] = useState(null);
+    [pending, ask] = useState(c2.config.canonical && c2.book.loading?.example?.swap ? c2.config.clients[1] : null);
   const swap = (a) => {
     choose(false);
     if (a.id === agency.id) return;
@@ -557,14 +557,15 @@ function Extras() {
   const files = d.papers || [],
     picker = useRef(null),
     [message, say] = useState(""),
-    [preview, see] = useState(null);
+    [preview, see] = useState(c.config.canonical && c.book.loading?.example?.paper ? files[0] : null);
   const photo = preview?.type?.startsWith("image/");
   const [url, U] = useState("");
   useEffect(() => {
     if (!preview) return;
     if (preview.path) {
-      c.book.read(preview.path).then(U);
-      return;
+      let live=true;
+      c.book.read(preview.path).then(url=>{if(live) U(url);}).catch(()=>{if(live){ see(null); say("Couldn’t open this document. Try again."); }});
+      return ()=>{live=false;};
     }
     const u = URL.createObjectURL(preview);
     U(u);

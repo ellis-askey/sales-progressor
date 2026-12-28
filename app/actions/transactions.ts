@@ -1,5 +1,6 @@
 "use server";
 
+import { saleAddressKey } from "@/lib/utils/address";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { randomUUID } from "crypto";
@@ -25,7 +26,7 @@ import { saveSolicitorsForScope, saveBrokerReferralForScope } from "@/lib/servic
 import { savePriceForScope, saveReferralForScope, saveIsShareOfFreeholdForScope } from "@/lib/services/mcp-sale-edit";
 import { CURRENT_PRICING_VERSION, WELCOME_EXCHANGE_VERSION, PRICING_VERSION_FLAT_FIFTY } from "@/lib/billing/pricing-version";
 import { createChainV2, getManagedChainSiblingIds, selfLinkOwnSale } from "@/lib/services/chains";
-import { sendChainInvite } from "@/lib/chain/invite";
+import { loadChainLinkForInvite, sendChainInvite } from "@/lib/chain/invite";
 import { evaluateTransactionReminders, createInitialRemindersInline } from "@/lib/services/reminders";
 import { completeMilestone, initializeMilestoneCompletions, maybeUnlockExchangeGate } from "@/lib/services/milestones";
 import { applyMilestoneTransition, type MilestoneAuthorityState } from "@/lib/services/milestone-transition";
@@ -593,7 +594,7 @@ export async function createSaleFlow(session: Session, input: {
   // Scope the check to the EFFECTIVE agency (admin migration may target a
   // different agency than the admin's own — admin's own agencyId is null anyway).
   if (effectiveAgencyId) {
-    const normAddress = input.propertyAddress.toLowerCase().replace(/\s+/g, " ").trim();
+    const normAddress = saleAddressKey(input.propertyAddress);
     // Match active + on-hold + withdrawn files at the same address. An active
     // match is a genuine clash (the "already exists" notice). An on-hold /
     // withdrawn match is "relistable": the add-sale flow offers to add the new
@@ -604,7 +605,7 @@ export async function createSaleFlow(session: Session, input: {
       select: { id: true, propertyAddress: true, agentUser: { select: { name: true } } },
     });
     const duplicate = existing.find(
-      (t) => t.propertyAddress.toLowerCase().replace(/\s+/g, " ").trim() === normAddress
+      (t) => saleAddressKey(t.propertyAddress) === normAddress
     );
     if (duplicate && !input.forceCreate) {
       // Enrich + return the canonical duplicate payload. Shared with the race path (the in-tx
@@ -678,7 +679,7 @@ export async function createSaleFlow(session: Session, input: {
     // the pre-scan and the insert by serialising same-address creates in-transaction. On a race the
     // loser throws DuplicateAddressError, caught below and surfaced as the identical duplicate modal.
     dedupeGuard: effectiveAgencyId
-      ? { normalisedAddress: input.propertyAddress.toLowerCase().replace(/\s+/g, " ").trim(), forceCreate: !!input.forceCreate }
+      ? { normalisedAddress: saleAddressKey(input.propertyAddress), forceCreate: !!input.forceCreate }
       : undefined,
     // MCP create_sale: consume the bound approval + idempotency key atomically with the core insert.
     ownsSolicitorReferrals: !!opts?.intake,
@@ -689,7 +690,8 @@ export async function createSaleFlow(session: Session, input: {
     throw err;
   }
 
-  if (input.contacts.length > 0) {
+  // Intake already inserted the contacts and their portal tokens in the core transaction.
+  if (!opts?.intake && input.contacts.length > 0) {
     // Pairwise phone/email conflicts were already rejected before the
     // transaction was created (returned-failure guard above).
     await prisma.contact.createMany({
@@ -777,12 +779,13 @@ export async function createSaleFlow(session: Session, input: {
   let introductionFailed = false;
   if (resolvedProgressedBy === "progressor" && !tx.heldPendingCardAt && !opts?.suppressPostCommitSends) {
     const { sendOutsourceIntroForTransaction } = await import("@/lib/emails/send-outsource-intro");
-    const intro = sendOutsourceIntroForTransaction(tx.id, session.user.id, () => { introductionFailed = true; }).catch(console.error);
+    const intro = sendOutsourceIntroForTransaction(tx.id, session.user.id, () => { introductionFailed = true; }).catch(() => { introductionFailed = true; });
     if (opts?.intake) await intro;
   }
 
   // Chain creation — runs after transaction is fully committed; failure is non-fatal
   let chainFailed = false;
+  const chainInvitesFailed: string[] = [];
   // Split the builder entries: typed placeholders (created as stubs) vs the
   // caller's own files (self-linked into the chain after it exists).
   const placeholderStubs = input.chain?.stubs.filter((s) => !s.linkTransactionId) ?? [];
@@ -810,67 +813,6 @@ export async function createSaleFlow(session: Session, input: {
           stubNotes: s.stubNotes || null,
         })),
       });
-
-      // Chain invites: a file handled by a progression business uses THAT business's
-      // auto-invite setting — the business controls it, not the sending agent
-      // (critique #23). A pure self-progress file keeps the form's choice. TSP's row
-      // defaults on, so TSP/agency behaviour is unchanged.
-      const chainBusinessId = clientCreate?.progressionBusinessId ?? invitingProgressorBusinessId ?? null;
-      let autoSendInvites = input.chain.sendInvites;
-      if (chainBusinessId) {
-        const invBiz = await prisma.progressionBusiness.findUnique({
-          where: { id: chainBusinessId },
-          select: { autoChainInvitesEnabled: true },
-        });
-        autoSendInvites = input.chain.sendInvites && (invBiz?.autoChainInvitesEnabled ?? true);
-      }
-      // suppressPostCommitSends (MCP): the chain structure is still created; only the external
-      // invite emails are withheld so the bridge governs delivery under the intercept story.
-      if (autoSendInvites && !tx.heldPendingCardAt && !opts?.suppressPostCommitSends) {
-        // Separate links can share an agent. Only the rows selected in review may send.
-        const permitted = opts?.intake && new Set<number>();
-        if (permitted && opts?.intake) {
-          const origin = placeholderStubs.filter(s => s.direction === "above").length;
-          let above = origin, below = origin;
-          input.chain.stubs.forEach((stub, i) => {
-            if (stub.linkTransactionId) return;
-            const position = stub.direction === "above" ? --above : ++below;
-            if (opts.intake?.inviteIndexes.includes(i)) permitted.add(position);
-          });
-        }
-        const invitableLinks = createdChain.links.filter(
-          (l) =>
-            l.transactionId === null &&
-            l.stubAgentEmail &&
-            CHAIN_EMAIL_RE.test(l.stubAgentEmail) && (!permitted || permitted.has(l.position)),
-        );
-        for (const link of invitableLinks) {
-          await sendChainInvite({
-            link: {
-              id: link.id,
-              stubAgentEmail: link.stubAgentEmail,
-              stubAgentName: link.stubAgentName,
-              stubPropertyAddress: link.stubPropertyAddress,
-              stubAgencyName: link.stubAgencyName,
-              inviteStatus: link.inviteStatus,
-              inviteResendCount: 0,
-              chain: {
-                createdByUserId: createdChain.createdByUserId,
-                links: createdChain.links.map((l) => ({
-                  position: l.position,
-                  transactionId: l.transactionId,
-                  transaction: l.transaction
-                    ? { propertyAddress: l.transaction.propertyAddress }
-                    : null,
-                  stubPropertyAddress: l.stubPropertyAddress,
-                })),
-              },
-            },
-            sentByUserId: session.user.id,
-            sentByName: session.user.name ?? "",
-          });
-        }
-      }
 
       // Self-link the caller's own files into the chain now it exists. Each own
       // file must land where the builder showed it RELATIVE TO the new sale — not
@@ -937,6 +879,59 @@ export async function createSaleFlow(session: Session, input: {
           if (!linked.ok) chainFailed = true;
         }
       }
+
+      // Chain invites: a file handled by a progression business uses THAT business's
+      // auto-invite setting — the business controls it, not the sending agent
+      // (critique #23). A pure self-progress file keeps the form's choice. TSP's row
+      // defaults on, so TSP/agency behaviour is unchanged.
+      const chainBusinessId = clientCreate?.progressionBusinessId ?? invitingProgressorBusinessId ?? null;
+      let autoSendInvites = input.chain.sendInvites;
+      if (chainBusinessId) {
+        const invBiz = await prisma.progressionBusiness.findUnique({
+          where: { id: chainBusinessId },
+          select: { autoChainInvitesEnabled: true },
+        });
+        autoSendInvites = input.chain.sendInvites && (invBiz?.autoChainInvitesEnabled ?? true);
+      }
+      // suppressPostCommitSends (MCP): the chain structure is still created; only the external
+      // invite emails are withheld so the bridge governs delivery under the intercept story.
+      if (!chainFailed && autoSendInvites && !tx.heldPendingCardAt && !opts?.suppressPostCommitSends) {
+        // Separate links can share an agent. Only the rows selected in review may send.
+        const permitted = opts?.intake && new Set<number>();
+        if (permitted && opts?.intake) {
+          const origin = placeholderStubs.filter(s => s.direction === "above").length;
+          let above = origin, below = origin;
+          input.chain.stubs.forEach((stub, i) => {
+            if (stub.linkTransactionId) return;
+            const position = stub.direction === "above" ? --above : ++below;
+            if (opts.intake?.inviteIndexes.includes(i)) permitted.add(position);
+          });
+        }
+        const invitableLinks = createdChain.links.filter(
+          (l) =>
+            l.transactionId === null &&
+            l.stubAgentEmail &&
+            CHAIN_EMAIL_RE.test(l.stubAgentEmail) && (!permitted || permitted.has(l.position)),
+        );
+        for (const link of invitableLinks) {
+          // Positions refer to the original placeholders. Reload by stable ID after
+          // inserting existing files so the email describes the completed chain.
+          try {
+            const current = ownFileEntries.length ? await loadChainLinkForInvite(link.id) : link;
+            if (!current || current.stubAgentEmail !== link.stubAgentEmail) throw Error("Chain changed");
+            await sendChainInvite({
+              link: "chain" in current ? current : {
+                ...current, inviteResendCount: 0,
+                chain: {createdByUserId:createdChain.createdByUserId,links:createdChain.links}
+              },
+              sentByUserId: session.user.id,
+              sentByName: session.user.name ?? "",
+            });
+          } catch {
+            chainInvitesFailed.push(link.stubAgentEmail!);
+          }
+        }
+      }
     } catch (err) {
       console.error("Chain creation failed:", err);
       chainFailed = true;
@@ -968,7 +963,7 @@ export async function createSaleFlow(session: Session, input: {
 
   // revalidatePath moved to the thin caller (createTransactionAction) — it is Next-request-only and
   // must not run on the MCP path; createSaleFlow returns the result and the caller revalidates on success.
-  return { id: tx.id, mosAutoConfirmed, chainFailed, ...(introductionFailed ? {introductionFailed:true}:{}), held: !!tx.heldPendingCardAt };
+  return { id: tx.id, mosAutoConfirmed, chainFailed, ...(chainInvitesFailed.length ? {chainInvitesFailed} : {}), ...(introductionFailed ? {introductionFailed:true}:{}), held: !!tx.heldPendingCardAt };
 }
 
 function revalidateTx(id: string) {
@@ -3613,6 +3608,7 @@ export type OnwardSaleInput =
   | { kind: "unknown" };
 
 export async function relistTransactionAction(input: {
+  intake?: import("@/lib/sale-intake/transfers").TransferRef;
   transactionId: string;
   newBuyer: { name: string; email?: string | null; phone?: string | null };
   newPurchasePrice?: number | null;
@@ -3633,7 +3629,7 @@ export async function relistTransactionAction(input: {
   // flagging chainSetupPending is better than silently leaving an
   // orphaned chain link untouched).
   onwardSale?: OnwardSaleInput | null;
-}): Promise<{ newRoundId: string; newContactId: string; newRoundNumber: number }> {
+}): Promise<{ newRoundId: string; newContactId: string; newRoundNumber: number; receiptFailed?: boolean }> {
   const session = await requireSession();
   return relistTransactionImpl(input, {
     userId: session.user.id,
@@ -3856,6 +3852,7 @@ type RelistSessionLike = {
 };
 export async function relistTransactionImpl(
   input: {
+    intake?: import("@/lib/sale-intake/transfers").TransferRef;
     transactionId: string;
     newBuyer: { name: string; email?: string | null; phone?: string | null };
     newPurchasePrice?: number | null;
@@ -3867,7 +3864,7 @@ export async function relistTransactionImpl(
     onwardSale?: OnwardSaleInput | null;
   },
   session: RelistSessionLike,
-): Promise<{ newRoundId: string; newContactId: string; newRoundNumber: number }> {
+): Promise<{ newRoundId: string; newContactId: string; newRoundNumber: number; receiptFailed?: boolean }> {
   const scope = session.scope;
   const tx = await prisma.propertyTransaction.findFirst({
     where: scopeOwnershipWhere(scope, input.transactionId),
@@ -4017,6 +4014,15 @@ export async function relistTransactionImpl(
     select: { id: true },
   });
 
+  const transfer = input.intake ? await (async () => {
+    const actor = await requireSession();
+    if (actor.user.id !== session.userId || !tx.agencyId ||
+        !(await prisma.propertyTransaction.findFirst({where:scopeOwnershipWhere(getAccessScope(actor),tx.id),select:{id:true}})))
+      throw new Error("Reopen the sale to continue.");
+    const {prepareTransfer} = await import("@/lib/sale-intake/transfers");
+    return prepareTransfer(input.intake!, {...tx,agencyId:tx.agencyId},session.userId,input.newBuyer);
+  })() : null;
+
   // ───── Single $transaction — locked step order ─────────────────────────
   const result = await prisma.$transaction(async (ptx) => {
     // STEP 1: snapshot onto outgoing round.
@@ -4100,6 +4106,7 @@ export async function relistTransactionImpl(
       data: {
         propertyTransactionId: tx.id,
         name: input.newBuyer.name,
+        ...(transfer?.companyName ? {isBusiness:true,companyName:transfer.companyName}:{}),
         email: input.newBuyer.email ?? null,
         phone: input.newBuyer.phone ?? null,
         roleType: "purchaser",
@@ -4107,6 +4114,8 @@ export async function relistTransactionImpl(
         buyerRoundId: newRound.id,
       },
     });
+
+    if (transfer) await transfer.commit(ptx,newRound.id);
 
     // STEP 8 — initialize the new round's PMs. Inline createMany scoped to
     // the new round (initializeMilestoneCompletions can't be used here: its
@@ -4890,6 +4899,19 @@ export async function relistTransactionImpl(
     revalidatePath(`/agent/transactions/${tx.id}`);
   } catch (err) {
     if (!(err instanceof Error) || !err.message.includes("static generation store")) throw err;
+  }
+  if (transfer) {
+    const {clearUndo} = await import("@/lib/sale-intake/transfers");
+    await clearUndo(transfer.row);
+    if (transfer.receiptCodes.length) {
+      try {
+        const defs = await prisma.milestoneDefinition.findMany({where:{code:{in:transfer.receiptCodes}},select:{id:true}});
+        for (const def of defs) await completeMilestone({transactionId:tx.id,milestoneDefinitionId:def.id,confirmer:{kind:"user",id:session.userId,name:session.userName||""}});
+        if (defs.length !== transfer.receiptCodes.length) throw new Error("Missing receipt step");
+      } catch {
+        return {newRoundId:result.newRoundId,newContactId:result.newContactId,newRoundNumber:nextRoundNumber,receiptFailed:true};
+      }
+    }
   }
   return { newRoundId: result.newRoundId, newContactId: result.newContactId, newRoundNumber: nextRoundNumber };
 }

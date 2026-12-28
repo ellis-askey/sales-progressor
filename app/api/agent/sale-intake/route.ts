@@ -1,3 +1,6 @@
+import { saleSettings } from "@/lib/sale-intake/settings";
+import { agencyOutsourcesToTsp } from "@/lib/agency/default-progressed-by";
+import { outsourcedIntakeEnabled } from "@/lib/progression/flags";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
@@ -6,7 +9,7 @@ import { prisma } from "@/lib/prisma";
 import { getAccessScope, scopeTransactionWhere } from "@/lib/security/access-scope";
 import { getClientAgenciesForBusiness, resolveBusinessMember } from "@/lib/services/progression-clients";
 import { createDocumentUploadUrl, deleteFromStorage, getSignedUrl } from "@/lib/supabase-storage";
-import { fetchPricePaid } from "@/lib/services/property-intel";
+import { findPropertyAddresses } from "@/lib/services/property-intel";
 import { attachment, IntakeError } from "@/lib/sale-intake/input";
 import { ownsObject, savedResult, submitDraft } from "@/lib/sale-intake/create";
 
@@ -25,12 +28,13 @@ const requestShape = z.object({
   file: attachment.omit({ path: true }).optional(),
   path: z.string().max(360).optional(),
   q: z.string().max(120).optional(),
+  reviewVersion: z.string().max(80).optional(),
   duplicateId: z.string().max(100).optional(),
 });
 const paths = (payload: unknown) => {
-  const row = payload as { d?: { memo?: unknown; picture?: unknown; papers?: unknown[] } };
+  const row = payload as { d?: { memo?: unknown; picture?: unknown; undoPaper?: unknown; papers?: unknown[] } };
   const d = row?.d;
-  return [d?.memo, d?.picture, ...(Array.isArray(d?.papers) ? d.papers : [])]
+  return [d?.memo, d?.picture, d?.undoPaper, ...(Array.isArray(d?.papers) ? d.papers : [])]
     .filter(Boolean)
     .map((o) => attachment.parse(o).path);
 };
@@ -52,7 +56,7 @@ export async function POST(req: Request) {
     if (!body || !req.headers.get("content-type")?.includes("application/json"))
       return reply({ error: "Use JSON." }, 400);
     if (body.length > 600000) return reply({ error: "This draft is too large. Check the attachments." }, 413);
-    const { op, id, agencyId, revision, payload, file, path, q, duplicateId } = requestShape.parse(
+    const { op, id, agencyId, revision, payload, file, path, q, duplicateId, reviewVersion } = requestShape.parse(
       JSON.parse(body),
     );
     const agencyIds = business
@@ -82,22 +86,11 @@ export async function POST(req: Request) {
     if (op === "addresses") {
       const pc = (q || "").toUpperCase().replace(/\s/g, "");
       if (!/^[A-Z]{1,2}\d[A-Z0-9]?\d[A-Z]{2}$/.test(pc)) return reply({ addresses: [] });
-      const entries = await fetchPricePaid(pc.slice(0, -3) + " " + pc.slice(-3));
-      return reply({
-        addresses: [
-          ...new Set(
-            entries
-              .filter((r) => r.paon && r.street)
-              .map((r) =>
-                [r.saon, r.paon, r.street]
-                  .filter(Boolean)
-                  .join(" ")
-                  .toLowerCase()
-                  .replace(/\b[a-z]/g, (c) => c.toUpperCase()),
-              ),
-          ),
-        ].sort((a, b) => a.localeCompare(b, "en-GB", { numeric: true })),
-      });
+      try {
+        return reply({ addresses: await findPropertyAddresses(pc.slice(0, -3) + " " + pc.slice(-3)) });
+      } catch {
+        return reply({ error: "Address lookup is unavailable. Enter the address manually or try again." }, 503);
+      }
     }
     if (op === "chain") {
       if (!agencyId || !agencyIds.includes(agencyId)) throw new IntakeError("Choose a client.", 403);
@@ -172,7 +165,7 @@ export async function POST(req: Request) {
       if (!payload.d || typeof payload.d !== "object" || Array.isArray(payload.d))
         throw new IntakeError("Choose a property before saving.");
       const blobs = paths(payload);
-      if (blobs.length > 32 || blobs.some((p) => !ownsObject(owner.authorId, id, p)))
+      if (blobs.length > 33 || blobs.some((p) => !ownsObject(owner.authorId, id, p)))
         throw new IntakeError("Please attach the document again.");
       const data = { agencyId, payload: payload as Prisma.InputJsonObject };
       if (row) {
@@ -192,7 +185,15 @@ export async function POST(req: Request) {
         );
       return reply({ revision: revision + 1 });
     }
-    if (op === "create" && row) return reply({ result: await submitDraft(session, row, duplicateId) });
+    if (op === "create" && row) {
+      const office = agency ? await prisma.agency.findUnique({where:{id:agency},select:{connectedToTsp:true}}) : null;
+      const tsp = !!office && agencyOutsourcesToTsp(office) && outsourcedIntakeEnabled();
+      const settings = await saleSettings(agency,business,tsp);
+      if (settings.reviewVersion !== reviewVersion) {
+        return reply({ result:{ reviewRequired:true, settings:{...settings,canDesign:business?business.isOwner:session.user.role==="director"} } });
+      }
+      return reply({ result: await submitDraft(session, row, duplicateId) });
+    }
     throw new IntakeError("This file isn’t available. Check the client and try again.", 403);
   } catch (error) {
     if (error instanceof IntakeError) return reply({ error: error.message }, error.status);

@@ -16,7 +16,12 @@ export function Outbox({ c }) {
   const { sender, top, scheduled, now, later, pro, paused } = letters(c);
   const sections = c.book.m.sections ?? (c.book.m.sections = {});
   const [open, S] = useState(sections.mail || ""),
-    [item, L] = useState(null);
+    [item, L] = useState(()=>{
+      const demo = c.config.canonical && c.book.loading?.example?.letter;
+      if (!demo) return null;
+      const item=top.find(p=>p.kind===demo.kind) || scheduled.find(p=>p.kind===demo.kind);
+      return item ? {...item.people?.[0],...item,example:demo} : null;
+    });
   const on = scheduled.filter((n) => n.enabled);
   const expand = (k) => {
     sections.mail = k === open ? "" : k;

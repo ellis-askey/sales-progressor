@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { whatsappLink, clientFacingIdentity } from "@/lib/progression/identity";
 import { getAgencyLogoUrl } from "@/lib/supabase-storage";
 import { prisma } from "@/lib/prisma";
 import { describeTemplate, describeBusinessTemplate } from "@/lib/agency-email/templates";
@@ -22,6 +24,7 @@ async function businessSettings(id: string) {
       chaseEnquiriesEnabled: true,
       weeklyClientUpdatesEnabled: true,
       chainUpdatesEnabled: true,
+      name:true,isTsp:true,contactWhatsapp:true,senderEmail:true,senderDomain:true,
       autoInviteOnOwnAdd: true,
       autoInviteOnAgentAdd: true,
       autoChainInvitesEnabled: true,
@@ -38,6 +41,7 @@ async function businessSettings(id: string) {
     ),
     agentAdd: row.autoInviteOnAgentAdd,
     ownAdd: row.autoInviteOnOwnAdd,
+    whatsappUrl: whatsappLink(clientFacingIdentity(row).contactWhatsapp),
     blockAgents: !row.autoChainInvitesEnabled,
     theme: row.emailTheme,
   };
@@ -54,7 +58,24 @@ async function templates(id: string, business: boolean) {
     weekly: weekly?.effective,
   };
 }
+// Give Review a small, server-issued snapshot of the shared settings that affect this sale.
+// Omit recommendations: creating a solicitor while filling in the form is not a fee change.
 export async function saleSettings(agencyId: string | null, member: BusinessMember | null, tsp: boolean) {
+  const settings = await loadSettings(agencyId, member, tsp);
+  const { solicitors: _directory, ...review } = settings;
+  // An unordered database result must never send someone back to Review.
+  const stable = JSON.stringify(review, (_, value) => {
+    if (Array.isArray(value) && value.every((item) => typeof item?.id === "string")) {
+      return [...value].sort((a, b) => a.id.localeCompare(b.id));
+    }
+    if (value && typeof value === "object" && !Array.isArray(value)) {
+      return Object.fromEntries(Object.keys(value).sort().map((key) => [key, value[key]]));
+    }
+    return value;
+  });
+  return { ...settings, reviewVersion: createHash("sha256").update(stable).digest("hex") };
+}
+async function loadSettings(agencyId: string | null, member: BusinessMember | null, tsp: boolean) {
   if (member) {
     const id = member.businessId;
     const [mail, design, clients] = await Promise.all([
@@ -111,6 +132,7 @@ export async function saleSettings(agencyId: string | null, member: BusinessMemb
       row.chainNeighbourUpdatesEnabled,
     ),
     agentAdd: row.autoInviteClientsOnAdd,
+    whatsappUrl: whatsappLink(clientFacingIdentity(null).contactWhatsapp),
     blockAgents: false,
     design: {
       ...design,

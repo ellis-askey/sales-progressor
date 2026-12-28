@@ -10,7 +10,7 @@ async function json(url, options) {
   } catch {
     throw Error("Check your connection and retry.");
   }
-  if (!res.ok) throw Error(data.error || "We couldn’t save your changes.");
+  if (!res.ok) throw Object.assign(Error(data.error || "We couldn’t save your changes."),{status:res.status});
   return data;
 }
 export const request = (op, body = {}, signal) =>
@@ -204,6 +204,15 @@ export async function extractMemo(file, book, signal, update, preview) {
         add(k + "Rep", p.name);
       }
     });
+    // Preserve extra local detections for review instead of dropping an entire person.
+    for (let i = (people || []).length; i < 4; i++) {
+      const k = side + (i ? i + 1 : "");
+      if (!local[k] || people?.some(p => same(p.companyName || p.name, local[k]))) continue;
+      for (const suffix of ["", "Phone", "Email", "Rep", "Company"]) {
+        if (local[k + suffix]) d[k + suffix] = local[k + suffix];
+      }
+      d.checks.push(k);
+    }
     if (firm) {
       add(prefix, firm.firm);
       add(prefix + "Handler", firm.name);

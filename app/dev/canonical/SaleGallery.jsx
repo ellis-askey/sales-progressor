@@ -1,11 +1,13 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { flushSync } from "react-dom";
+import { revealTheme } from "@/components/ui/theme-reveal";
 import Link from "next/link";
 import { Button } from "@/components/arc/button/button";
 import { ArrowLeft, ArrowClockwise, Moon, Sun } from "@phosphor-icons/react";
 import SaleEntry from "@/components/add-sale/SaleEntry";
 
-function fixture(mode, dark, leave, complete, rows) {
+export function fixture(mode, dark, leave, complete, rows) {
   const business = mode === "client";
   const agency = { id: "demo-office", agency: "Rose & Vale", rate: { type: "flat", pence: 30000 } };
   const person = { id: "demo-agent", name: "Sam Morgan" };
@@ -15,7 +17,7 @@ function fixture(mode, dark, leave, complete, rows) {
     actor: person.name,
     canonical: true,
     entry: business ? "client" : mode === "first" ? "welcome" : "new",
-    clients: [agency],
+    clients: business ? [agency, { ...agency, id: "second-office", agency: "Park Lane", rate: null }] : [agency],
     agencyId: agency.id,
     canDesign: true,
     isDirector: !business,
@@ -35,6 +37,7 @@ function fixture(mode, dark, leave, complete, rows) {
     complete,
     open: leave,
     openBilling: leave,
+    publishableKey: "",
     upload: async (f) => {
       const path = URL.createObjectURL(f);
       files.set(path, f);
@@ -62,6 +65,7 @@ function fixture(mode, dark, leave, complete, rows) {
             },
           ],
         };
+      if (op === "status") return { result: { id: "example" } };
       if (op === "discard") {
         rows.delete(body.id);
         return {};
@@ -127,7 +131,10 @@ export function SaleGallery() {
             <ArrowLeft />
             Canonical
           </Link>
-          <Button variant="ghost" onClick={() => toggle(!dark)}>
+          <Button
+            variant="ghost"
+            onClick={(e) => revealTheme(e.currentTarget, () => flushSync(() => toggle((v) => !v)))}
+          >
             {dark ? <Sun /> : <Moon />}
             {dark ? "Light" : "Dark"}
           </Button>
@@ -158,8 +165,303 @@ export function SaleGallery() {
             </section>
           ))}
         </div>
+        <SaleOverlays dark={dark} />
       </section>
       {session && <SaleEntry config={session} />}
     </main>
+  );
+}
+
+// Both Canonical entry points pass only local state into the application's renderers.
+// No click-through script and no second implementation of any overlay.
+const existing = {
+  duplicateId: "related",
+  assignedTo: "Sam Morgan",
+  inChain: true,
+  previousPurchasePrice: 61000000,
+  fileTenure: "freehold",
+  fileVendorName: "Alex Taylor",
+};
+const paper = {
+  name: "Property particulars.pdf",
+  path: "/welcome/rose-lane.pdf",
+  type: "application/pdf",
+  size: 45000,
+};
+const demoLinks = [
+  {
+    uid: "related",
+    side: "up",
+    kind: "file",
+    street: "6 The Crescent",
+    town: "Maldon",
+    pc: "CM9 5HA",
+    agent: "Sam Morgan",
+  },
+  {
+    uid: "outside",
+    side: "down",
+    kind: "external",
+    street: "8 Maple Court",
+    town: "Pinner",
+    pc: "HA5 3LP",
+    agent: "Chris Jones",
+    firm: "Oak & Co",
+    email: "agent@example.com",
+    invite: true,
+  },
+  { uid: "unknown", side: "down", kind: "unknown", street: "", pc: "", firm: "", agent: "", email: "", invite: false },
+];
+const form = {
+  street: "14 Rose Lane",
+  town: "Pinner",
+  pc: "HA5 3QP",
+  price: "625000",
+  tenure: "Freehold",
+  buyer: "Alex Taylor",
+  buyerEmail: "alex@example.com",
+  buyerInvite: true,
+  seller: "Sam Morgan",
+  sellerEmail: "sam@example.com",
+  sellerInvite: true,
+  links: demoLinks,
+  provider: "partner",
+  buyerReceived: true,
+  sellerReceived: true,
+  vat: "plus",
+  basis: "fixed",
+  _started: true,
+};
+const sections = [
+  [
+    "Property and memorandum",
+    [
+      ["search", "Find the property", { home: "post" }],
+      ["manual", "Enter manually", { home: "manual" }],
+      ["property", "Property details", { modal: "property", source: true }],
+      ["original", "Original memorandum", { modal: "original", source: true }],
+      ["verify", "Check against the memo", { modal: "verify", source: true }],
+      ["read", "Unable to read memo", { home: "error" }],
+      ["paper", "Supporting document", { paper: true, panel: "extra" }],
+    ],
+  ],
+  [
+    "Client and chain",
+    [
+      ["agency", "Client agency", { mode: "client", home: "agency" }],
+      ["switch", "Change agency with linked sales", { mode: "client", swap: true, panel: "team" }],
+      ["chain", "Property chain", { studio: "list" }, "drawer"],
+      ["order", "Chain order", { studio: "map" }, "drawer"],
+      ["side", "Add above or below", { studio: "list", chain: { menu: true } }, "menu"],
+      ["link", "Link an existing sale", { studio: "down" }, "drawer"],
+      ["edit-link", "Edit or move a property", { studio: "list", chain: { edit: true } }, "drawer"],
+      ["remove-link", "Remove a chain property", { studio: "list", chain: { edit: true, remove: true } }, "drawer"],
+    ],
+  ],
+  [
+    "Emails and invitations",
+    [
+      ["proof", "Portal invitation", { letter: { kind: "portal" } }],
+      ["address", "Change recipient", { letter: { kind: "portal", tab: "address" } }],
+      ["once", "Edit this email", { letter: { kind: "portal", tab: "words" } }],
+      ["template", "Edit shared template", { letter: { kind: "portal", tab: "words", shared: true } }],
+      ["design", "Email design", { letter: { kind: "portal", tab: "style" } }],
+      ["discard", "Discard email edits", { letter: { kind: "portal", tab: "words", discard: true } }],
+      ["intro", "Handover introduction", { mode: "out", letter: { kind: "intro" } }],
+      ["agent", "Chain invitation", { letter: { kind: "chain" } }],
+      ["chase", "Client chase", { letter: { kind: "chase" } }],
+      ["solicitor", "Solicitor chase", { letter: { kind: "solicitor" } }],
+      ["enquiry", "Enquiry chase", { letter: { kind: "enquiry" } }],
+      ["weekly", "Weekly update", { letter: { kind: "weekly" } }],
+      ["updates", "Chain update", { letter: { kind: "updates" } }],
+    ],
+  ],
+  [
+    "Drafts, fees and review",
+    [
+      ["drafts", "Your drafts", { library: "drafts" }],
+      ["remove", "Remove draft", { library: "remove" }],
+      ["leave", "Finish later", { sheet: "leave" }],
+      ["receipt", "Memo receipt", { sheet: "memo" }],
+      ["cost", "First exchange free", { mode: "first", sheet: "cost" }],
+      ["exchange", "Exchange fee", { sheet: "cost" }],
+      ["terms", "Progression fee", { mode: "out", sheet: "cost" }],
+      ["rate", "Client fee", { mode: "client", sheet: "cost" }],
+      ["duplicate", "Duplicate address", { sheet: "duplicate", existing }],
+      ["relist", "New buyer for existing sale", { sheet: "duplicate", existing: { ...existing, relistable: true } }],
+      ["transfer", "Add new buyer and transfer documents", { transfer: true }],
+      ["transfer-check", "Buyer added with outstanding checks", { transfer: true, followUp: true }],
+      ["separate", "Create a separate sale", { sheet: "separate", existing }],
+      ["billing", "Add a payment card", { sheet: "billing" }],
+      ["director", "Ask the director to add a card", { sheet: "billing", limited: true }],
+      ["card", "Business card requirement", { mode: "client", gate: true }],
+      ["paused", "Paused plan", { mode: "client", gate: true, paused: true }],
+    ],
+  ],
+  [
+    "Confirmations",
+    [
+      ["recipient-saved", "One-off email saved", { notification: "Email saved" }, "notification"],
+      ["design-saved", "Email design saved", { notification: "Email design saved" }, "notification"],
+      ["shared-saved", "Shared template saved", { notification: "Template saved" }, "notification"],
+      ["updated", "Review updated", { notification: "Review updated" }, "notification"],
+      ["image-error", "Photo upload problem", { snack: "Choose a JPG, PNG or WebP under 10 MB." }, "notification"],
+    ],
+  ],
+  [
+    "Saving and recovery",
+    [
+      ["changed", "Review changed settings", { sheet: "changed" }],
+      ["uncertain", "Check sale status", { sheet: "uncertain" }],
+      ["incomplete", "Saved with outstanding steps", { outcome: { incomplete: true } }],
+      ["hold", "Handover on hold", { mode: "out", outcome: { held: true } }],
+      ["intro-failed", "Introduction not queued", { outcome: { introductionFailed: true } }],
+      ["invite-failed", "Portal invitation failure", { outcome: { failed: ["alex@example.com"] } }],
+      ["chain-failed", "Chain needs attention", { outcome: { chainFailed: true } }],
+      ["agent-failed", "Chain invitation failure", { outcome: { chainInvitesFailed: ["agent@example.com"] } }],
+    ],
+  ],
+];
+export const saleOverlays = sections.flatMap(([section, items]) =>
+  items.map(([id, name, params, type = "modal"]) => ({ section, id, name, params, type })),
+);
+
+function exampleConfig({ id, params: p }, dark, leave) {
+  const rows = new Map();
+  const cfg = fixture(p.mode || "standard", dark, leave, leave, rows);
+  const memo = { ...paper, name: "Rose Lane.pdf" };
+  const d = {
+    ...form,
+    ...(p.letter
+      ? { buyerLaw: { name: "Maple Law", handler: "Robin Shaw", email: "legal@example.com", phone: "", matched: true } }
+      : {}),
+    ...(p.paper || p.transfer ? { papers: [paper] } : {}),
+    ...(p.source || p.transfer ? { file: memo.name, memo } : {}),
+    ...(p.transfer ? { buyer2: "Jamie Taylor", buyer2Email: "jamie@example.com" } : {}),
+    ...(p.modal === "verify" ? { checks: ["tenure"] } : {}),
+    ...(p.modal === "property" ? { tenure: "Leasehold" } : {}),
+  };
+  const row = {
+    id: "example-" + id,
+    agencyId: cfg.agencyId,
+    at: Date.now(),
+    revision: 1,
+    entry: cfg.entry,
+    d,
+    s: { ...d, tenure: "Freehold" },
+    example: p,
+    review: !!(p.sheet || p.notification || p.letter || p.outcome || p.transfer),
+    fund: "Cash",
+    out: p.mode === "out",
+    studio: p.studio,
+    panel: p.panel,
+  };
+  if (p.limited) Object.assign(cfg, { isDirector: false, canDesign: false, profile: "negotiator" });
+  if (p.library) rows.set(row.id, { ...row, example: undefined });
+  if (p.gate) {
+    cfg.cardGatePreview = { dueTodayPence: 3200, daysLeft: 16, monthLabel: "December", nextPaymentLabel: "1 January" };
+    if (p.paused)
+      cfg.salesNotice = {
+        title: "Sales are on hold",
+        body: "Ask your business owner to restart the plan before adding a sale.",
+      };
+  }
+  cfg.specimen = { ...p, row: p.home || p.library || p.gate ? null : row };
+  return cfg;
+}
+
+/** @param {{query?:string, typeFilter?:string, dark?:boolean, verification?:ReturnType<typeof import("../sheets/_lib/useVerification").useVerification>}} props */
+export function SaleOverlays({ query = "", typeFilter = "all", dark, verification }) {
+  const [session, open] = useState(null);
+  const show = (item) =>
+    open(exampleConfig(item, dark ?? document.documentElement.dataset.theme === "dark", () => open(null)));
+  useEffect(() => {
+    const key = new URLSearchParams(location.search).get("overlay");
+    const match = saleOverlays.find((x) => x.id === key);
+    if (match) show(match);
+  }, []);
+  useEffect(() => {
+    if (!session) return;
+    let seen = false,
+      timer;
+    const watch = () => {
+      if (
+        document.querySelector(
+          ".sale-intake dialog[open], [role=dialog][aria-modal=true], .sale-intake .p4-island, .sale-intake .snack",
+        )
+      ) {
+        seen = true;
+        clearTimeout(timer);
+        timer = null;
+      } else if (seen && !timer) timer = setTimeout(() => open(null), 180);
+    };
+    watch();
+    const observer = new MutationObserver(watch);
+    observer.observe(document.body, { subtree: true, childList: true, attributeFilter: ["open"] });
+    const esc = (e) => {
+      if (e.key === "Escape" && !document.querySelector("dialog[open],[role=dialog][aria-modal=true]")) open(null);
+    };
+    document.addEventListener("keydown", esc);
+    return () => {
+      observer.disconnect();
+      clearTimeout(timer);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [session]);
+  const matches = filterSaleOverlays(query, typeFilter);
+  if (!matches.length && !session) return null;
+  return (
+    <section className="mt-7 space-y-4" aria-label="Add Sale overlays">
+      <div className="flex gap-3 items-center">
+        <h2 className="text-lg font-medium">Add Sale overlays</h2>
+        <span className="text-sm text-[var(--agent-text-muted)]">{matches.length}</span>
+      </div>
+      {sections.map(([section]) => {
+        const items = matches.filter((x) => x.section === section);
+        if (!items.length) return null;
+        return (
+          <div key={section} className="space-y-2">
+            <h3 className="text-sm text-[var(--agent-text-secondary)]">{section}</h3>
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {items.map((item) => (
+                <div className="glass-card flex items-center gap-1 px-2 py-1" key={item.id}>
+                  <Button
+                    variant="ghost"
+                    className="min-w-0 flex-1 !justify-start"
+                    data-sale-example={item.id}
+                    onClick={() => show(item)}
+                  >
+                    {item.name}
+                  </Button>
+                  <span className="rounded-full bg-[var(--agent-success-soft)] px-2 py-1 text-xs text-[var(--agent-success)]">
+                    New
+                  </span>
+                  {verification && (
+                    <button
+                      type="button"
+                      aria-label={"Verify " + item.name}
+                      aria-pressed={verification.isVerified("sale-" + item.id)}
+                      onClick={() => verification.toggle("sale-" + item.id)}
+                      className="h-9 w-9 shrink-0 rounded-full text-sm"
+                      style={{ color: "var(--agent-success)" }}
+                    >
+                      {verification.isVerified("sale-" + item.id) ? "✓" : "○"}
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      })}
+      {session && <SaleEntry config={session} />}
+    </section>
+  );
+}
+export function filterSaleOverlays(query, type) {
+  return saleOverlays.filter(
+    (x) =>
+      (type === "all" || type === x.type) &&
+      ("Add Sale " + x.section + " " + x.name + " " + x.type).toLowerCase().includes(query.toLowerCase().trim()),
   );
 }

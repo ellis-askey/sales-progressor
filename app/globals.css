@@ -3737,3 +3737,12 @@ body:has(.agent-shell-root[data-appearance="futureglass"][data-fg-rail]) .proper
 :root:is([data-theme="dark"], [data-night="true"]) {
   --fg-popover-bg: var(--fg-popover-dark-bg);
 }
+
+/* ── "reveal" theme transition — a circular wipe from the control (View
+   Transitions API). Scoped by [data-theme-reveal] (set only for the duration of
+   the transition) so no other route/element transitions are affected; the
+   JS-driven clip animation on ::view-transition-new(root) does the reveal. ───── */
+html[data-theme-reveal]::view-transition-old(root),
+html[data-theme-reveal]::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+html[data-theme-reveal]::view-transition-old(root) { z-index: 0; }
+html[data-theme-reveal]::view-transition-new(root) { z-index: 1; }

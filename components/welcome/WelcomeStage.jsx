@@ -1084,8 +1084,9 @@ export function createWelcomeStage(window, api) {
   function SearchAddress({ choose, change, postcode, looked, search }) {
     const [results, list] = useState([]),
       lookupSeq = ref(0),
+      [offline, lookupFailed] = useState(false),
       [working, wait] = useState(false);
-    const manual = (street) => api.leave({ kind: "manual", postcode: postcode.trim().toUpperCase(), street });
+    const manual = (street, town = "") => api.leave({ kind: "manual", postcode: postcode.trim().toUpperCase(), street, town });
     const field = ref(null);
     const found = demoPlaces.filter((h) => plain(h[2]) === plain(postcode));
     const lookup = (q) => {
@@ -1094,11 +1095,15 @@ export function createWelcomeStage(window, api) {
       note("add");
       if (live) {
         const key = ++lookupSeq.current;
+        lookupFailed(false);
         wait(true);
         list([]);
         api
           .lookup(q)
-          .catch(() => [])
+          .catch(() => {
+            if (key === lookupSeq.current) lookupFailed(true);
+            return [];
+          })
           .then((data) => {
             if (key === lookupSeq.current) {
               list(data);
@@ -1158,15 +1163,15 @@ export function createWelcomeStage(window, api) {
                 <div className="miss">Check the postcode and try again.</div>
               ) : (
                 <>
-                  {results.map((street) => (
-                    <button key={street} className="address-result" onClick={() => manual(street)}>
+                  {results.map(({street, town}) => (
+                    <button key={street} className="address-result" onClick={() => manual(street, town)}>
                       <HouseLine size={20} />
                       <strong>{street}</strong>
                       <CaretRight size={18} />
                     </button>
                   ))}
                   <div className="miss">
-                    {!results.length && "No matching address available."}
+                    {!results.length && (offline ? "Address lookup is unavailable. Try again or enter it manually." : "No matching address available.")}
                     <button onClick={() => manual("")}>Enter address manually</button>
                   </div>
                 </>

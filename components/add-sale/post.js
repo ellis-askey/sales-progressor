@@ -163,7 +163,7 @@ export function mailRender(c, item, design = c.mail.design, local = c.mail.copie
       agencyName: sender,
       portalUrl: item.link ? "#portal" : null,
       saleNoun: saleWord,
-      whatsappUrl: null,
+      whatsappUrl: c.mail.whatsappUrl ?? null,
     });
     return { ...built, from: built.fromName };
   }

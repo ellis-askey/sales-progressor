@@ -15,6 +15,7 @@ type VTDocument = Document & {
   };
 };
 
+const active = new WeakMap<Document, object>();
 const REVEAL_MS = 460;
 const REVEAL_EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
 
@@ -46,6 +47,7 @@ export function revealTheme(trigger: HTMLElement | null | undefined, apply: () =
     return;
   }
 
+  active.set(doc, transition);
   transition.ready
     .then(() => {
       rootEl.animate(
@@ -55,5 +57,10 @@ export function revealTheme(trigger: HTMLElement | null | undefined, apply: () =
     })
     .catch(() => {});
 
-  transition.finished.finally(() => rootEl.removeAttribute("data-theme-reveal"));
+  const clear = () => {
+    if (active.get(doc) !== transition) return;
+    active.delete(doc);
+    rootEl.removeAttribute("data-theme-reveal");
+  };
+  transition.finished.then(clear, clear);
 }

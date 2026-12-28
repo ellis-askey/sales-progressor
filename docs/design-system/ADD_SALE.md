@@ -29,3 +29,14 @@ The staging switch is `ADD_SALE_GLASS`. Setting it to `false` restores the legac
 ## Command review
 
 Help records `help.w016`, `help.w017`, `help.w018` and `help.w019` cover the four journeys. Changes to answer, start, finish and retry remain drafts. The evidence also touches existing file setup, fees, ownership, replacement buyers, completion dates and billing. Review the differences in Command before approval. Publishing is a separate owner decision.
+
+## Staging review, 28 December 2026
+
+- Open `/dev/canonical?view=add-sale` for the eight journeys. The same overlay catalogue is available under `?view=overlays`. Add `&overlay=property`, `&overlay=transfer`, `&overlay=uncertain` or any other SaleGallery overlay ID to open it directly. Use New to identify the current examples. An Old label applies to Add Sale only. Shared pickers may still be used on the file.
+- Examples use the app components and synthetic data. Staging verification of saved data, uploads, permissions and provider responses requires a signed-in account on `/agent/transactions/new`. The gallery never approves a component or sends a message.
+- A selected address carries its town and postcode from Welcome. When a lookup fails, manual entry stays available. Compare units, addresses with and without town, joint buyers and seller details before choosing to create a separate sale.
+- Replacing a buyer takes the selected draft revision, joint buyers, attached papers and memorandum. Only fill an empty photo slot. Apply receipt decisions individually. Never send a new invitation as a side effect of transferring attachments.
+- Review checks the latest office settings before creation. A new snapshot requires another review. A lost response offers Check sale status. Recover by draft ID before retrying. A partial success points to the existing sale. Invitations are handled after chain links, with failed recipients reported separately.
+- Exercise one-off emails, shared template permissions, no-contact handover errors, billing holds and role-restricted outcomes. Check light and dark in the live shell, the gallery and inside Add Sale. Motion follows the initiating control. Reduced motion or an unsupported transition API applies the theme immediately.
+
+Run the sale intake and transfer tests alongside the chain, relist, address, progression fee and Help suites. Repeat mobile visual review on staging before sign-off. This change does not grant design approval or enable production.

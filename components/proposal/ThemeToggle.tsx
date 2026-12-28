@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { revealTheme } from "@/components/ui/theme-reveal";
 
 // Toggles the scoped proposal theme (data-prop-theme on #prop-root) and persists
 // the reader's choice. The no-flash boot script in the layout sets the initial
@@ -31,7 +32,7 @@ export function ThemeToggle() {
     <button
       type="button"
       className="prop-iconbtn"
-      onClick={toggle}
+      onClick={(event) => revealTheme(event.currentTarget, toggle)}
       aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
       title={theme === "dark" ? "Light theme" : "Dark theme"}
     >

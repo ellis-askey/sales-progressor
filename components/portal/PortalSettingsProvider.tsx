@@ -6,6 +6,7 @@
 // (which the layout also applies via a no-flash boot script), so first paint is
 // already correct.
 
+import { revealTheme } from "@/components/ui/theme-reveal";
 import { createContext, useContext, useEffect, useRef, useState, useCallback, type ReactNode } from "react";
 import { HIDE_MONEY_KEY, DEFAULT_PORTAL_SETTINGS, onAccentText, type PortalSettings } from "@/lib/portal/settings";
 import { portalSaveSettingsAction } from "@/app/actions/portal";
@@ -146,7 +147,9 @@ export function PortalSettingsProvider({
   }, [settings, token]);
 
   const update = useCallback((patch: Partial<PortalSettings>) => {
-    setSettings((prev) => ({ ...prev, ...patch }));
+    const change = () => setSettings(prev => ({ ...prev, ...patch }));
+    if (patch.theme) revealTheme(document.activeElement as HTMLElement, change);
+    else change();
   }, []);
 
   return (

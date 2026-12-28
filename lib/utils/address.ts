@@ -185,3 +185,15 @@ export function outwardCodeFromInput(token: string | null | undefined): string |
   const bare = token.toUpperCase().replace(/\s+/g, "");
   return /^[A-Z]{1,2}[0-9][0-9A-Z]?$/.test(bare) ? bare : null;
 }
+
+// Compare UK addresses without the optional post town. Preserve the full unit
+// and building, including number ranges. Never collapse addresses by postcode alone.
+export function saleAddressKey(address: string) {
+  const raw = address.trim().toLowerCase().replace(/\s+/g, " ");
+  const pc = raw.match(/\b([a-z]{1,2}\d[a-z\d]?)\s*(\d[a-z]{2})$/);
+  if (!pc) return raw;
+  const lines = raw.slice(0, pc.index).split(",").map(s => s.trim()).filter(Boolean);
+  if (lines.length > 1 && /\d/.test(lines.slice(0,-1).join(" ")) && !/\d|\b(flat|apartment|unit|suite|floor|house|court|lodge|mansions|building|road|lane|street|avenue|drive|terrace|place|close|way|crescent|gardens)\b/.test(lines.at(-1)!)) lines.pop();
+  const street = lines.join(" ").replace(/\b(apartment|apt)\b/g,"flat").replace(/(\d)\s+(?=\d)/g, "$1/").replace(/[.'’\s]/g, "");
+  return street ? street + "|" + pc[1] + pc[2] : raw;
+}

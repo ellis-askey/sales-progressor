@@ -1,5 +1,6 @@
 "use client";
 
+import { revealTheme } from "@/components/ui/theme-reveal";
 import { useCallback, useEffect, useState, useTransition } from "react";
 import { updateAgentTheme, updateAgentMobileTheme, updateAgentNightMode, updateThemeMode } from "@/app/actions/agent-preferences";
 import { useAgentToast } from "@/components/agent/AgentToaster";
@@ -143,16 +144,18 @@ export function useDarkMode(initialMode?: ThemeMode) {
     return () => obs.disconnect();
   }, []);
 
-  const setDark = useCallback((next: boolean) => {
-    const mode: ThemeMode = next ? "dark" : "light";
-    if (typeof window !== "undefined") {
-      // Mirror the flag ThemeModeBoot's matchMedia listener reads, and flip the
-      // attribute immediately for instant feedback (server persist is async).
-      (window as unknown as { __salesProgressorThemeMode__?: ThemeMode }).__salesProgressorThemeMode__ = mode;
-      document.documentElement.dataset.theme = mode;
-    }
-    updateThemeMode(mode).catch((err) => {
-      console.error("[useDarkMode] persist failed:", err);
+  const setDark = useCallback((next: boolean, trigger?: HTMLElement | null) => {
+    revealTheme(trigger ?? document.activeElement as HTMLElement, () => {
+      const mode: ThemeMode = next ? "dark" : "light";
+      if (typeof window !== "undefined") {
+        // Mirror the flag ThemeModeBoot's matchMedia listener reads, and flip the
+        // attribute immediately for instant feedback (server persist is async).
+        (window as unknown as { __salesProgressorThemeMode__?: ThemeMode }).__salesProgressorThemeMode__ = mode;
+        document.documentElement.dataset.theme = mode;
+      }
+      updateThemeMode(mode).catch((err) => {
+        console.error("[useDarkMode] persist failed:", err);
+      });
     });
   }, []);
 

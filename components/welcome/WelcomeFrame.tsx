@@ -27,7 +27,7 @@ export interface StageActions {
   draft?: (mask: number) => void;
   test?: (id: Example) => Promise<string | null>;
   preview?: (id: Example) => Promise<{ html: string; subject: string; from: string }>;
-  lookup?: (q: string) => Promise<string[]>;
+  lookup?: (q: string) => Promise<{street: string; town: string}[]>;
   fixture?: boolean;
   fixtures?: unknown;
   letters?: unknown;

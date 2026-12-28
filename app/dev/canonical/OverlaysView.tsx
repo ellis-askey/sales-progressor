@@ -11,11 +11,25 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { MagnifyingGlass, X, Check } from "@phosphor-icons/react";
+import { SaleOverlays, saleOverlays, filterSaleOverlays } from "./SaleGallery";
 import { REGISTRY } from "../sheets/_registry";
 import type { SheetEntry, SheetType } from "../sheets/_registry/types";
 import { useVerification } from "../sheets/_lib/useVerification";
 import { loadDesign, saveDesign, DEFAULT_BY_MODE, type DesignByMode } from "../sheets/_registry/design";
 import { InspectHost } from "../sheets/_components/InspectHost";
+
+const oldAddSale = new Set([
+  "modal-duplicate-address",
+  "modal-relist-catch",
+  "modal-nav-away",
+  "modal-change-file",
+  "modal-submission-overlay",
+  "notice-outsourced-banner",
+  "menu-solicitor-picker",
+  "menu-broker-picker",
+  "menu-agent-picker",
+  "modal-demo-explore",
+]);
 
 type TypeFilter = "all" | SheetType;
 
@@ -52,7 +66,7 @@ export function OverlaysView() {
     saveDesign(next);
   }
 
-  const openEntry = openId ? REGISTRY.find((e) => e.id === openId) ?? null : null;
+  const openEntry = openId ? (REGISTRY.find((e) => e.id === openId) ?? null) : null;
   function inspect(entry: SheetEntry) {
     setOpenId(entry.id);
     setStateId(entry.states[0]?.id ?? "default");
@@ -63,7 +77,8 @@ export function OverlaysView() {
     const filtered = REGISTRY.filter((e) => {
       if (typeFilter !== "all" && e.type !== typeFilter) return false;
       if (q) {
-        const hay = `${e.name} ${e.usedIn} ${e.area} ${e.type} ${e.note ?? ""} ${e.file}`.toLowerCase();
+        const hay =
+          `${oldAddSale.has(e.id) ? "Old Add Sale " : ""}${e.name} ${e.usedIn} ${e.area} ${e.type} ${e.note ?? ""} ${e.file}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -76,32 +91,45 @@ export function OverlaysView() {
     return out;
   }, [query, typeFilter]);
 
-  const total = REGISTRY.length;
-  const verified = verification.count(REGISTRY.map((e) => e.id));
-  const visible = grouped.reduce((n, g) => n + g.entries.length, 0);
+  const total = REGISTRY.length + saleOverlays.length;
+  const verified = verification.count([...REGISTRY.map((e) => e.id), ...saleOverlays.map((e) => "sale-" + e.id)]);
+  const visible = grouped.reduce((n, g) => n + g.entries.length, filterSaleOverlays(query, typeFilter).length);
 
   return (
     <div className="space-y-6">
       <header className="space-y-1">
         <h1 className="text-xl font-semibold text-[var(--agent-text-primary)]">Overlays</h1>
         <p className="text-sm text-[var(--agent-text-secondary)]">
-          Every triggered surface — drawers, modals, notifications, menus and the portal — opened as the real
-          production component over the live app background. Verified marks are shared with the /dev/sheets QA page.
+          Every triggered surface — drawers, modals, notifications, menus and the portal — opened as the real production
+          component over the live app background. Verified marks are shared with the /dev/sheets QA page.
         </p>
       </header>
 
       <div className="flex flex-wrap items-center gap-3">
         <div className="relative min-w-[220px] flex-1">
-          <MagnifyingGlass size={15} weight="bold" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--agent-text-muted)]" />
+          <MagnifyingGlass
+            size={15}
+            weight="bold"
+            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--agent-text-muted)]"
+          />
           <input
             placeholder="Search overlays by name, area or file…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             className="w-full rounded-lg border py-1.5 pl-9 pr-8 text-sm"
-            style={{ borderColor: "var(--fgsh-border)", background: "var(--agent-surface-elevated)", color: "var(--agent-text-primary)" }}
+            style={{
+              borderColor: "var(--fgsh-border)",
+              background: "var(--agent-surface-elevated)",
+              color: "var(--agent-text-primary)",
+            }}
           />
           {query && (
-            <button type="button" onClick={() => setQuery("")} aria-label="Clear search" className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--agent-text-muted)]">
+            <button
+              type="button"
+              onClick={() => setQuery("")}
+              aria-label="Clear search"
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--agent-text-muted)]"
+            >
               <X size={13} weight="bold" />
             </button>
           )}
@@ -114,7 +142,11 @@ export function OverlaysView() {
               onClick={() => setTypeFilter(f.id)}
               aria-pressed={typeFilter === f.id}
               className="rounded-full px-2.5 py-1 text-[12px] font-medium transition-colors"
-              style={typeFilter === f.id ? { background: "var(--agent-text-primary)", color: "var(--fgsh-solid)" } : { color: "var(--agent-text-secondary)", background: "var(--agent-surface-elevated)" }}
+              style={
+                typeFilter === f.id
+                  ? { background: "var(--agent-text-primary)", color: "var(--fgsh-solid)" }
+                  : { color: "var(--agent-text-secondary)", background: "var(--agent-surface-elevated)" }
+              }
             >
               {f.label}
             </button>
@@ -123,13 +155,19 @@ export function OverlaysView() {
       </div>
 
       <div className="flex items-center gap-3 text-[12px] text-[var(--agent-text-muted)]">
-        <span className="font-mono">{verified}/{total} verified</span>
+        <span className="font-mono">
+          {verified}/{total} verified
+        </span>
         <span className="h-1 w-1 rounded-full bg-[var(--agent-text-muted)]" aria-hidden />
         <span>{visible} shown</span>
       </div>
 
-      {grouped.length === 0 && (
-        <div className="rounded-2xl border p-10 text-center text-sm text-[var(--agent-text-muted)]" style={{ borderColor: "var(--fgsh-border)" }}>
+      <SaleOverlays query={query} typeFilter={typeFilter} verification={verification} />
+      {visible === 0 && (
+        <div
+          className="rounded-2xl border p-10 text-center text-sm text-[var(--agent-text-muted)]"
+          style={{ borderColor: "var(--fgsh-border)" }}
+        >
           No overlays match your search.
         </div>
       )}
@@ -137,7 +175,9 @@ export function OverlaysView() {
       {grouped.map((group) => (
         <section key={group.type} className="space-y-3">
           <div className="flex items-baseline gap-2 border-b pb-2" style={{ borderColor: "var(--fgsh-border)" }}>
-            <h2 className="text-[15px] font-semibold text-[var(--agent-text-primary)]">{TYPE_SECTION_TITLE[group.type]}</h2>
+            <h2 className="text-[15px] font-semibold text-[var(--agent-text-primary)]">
+              {TYPE_SECTION_TITLE[group.type]}
+            </h2>
             <span className="text-[12px] text-[var(--agent-text-muted)]">{group.entries.length}</span>
           </div>
           <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
@@ -152,15 +192,34 @@ export function OverlaysView() {
                   style={{ borderColor: "var(--fgsh-border)", background: "var(--fgsh-solid)" }}
                 >
                   <span className="min-w-0">
-                    <span className="block truncate text-[13px] font-medium text-[var(--agent-text-primary)]">{entry.name}</span>
-                    <span className="block truncate text-[11px] text-[var(--agent-text-muted)]">{entry.usedIn}</span>
+                    {oldAddSale.has(entry.id) && (
+                      <span
+                        className="mb-1 inline-block rounded-full px-2 py-1 text-[11px] font-medium"
+                        style={{ background: "var(--agent-surface-elevated)", color: "var(--agent-text-secondary)" }}
+                      >
+                        Old · no longer used in Add Sale
+                      </span>
+                    )}
+                    <span className="block truncate text-[13px] font-medium text-[var(--agent-text-primary)]">
+                      {entry.name}
+                    </span>
+                    <span className="block truncate text-[11px] text-[var(--agent-text-muted)]">
+                      {oldAddSale.has(entry.id)
+                        ? entry.usedIn
+                            .replace("New sale + file", "File")
+                            .replace("New sale hero + all-files", "All-files")
+                            .replace("New sale", "Previous form")
+                        : entry.usedIn}
+                    </span>
                   </span>
                   <span
                     aria-label={isVerified ? "Verified" : "Needs review"}
                     className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border"
-                    style={isVerified
-                      ? { background: "var(--agent-success)", borderColor: "var(--agent-success)", color: "#fff" }
-                      : { borderColor: "var(--fgsh-border)" }}
+                    style={
+                      isVerified
+                        ? { background: "var(--agent-success)", borderColor: "var(--agent-success)", color: "#fff" }
+                        : { borderColor: "var(--fgsh-border)" }
+                    }
                   >
                     {isVerified && <Check size={10} weight="bold" />}
                   </span>

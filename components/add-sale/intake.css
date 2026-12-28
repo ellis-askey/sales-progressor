@@ -9962,3 +9962,20 @@
 .sale-intake .map-stage {
   overflow: auto;
 }
+
+/* Keep the decision visible while the memo crop and fields share the same scroll area. */
+.sale-intake .sheet .sheetbody { scrollbar-width: thin; scrollbar-color: var(--rule) transparent; }
+.sale-intake .sheet .sheetbody:has(> .sale-property-scroll) {
+  display:flex; flex-direction:column; overflow:hidden;
+  max-height:min(calc(97dvh - var(--top) - var(--btm)), var(--sale-available,100dvh));
+}
+.sale-intake .sheetbody:has(> .sale-property-scroll) > header { flex:none; margin-bottom:6px; }
+.sale-intake .sale-property-scroll {
+  min-height:0; scrollbar-width:none; overscroll-behavior:contain;
+  padding:16px 8px 12px; margin-inline:-8px; scroll-padding-block:18px;
+}
+.sale-intake .sale-property-scroll::-webkit-scrollbar { display:none }
+.sale-intake .sheet .sheetbody > button[form="sale-property-form"] {width:100%;flex:none;margin-top:10px}
+.sale-intake .sale-property-scroll .edit { margin-bottom:0 }
+
+.sale-intake .sheet[data-keyboard]:has(.sale-property-scroll){margin-block:0;top:var(--sale-keyboard-y);bottom:auto}

@@ -34,7 +34,7 @@ export type WelcomeContext = {
 };
 export type WelcomeIntent =
   | { kind: "memo"; file: File }
-  | { kind: "manual"; postcode: string; street?: string }
+  | { kind: "manual"; postcode: string; street?: string; town?: string }
   | { kind: "client" }
   | { kind: "hub" }
   | { kind: "later" };

@@ -20,7 +20,7 @@ import {
   ArrowsOutSimple,
 } from "@phosphor-icons/react";
 import { ico, useFile, activeMotion, FieldBox, Toggle, Tick, moveNext } from "./preview";
-import { branch, sameProperty, ordered, direction, invitees, keyOf, linkTitle, chainPrompt } from "./business";
+import { mailFor, chainContactIssue, branch, sameProperty, ordered, direction, invitees, keyOf, linkTitle, chainPrompt } from "./business";
 import { validateEmail, trim, peopleOf } from "./file-model";
 import { Survey } from "./survey";
 export function HomeImage({ n }) {
@@ -102,7 +102,9 @@ export function PlanAction() {
 const empty = { kind: "external", street: "", pc: "", town: "", agent: "", firm: "", email: "", invite: false };
 const linkKey = (p) => p.uid || "added-" + Date.now();
 function Editor({ action, commit, clear, finish, back, move, list }) {
-  const { d, entry, agency, fund, mail, out } = useFile();
+  const ctx = useFile();
+  const { d, entry, agency, fund, out } = ctx;
+  const mail = mailFor(ctx);
   const blocked = (out || entry === "client") && mail.blockAgents;
   const { side, item } = action;
   const up = side === "up",
@@ -113,7 +115,7 @@ function Editor({ action, commit, clear, finish, back, move, list }) {
   const [data, A] = useState(item || { ...empty }),
     [query, Q] = useState(""),
     [error, E] = useState(""),
-    [ask, confirm] = useState(false);
+    [ask, confirm] = useState(!!action.remove);
   const change = (x) => {
     E("");
     A((prev) => ({ ...prev, ...x }));
@@ -170,6 +172,9 @@ function Editor({ action, commit, clear, finish, back, move, list }) {
       E("Enter a valid agent email.");
       return;
     }
+    if (blocked) n.invite=false;
+    const issue=chainContactIssue(d,n);
+    if(issue){ E(issue); return; }
     if (occupied(n)) {
       E("This property is already in the chain.");
       return;
@@ -637,7 +642,9 @@ export function ChainStudio({ start, close }) {
     backTo = useRef("home"),
     last = useRef(null),
     baton = useRef(null);
-  const [action, A] = useState(start === "down" ? { side: "down" } : null),
+  const context=useFile();
+  const specimen=context.config.canonical && context.book.loading?.example?.chain;
+  const [action, A] = useState(specimen?.edit ? {side:"down",item:d.links.find(n=>n.side==="down"),remove:specimen.remove} : start === "down" ? { side: "down" } : null),
     [picked, S] = useState("home"),
     [mode, M] = useState(start === "map" ? "map" : "list"),
     [undo, U] = useState(null),
@@ -797,7 +804,7 @@ export function ChainStudio({ start, close }) {
         ? "Check the seller’s onward mortgage or reopen the link above."
         : "";
   const meta = links.length ? countLabel(list) : d.ends?.up && d.ends?.down ? "Chain free" : linkTitle(d);
-  const [menu, menuSet] = useState(false);
+  const [menu, menuSet] = useState(!!specimen?.menu);
   const shortcut = (side) => {
     menuSet(false);
     edit({ side });
@@ -837,7 +844,7 @@ export function ChainStudio({ start, close }) {
                 value={mode}
                 options={[
                   { value: "list", label: "Chain" },
-                  { value: "map", label: "Map" },
+                  { value: "map", label: "Chain order" },
                 ]}
                 onValueChange={M}
               />

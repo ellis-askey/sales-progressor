@@ -1,3 +1,4 @@
+import { mailFor } from "./business";
 import React, { useRef, useEffect, useState, useLayoutEffect } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "@/components/arc/button/button";
@@ -43,11 +44,14 @@ const ago = (t) => {
 };
 const focus = (s) => document.querySelector(s)?.focus({ preventScroll: true });
 export function Library({ book: b }) {
-  const [s, S] = useState(""),
+  const demo = b.config.canonical && b.config.specimen?.library;
+  const [s, S] = useState(demo ? "drafts" : ""),
     [ask, A] = useState(null),
     [err, E] = useState("");
   const drafts = b.drafts,
     live = b.rows.filter((r) => r.live);
+  const prompted=useRef(false);
+  useEffect(()=>{if(demo==="remove"&&!prompted.current&&drafts.length){prompted.current=true;A(drafts[0]);}},[demo,drafts]);
   const see = (v) => {
     S(v);
     E("");
@@ -448,7 +452,7 @@ export function Finish() {
   const base = useFile(),
     { book: b, d, working, entry, fund, out, jump, modal, scene, reduced } = base;
   const r = b.loading;
-  const controls = out ? responsibility(base).provider?.mail || base.config.mail : base.config.mail;
+  const controls = mailFor(base);
   const [mail, setMail] = useState(() => ({ ...controls, copies: r?.mail?.copies || {} }));
   useLayoutEffect(() => {
     setMail((prev) => ({ ...controls, copies: prev.copies }));
@@ -472,9 +476,16 @@ export function Finish() {
     tell(msg);
   };
   const c = { ...base, mail, setMail, storeMail, tell, refreshDesign };
-  const [sheet, pop] = useState(""),
-    [existing, other] = useState(null),
-    [record, receipt] = useState(r?.live ? r : null);
+  const example=base.config.canonical && r?.example;
+  useEffect(() => {
+    if (example?.notification) tell(example.notification);
+  }, [example?.notification]);
+  const transferOpened=useRef(false);
+  useEffect(()=>{if(example?.transfer && !transferOpened.current){transferOpened.current=true;base.config.relist({duplicateId:"related",fileTenure:"freehold",inChain:true},c);}},[]);
+  const [sheet, pop] = useState(example?.outcome ? "followup" : example?.sheet || ""),
+    [existing, other] = useState(example?.existing || null),
+    [record, receipt] = useState(example?.outcome || (r?.live ? r : null));
+  const [checking, setChecking] = useState(false);
   const [run, launch] = useState(null),
     [toReview, returning] = useState(false);
   const [peek, look] = useState(false),
@@ -605,6 +616,12 @@ export function Finish() {
     }
     busy.current = false;
     launch(null);
+    if (response.uncertain) { pop("uncertain"); return; }
+    if (response.reviewRequired) {
+      base.config.refreshReview(response.settings);
+      pop("changed");
+      return;
+    }
     if (response.duplicate === "address") {
       other(response);
       pop("duplicate");
@@ -626,6 +643,7 @@ export function Finish() {
       result?.introductionFailed ||
       result?.failed?.length ||
       result?.chainFailed ||
+      result?.chainInvitesFailed?.length ||
       result?.held
     ) {
       launch(null);
@@ -778,6 +796,26 @@ export function Finish() {
           replay={false}
         />
       )}
+      {sheet === "changed" && (
+        <Modal title="Your settings have changed" close={close}>
+          <p>We’ve refreshed the fees, handover and email settings. Check the review again before you create the sale.</p>
+          <Button onClick={close}>Review changes</Button>
+        </Modal>
+      )}
+      {sheet === "uncertain" && (
+        <Modal title="Did the sale save?" close={close}>
+          <p>We lost the connection before we could confirm. Check the file before trying again.</p>
+          <Button disabled={checking} onClick={async()=>{
+            setChecking(true);
+            const outcome=await b.checkStatus();
+            setChecking(false);
+            if(outcome.uncertain) { tell("Still offline. Check your connection."); return; }
+            pop("");
+            arrived(outcome);
+            if (outcome.record) await landed();
+          }}>{checking?"Checking…":"Check sale status"}</Button>
+        </Modal>
+      )}
       {sheet === "duplicate" && (
         <Modal
           title={existing.relistable ? "New buyer for this property?" : "There’s already a sale here"}
@@ -843,6 +881,7 @@ export function Finish() {
           {record?.chainFailed && (
             <p>Some chain details or invitations need checking. Open the chain from this sale to finish.</p>
           )}
+          {!!record?.chainInvitesFailed?.length && <p>The chain is saved. Resend the invitations for {record.chainInvitesFailed.join(", ")} from the chain.</p>}
           {!!record?.failed?.length && (
             <p>
               These portal invitations weren’t sent. You can resend them from the file. {record.failed.join(", ")}

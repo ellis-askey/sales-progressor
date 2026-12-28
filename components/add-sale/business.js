@@ -1,6 +1,6 @@
 import { calculateClientFee } from "@/lib/progression/client-fees";
 import { computeFee } from "@/lib/billing/fee";
-import { same, trim, validateEmail } from "./file-model";
+import { same, trim, validateEmail, validatePhone, roles } from "./file-model";
 export const gbp = (n) =>
   n == null
     ? "—"
@@ -139,6 +139,17 @@ export const invitees = (d) =>
   (d.links || []).filter((n) => n.kind !== "file" && n.invite && validateEmail(n.email));
 export const direction = (side) => (side === "up" ? "above" : "below");
 export const chainPrompt = (d, fund) => fund === "Cash from a sale" && !branch(d, "down").length && !d.ends?.down;
+export const mailFor = c => (c.out ? responsibility(c).provider?.mail : null) || c.config.mail;
+export function chainContactIssue(d,n) {
+  if(n.kind === "file") return "";
+  if(trim(n.phone) && !validatePhone(n.phone)) return "Check the chain agent’s phone number";
+  if((trim(n.email) || n.invite) && !validateEmail(n.email)) return "Check the chain agent’s email";
+  const email = v=>trim(v).toLowerCase();
+  if (n.invite && (roles.some(k=>trim(d[k]) && email(d[k+"Email"])===email(n.email)) ||
+    d.links?.some(a=>a.uid!==n.uid && a.invite && a.kind!=="file" && email(a.email)===email(n.email))))
+    return "Use a separate email address for each invitation, or switch this invitation off";
+  return "";
+}
 export function reviewIssues(c) {
   const { d, fund, out, entry } = c,
     result = [];
@@ -157,6 +168,10 @@ export function reviewIssues(c) {
     else if (f.amount && !f.fixed && !f.price && !result.some((r) => r[0] === "price"))
       result.push(["price", "Add a price to calculate commission"]);
     if (f.pending) result.push(["fees", "Check the referral amount"]);
+  }
+  for (const n of d.links || []) {
+    const problem = chainContactIssue(d,n);
+    if(problem) result.push(["chain",problem]);
   }
   if ((d.links || []).some((n) => sameProperty(n, d)))
     result.push(["chain", "This property is already in the chain"]);

@@ -86,14 +86,26 @@ export async function sendChainInvite(input: SendChainInviteInput): Promise<void
 
   await markChainLinkInvited(prisma, link.id, token, sentByUserId);
 
-  await sendInviteEmail({ link, token, sentByName: input.sentByName });
+  try {
+    await sendInviteEmail({ link, token, sentByName: input.sentByName });
+  } catch (err) {
+    // A failed first dispatch is retryable. Don't overwrite a newer send or claim.
+    if (link.inviteStatus === "NOT_SENT") {
+      await prisma.chainLink.updateMany({
+        where: {id:link.id,inviteStatus:"SENT",inviteToken:token},
+        data:{inviteStatus:"NOT_SENT",inviteToken:null,inviteTokenExpiresAt:null,inviteSentAt:null,
+          lastInviteSentByUserId:null,inviteResendCount:{decrement:1}},
+      });
+    }
+    throw err;
+  }
 
   // Funnel: top of the chain-invite funnel. distinctId is the sending agent so
   // this stitches to their profile; the invited agent is still just a stub.
   await trackServerEvent(sentByUserId, ANALYTICS_EVENTS.CHAIN_INVITE_SENT, {
     linkId: link.id,
     isResend,
-  });
+  }).catch(() => undefined);
 }
 
 // Resolve who a chain invite (or its nudge) comes from. Brands from the

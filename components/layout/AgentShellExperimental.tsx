@@ -233,7 +233,7 @@ export function AgentShellExperimental(props: AgentShellProps) {
       <div className="agx-side-foot md:hidden">
         <button
           type="button"
-          onClick={() => setDark(!isDark)}
+          onClick={(e) => setDark(!isDark, e.currentTarget)}
           aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
           aria-pressed={isDark}
           style={{ display: "flex", alignItems: "center", width: "100%", background: "none", border: "none", cursor: "pointer", padding: 0, gap: 10 }}

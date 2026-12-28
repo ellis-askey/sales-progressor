@@ -31,6 +31,7 @@ import { FormSectionHeader } from "@/components/ui/FormSectionHeader";
 import { LabelInput } from "@/components/ui/LabelInput";
 import { SolicitorPicker, type SolicitorSelection } from "@/components/solicitors/SolicitorPicker";
 import { BrokerPicker, type BrokerSelection } from "@/components/brokers/BrokerPicker";
+import { Button } from "@/components/arc/button/button";
 import { GlassDrawer } from "@/components/ui/GlassDrawer";
 import { relistTransactionAction, getPriorEarnedReferralAction, attachRelistMosAction, applyRelistFileUpdatesAction } from "@/app/actions/transactions";
 import { autoFillSolicitor } from "@/lib/utils/solicitor-autofill";
@@ -166,7 +167,10 @@ type Props = {
   // Called instead of the default page reload after a successful relist. The
   // file-page banner leaves this unset (reloads in place); the new-sale catch
   // flow sets it to navigate to the file the new buyer landed on.
+  intakeTransfer?: { ref:{id:string;revision:number};joint:string[];memo?:string;papers:string[];photo:boolean;receipts:string[] };
+  demo?: boolean;
   onRelisted?: () => void;
+  previewFollowUp?: boolean;
   // Present only on the new-sale catch flow. Drives the "we'll update the file"
   // section + the tenure/seller/onward keep-or-replace cards, and is applied via
   // applyRelistFileUpdatesAction after the relist commits.
@@ -222,9 +226,10 @@ export function RelistFileModal({
   open, transactionId, previousPurchasePrice, inChain,
   initialBuyerName, initialBuyerEmail, initialBuyerPhone, initialPricePence,
   initialPurchaseType, initialSolicitor, initialBroker,
-  onRelisted, catchUpdates, onClose, glass = false,
+  onRelisted, catchUpdates, onClose, glass = false, intakeTransfer, demo = false, previewFollowUp = false,
 }: Props) {
   const { theme, isNight } = usePortalTheme();
+  const [followUp, setFollowUp] = useState(demo && previewFollowUp ? ["Check the receipt dates and seller details on the file."] : [] as string[]);
   const [stage, setStage] = useState<Stage>("form");
   const bodyFade = useVerticalEdgeFade(); // soft edge on the relist form body (#292)
   const [isPending, startTransition] = useTransition();
@@ -322,7 +327,7 @@ export function RelistFileModal({
 
   // Fetch the outgoing buyer's earned referral (if any) when the modal opens.
   useEffect(() => {
-    if (!open) return;
+    if (!open || demo) return;
     let cancelled = false;
     getPriorEarnedReferralAction(transactionId)
       .then((r) => { if (!cancelled) setPriorReferral(r); })
@@ -334,11 +339,11 @@ export function RelistFileModal({
   useEffect(() => {
     if (!open) return;
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape" && !isPending) onClose();
+      if (!glass && e.key === "Escape" && !isPending) onClose();
     }
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [open, onClose, isPending]);
+  }, [open, onClose, isPending, glass]);
 
   // Paste-to-read (critique #4). Mirrors the new-sale hero (HeroCard.tsx): a
   // copied file OR a screenshot blob pasted anywhere in the open form is read
@@ -415,6 +420,7 @@ export function RelistFileModal({
   // vendor, address, and tenure it returns (all carry over / unchanged on a
   // relist). Best-effort: a parse miss just leaves the fields for hand entry.
   async function handleMemoFile(file: File) {
+    if (intakeTransfer?.memo || demo) return;
     setMemoError(null);
     setMemoFilled([]);
     setMosMeta(null);
@@ -503,12 +509,14 @@ export function RelistFileModal({
     // have fired). titleCase the name; format the phone to the same
     // shape as new-sale; trim the email. Belt-and-braces; matches the
     // hygiene the rest of the agent app expects on contacts.
+    if (demo) { onClose(); return; }
     const normalisedName  = titleCase(buyerName.trim());
     const normalisedEmail = buyerEmail.trim();
     const normalisedPhone = formatUKPhone(cleanPhone(buyerPhone));
     startTransition(async () => {
       try {
-        await relistTransactionAction({
+        const result = await relistTransactionAction({
+          ...(intakeTransfer ? {intake:intakeTransfer.ref} : {}),
           transactionId,
           newBuyer: {
             name: normalisedName,
@@ -561,14 +569,19 @@ export function RelistFileModal({
         // Runs after the relist commits (which reset that step to available),
         // so the confirm lands on the new buyer. Best-effort — a miss here
         // never fails the relist that already succeeded.
+        let memoFailed = false;
         if (memoState === "done") {
-          await attachRelistMosAction({ transactionId, ...(mosMeta ?? {}) }).catch(() => {});
+          await attachRelistMosAction({ transactionId, ...(mosMeta ?? {}) }).catch(() => { memoFailed = true; });
         }
-        // The navigation below is a full reload, so a toast wouldn't survive —
-        // use a blocking notice to guarantee the agent sees that the file details
-        // didn't save (they can add them on the file).
-        if (!fileUpdatesOk && typeof window !== "undefined") {
-          window.alert("Your new buyer was added, but we couldn't save all the file details you entered (agent fee, note, photo, tenure, or seller changes). Some may not have applied. Please open the file and check them.");
+        const outstanding = [
+          result?.receiptFailed && "Check the memorandum receipt dates on the file.",
+          memoFailed && "Check the memorandum and attach it to the file if it’s missing.",
+          !fileUpdatesOk && "Check the fee, notes, tenure and seller details on the file. Some changes couldn’t be saved.",
+        ].filter((message): message is string => typeof message === "string");
+        if (outstanding.length) {
+          // The new round has already committed. Never offer to submit it a second time.
+          if (glass) { setFollowUp(outstanding); return; }
+          window.alert(["Buyer added", ...outstanding].join("\n"));
         }
         onClose();
         // Force a refresh so the file detail rerenders with the new round
@@ -629,7 +642,15 @@ export function RelistFileModal({
           e.target.value = "";
         }}
       />
-      {memoState === "idle" && (
+      {intakeTransfer && <div className="space-y-1 text-sm" aria-label="Details from Add Sale">
+        <strong>From this draft</strong>
+        {intakeTransfer.joint.length > 0 && <p>Joint buyers · {intakeTransfer.joint.join(", ")}</p>}
+        {intakeTransfer.memo && <p className="break-words">{intakeTransfer.memo} · {intakeTransfer.receipts.length ? "Mark received for the "+intakeTransfer.receipts.join(" and ") : "Leave receipt outstanding"}</p>}
+        {intakeTransfer.papers.map((name,i)=><p key={i} className="break-words">{name}</p>)}
+        {intakeTransfer.photo && <p>Use the new property photo</p>}
+        <p>Return to Add Sale to change the draft before confirming. No new portal invitations will be sent here.</p>
+      </div>}
+      {!intakeTransfer?.memo && memoState === "idle" && (
         <button
           type="button"
           onClick={() => memoInputRef.current?.click()}
@@ -857,6 +878,7 @@ export function RelistFileModal({
           already conveys it. */}
       {/* This modal is portalled at z 1500, so the pickers' typeahead
         * panels must sit above it (default 1400 would hide behind). */}
+      <div inert={demo} className="space-y-4">
       <SolicitorPicker
         label="Buyer's solicitor"
         value={solicitor}
@@ -870,6 +892,8 @@ export function RelistFileModal({
         panelZIndex={1600}
       />
 
+      </div>
+      {demo && <p>Firm searches are unavailable in this example.</p>}
       {/* Closed-loop chain arc (2026-06-05) — only shown when the
         * file is in a chain. Skip is loud ("Don't know yet" flags
         * the file as chainSetupPending so the hub surfaces a
@@ -1132,6 +1156,15 @@ export function RelistFileModal({
   // width 520 and the confirm stage 560, matching the legacy per-stage maxWidth.
   // The confirm stage's header back-arrow is dropped in glass (the footer Back
   // button already covers it); dismiss is blocked mid-submit.
+  if (glass && followUp.length) {
+    const finish = () => { onClose(); if (onRelisted) onRelisted(); else if (!demo) window.location.reload(); };
+    return (
+      <GlassDrawer open mode="modal" zLayer="escalated" width={480} dismissOnBackdrop={false}
+        onClose={finish} title="Buyer added" footer={<Button onClick={finish}>Continue</Button>} >
+        <div role="status" className="space-y-3 text-sm">{followUp.map(note => <p key={note}>{note}</p>)}</div>
+      </GlassDrawer>
+    );
+  }
   if (glass) {
     return (
       <GlassDrawer
