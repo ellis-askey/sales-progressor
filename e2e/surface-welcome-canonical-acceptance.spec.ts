@@ -57,10 +57,42 @@ test("the mobile list clears the footer and preview stays separate from the swit
   await expect.poll(() => stage.locator(".pick-scroll").evaluate(el =>
     el.scrollHeight - el.clientHeight,
   )).toBeLessThanOrEqual(1);
+  await expect(stage.locator(".brief p, .commit .promise")).toHaveCount(0);
+  const later = await stage.getByRole("button", { name: "Finish later" }).boundingBox();
+  const confirm = await stage.getByRole("button", { name: "Confirm my choices" }).boundingBox();
+  expect(later!.x + later!.width).toBeLessThan(confirm!.x);
+  expect(Math.abs(later!.y - confirm!.y)).toBeLessThan(2);
+  await expect(stage.locator("#stage")).toHaveCSS("overflow", "visible");
   const last = stage.locator(".choice").last();
   await expect(last).toBeInViewport({ ratio: 0.99 });
   await last.getByRole("button", { name: "Preview chain updates" }).click();
   await expect(stage.locator("#reading")).toBeVisible();
+  await expect(stage.locator('.choice[data-on="true"]')).toHaveCount(5);
+});
+
+test("the desktop reader keeps a single active eye, switches recipients and only simulates delivery", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(origin + "/dev/canonical?view=welcome&chapter=choices");
+  const stage = page.frameLocator('iframe[title="Welcome to The Sales Progressor"]');
+  const reader = stage.locator("#reading");
+  const eyes = stage.locator(".choice .viewIcon");
+  await expect(eyes.first()).toHaveCSS("opacity", "1", { timeout: 25000 });
+  await expect(stage.locator(".choice[data-picked=false] .viewIcon").first()).toHaveCSS("opacity", "0");
+  await expect(reader.locator(".eyeMark, .more-info")).toHaveCount(0);
+  const seller = reader.getByRole("radio", { name: "Seller" });
+  await seller.click();
+  await expect(seller).toBeChecked();
+  await expect(reader.locator(".recipient")).toContainText("Sam Morgan");
+  await reader.getByRole("button", { name: "When is this sent?" }).click();
+  await expect(reader.locator("#send-time")).toHaveAttribute("data-open", "true");
+  const solicitor = stage.getByRole("button", { name: "Preview solicitor chases" });
+  await solicitor.click();
+  await expect(eyes.first()).toHaveCSS("opacity", "0");
+  await expect(eyes.nth(1)).toHaveCSS("opacity", "1");
+  await expect(reader.locator("#send-time")).toHaveAttribute("data-open", "false");
+  await expect(reader.locator(".recipient")).toContainText("Example Legal");
+  await reader.getByRole("button", { name: "Send me a test" }).click();
+  await expect(reader.locator(".testhint")).toContainText("Simulated test");
   await expect(stage.locator('.choice[data-on="true"]')).toHaveCount(5);
 });
 

@@ -27,16 +27,12 @@ import {
   Scales,
   Chats,
   LinkSimple,
-  Eye,
   Info,
-  CaretDown,
   X,
   Check,
   WarningCircle,
   ArrowsClockwise,
   Buildings,
-  CalendarCheck,
-  ShieldCheck,
   Mailbox,
   PaperPlaneRight,
   Briefcase,
@@ -492,75 +488,48 @@ export function createWelcomeStage(window, api) {
     weeklySeller: ["Seller", "Sam Morgan", "Seller"],
     chain: ["Chain", "Jamie", "Connected agent"],
   };
-  const timing = (key) => {
+  function timing(key) {
     const who = names[key][2].toLowerCase();
     switch (key) {
       case "buyer":
       case "seller":
         return [
           ["When a step is due", "We ask the " + who + " to confirm it in their portal."],
-          [
-            "If there’s no answer",
-            "We follow up on the schedule for that step. A reply pauses reminders. Confirmation stops them.",
-          ],
-          [
-            "Back to you",
-            "We flag it after 14 days without progress, or at the end of the final response period if that comes sooner.",
-          ],
+          ["Follow-up", "We follow your schedule. A reply pauses reminders and confirmation stops them."],
+          ["Over to you", "We flag the step after 14 days without progress, or sooner if the final reply deadline passes."],
         ];
       case "solicitor":
         return [
-          ["One email for the solicitor", "We group the steps that are due for confirmation."],
-          [
-            "While we wait",
-            "Each step has its own follow-up interval, measured in working days. Confirmed steps drop out.",
-          ],
-          ["Back to you", "We flag a step if a full interval passes after the last reminder without a reply."],
+          ["When steps are due", "The solicitor gets one email covering all the steps due for confirmation."],
+          ["Follow-up", "Each step follows its own schedule in working days. Confirmed steps drop out."],
+          ["Over to you", "If the last reminder goes unanswered, we flag the step when the next check is due."],
         ];
       case "raise":
       case "raiseBuyer":
         return [
-          [
-            "7 working days after searches are ordered",
-            "We ask the buyer if their solicitor has raised enquiries.",
-          ],
-          ["Day 10", "Still waiting for confirmation? We ask the buyer’s solicitor."],
-          [
-            "Day 13",
-            "If there’s still no answer, we stop and flag the sale for you. A promised date pauses both chases and alerts until then.",
-          ],
+          ["After 7 working days", "We count from the day searches are ordered, then ask the buyer if enquiries have been raised."],
+          ["Working day 10", "If the buyer hasn’t confirmed, we ask their solicitor."],
+          ["Working day 13", "Still no answer? We flag the sale for you and stop chasing. A promised date pauses both until then."],
         ];
       case "reply":
         return [
-          [
-            "After 6 working days",
-            "We contact the solicitor who owes a reply. We count from when enquiries opened or last moved forward.",
-          ],
-          [
-            "Every 5 working days",
-            "We follow up. If there’s contact but no reply to the enquiries, we check again 3 working days later.",
-          ],
-          [
-            "Day 13",
-            "Without progress, we stop chasing and flag the sale for you. Contact alone doesn’t change that date.",
-          ],
+          ["After 6 working days", "We ask the solicitor for a reply, counting from when enquiries opened or last moved forward."],
+          ["Follow-up", "We check again every 5 working days. If the solicitor gets in touch but hasn’t answered the enquiries, we check again after 3."],
+          ["Working day 13", "Without progress, we stop and flag the sale for you. Contact alone doesn’t reset the deadline."],
         ];
       case "weeklyBuyer":
       case "weeklySeller":
         return [
-          ["In quieter weeks", "We send the " + who + " a progress update on their active sale."],
-          [
-            "Already in touch?",
-            "We skip it if an update went out in the past 7 days. Paused and unsubscribed clients are excluded.",
-          ],
+          ["In quieter weeks", "We update the " + who + " on their active sale if no update went out in the last 7 days."],
+          ["Exceptions", "We skip clients who’ve paused updates or unsubscribed."],
         ];
       case "chain":
         return [
-          ["When a relevant step is confirmed", "We gather changes on the linked sale for 10 minutes."],
-          ["One update", "Connected agents get a single email. We don’t chase them for a reply."],
+          ["After confirmation", "When a step affects a linked sale, we collect any further changes for 10 minutes."],
+          ["One update", "Connected agents get one email. We don’t chase them for a reply."],
         ];
     }
-  };
+  }
   const reduced = () => matchMedia("(prefers-reduced-motion:reduce)").matches;
   const target = (sel) => document.querySelector(sel);
   const note = (name, n = 0, el = null) => window.glassNote?.(name, n, el);
@@ -598,43 +567,6 @@ export function createWelcomeStage(window, api) {
         <path d="M1.8 12Q5.6 4.6 12 4.6T22.2 12Q18.4 19.4 12 19.4T1.8 12Z" />
         <circle cx="12" cy="12" r="3.35" />
       </svg>
-    );
-  }
-  function introduceEye(choice) {
-    if (!choice || reduced()) return;
-    const run = (el, frames, duration, delay) =>
-      motion(el, frames, duration, delay, "cubic-bezier(.27,.07,.14,1)");
-    run(
-      choice.querySelector(".glint i"),
-      [
-        { transform: "translateX(-105%)", opacity: 0 },
-        { opacity: 1, offset: 0.23 },
-        { opacity: 0.89, offset: 0.54 },
-        { transform: "translateX(105%)", opacity: 0 },
-      ],
-      990,
-      570,
-    );
-    run(
-      choice.querySelector(".viewIcon"),
-      [
-        { transform: "scale(1,1)" },
-        { transform: "scale(1.04,.11)", offset: 0.22 },
-        { transform: "scale(1.16,1.12)", offset: 0.54 },
-        { transform: "scale(1,1)" },
-      ],
-      720,
-      798,
-    );
-    run(
-      choice.querySelector(".viewIcon circle"),
-      [
-        { transform: "translateX(0)" },
-        { transform: "translateX(-1.9px)", offset: 0.42 },
-        { transform: "translateX(0)" },
-      ],
-      600,
-      1030,
     );
   }
   function imply(value, business) {
@@ -719,7 +651,7 @@ export function createWelcomeStage(window, api) {
     refresh,
     lastTest,
   }) {
-    const [Icon, title, summary, keys] = row;
+    const [, title, , keys] = row;
     const [, contact, role] = names[active];
     const [loaded, receiveMail] = useState(null),
       [attempt, retry] = useState(0);
@@ -744,17 +676,15 @@ export function createWelcomeStage(window, api) {
       loadError = loaded?.id === active && !letter;
       refresh = () => retry((x) => x + 1);
     }
-    const [detail, show] = useState("");
+    const [showTiming, setShowTiming] = useState(false);
     const [pending, setPending] = useState(true);
     const area = ref(null),
       prev = ref(active),
       frame = ref(null);
-    const expand = (k) => {
-      const opening = k !== detail;
-      if (opening || detail === "timing")
-        area.current.scrollTo({ top: 0, behavior: reduced() ? "instant" : "smooth" });
-      show(opening ? k : "");
-    };
+    function toggleTiming() {
+      area.current.scrollTo({ top: 0, behavior: reduced() ? "instant" : "smooth" });
+      setShowTiming(open => !open);
+    }
     let description =
       sending === "failed"
         ? "Test failed. You can retry safely."
@@ -764,9 +694,8 @@ export function createWelcomeStage(window, api) {
             ? "Preparing your test…"
             : "Preview only. No emails are sent.";
     if (live)
-      description = !api.verified
-        ? "Verify your email in Settings before sending a test."
-        : sending === "sent"
+      description =
+        sending === "sent"
           ? "Test sent to " + api.accountEmail
           : sending === "posting"
             ? "Sending your test…"
@@ -789,7 +718,7 @@ export function createWelcomeStage(window, api) {
     layoutEffect(() => {
       const direction = keys.indexOf(active) >= keys.indexOf(prev.current) ? 1 : -1;
       prev.current = active;
-      show("");
+      setShowTiming(false);
       area.current.scrollTop = 0;
       if (mode === "slow") {
         setPending(true);
@@ -817,26 +746,35 @@ export function createWelcomeStage(window, api) {
       );
     }, [active, org, mode]);
     const unready = pending || !letter || loadError;
-    const short = keys.length > 1;
+    const sender = live && letter?.from
+      ? letter.from.replace(/\s*<[^>]*>$/, "").replace(/^"|"$/g, "")
+      : identity.first + " at " + people;
+    const address = live && letter?.from?.match(/<([^>]+)>$/)?.[1];
     return (
       <div className="reader" aria-labelledby="letterTitle">
         <div className="readtop">
-          <div className="c-between">
+          <div className="reader-title">
             <h2 id="letterTitle" tabIndex={-1}>
               {title}
             </h2>
-            {mini ? (
+            {mini && (
               <>
                 <div className="smallBeing" data-here="reading" />
                 <Round click={close} label="Close email preview" extra="dismiss">
                   <X size={19} />
                 </Round>
               </>
-            ) : (
-              <Eye className="eyeMark" size={21} />
             )}
+            <button
+              className="timing"
+              onClick={toggleTiming}
+              aria-expanded={showTiming}
+              aria-controls="send-time"
+            >
+              <span>{showTiming ? "Hide timing" : "When is this sent?"}</span>
+            </button>
           </div>
-          {short && (
+          {keys.length > 1 && (
             <GlassTabs
               value={active}
               key={keys.join()}
@@ -848,42 +786,21 @@ export function createWelcomeStage(window, api) {
               onValueChange={change}
             />
           )}
-          <button
-            className="timing"
-            onClick={() => expand("timing")}
-            aria-expanded={detail === "timing"}
-            aria-controls="send-time"
-          >
-            <Clock size={18} />
-            When do we send this?
-            <CaretDown size={15} />
-          </button>
         </div>
         <div className="paper-scroll" ref={area} tabIndex={0} role="region" aria-label="Email and timing">
-          <div className="unfold" id="send-time" data-open={detail === "timing"} inert={detail !== "timing"}>
+          <div className="unfold" id="send-time" data-open={showTiming} inert={!showTiming}>
             <div>
-              <div className="time-explain">
+              <dl className="time-explain">
                 {timing(active).map(([topic, copy], i) => (
-                  <div key={topic} style={{ "--stagger": i * 50 + "ms" }}>
-                    {i === 0 ? (
-                      <CalendarCheck />
-                    ) : i === 1 ? (
-                      <ArrowsClockwise />
-                    ) : active === "chain" ? (
-                      <LinkSimple />
-                    ) : (
-                      <Bell />
-                    )}
-                    <div>
-                      <strong>{topic}</strong>
-                      <p>{copy}</p>
-                    </div>
+                  <div key={topic} style={{ "--stagger": i * 35 + "ms" }}>
+                    <dt>{topic}</dt>
+                    <dd>{copy}</dd>
                   </div>
                 ))}
-              </div>
+              </dl>
             </div>
           </div>
-          <div className="paper-body" ref={frame} data-lowered={detail === "timing"}>
+          <div className="paper-body" ref={frame}>
             {loadError ? (
               <div className="waiting">
                 <WarningCircle size={28} />
@@ -903,53 +820,23 @@ export function createWelcomeStage(window, api) {
                 <div className="envelope-head">
                   <h3>{letter.subject}</h3>
                   <div className="identity">
-                    <Agency business={org} />
-                    <div className="postcard">
-                      <div>
-                        <i>From</i>
-                        <span>
-                          {live ? (
-                            letter.from.replace(/\s*<[^>]*>$/, "")
-                          ) : (
-                            <>
-                              {identity.first} at {people}
-                              {org && <em className="via"> via Sales Progressor</em>}
-                            </>
-                          )}
-                        </span>
-                      </div>
-                      <div>
-                        <i>To</i>
-                        <span>
-                          {contact}
-                          <em> · {role}</em>
-                        </span>
-                      </div>
+                    <div className="sender-mark" aria-hidden="true">
+                      <Agency business={org} />
+                      <span className="sender-fallback">
+                        <ContactAvatar
+                          contact={{ name: identity.name || people }}
+                          identityRole={org ? "progressor" : "agent"}
+                          size={38}
+                        />
+                      </span>
                     </div>
-                    <Round
-                      extra="more-info"
-                      aria-expanded={detail === "from"}
-                      aria-controls="from-info"
-                      label="Which email address do we use?"
-                      click={() => expand("from")}
-                    >
-                      <Info size={19} />
-                    </Round>
-                  </div>
-                  <div className="unfold" id="from-info" data-open={detail === "from"} inert={detail !== "from"}>
-                    <div>
-                      <div className="sender-info">
-                        <strong>Which address will people see?</strong>
-              {live&&letter?.from&&<p>{letter.from}</p>}
-                        <p>
-                          {org
-                            ? "This example uses the Sales Progressor address with your business name. For a client agency, we use its branding and email address where available."
-                            : "We use your agency’s email address and branding when available. Otherwise, people see your agency name with a Sales Progressor address."}
-                        </p>
-                        <p>
-                          Test emails use the Sales Progressor address and go only to your verified email. Links in
-                          a test are disabled.
-                        </p>
+                    <div className="postcard">
+                      <div className="sender-name">
+                        <strong>{sender}</strong>
+                        {address && <span>&lt;{address}&gt;</span>}
+                      </div>
+                      <div className="recipient">
+                        <span>To</span> {contact} <span>· {role}</span>
                       </div>
                     </div>
                   </div>
@@ -972,7 +859,7 @@ export function createWelcomeStage(window, api) {
             size="md"
             variant="secondary"
             className={"tryMail " + sending}
-            disabled={busy || unready || (live && !api.verified) || sending === "sent"}
+            disabled={busy || unready || sending === "sent"}
             onClick={transmit}
           >
             <span key={sending}>
@@ -1727,6 +1614,12 @@ export function createWelcomeStage(window, api) {
     const el = target(".pick-scroll");
     if (!el) return;
     el.classList.toggle("more-above", el.scrollTop > 3);
+    // Let the light die away with its heading, before it reaches the theme control.
+    const heading = el.querySelector(".brief");
+    if (heading) {
+      const opacity = 1 - Math.max(0, el.scrollTop) / Math.max(1, heading.offsetHeight);
+      target("#app").style.setProperty("--choice-light", String(Math.max(0, opacity)));
+    }
     el.classList.toggle("more-below", el.scrollHeight - el.clientHeight - el.scrollTop > 3);
     window.glassAlign();
   }
@@ -1855,7 +1748,6 @@ export function createWelcomeStage(window, api) {
     const [confirmed, remember] = useState(live && handoffStart ? [api.mask, api.mask] : [null, null]);
     const [lastTest, report] = useState(null);
     const closing = ref(false),
-      firstCue = ref(false),
       fromReceipt = ref(false);
     const trigger = ref(null),
       panel = ref(null),
@@ -1941,12 +1833,13 @@ export function createWelcomeStage(window, api) {
           save("We couldn’t save your choices. They’re still here.");
           note("issue");
         } else {
-          remember((old) => old.map((v, i) => (i === +org ? value : v)));
           read(false);
           note("ok");
           const selection = Array.from(document.querySelectorAll('.choice[data-on="true"] .switchframe'));
           const group = target(".set-grid");
           function enter() {
+            // Switch to review mode only once the choices have faded out.
+            remember((old) => old.map((v, i) => (i === +org ? value : v)));
             doing("");
             finish(true);
           }
@@ -1995,7 +1888,6 @@ export function createWelcomeStage(window, api) {
       if (b !== org) {
         session.current = {};
         direct(false);
-        firstCue.current = false;
         previous.current = false;
         fromReceipt.current = false;
         asBusiness(b);
@@ -2024,31 +1916,6 @@ export function createWelcomeStage(window, api) {
       if (!rows[k][3].includes(active)) choose(rows[k][3][0]);
       else target(".paper-scroll")?.scrollTo({ top: 0, behavior: reduced() ? "instant" : "smooth" });
       if (!wide) element.blur();
-      if (wide && k !== current) {
-        const before = target(".choice[data-picked=true]"),
-          after = element.closest(".choice");
-        const wash = after.querySelector(".selection");
-        if (wash && before) {
-          const dy = before.getBoundingClientRect().top - after.getBoundingClientRect().top;
-          const dist = Math.abs(dy);
-          motion(
-            wash,
-            [
-              {
-                opacity: dist > 180 ? 0 : 0.75,
-                transform: "translateY(" + Math.sign(dy) * Math.min(dist, 92) + "px) scale(.98,.8)",
-              },
-              {
-                opacity: 0.84,
-                transform: "translateY(" + Math.sign(dy) * 10 + "px) scale(.97,1.07)",
-                offset: 0.55,
-              },
-              { opacity: 1, transform: "translateY(0)" },
-            ],
-            360,
-          );
-        }
-      }
     }
     function closeReader() {
       if (anim.current || closing.current) return;
@@ -2148,7 +2015,6 @@ export function createWelcomeStage(window, api) {
       if (shot) {
         startRect.current =
           shot.scene === "choices" ? true : mini ? target(".choice")?.getBoundingClientRect() : null;
-        firstCue.current = shot.scene !== "choices";
         fromReceipt.current = false;
         if (shot.scene === "saved") {
           const selection = Array.from(document.querySelectorAll('.choice[data-on="true"] .switchframe'));
@@ -2210,18 +2076,7 @@ export function createWelcomeStage(window, api) {
         window.glassDock("return");
         // Wait until React has removed inert, then return to the exact row.
         const origin = trigger.current;
-        if (origin?.isConnected) {
-          origin.focus({ preventScroll: true });
-          motion(
-            origin,
-            [
-              { backgroundColor: "var(--faint)", scale: 0.992 },
-              { scale: 1.008, offset: 0.42 },
-              { backgroundColor: "transparent", scale: 1 },
-            ],
-            395,
-          );
-        }
+        if (origin?.isConnected) origin.focus({ preventScroll: true });
       } else {
         const skip = reuse.current,
           again = fromReceipt.current;
@@ -2241,7 +2096,6 @@ export function createWelcomeStage(window, api) {
             348,
             pause,
           );
-          motion(restart.querySelector("p"), [{ opacity: 0 }, { opacity: 1 }], 298, shared ? 481 : pause + 79);
           motion(
             first,
             [
@@ -2287,10 +2141,6 @@ export function createWelcomeStage(window, api) {
               pause + 85,
             );
         }
-        if (!firstCue.current && !wide) {
-          firstCue.current = true;
-          introduceEye(target(".choice"));
-        }
         target("#trust-head").focus({ preventScroll: true });
         startRect.current = null;
         reuse.current = false;
@@ -2323,7 +2173,6 @@ export function createWelcomeStage(window, api) {
           : count === 1
             ? "One automation selected"
             : count + " automations selected";
-    const manual = "You can follow up from your Hub.";
     const label =
       task === "finish"
         ? "Choices saved"
@@ -2336,13 +2185,7 @@ export function createWelcomeStage(window, api) {
                 ? "Save changes"
                 : "Done"
               : "Confirm my choices";
-    const helper = editing
-      ? dirty
-        ? "Changes apply when you save."
-        : "These are your saved choices."
-      : count
-        ? "Off until confirmed."
-        : manual;
+    const helper = dirty ? "Changes apply when you save." : "These are your saved choices.";
     return (
       <div role="main" id="trust" data-state={mini ? "letter" : done ? "saved" : "choose"} hidden={!open}>
         {open &&
@@ -2365,9 +2208,6 @@ export function createWelcomeStage(window, api) {
                       <br />
                       off your hands?
                     </h1>
-                    <p>
-                      For everyone at <span>{orgName}.</span> Edit in Settings.
-                    </p>
                   </div>
                   {[
                     [0, 3],
@@ -2397,7 +2237,7 @@ export function createWelcomeStage(window, api) {
                               <div
                                 className="choice"
                                 key={name}
-                                data-picked={wide && current === i}
+                                data-picked={current === i}
                                 data-on={!!(value & (1 << i))}
                               >
                                 <span aria-hidden="true" className="selection fgsh-active-pill" />
@@ -2427,11 +2267,6 @@ export function createWelcomeStage(window, api) {
                                     </small>
                                   </span>
                                   <PreviewEye />
-                                  {i === 0 && (
-                                    <span className="glint" aria-hidden="true">
-                                      <i />
-                                    </span>
-                                  )}
                                 </button>
                                 <div className="switchframe">
                                   <Switch
@@ -2460,28 +2295,13 @@ export function createWelcomeStage(window, api) {
                   ))}
                 </div>
                 <div className="commit">
-                  {!editing && (
-                    <button
-                      className="later"
-                      disabled={busy}
-                      onClick={() => (api.leave({ kind: "later" }, value))}
-                    >
-                      Finish later
-                    </button>
-                  )}
                   {saved ? (
                     <div role="alert" className="problem">
                       <WarningCircle size={17} />
                       {saved}
                     </div>
-                  ) : (
+                  ) : editing && (
                     <div className="promise" key={helper}>
-                      <ShieldCheck size={17} />
-                      {!editing && (
-                        <strong>
-                          <BlurCount value={count} /> of 5 selected ·{" "}
-                        </strong>
-                      )}
                       {helper}
                       {dirty && (
                         <button
@@ -2496,6 +2316,17 @@ export function createWelcomeStage(window, api) {
                         </button>
                       )}
                     </div>
+                  )}
+                  {!editing && (
+                    <Button
+                      size="lg"
+                      variant="ghost"
+                      className="later"
+                      disabled={busy}
+                      onClick={() => api.leave({ kind: "later" }, value)}
+                    >
+                      Finish later
+                    </Button>
                   )}
                   <Button
                     size="lg"
@@ -2558,7 +2389,6 @@ export function createWelcomeStage(window, api) {
             close={() => setPrefs(false)}
             restart={() => {
               select([31, 31]);
-              firstCue.current = false;
               remember([null, null]);
               report(null);
               update({});

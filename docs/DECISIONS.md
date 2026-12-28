@@ -150,3 +150,5 @@ A running log of decisions made once and re-applied across arcs. Append new entr
 ## 2026-12-27 · Professional welcome integration for local review
 
 Ellis approved the welcome, independent workspace administration, the first exchange offer, the first-sale Hub return and film replay in Help. A user can pause setup without authorising messages. The actual sale still goes through New sale and a final check. Keep the visual rollback independent of billing and never reprice an existing transaction. See [product scope](PRODUCT_TRUTH.md) and [review steps](design-system/WELCOME_JOURNEY.md). Release remains subject to owner review.
+
+2026-12-28 · Welcome · Allow a personal example from TSP during initial setup. Bind it to the original sign-up address or a verified current account address. Keep normal sender checks and delivery limits. Users can review the actual message before committing to automation. See [Welcome examples](../app/actions/welcome-examples.ts).

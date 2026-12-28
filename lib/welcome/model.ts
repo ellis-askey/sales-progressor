@@ -27,7 +27,6 @@ export type WelcomeContext = {
   step: WelcomeStep;
   deferred: boolean;
   offer: boolean;
-  verified: boolean;
   firstClient: boolean;
   needsClientFee: boolean;
   accountEmail: string;

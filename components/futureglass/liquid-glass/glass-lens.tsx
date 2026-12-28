@@ -91,6 +91,10 @@ function paintOptions(
   through: (own: string) => string,
   redraw: () => void,
 ) {
+  // A tab group can live inside the Welcome frame. Its elements belong to
+  // that window, even when React and the lens renderer run in the parent.
+  const document = root.ownerDocument
+  const realm = document.defaultView ?? window
   const o = root.getBoundingClientRect()
   let lang: string | undefined
   try {
@@ -99,13 +103,13 @@ function paintOptions(
     // Not a language tag: the default locale's rules apply.
   }
   const walk = (el: Element) => {
-    if (el instanceof HTMLCanvasElement || el.hasAttribute('data-glass-highlight') || el.hasAttribute('data-glass-indicator')) return
+    if (el instanceof realm.HTMLCanvasElement || el.hasAttribute('data-glass-highlight') || el.hasAttribute('data-glass-indicator')) return
     const st = getComputedStyle(el)
     if (st.display === 'none' || st.visibility === 'hidden') return
     const r = el.getBoundingClientRect()
     const x = r.left - o.left
     const y = r.top - o.top
-    if (el instanceof SVGSVGElement) {
+    if (el instanceof realm.SVGSVGElement) {
       if (r.width < 1 || r.height < 1) return
       drawSvg(back, el, through(st.color), x, y, r.width, r.height, redraw)
       drawSvg(front, el, selectedColor, x, y, r.width, r.height, redraw)
@@ -129,7 +133,7 @@ function paintOptions(
       }
     }
     for (const n of el.childNodes) {
-      if (n instanceof Element) walk(n)
+      if (n instanceof realm.Element) walk(n)
       else if (n.nodeType === Node.TEXT_NODE && n.textContent?.trim()) {
         for (const { label, m } of labelLines(n as Text)) {
           if (m.width < 1) continue
@@ -171,7 +175,8 @@ export function GlassLens({ value, disabled = false }: GlassLensProps) {
     const ctx = canvas?.getContext('2d')
     const engine = disabled ? null : getGlassEngine()
     if (!canvas || !root || !ctx || !engine) return
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const realm = root.ownerDocument.defaultView ?? window
+    const reduced = realm.matchMedia('(prefers-reduced-motion: reduce)')
 
     let target: Box | null = null
     let active = false
@@ -385,7 +390,7 @@ export function GlassLens({ value, disabled = false }: GlassLensProps) {
           reflection: {
             height: tall,
             paint: (around, reach) => {
-              drawAround(around, document.body, { left: box.left - padX, top: box.top - padTop, width: root.offsetWidth + 2 * padX, height: root.offsetHeight + padTop + padBottom }, reach, {
+              drawAround(around, root.ownerDocument.body, { left: box.left - padX, top: box.top - padTop, width: root.offsetWidth + 2 * padX, height: root.offsetHeight + padTop + padBottom }, reach, {
                 skip: (el) => el === canvas || el.hasAttribute('data-glass-skip'),
                 onStale: () => {
                   view.dirty = true
@@ -557,7 +562,7 @@ export function GlassLens({ value, disabled = false }: GlassLensProps) {
     const onDown = (e: PointerEvent) => {
       byKey = false
       if (e.button !== 0 || finger !== -1 || reduced.matches || !target || !view.visible) return
-      const option = e.target instanceof Element ? e.target.closest('[role="radio"], [role="tab"]') : null
+      const option = e.target instanceof realm.Element ? e.target.closest('[role="radio"], [role="tab"]') : null
       if (!option) return
       clearTimeout(holdTimer)
       clearTimeout(graceTimer)
@@ -637,7 +642,7 @@ export default GlassLens
 // The travelling lens paints a snapshot. Keep the browser's line breaks and
 // individual line positions, including centred labels on narrow controls.
 function labelLines(node: Text) {
-  const range = document.createRange()
+  const range = node.ownerDocument.createRange()
   range.selectNodeContents(node)
   const bounds = range.getBoundingClientRect()
   const lines: { label: string; m: DOMRect }[] = []

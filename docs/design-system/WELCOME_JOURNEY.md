@@ -24,7 +24,9 @@ The Hub offers a return to incomplete setup. Help replays only the film. Email r
 
 The sign-in page fits the available screen when it can. Allow scrolling when the keyboard, error text or cookie choices need room. The sign-in tiles fade into place before their glass hover effect loads. Follow the circle and tick across the Hub transition. The first personal greeting belongs to Welcome. The Hub can load while the mark finishes, and reduced motion skips the drawing.
 
-Keep the example button distinct from its switch. All five choices fit at 390 × 690 with a short agency name. At shorter heights or with longer text, scroll the list above the actions. In the live welcome, **Upload memorandum of sale** opens the file picker immediately. Cancelling leaves the current route and any postcode intact. The Canonical version uses a sample and has no file input.
+Select the row to preview a message. Only the active row shows an eye. Its switch remains a separate action. The timing link reveals the schedule in place. Keep the sender, recipient and subject together above the email. Leave the header free of extra icons. Show **Finish later** on the left and **Confirm my choices** on the right. All five choices fit at 390 × 690. At shorter heights or with longer text, scroll the list above the actions. In the live welcome, **Upload memorandum of sale** opens the file picker immediately. Cancelling leaves the current route and any postcode intact. The Canonical version uses a sample and has no file input.
+
+The [test action](../../app/actions/welcome-examples.ts) rebuilds the selected example on the server. Canonical and Help replay cannot send mail. Check the label stays visible as the glass moves between recipients inside the Welcome frame. Check reduced motion, an edited address, test failure and retry without changing any switch.
 
 Local checks covered Chromium and WebKit at phone sizes, light and dark choices, reduced motion, delayed sign-in and desktop drop. A synthetic PDF reached the New sale parser request once with its contents intact. The test supplied a simulated extraction result. A physical iPhone check and a live extraction check remain separate.
 
@@ -40,6 +42,6 @@ Run `e2e/auth-mobile-layout.spec.ts` with `AUTH_E2E_ORIGIN` set to a local serve
 
 ## Release checks
 
-Read the [product decisions](../PRODUCT_TRUTH.md) before enabling any offer. Apply the agency allowance and private Help revision migrations before deploying matching code. Keep the payment configuration, terms and email delivery configuration aligned with the release. Test a verified self-address in the email sandbox, a real parser response on a synthetic document, a provider return and a Stripe test-mode card before release. Review the Command drafts for the matching build. No product or pricing switch is changed by Canonical.
+Read the [product decisions](../PRODUCT_TRUTH.md) before enabling any offer. Apply the agency allowance and private Help revision migrations before deploying matching code. Keep the payment configuration, terms and email delivery configuration aligned with the release. Check a personal test using a controlled inbox with delivery enabled, a real parser response on a synthetic document, a provider return and a Stripe test-mode card before release. Review the Command drafts for the matching build. No product or pricing switch is changed by Canonical.
 
 Setting WELCOME_JOURNEY to false restores the earlier UI on the next server render. It does not reprice a sale, undo consent, delete a saved file or remove a used allowance. Keep the billing code and ledger when rolling back the welcome. Recheck Help against the active UI and preserve any owner edits.

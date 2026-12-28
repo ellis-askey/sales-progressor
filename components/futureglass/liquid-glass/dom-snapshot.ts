@@ -660,6 +660,8 @@ function localeOf(lang: string) {
 }
 
 export function drawDom(ctx: CanvasRenderingContext2D, root: Element, options: DomSnapshotOptions) {
+  const document = root.ownerDocument
+  const realm = document.defaultView ?? window
   const { origin, region, pinnedIn, skip, onStale, cacheKey = document.documentElement.className, found } = options
   const originX = origin.left
   const originY = origin.top
@@ -683,7 +685,7 @@ export function drawDom(ctx: CanvasRenderingContext2D, root: Element, options: D
       const inFlexOrGrid = /flex|grid/.test(style.display)
       const children: { node: ChildNode; childStyle: CSSStyleDeclaration | null; layer: number; z: number; rect?: DOMRect }[] = []
       for (const node of element.childNodes) {
-        if (!(node instanceof Element)) {
+        if (!(node instanceof realm.Element)) {
           children.push({ node, childStyle: null, layer: 1, z: 0 })
           continue
         }
@@ -787,15 +789,15 @@ export function drawDom(ctx: CanvasRenderingContext2D, root: Element, options: D
       ctx.stroke()
       ctx.setLineDash([])
     }
-    if (element instanceof SVGSVGElement) {
+    if (element instanceof realm.SVGSVGElement) {
       drawSvg(ctx, element, style.color, box, onStale, cacheKey)
       return
     }
-    if (element instanceof HTMLCanvasElement) {
+    if (element instanceof realm.HTMLCanvasElement) {
       if (element.width && element.height && isClean(element)) ctx.drawImage(element, box.x, box.y, box.w, box.h)
       return
     }
-    if (element instanceof HTMLImageElement) {
+    if (element instanceof realm.HTMLImageElement) {
       const src = element.currentSrc || element.src
       if (!src) return
       // The element itself when the canvas stays readable, otherwise our own CORS copy.
@@ -803,7 +805,7 @@ export function drawDom(ctx: CanvasRenderingContext2D, root: Element, options: D
       if (isLoaded(image, onStale) && isClean(image, src)) drawFitted(ctx, image, image.naturalWidth, image.naturalHeight, box, radius, style)
       return
     }
-    if (element instanceof HTMLVideoElement) {
+    if (element instanceof realm.HTMLVideoElement) {
       // The current frame; `live` glass follows the playback.
       if (element.readyState >= 2 && element.videoWidth && isClean(element, element.currentSrc)) drawFitted(ctx, element, element.videoWidth, element.videoHeight, box, radius, style)
       return

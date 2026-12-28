@@ -115,12 +115,6 @@ export async function welcomeContext(session: Session): Promise<WelcomeContext |
   const liveMask = mask;
   const proposed = (step === "intro" || step === "choices") && isSetup(kind);
   if (proposed) mask = typeof saved?.draft === "number" ? saved.draft : mask || 31;
-  const verified =
-    isSetup(kind) &&
-    !!user.email &&
-    !!(await prisma.userVerifiedEmail.count({
-      where: { userId: u.id, email: user.email, status: "verified", verifiedAt: { not: null } },
-    }));
   // Respect a deliberate wordmark or monogram selection even if a logo
   // is still stored. Never borrow an agency's artwork for a progressor.
   const showLogo = ownAgency && !!agency.logoPath &&
@@ -139,7 +133,6 @@ export async function welcomeContext(session: Session): Promise<WelcomeContext |
     needsClientFee,
     step,
     offer,
-    verified,
     accountEmail: user.email || "",
     deferred: !!saved?.deferred,
   };

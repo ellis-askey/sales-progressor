@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import type { UserRole } from "@prisma/client";
 import { recordEvent } from "@/lib/command/events/write";
 import type { SignupAttribution } from "@/lib/analytics/attribution";
+import { signupAddressKey } from "@/lib/welcome/signup-address";
 import { assertCompanyNameAvailable } from "@/lib/auth/company-name";
 
 import { outsourcedIntakeEnabled } from "@/lib/progression/flags";
@@ -86,6 +87,7 @@ export async function createDirectorWithAgency(
     const welcome = !input.clientLink && access.role === "director" ? { agentPreferences: {
       ...(previous && typeof previous === "object" && !Array.isArray(previous) ? previous : {}),
       welcomeRecommendations: agency.id,
+      welcomeSignupAddress: signupAddressKey(agency.id, input.email),
     } } : {};
     let userId: string;
 

@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import type { UserRole, ProgressionBusinessRole } from "@prisma/client";
+import { signupAddressKey } from "@/lib/welcome/signup-address";
 import { assertCompanyNameAvailable } from "@/lib/auth/company-name";
 
 interface CreateProgressionBusinessWithOwnerInput {
@@ -76,6 +77,7 @@ export async function createProgressionBusinessWithOwner(
     const welcome = { agentPreferences: {
       ...(previous && typeof previous === "object" && !Array.isArray(previous) ? previous : {}),
       welcomeRecommendations: business.id,
+      welcomeSignupAddress: signupAddressKey(business.id, input.email),
     } };
     let userId: string;
     if (input.userId) {

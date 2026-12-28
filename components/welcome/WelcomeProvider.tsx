@@ -305,7 +305,6 @@ export function WelcomeProvider({
       firstClient: ctx.firstClient,
       needsClientFee: ctx.needsClientFee,
       offer: ctx.offer,
-      verified: ctx.verified,
       accountEmail: ctx.accountEmail,
       greeting: replay
         ? "See how reminders, replies and your Hub work together."

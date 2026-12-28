@@ -14,7 +14,10 @@ import { buildFrom, stripAgencyLegalSuffix } from "@/lib/email/from-name";
 import { extractFirstName } from "@/lib/contacts/displayName";
 import { getAgencyLogoUrl } from "@/lib/supabase-storage";
 import { resolveAgentSignatureForFile } from "@/lib/email/agent-signature-for-file";
-import { sendEmail, isNonDeliverableRecipient } from "@/lib/email";
+import { sendEmail, isNonDeliverableRecipient, isSuppressed } from "@/lib/email";
+import { welcomeContext } from "@/lib/welcome/context";
+import { isSetup } from "@/lib/welcome/model";
+import { signupAddressKey } from "@/lib/welcome/signup-address";
 import { Redis } from "@upstash/redis";
 import { Ratelimit } from "@upstash/ratelimit";
 import { z } from "zod";
@@ -27,13 +30,14 @@ async function prepare(key: Example) {
     ? await resolveBusinessOwner(session) : null;
   const user = await prisma.user.findUniqueOrThrow({
     where: { id: session.user.id },
-    select: { id:true, email:true, name:true, role:true, preferredSenderEmail:true,
+    select: { id:true, email:true, name:true, role:true, preferredSenderEmail:true, agentPreferences:true,
       agency: { select: { id:true, name:true, logoPath:true, logoTileColor:true, logoScale:true, logoAlign:true, emailTheme:true } },
       progressionBusiness: { select: { id:true, isTsp:true, name:true, emailTheme:true } } },
   });
   const business = owner && user.progressionBusiness?.id === owner.businessId && !user.progressionBusiness.isTsp ? user.progressionBusiness : null;
   const agency = user.role === "director" && session.user.role === "director" && user.agency?.id === session.user.agencyId ? user.agency : null;
-  if (!agency && !business) throw Error("Welcome unavailable");
+  const workspace = agency?.id ?? business?.id;
+  if (!workspace) throw Error("Welcome unavailable");
   const raw = (agency?.emailTheme ?? business?.emailTheme ?? null) as EmailThemeInput | null;
   const studioTheme = raw ? resolveStudioTheme(raw) : undefined;
   if (studioTheme) studioTheme.logoMode = effectiveLogoMode(raw, !!agency?.logoPath);
@@ -53,7 +57,7 @@ async function prepare(key: Example) {
     signature: agency && ["reply","raise","raiseBuyer","solicitor"].includes(key)
       ? await resolveAgentSignatureForFile({ serviceType:"self_managed", agentUserId:user.id, agentName:person, agency }) : null,
   });
-  return { user, example };
+  return { user, example, display, workspace };
 }
 
 export async function welcomePreview(key: Example) {
@@ -62,22 +66,53 @@ export async function welcomePreview(key: Example) {
 
 export async function welcomeTest(key: Example) {
   try {
-    const {user, example} = await prepare(key);
-    if ((await getSession())?.user?.id !== user.id) return "Tests are unavailable when viewing another account.";
-    // Profile email is editable. Require evidence tied to this exact address.
-    const to = user.email;
-    const verified = z.string().email().safeParse(to).success && !isNonDeliverableRecipient(to) &&
-      await prisma.userVerifiedEmail.findFirst({ where: { userId:user.id, email:to, status:"verified", verifiedAt:{ not:null } }, select:{id:true} });
-    if (!verified) return "Verify your account email in Settings before sending a test.";
+    const session = await getSession();
+    if (!session?.user?.id || session.user.viewAsOperatorId || session.user.demoSandboxTransactionIds?.length)
+      return "Test delivery is unavailable for this account.";
+    const { user, example, display, workspace } = await prepare(key);
+    if (session.user.id !== user.id) return "Tests are unavailable when viewing another account.";
+
+    // The browser supplies only the example key. A profile change alone must
+    // never redirect a test, even after signing back in with the new address.
+    const to = user.email?.trim().toLowerCase();
+    if (!to || !z.string().email().safeParse(to).success || isNonDeliverableRecipient(to))
+      return "Check your account email in Settings before sending a test.";
+    if (session.user.email?.trim().toLowerCase() !== to)
+      return "Your account email has changed. Sign in again before sending a test.";
+    const verified = await prisma.userVerifiedEmail.findFirst({
+      where: { userId: user.id, email: to, status: "verified", verifiedAt: { not: null } },
+      select: { id: true },
+    });
+    if (!verified) {
+      const ctx = await welcomeContext(session);
+      if (!ctx || !isSetup(ctx.kind) || ctx.workspace !== workspace || ctx.accountEmail.trim().toLowerCase() !== to ||
+          ctx.step === "complete")
+        return "Tests are only available during setup or with a verified account email.";
+      const binding = (user.agentPreferences as { welcomeSignupAddress?: string } | null)?.welcomeSignupAddress;
+      // Existing registrations predate the binding. Use their original welcome
+      // receipt, never the most recent arbitrary email in their activity.
+      const original = binding
+        ? binding === signupAddressKey(workspace, to)
+        : (await prisma.agentEmailLog.findFirst({
+            where: { userId: user.id, kind: "welcome" },
+            orderBy: { sentAt: "asc" },
+            select: { toEmail: true },
+          }))?.toEmail.trim().toLowerCase() === to;
+      if (!original) return "We couldn’t confirm this address. Verify your account email in Settings to send a test.";
+    }
     if (process.env.EMAIL_SANDBOX_MODE === "true" || process.env.DEV_EMAIL_REDIRECT?.trim() || !process.env.UPSTASH_REDIS_REST_URL || !process.env.UPSTASH_REDIS_REST_TOKEN)
       return "Test delivery is unavailable here. You can still review every example.";
     const redis = Redis.fromEnv();
     const limit = new Ratelimit({redis, prefix:"welcome:tests", limiter:Ratelimit.slidingWindow(5,"1 h")});
     if (!await redis.set("welcome:cooldown:" + user.id, "1", {nx:true, ex:30})) return "Please wait 30 seconds before another test.";
     if (!(await limit.limit(user.id)).success) return "You’ve reached five tests this hour. Try again later.";
-    const result = await sendEmail({to, subject:"[Test] " + example.subject, html:example.html,
+    const result = await sendEmail({
+      to,
+      from: buildFrom(display.replace(/[\r\n]+/g, " "), fallback),
+      subject: "[Test] " + example.subject,
+      html: example.html,
       text:"Test email · " + example.subject + "\nOpen the HTML version to preview this example. Links are disabled."});
-    if (!result) throw Error("Not accepted");
+    if (!result || isSuppressed(result)) throw Error("Not accepted");
     return null;
   } catch { return "We couldn’t send this test. Please try again."; }
 }

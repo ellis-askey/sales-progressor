@@ -21,7 +21,6 @@ export interface StageActions {
   greeting?: string;
   outro?: string;
   accountEmail?: string;
-  verified?: boolean;
   leave: (intent: WelcomeIntent, mask?: number) => void;
   confirm?: (mask: number) => Promise<boolean>;
   draft?: (mask: number) => void;
