@@ -5,12 +5,16 @@
 Use **Welcome** in [Canonical](/dev/canonical?view=welcome). Full walkthrough starts with a simulated account. The chapter menu jumps to a particular step. The example uses fictional people and property details. No account, file, payment or email is created there. The real welcome begins on the signed-in Hub following the normal authentication handoff.
 
 - [Frame review](/dev/canonical?view=welcome&chapter=desk) includes the time slider. Frame, appearance and chapter can be shared without any user details. This control belongs to review only.
+- [Agency email](/dev/canonical?view=welcome&chapter=agency-email) and [Progression email](/dev/canonical?view=welcome&chapter=progression-email) open on the same frame. Rose & Vale and Orchard Progression are fictional sender marks for Canonical. In the app, show the current agency’s own uploaded logo if available. Keep the sender’s name readable when an image fails or is unavailable. Maple Law is the fictional solicitor in the film.
+- [Deadline to Hub](/dev/canonical?view=welcome&chapter=deadline) opens before the missed deadline. Follow the colour from the overdue reply through the glass to the Hub bell. Scrub across frames 2064 and 2065 to check the address and solicitor stay aligned. [Overdue chase](/dev/canonical?view=welcome&chapter=handover) plays the interactive version.
 - [Email choices](/dev/canonical?view=welcome&chapter=choices) includes examples, a simulated test and failure cases in the options menu. Change switches, choose **Finish later**, then **Continue your welcome** to check the selection.
 - [First exchange](/dev/canonical?view=welcome&chapter=exchange) and [a sale without the offer](/dev/canonical?view=welcome&chapter=standard) show the difference in terms.
 - [Progression business](/dev/canonical?view=welcome&chapter=progressor), [missing client fee](/dev/canonical?view=welcome&chapter=fee), [team member](/dev/canonical?view=welcome&chapter=team), [linked agency](/dev/canonical?view=welcome&chapter=linked) and [replay](/dev/canonical?view=welcome&chapter=replay) cover different levels of access.
 - [Final sale check](/dev/canonical?view=welcome&chapter=final) and [Hub receipt](/dev/canonical?view=welcome&chapter=receipt) use the application components with sample callbacks. The scripted sale editor, completion and Hub in the full walkthrough remain simulations. Check actual data entry on a disposable local account.
 
 ## Composition
+
+Keep Skip and the theme control within the film. Replay is available from Help and in Canonical. Changing theme should reveal the room from the button and preserve the current frame, draft choices and reading position. Honour reduced motion and keep theme changes local to Welcome.
 
 WelcomeProvider owns one modal dialog and restores the Hub on exit. WelcomeFrame mounts the same React scene in an isolated document to keep its global styles and animation clock out of the shell. The real switches, buttons, tabs, ticks, avatar and email rendering are shared. The animation uses sample transactions. Film actions cannot write to a sale. The reduced motion treatment uses manually advanced scenes. Artwork substitutes for the glass renderer if WebGL is unavailable. Release checks should include a physical iPhone with the browser controls visible and the keyboard open, Android, keyboard navigation, dark appearance, reduced motion, interrupted loading and a lost connection during save.
 
@@ -27,6 +31,8 @@ Local checks covered Chromium and WebKit at phone sizes, light and dark choices,
 ### Mobile Auth layout
 
 Use `AuthFrame` for sign-in, registration and recovery and `InvitationFrame` for team invitations. Both share `AuthViewport`. Canonical → Auth shows the form states and spacing. Use the standalone pages to check scrolling, keyboard clearance and cookie controls.
+
+Reserve the single light sweep for the main Sign in button, including its initial disabled state. Registration, verification, invitations and recovery keep their entrance motion without the sweep. Reduced motion disables it.
 
 Registration fits at 393 × 736 and 390 × 690 with the browser controls visible and the consent prompt dismissed. Spacing adapts to the available height. Keep the type and touch targets at their usual sizes. When a smaller screen, keyboard, errors or larger text need more space, let the document scroll over the fixed scene. The logo fades as a unit near the top and returns on the way back. Keep the cookie shortcut clear of the final action and the account guide.
 

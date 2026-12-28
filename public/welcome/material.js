@@ -71,8 +71,7 @@ vec3 field(vec2 uv,float shell,out vec3 mark){
  weave.xy=rot(.33*sin(u)+.2*sin(2.*u)*weave.z)*weave.xy;
  p=mix(p,weave,work*.88);
  // The alert starts on the side nearest the card and travels up through the glass.
- float call=actions.y;
- float ring=exp(-sq((p.y+.93-2.7*call+.13*shell-.21*p.x)*5.));
+ float call=min(actions.y,1.);
  // On a missed deadline the upper skin rises first. The underside follows in a rolled
  // wave, catching into a resonant skirt. There is no flat bell symbol on the surface.
  float h=a+.17*sin(3.*a+t)*sin(j)+.23*(1.-shell)*sin(2.*j+u)*cos(a);
@@ -94,11 +93,12 @@ vec3 field(vec2 uv,float shell,out vec3 mark){
  lift.xy=rot(.114*sway+.339*lift.z)*lift.xy;
  lift.y+=.084*bell*sin(6.*lift.x-1.12*u+2.*lift.z);
  // Keep the winding of the dial through the moment the deadline tips.
- float crestMix=max(alert,smoothstep(0.,.25,call)*(1.-smoothstep(.8,1.,call)));
+ // Prepare the folded surface beneath the dial before unwinding the hands.
+ float crestMix=max(alert,smoothstep(0.,.065,call)*(1.-smoothstep(.8,1.,call)));
  float unload=sin(crestMix*PI)*call*call;
  vec3 loop=vec3(.152*cos(a+t),.124*sin(a+t),.18*sin(2.*j+u));
  p=mix(p,lift,crestMix*.979)*(1.+.41*unload)+unload*loop;
- ring=exp(-sq((p.y+.95-2.31*call+.144*shell-.126*p.x)*5.62));
+ float ring=exp(-sq((p.y+.95-2.31*call+.144*shell-.36*p.x)*5.62));
  p.xz*=1.+.263*ring*alert;
  p.xy=rot(.194*alert*ring+.049*alert*sin(4.*p.y+call*5.))*p.xy;
  p.y+=alert*(.091*ring+.024*sin(4.*a+u)*(1.-shell));
@@ -178,7 +178,7 @@ void main(){
  float heat=.5+.5*sin(2.*a+j*.76+t*.83+.48*sin(3.*a-t));
  vec3 tint=mix(vec3(.19,.38,1.),vec3(1.,.23,.068),smoothstep(.25,.72,heat));
  tint=mix(tint,vec3(1.,.83,.54),smoothstep(.68,.96,heat));
- tint=mix(tint,vec3(1.,.35,.09),.34*modes.z);
+ tint=mix(tint,vec3(1.,.37,.16),.15*modes.z);
  tint=mix(tint,vec3(.37,1.,.776),.43*response.z);
  float flash=.83*modes.x*g(cos(a+j+2.*t),11.)+pow(max(0.,cos(2.*a+.4*j-t*2.42)),18.);
  ink=vec4(tint,lum*(.027+.076*pow(dice,6.)+.055*flash)*(1.+.62*pos.z)*(.84+.77*mat.y+.49*mat.z));
@@ -256,13 +256,23 @@ void main(){
  body*=1.-obj*mix(weight,.38*g(line+.05,260.),pose.y);
  body+=obj*(mix(clock,fold,pose.y)+.045*sheen);
  }
- float alarm=modes.z;
- float front=smoothstep(-.12,.21,actions.y*3.-1.1-pos.y);
- vec3 amber=mix(vec3(.88,.18,.062),vec3(1.,.57,.19),.5+.5*sin(3.*f+t));
- body=mix(body,body*vec3(1.09,.88,.71)+amber*(.11+.42*milk),alarm*front*.82);
- body+=alarm*vec3(.71,.44,.22)*g(actions.y*3.-1.05-pos.y,45.);
+ // The first half of the signal climbs from the date-facing fold. The
+ // second drains towards the bell, leaving the far side blue throughout.
+ if(modes.z>.001){
+ float receive=min(actions.y,1.),releaseLight=max(0.,actions.y-1.);
+ float bend=.095*sin(pos.x*6.+pos.z*3.+.64*t)+.065*pos.z;
+ float incoming=receive*2.21-.98-(pos.y-.55*pos.x+bend);
+ float outgoing=releaseLight*2.27-1.16+(pos.x*.78+pos.y*.62-bend);
+ float edge=smoothstep(-.09,.22,incoming)*(1.-smoothstep(-.24,.13,outgoing));
+ float ridge=.5+.5*sin(3.*f+.57*t+pos.y*3.8);
+ float ember=modes.z*edge*(.36+.64*ridge);
+ vec3 coral=mix(vec3(.95,.17,.085),vec3(1.,.58,.285),ridge);
+ body=mix(body,body*vec3(1.05,.87,.81)+coral*(.11+.4*milk),.68*ember);
+ float glint=g(incoming,84.)+g(outgoing,110.);
+ body+=modes.z*vec3(.48,.236,.104)*glint*(.36+.64*ridge);
  float skirt=pos.y+.39-.059*sin(7.*pos.x-t*.85)-.08*pos.z;
- body+=alarm*vec3(.72,.46,.215)*g(skirt,265.)*(.35+.22*sin(9.*pos.x-t));
+ body+=ember*vec3(.68,.34,.14)*g(skirt,265.)*(.37+.22*sin(9.*pos.x-t));
+ }
  body+=modes.x*vec3(.22,.11,.05)*g(.4-length(pos),22.);
  body+=actions.w*vec3(.5,.29,.08);
  float near=dot(pos.xy,reach.xy);

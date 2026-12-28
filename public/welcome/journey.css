@@ -352,9 +352,6 @@ body.sealing #app>header{visibility:hidden}
 @media(min-width:781px){.jh-cards:not(.jh-sole) .jh-checks{align-self:start}}
 @media(max-width:550px){#welcome h1{font-size:35px}}
 
-.agency.j-own{display:flex;align-items:center;max-width:80%;min-width:0;gap:9px}
-.agency.j-own>span{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
-.agency.j-own .or-logo{background:#154632;color:#f6e4b9;font:500 24px/36px Georgia;height:36px;width:36px;border-radius:10px;text-align:center;flex:none}
 #trust .first-steps[data-view=creating]{max-width:100%;min-width:0}
 @media(max-height:570px) and (orientation:landscape){#trust .first-steps[data-view=creating]{display:block;width:100%}#trust .first-steps[data-view=creating] .arrival-copy{width:auto;max-width:100%}.j-fold{margin:13px auto 23px}.j-echo{min-height:28px}.j-caption{margin-top:4px}}
 @media(min-width:1023px){.fgsh-root[data-fg-rail=collapsed] .fgsh-rail-foot>.jh-rail-user{justify-content:center;align-self:center!important;width:100%}.fgsh-root[data-fg-rail=collapsed] .fgsh-rail-foot>.jh-rail-user>span:first-child{flex:none!important}}

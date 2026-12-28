@@ -13,7 +13,6 @@ import {
   Sun,
   PaperPlaneTilt,
   EnvelopeSimple,
-  ArrowCounterClockwise,
   Clock,
   ClockCountdown,
   Bell,
@@ -53,7 +52,7 @@ import {
   PencilSimple,
   FileArrowUp,
 } from "@phosphor-icons/react";
-import { Tray, CalendarDots } from "@phosphor-icons/react";
+import { CalendarDots } from "@phosphor-icons/react";
 import { LabelInput } from "@/components/ui/LabelInput";
 export function createWelcomeStage(window, api) {
   const document = window.document,
@@ -115,18 +114,18 @@ export function createWelcomeStage(window, api) {
       </span>
     );
   }
-  function Person({ legal = false }) {
+  function Person({ legal = false, subtitle }) {
     return (
       <div className="person">
         <ContactAvatar
-          image={legal ? null : "/welcome/alex.jpg"}
+          image={legal ? "/welcome/maple-law.svg" : "/welcome/alex.jpg"}
           identityRole={legal ? "solicitor" : "buyer"}
           contact={{ name: legal ? "Maple Law" : "Alex Taylor" }}
           size={38}
         />
         <div>
           <strong>{legal ? "Maple Law" : "Alex Taylor"}</strong>
-          <small>{legal ? "Seller’s solicitor" : "Buyer"}</small>
+          <small>{subtitle || (legal ? "Seller’s solicitor" : "Buyer")}</small>
         </div>
       </div>
     );
@@ -242,45 +241,42 @@ export function createWelcomeStage(window, api) {
       </div>
     );
   }
+  const sampleMark = (business) => business ? "/welcome/orchard-progression.svg" : "/welcome/rose-vale.svg";
+
   function Agency({ business = false }) {
-    if (firmFor(business) !== (business ? "Orchard Progression" : "Rose & Vale"))
-      return (
-        <div className="agency j-own">
-          <div className="or-logo" aria-hidden="true">
-            {firmFor(business)[0]?.toUpperCase()}
-          </div>
-          <span>{firmFor(business)}</span>
-        </div>
-      );
-    if (business)
-      return (
-        <div className="agency orchard">
-          <div className="or-logo" aria-hidden="true">
-            O
-          </div>
-          <span>{firmFor(true)}</span>
-        </div>
-      );
+    const name = firmFor(business);
+    // A real firm can share a name with a sample. Only the review adapter may
+    // supply illustrative marks. The film never assigns one to a real sender.
+    const sample = !live && name === (business ? "Orchard Progression" : "Rose & Vale");
+    const logo = sample ? sampleMark(business) : identity.logoUrl;
+    const tile = !sample && /^#[0-9a-f]{6}$/i.test(identity.logoTile || "") ? identity.logoTile : "#fff";
+    const [image, setImage] = useState(null);
+    const ready = logo && image?.url === logo;
+    const wide = ready && image.wide;
     return (
-      <div className="agency">
-        <svg viewBox="0 0 50 50" fill="none" aria-hidden="true">
-          <rect x="0" y="0" width="50" height="50" rx="13" fill="#1c453a" />
-          <path
-            fill="#f6f2dd"
-            fillRule="evenodd"
-            d="M10 12H23C36 12 36 25 26 26C32 26 32 38 41 37C35 40 31 39 28 35L24 29Q23 27 18 27V35Q18 37 22 37V38H10V37Q14 37 14 35V15Q14 13 10 13ZM18 13.5V25.8C31 27 30 13 22 13.5Z"
-          />
-          <path d="M32 22C30 16 35 11 41 10C41 16 38 21 32 22Z" fill="#b4ca94" />
-          <path d="M31 24L38 14" stroke="#1c453a" strokeWidth=".7" />
-        </svg>
+      <div
+        className={"agency " + (sample ? (business ? "orchard" : "rose") : "own")}
+        data-wide={wide || undefined}
+        data-loaded={ready || undefined}
+        title={name}
+      >
+        {logo && (
+          <div className="firm-seal" style={{ background: sample ? undefined : tile }}>
+            <img
+              key={logo}
+              src={logo}
+              alt={wide ? name : ""}
+              onLoad={({ currentTarget: img }) =>
+                setImage({ url: logo, wide: !sample && img.naturalWidth > 1.65 * img.naturalHeight })
+              }
+              onError={() => setImage(null)}
+            />
+          </div>
+        )}
         <span>
-          {firmFor(false) === "Rose & Vale" ? (
-            <>
-              Rose <i>&amp;</i> Vale
-            </>
-          ) : (
-            firmFor(false)
-          )}
+          {sample ? (
+            business ? <>Orchard<small>Progression</small></> : <>Rose <i>&amp;</i> Vale</>
+          ) : name}
         </span>
       </div>
     );
@@ -380,12 +376,7 @@ export function createWelcomeStage(window, api) {
           <span className="badge late">Overdue</span>
         </div>
         <div className="actionRow" aria-live="polite">
-          <div className="call">
-            <ContactAvatar identityRole="solicitor" contact={{ name: "Maple Law" }} size={36} />
-            <span>
-              Maple Law<small>{sent ? "Awaiting reply" : "No reply yet"}</small>
-            </span>
-          </div>
+          <Person legal subtitle={sent ? "Awaiting reply" : "No reply yet"} />
           {sent ? (
             <span className="receipt" tabIndex={-1}>
               <Proof size={20} />
@@ -1630,7 +1621,7 @@ export function createWelcomeStage(window, api) {
       </div>
     );
   }
-  function Exchange({ org, owner, count, value, session, review, fast, recap, scenario, failNext }) {
+  function Exchange({ org, owner, count, value, session, review, fast, scenario, failNext }) {
     const root = ref(null),
       [ready, arrived] = useState(!!desk && desk.shot.scene !== "exchange"),
       [terms, seePrice] = useState(false);
@@ -2139,21 +2130,9 @@ export function createWelcomeStage(window, api) {
       window.trustControls = () => {
         if (!task) setPrefs(true);
       };
-      const tools = target("#tools"),
-        replayButton = target("#again");
+      const tools = target("#tools");
       tools.disabled = !!task || mini;
       tools.hidden = !open || mini;
-      if (open) {
-        replayButton.hidden = mini || identity.role === "negotiator";
-        replayButton.disabled = !!task;
-        replayButton.title = done ? "Replay exchange" : "Replay introduction";
-        replayButton.setAttribute("aria-label", replayButton.title);
-        replayButton.onclick = done ? repeatExchange : replay;
-      } else if (window.startOver) {
-        replayButton.onclick = window.startOver;
-        replayButton.title = "Replay introduction";
-        replayButton.setAttribute("aria-label", replayButton.title);
-      }
     });
     layoutEffect(() => {
       if (!open) return;
@@ -2365,7 +2344,7 @@ export function createWelcomeStage(window, api) {
           (done ? (
             <Exchange
               key={shot?.id || recap}
-              {...{ org, count, value, session, fast, recap, scenario, failNext }}
+              {...{ org, count, value, session, fast, scenario, failNext }}
               session={shot ? shot.session : session}
               owner={orgName}
               review={() => finish(false)}
@@ -2566,7 +2545,7 @@ export function createWelcomeStage(window, api) {
           ))}
         {!live && prefs && (
           <Controls
-            {...{ repeatExchange }}
+            repeatExchange={repeatExchange}
             current={done}
             org={org}
             scenario={scenario}
@@ -2662,21 +2641,8 @@ export function createWelcomeStage(window, api) {
             <Proof size={18} />
             Chase sent
           </div>
-          <div id="wordmark">
-            <img src="/welcome/tsp-mark.svg" alt="" />
-            TSP
-          </div>
           <button id="skip" hidden>
             Skip
-          </button>
-          <button
-            className="hw-action-circle tool"
-            id="again"
-            hidden
-            aria-label="Replay introduction"
-            title="Replay introduction"
-          >
-            <ArrowCounterClockwise size={20} />
           </button>
           <button
             className="hw-action-circle tool"
@@ -2724,7 +2690,6 @@ export function createWelcomeStage(window, api) {
             </svg>
             <div id="frames" aria-hidden="true">
               <div id="list-label">
-                <Tray weight="regular" />
                 Reminders <Count initial={3} name="files" />
               </div>
               <File i={0} />

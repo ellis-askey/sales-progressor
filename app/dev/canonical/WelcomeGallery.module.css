@@ -3,12 +3,19 @@
   --room: #fbf8f5;
   position: fixed;
   inset: 0;
+  height: 100dvh;
   z-index: 80;
   background: var(--room);
   color: var(--ink);
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   grid-template-columns: minmax(0, 1fr);
+}
+/* Keep the iframe in the space below the toolbar on mobile WebKit. */
+.studio > iframe {
+  contain: size;
+  min-width: 0;
+  min-height: 0;
 }
 .studio[data-theme="dark"] {
   --room: #16191e;

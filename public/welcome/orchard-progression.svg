@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <title>Orchard Progression</title>
+  <rect width="64" height="64" rx="17" fill="#41334E"/>
+  <!-- A single fruit, with the sweep of an orchard hillside through it. -->
+  <path fill="#C9D9A5" d="M32 16.2C32.6 8.8 37.4 5.8 47.8 7c-2 7-7.9 10.1-15.8 9.2Z"/>
+  <path fill="#FFE2BB" d="M12.7 38.2A19.6 19.6 0 0 1 50 28.7C34.1 25 23.5 29.1 12.7 38.2Z"/>
+  <path fill="#FFAF86" d="M13.5 41.3C24 32 37.4 28.7 51.2 31.6 33 31.5 25.7 42.8 21 51.4a19.2 19.2 0 0 1-7.5-10.1Z"/>
+  <path fill="#FFE2BB" d="M24.2 53.4c4.9-10.4 13.7-18.8 27.6-18.9a19.7 19.7 0 0 1-27.6 18.9Z"/>
+</svg>

@@ -295,6 +295,8 @@ export function WelcomeProvider({
         name: ctx.name,
         first: greetingFirstName(ctx.name),
         company: ctx.company,
+        logoUrl: ctx.logoUrl,
+        logoTile: ctx.logoTile,
         role: org ? "owner" : "director",
       },
       manage,

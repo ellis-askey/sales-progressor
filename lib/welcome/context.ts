@@ -1,4 +1,7 @@
 import { prisma } from "@/lib/prisma";
+import { getAgencyLogoUrl } from "@/lib/supabase-storage";
+import type { EmailThemeInput } from "@/lib/email/brand-theme";
+import { effectiveLogoMode } from "@/lib/email/studio-render";
 import { outsourcedIntakeEnabled, progressionBusinessesEnabled } from "@/lib/progression/flags";
 import { getInvitingProgressor, getClientAgenciesForBusiness } from "@/lib/services/progression-clients";
 import { isSetup, nextStep, preferenceMask, type WelcomeContext } from "./model";
@@ -28,6 +31,9 @@ export async function welcomeContext(session: Session): Promise<WelcomeContext |
         select: {
           id: true,
           name: true,
+          logoPath: true,
+          logoTileColor: true,
+          emailTheme: true,
           feeTier: true,
           chaseEmailsEnabled: true,
           solicitorChaseEnabled: true,
@@ -67,7 +73,8 @@ export async function welcomeContext(session: Session): Promise<WelcomeContext |
     needsClientFee = false,
     offer = false;
   let seen = user.hasSeenAgentWelcome;
-  if (agency && agency.id === u.agencyId && ["director", "negotiator"].includes(u.role)) {
+  const ownAgency = agency && agency.id === u.agencyId && ["director", "negotiator"].includes(u.role);
+  if (ownAgency) {
     const linked = await getInvitingProgressor(agency.id);
     kind = linked ? "linked" : u.role === "negotiator" ? "member" : fresh ? "agency" : "existing";
     mask = preferenceMask({
@@ -114,10 +121,16 @@ export async function welcomeContext(session: Session): Promise<WelcomeContext |
     !!(await prisma.userVerifiedEmail.count({
       where: { userId: u.id, email: user.email, status: "verified", verifiedAt: { not: null } },
     }));
+  // Respect a deliberate wordmark or monogram selection even if a logo
+  // is still stored. Never borrow an agency's artwork for a progressor.
+  const showLogo = ownAgency && !!agency.logoPath &&
+    effectiveLogoMode(agency.emailTheme as EmailThemeInput | null, true) === "logo";
   return {
     userId: u.id,
     workspace,
-    company: agency?.name || biz!.name,
+    company: ownAgency ? agency.name : biz!.name,
+    logoUrl: showLogo ? getAgencyLogoUrl(agency.logoPath) : null,
+    logoTile: showLogo ? agency.logoTileColor : null,
     name: user.name || "there",
     kind,
     mask,

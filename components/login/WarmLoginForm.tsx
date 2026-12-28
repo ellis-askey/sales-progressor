@@ -387,6 +387,7 @@ export function WarmLoginForm({ apple, preview }: { apple?: boolean; preview?: s
 
         <Button
           type="submit"
+          data-sign-in={stage === "password" || undefined}
           variant="primary"
           size="lg"
           loading={loading || success}

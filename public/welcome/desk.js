@@ -159,6 +159,7 @@ function currentUrl(){
  const p=u.searchParams
  p.set('f',frame)
  if(org)p.set('who','company')
+ else if(query.get('chapter')==='progression-email')p.set('who','agent')
  if(manual)p.set('manual','1')
  if(path!=='memo')p.set('via',path)
  if(top)p.set('dock','top')
@@ -226,7 +227,8 @@ function adjust(shot,x){
 function syncMotion(shot,x,scan){
  if(scan)for(const a of document.getAnimations()){
    const target=a.effect?.target
-   if(!target||desk.contains(target)||seen.has(a)||a.constructor.name==='CSSTransition')continue
+   // The theme wipe runs in real time even when this film frame is paused.
+   if(!target||target===html||desk.contains(target)||seen.has(a)||a.constructor.name==='CSSTransition')continue
    let base=0
    if(target.closest('#join')){
      const parent=target.closest('[data-preview][data-state]')
@@ -235,7 +237,7 @@ function syncMotion(shot,x,scan){
    }else if(target.id==='go')base=(shot.start/60-6.82)*1000
    else if(target.closest('.j-mark .tick'))base=-1120
    else if(target.closest('.j-echo .tick'))base=-1620
-   else if(['again','tools'].includes(target.id)){
+   else if(target.id==='tools'){
      if(shot.scene==='film')base=-27840
      else if(shot.scene!=='choices'&&shot.scene!=='return')base=2000
    }
@@ -275,7 +277,7 @@ function draw(f,force=false){
       }
     }
     for(const el of document.querySelectorAll('#join input,#app input,#journey-home input')){el.readOnly=true;el.tabIndex=-1}
-    if(document.activeElement&&!desk.contains(document.activeElement))document.activeElement.blur?.()
+    if(document.activeElement?.id!=='theme'&&!desk.contains(document.activeElement))document.activeElement?.blur()
  }
  paint(shot,x,frame/fps,changed)
  adjust(shot,x)
@@ -388,7 +390,8 @@ by('speed').onclick=()=>{
  loadControls();remember()
 }
 by('pin').onclick=()=>{top=!top;loadControls();remember()}
-by('theme').onclick=()=>{window.setTheme(!dark());loadControls();requestAnimationFrame(()=>{redraw();remember()})}
+by('theme').onclick=()=>window.switchThemeFrom(by('theme'))
+window.refreshDeskTheme=()=>{loadControls();remember()}
 menu.onclick=()=>{if(prepared){pause();sheet.showModal();listChapters()}}
 by('close').onclick=()=>sheet.close()
 sheet.onclick=e=>{
@@ -420,7 +423,7 @@ for(const [name,d] of [['back',-1],['next',1]]){
 document.addEventListener('keydown',e=>{
  if(e.metaKey||e.ctrlKey||e.altKey||sheet.open)return
  if(e.key==='Tab'){
-    const links=[...desk.querySelectorAll('button,input')].filter(n=>n.getClientRects().length)
+    const links=[...document.querySelectorAll('#theme,#review-dock button,#review-dock input')].filter(n=>n.getClientRects().length&&!n.closest('[inert]'))
     const i=links.indexOf(document.activeElement),n=links.length
     if(n)links[i<0?(e.shiftKey?n-1:0):(i+(e.shiftKey?-1:1)+n)%n].focus({preventScroll:true})
     e.preventDefault();return
@@ -446,7 +449,7 @@ document.addEventListener('scroll',e=>{
 },true)
 for(const type of ['click','pointerdown','mousedown','submit','focusin','contextmenu','dblclick']){
  document.addEventListener(type,e=>{
-   if(desk.contains(e.target))return
+   if(desk.contains(e.target)||e.target.closest?.('header #theme'))return
    if(type!=='focusin'&&type!=='pointerdown')e.preventDefault()
    e.stopImmediatePropagation()
  },true)

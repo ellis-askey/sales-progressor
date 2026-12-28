@@ -18,6 +18,8 @@ export type WelcomeContext = {
   userId: string;
   workspace: string;
   company: string;
+  logoUrl?: string | null;
+  logoTile?: string | null;
   name: string;
   kind: "agency" | "owner" | "team" | "linked" | "member" | "existing";
   mask: number;

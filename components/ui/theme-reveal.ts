@@ -21,18 +21,20 @@ const REVEAL_EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
 export function revealTheme(trigger: HTMLElement | null | undefined, apply: () => void): void {
   if (typeof window === "undefined") { apply(); return; }
 
-  const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-  const doc = document as VTDocument;
+  // A control inside Welcome belongs to its own document and viewport.
+  const doc = (trigger?.ownerDocument ?? document) as VTDocument;
+  const view = doc.defaultView ?? window;
+  const reduced = view.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
   // Unsupported browser or reduced motion → apply instantly (no flash, no spin).
   if (reduced || typeof doc.startViewTransition !== "function") { apply(); return; }
 
   const rect = trigger?.getBoundingClientRect();
-  const cx = rect ? rect.left + rect.width / 2 : window.innerWidth / 2;
-  const cy = rect ? rect.top + rect.height / 2 : window.innerHeight / 2;
-  const end = Math.hypot(Math.max(cx, window.innerWidth - cx), Math.max(cy, window.innerHeight - cy));
+  const cx = rect ? rect.left + rect.width / 2 : view.innerWidth / 2;
+  const cy = rect ? rect.top + rect.height / 2 : view.innerHeight / 2;
+  const end = Math.hypot(Math.max(cx, view.innerWidth - cx), Math.max(cy, view.innerHeight - cy));
 
-  const rootEl = document.documentElement;
+  const rootEl = doc.documentElement;
   rootEl.setAttribute("data-theme-reveal", ""); // scopes the ::view-transition overrides
 
   let transition: ReturnType<NonNullable<VTDocument["startViewTransition"]>>;

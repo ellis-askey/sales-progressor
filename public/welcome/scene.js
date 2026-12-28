@@ -2,7 +2,7 @@
 'use strict'
 const $=s=>document.querySelector(s), all=s=>[...document.querySelectorAll(s)]
 const world=$('#world'), stage=$('#stage'), orb=$('#orb'), cv=$('canvas'), spare=$('#backup'), room=$('#room div')
-const welcome=$('#welcome'), heads=$('#heads'), hub=$('#hub'), close=$('#close'), again=$('#again'), go=$('#go'), skip=$('#skip'), next=$('#next'), theme=$('#theme'),choose=$('#choose'),handover=$('#handover-action'),tools=$('#tools')
+const welcome=$('#welcome'), heads=$('#heads'), hub=$('#hub'), close=$('#close'), go=$('#go'), skip=$('#skip'), next=$('#next'), theme=$('#theme'),choose=$('#choose'),handover=$('#handover-action'),tools=$('#tools')
 const reduce=matchMedia('(prefers-reduced-motion:reduce)')
 const quietFrames=[1.87,5.04,10.18,13.86,15.56,17.28,18.71,21.96,23.64,25.63,27.85]
 const clamp=n=>Math.min(1,Math.max(0,n)),mix=(a,b,k)=>a+(b-a)*k, sin=Math.sin,cos=Math.cos,pi=Math.PI
@@ -86,7 +86,8 @@ function layout(){
 }
 function dayTheme(){return document.documentElement.dataset.theme==='light'}
 function setThemeLabel(){theme.setAttribute('aria-label',dayTheme()?'Dark mode':'Light mode')}
-theme.onclick=()=>{setTheme(dayTheme());setThemeLabel();wake()}
+theme.onclick=()=>switchThemeFrom(theme)
+window.refreshWelcomeTheme=()=>{setThemeLabel();if(window.cutReview)window.cutReview.repaint?.();else wake()}
 setThemeLabel()
 const headings=all('.headline').map(element=>({element,words:[...element.querySelectorAll('span')]}))
 const times=[.14,2.74,6.02,12.85,16.07,19.04,24.14,26.17]
@@ -118,10 +119,11 @@ function titles(t){
  let z=smooth(t,b-.29,b+.03)
  alpha(element,1-z)
  words.forEach((word,j)=>{
- const u=out(clamp((t-a-.035*j)/.51))
- place(word,0,14*(1-u)-8*z,1-.018*(1-u))
+ const relay=i===5||i===6
+ const u=out(clamp((t-a-(relay?.024:.035)*j)/(relay?.42:.51)))
+ place(word,0,(relay?8:14)*(1-u)-8*z,1-.018*(1-u))
  alpha(word,u)
- blur(word,(1-u)*3.5+1.8*z)
+ blur(word,(1-u)*(relay?1.25:3.5)+(relay?.8:1.8)*z)
  })
  })
  if(mode==='story'&&n!==-1)announce(n)
@@ -165,6 +167,10 @@ function card(i,settings){
 
 const chase=$('#schedule'),due=$('#deadline'),mail=$('.mail-icon'),response=$('#response'),leafLights=all('.reflection')
 const turns=[20.82,21.63,22.44]
+// Same property, different destination. Anchor both address rows to the
+// same track while the deadline folds away and the Hub header opens above it.
+const hubProgress=t=>flow(clamp((t-24)/.81))
+const hubSeam=24.404
 const roll=(t,at)=>flow(clamp((t-at+.222)/.467))
 function responseBadge(t){
  const wait=smooth(t,20.47,20.93)+smooth(t,22.31,22.76)
@@ -173,6 +179,8 @@ function responseBadge(t){
  const colour=palette=>'color-mix(in srgb,var('+palette[j]+') '+fixed(100*(1-frac))+'%,var('+palette[j+1]+'))'
  style(response,'width',fixed(mix(widths[j],widths[j+1],frac))+'px')
  style(response,'backgroundColor',colour(bg));style(response,'color',colour(fc))
+ const missed=bump(t,22.753,.163)
+ style(response,'boxShadow',missed<.005?'none':'0 0 0 '+fixed(4*missed)+'px rgba(255,106,68,'+fixed(.13*missed)+')')
  badges.forEach((b,i)=>{
  const v=wait-i
  alpha(b,1-smooth(Math.abs(v),.09,.78));place(b,0,-v*13,1-.04*Math.abs(v));blur(b,Math.abs(v)*1.42)
@@ -182,7 +190,7 @@ function responseBadge(t){
 function sales(t){
  const focus=flow(clamp((t-2.47)/.93)),send=smooth(t,5.696,6.483),away=smooth(t,11.19,11.99)
  const back=smooth(t,15.94,16.73),done=flow(clamp((t-17.84)/.67)),lift=flow(clamp((t-18.87)/.96))
- const hubLift=smooth(t,23.99,24.76)
+ const hubLift=hubProgress(t)
  const shelf=$('#list-label')
  const label=smooth(t,16.12,16.64)*(1-smooth(t,18.88,19.31))
  alpha(shelf,label);place(shelf,bodyX,fileY-40+31*done+10*(1-label))
@@ -192,7 +200,7 @@ function sales(t){
  place(clear,0,1.18*land,1+.085*land-.018*bump(t,16.74,.07))
  clear.style.setProperty('--reveal',fixed(smooth(t,16.48,16.68)))
  alpha(calendar[0],1-back)
- alpha(calendar[1],1-smooth(t,24,24.36))
+ alpha(calendar[1],1-smooth(t,24.18,24.40))
  const detailOut=1-smooth(t,2.597,2.965)
  alpha(files[2].querySelector('.address'),Math.max(detailOut,smooth(t,16.57,16.823)*(1-smooth(t,18.94,19.35))))
  alpha(files[1].querySelector('.address'),Math.max(detailOut,smooth(t,16.45,16.701)))
@@ -200,9 +208,12 @@ function sales(t){
  const open=focus*(1-send)*(1-back)
  date(0,smooth(t,3.22,3.76),false)
  date(1,1+turns.reduce((n,a)=>n+roll(t,a),0),t>22.43);date(2,4,false)
- const expand=lift*(1-hubLift)
  alpha(first,smooth(open,.71,.965));place(first,0,(1-open)*-13)
- alpha(second,smooth(expand,.686,.966));place(second,0,-16*(1-expand))
+ const fold=smooth(t,24.04,hubSeam)
+ alpha(second,smooth(lift,.686,.966));place(second,0,-16*(1-lift)-14*fold)
+ style(second,'borderTopColor',fold?'color-mix(in srgb,var(--line) '+fixed(100*(1-fold))+'%,transparent)':'')
+ alpha(second.querySelector('small'),1-smooth(t,24.24,hubSeam))
+ alpha(response,1-smooth(t,24.25,hubSeam))
  const strike=bump(t,3.23,.146),ring=bump(t,4.4,.135),spark=bump(t,5.36,.162)
  place(calendar[0],0,2.3*strike,1-.088*strike+.046*bump(t,3.48,.144))
  alpha(leafLights[0],strike*.74)
@@ -221,7 +232,8 @@ function sales(t){
  responseBadge(t)
  const light=smooth(t,19.28,19.94)+smooth(t,22.17,22.83)
  ribbon(due,light>1?2-light:light)
- place(due,0,0,1-.019*bump(t,22.48,.109))
+ alpha(due,1-smooth(t,24.015,24.305))
+ place(due,0,-18*hubLift,1-.019*bump(t,22.48,.109))
  for(let i=0;i<3;i++){
  const a=clamp((t-.105*i-.02)/.96),fly=settle(a)
  const bounce=bump(t,1.11+.217*(2-i),.16)
@@ -238,8 +250,12 @@ function sales(t){
  else {
  v[5]*=smooth(t,16.17+.068*i,16.452+.103*i); v[1]-=(62*done+2.6*bump(t,18.48,.128))
  v=blend(v,i===1?[0,legalY,1,0,224,1,0,0,0]:[0,legalY+156,.952,-1.65,81,.74,0,0,.45],lift)
- v=blend(v,[0,hubY+56,1,0,86,i===1?1:0,0,0,0],hubLift)
- if(i===1)v[5]*=1-smooth(t,24.43,24.68)
+ v=blend(v,[0,hubY+55,1,0,141,i===1?1:0,0,0,0],hubLift)
+ if(i===1&&t>=24){
+   v[4]=mix(224,141,fold)
+   if(t>=hubSeam)v[5]=0
+ }
+ if(i!==1)v[5]*=1-fold
  }
  }
  files[i].style.setProperty('--glint',(-122+245*smooth(t,.53+(2-i)*.21,1.28+(2-i)*.21))+'%')
@@ -398,16 +414,23 @@ function buyer(t){
 }
 
 function finish(t){
- const arrive=flow(clamp((t-23.99)/.77)),reply=smooth(t,24.738,25.049)
- alpha(hub,smooth(t,24.39,24.66))
- place(hub,bodyX,mix(legalY-55,hubY,arrive),.988+.012*arrive)
- const bound=55*(1-smooth(t,24.345,24.759))
- hub.style.clipPath=(bound>.01)?'inset('+fixed(bound)+'px 0 '+fixed(bound+4)+'px round 23px)':'none'
- alpha($('.hubTitle'),smooth(t,24.41,24.65));alpha($('.actionRow'),reply);place($('.actionRow'),0,(1-reply)*12)
+ const arrive=hubProgress(t),reply=out(clamp((t-24.47)/.45))
+ // A matched cut avoids two copies of the type showing through the glass.
+ alpha(hub,t>=hubSeam?1:0)
+ place(hub,bodyX,mix(legalY-55,hubY,arrive))
+ const bound=55*(1-smooth(t,hubSeam,24.79))
+ hub.style.clipPath=(bound>.01)?'inset('+fixed(bound)+'px 0 0 round 23px)':'none'
+ const title=smooth(t,24.495,24.745)
+ alpha($('.hubTitle'),title);place($('.hubTitle'),0,9*(1-title))
+ const badge=$('#hub .badge'),arrived=out(clamp((t-hubSeam)/.326))
+ alpha(badge,arrived);place(badge,0,10*(1-arrived))
+ alpha($('#hub .person small'),arrived)
+ const task=$('.actionRow .task')
+ if(task){alpha(task,reply);place(task,0,5*(1-reply),.94+.06*reply)}
  const bell=$('.ringer')
- const swing=clamp((t-24.728)/.975),spark=bump(t,24.804,.12)
- place(bell,0,0,1+.16*spark,sin(swing*5.7*pi)*-25*(1-swing)**2)
- bell.style.setProperty('--spread',fixed(1.34+2.45*smooth(t,24.71,25.18)))
+ const swing=clamp((t-24.779)/.82),spark=bump(t,24.853,.113)
+ place(bell,0,0,1+.15*spark,sin(swing*3.5*pi)*-23*(1-swing)**2)
+ bell.style.setProperty('--spread',fixed(1.34+2.18*smooth(t,24.755,25.18)))
  bell.style.setProperty('--peal',fixed(spark))
  interactive(hub,t>25.01)
  const final=out(clamp((t-26.16)/.78))
@@ -499,14 +522,18 @@ function direct(){
  [19.94,46,mid(legalY,.69),dial*.813,-18],
  [20.341,0,dialY-3,dial*1.022,1],
  [20.57,0,dialY,dial,0],
- [22.4,0,dialY,dial,0],
- [22.73,0,dialY+9,dial*.912,0],
- [22.86,0,dialY+9,dial*.912,0],
- [23.31,-5,dialY-4,dial*.999,-4],
- [23.87,-5,dialY-3,dial*.977,-4],
- [24.189,-8,dialY-6,dial*.953,-4],
- [24.72,-45,mid(hubY,.647),lastSize*.787,16],
- [25.176,1,endY-1,lastSize*1.018,-1],
+ // Follow the last page, catch the overdue signal on the near fold,
+ // then make one answering swing towards the bell on the opposite side.
+ [22.43,0,dialY,dial,0],
+ [22.70,9,dialY+4,dial*.957,3],
+ [23.113,32,mid(legalY,.584),dial*.822,12],
+ [23.238,29,mid(legalY,.565),dial*.843,9],
+ [23.65,5,dialY-5,dial*.963,-5],
+ [23.971,2,dialY-2,dial*.924,-2],
+ [24.218,-8,dialY-5,dial*.90,2],
+ [24.608,-39,mid(hubY,.588),lastSize*.757,14],
+ [24.733,-41,mid(hubY,.599),lastSize*.733,15],
+ [25.239,1,endY-1,lastSize*1.008,-1],
  [25.71,0,endY,lastSize,0],
  [27.84,0,endY,lastSize,0]
  ]
@@ -519,8 +546,8 @@ function direct(){
  {hue:0,tail:.235,k:.93,pts:[[5.344,-144,dueY+173],[5.554,-edge,dueY+138],[5.735,-edge,dueY+29],[5.914,-128,dueY-16],[6.054,-31,mid(dueY,.648)]]},
  {hue:0,tail:.178,k:.86,flight:true,pts:[[12.618],[13.216]]},
  {hue:0,tail:.207,k:.77,pts:[[19.708,149,legalY+175],[19.854,edge,legalY+136],[19.996,157,legalY+45],[20.155,106,legalY-16],[20.294,4,dialY+14]]},
- {hue:2,tail:.209,k:.8,pts:[[22.632,147,legalY+108],[22.772,164,legalY+75],[22.916,141,legalY+11],[23.032,88,legalY-12],[23.13,30,dialY+28]]},
- {hue:2,tail:.217,k:.91,pts:[[24.365,-31,dialY+12],[24.51,-94,hubY-48-21*small],[24.63,-128,hubY-13],[24.75,-141.8,hubY+20]]}
+ {hue:2,tail:.166,k:.71,pts:[[22.72,151,legalY+111],[22.84,edge,legalY+82],[22.965,edge-5,legalY+14],[23.09,122,legalY-21],[23.195,32+dial*.146,mid(legalY,.578)+dial*.16]]},
+ {hue:2,tail:.162,k:.76,pts:[[24.43,-25-lastSize*.145,mid(hubY,.529)+lastSize*.138],[24.57,-101,hubY-36-27*small],[24.729,-133,hubY-11],[24.837,-142.5,hubY+27]]}
  ]
 }
 function track(t){return path(t,keys)}
@@ -534,7 +561,7 @@ function streak(t){
  const strength=smooth(t,first,first+.086)*(1-smooth(t,last,last+tail))
  if(hue!==route.hue){
    hue=route.hue
-   const colors=hue===0?['#9995c9','#757cbe','#aad9ed']:['#fbab64','#ea7548','#ffc989']
+   const colors=hue===0?['#9995c9','#757cbe','#aad9ed']:['#f6ad99','#f5684b','#ffdec0']
    for(const [i,name] of ['--trailing','--leading','--tip'].entries())world.style.setProperty(name,colors[i])
  }
  const spline=flight?keys:pts
@@ -543,7 +570,7 @@ function streak(t){
  const dist=Math.hypot(x-sx,y-sy)
  if(dist<.22){alpha(trail,0);alpha(glow,0);return}
  const terminal=bump(t,last,.078)
- alpha(glow,terminal*(flight?0:.68))
+ alpha(glow,terminal*(flight?0:.68*k))
  place(glow,bodyX+x,y,.86+.26*terminal)
  place(trail,bodyX,0)
  alpha(trail,strength*k)
@@ -551,7 +578,7 @@ function streak(t){
  // Construct a lens travelling tangent to the curve. A dark bevel and a
  // white edge converge on the tip. Both fade through the surface together.
  const samples=24,upper=[],lower=[],line=[],shadow=[]
- const breadth=Math.min(1,dist/48)*(.71+.29*strength)*(flight?1.28:1)
+ const breadth=Math.min(1,dist/48)*(.71+.29*strength)*(flight?1.28:hue===2?.66:1)
  for(let i=0;i<=samples;i++){
    const u=i/samples
    const [px,py]=at(u),[xx,yy]=at(Math.min(1,u+.02)),[ox,oy]=at(Math.max(0,u-.02))
@@ -636,56 +663,63 @@ function sculpture(t,dt){
  interactive(orb,mode!=='story'&&!!glass)
  stack(orb,(t>11.983&&t<13.303)?10:1)
  const sun=$('#ambient'),shadow=$('#floor')
- const a=smooth(t,22.834,23.435)*(1-smooth(t,24.508,25.317))
+ const catchLight=smooth(t,22.901,23.779),passLight=smooth(t,24.064,24.773)
+ const a=smooth(t,23.064,23.59)*(1-smooth(t,24.408,25.11))
  const gather=smooth(t,2.104,3.413)*(1-smooth(t,5.02,5.959))+.41*Math.max(0,nod)
  const flight=smooth(t,12.33,12.78)*(1-smooth(t,13.248,13.517))
  const work=smooth(t,5.14,5.87)*(1-smooth(t,6.161,6.87))
  const letter=smooth(t,6.03,6.881)*(1-smooth(t,12.203,12.713))
- const clock=smooth(t,19.638,20.376)*(1-smooth(t,22.813,23.417))
- const wakeUp=smooth(t,22.85,23.521)
+ const clock=smooth(t,19.638,20.376)*(1-smooth(t,22.962,23.36))
  // The minute hand gathers speed, then catches at the top as each leaf turns.
  const handPhase=2*pi*turns.reduce((s,c)=>s+flow(clamp((t-c+.525)/.789)),0)
- const wind=-.24*bump(t,2.896,.284)+.32*bump(t,3.69,.375)-.462*bump(t,5.846,.278)+.515*bump(t,12.632,.228)-.469*bump(t,19.887,.313)+.224*bump(t,23.08,.277)
+ const wind=-.24*bump(t,2.896,.284)+.32*bump(t,3.69,.375)-.462*bump(t,5.846,.278)+.515*bump(t,12.632,.228)-.469*bump(t,19.887,.313)+.168*bump(t,23.18,.24)-.192*bump(t,24.427,.24)
  const angle=1.18*wind
  const typing=.43*bump(t,6.872,.22)+.38*bump(t,7.50,.15)+.45*bump(t,8.118,.29)+.46*bump(t,8.64,.17)+.61*bump(t,9.31,.142)
  const caught=bump(t,11.923,.185)
  const resolved=smooth(t,14.78,15.44)*(1-smooth(t,17.59,18.911))+.86*bump(ackTime,.47,.376)
  // Project the attraction into the local coordinates of the banked glass.
- let goal=t<4.88?[130.5,dueY+40.5]:t<6.27?[-128,dueY+180]:t<12.56?[0,paperY+108]:
- t<14.05?[121,buyerY+112]:t<16.15?[-76,buyerY+252]:t<18.8?[131,fileY+40]:t<23.85?[130,legalY+41]:[-142.5,hubY+28]
+ const pivot=smooth(t,23.45,24.316)
+ const goal=t<4.88?[130.5,dueY+40.5]:t<6.27?[-128,dueY+180]:t<12.56?[0,paperY+108]:
+ t<14.05?[121,buyerY+112]:t<16.15?[-76,buyerY+252]:t<18.8?[131,fileY+40]:
+ [mix(130,-142.5,pivot),mix(legalY+41+74*smooth(t,22.445,22.84),hubY+28,pivot)]
  const direction=Math.atan2(y-goal[1],goal[0]-x)+tilt*pi/180
  const lean=.97*bump(t,2.997,.259)+.87*bump(t,5.828,.237)+.47*bump(t,11.55,.178)+.43*bump(t,13.704,.191)+.47*bump(t,14.497,.175)+.713*bump(t,16.535,.286)+.84*bump(t,20.004,.282)+.85*bump(t,24.508,.279)
  const recoil=.59*bump(t,3.415,.224)+.72*bump(t,6.041,.278)+.68*caught+.62*bump(t,13.81,.22)+.66*bump(t,15.13,.231)+.56*bump(t,16.935,.22)+.42*bump(t,20.32,.2)+.51*bump(t,24.941,.198)
- const data={t:phase,day:dayTheme(),gather,work,alert:a,letter,clock,wind,angle,funnel:smooth(t,2.24,4.46),rise:wakeUp,hands:handPhase,flight,
- reach:[cos(direction),sin(direction),lean,recoil],response:[typing,caught,resolved,0]}
+ const data={t:phase,day:dayTheme(),gather,work,alert:a,letter,clock,wind,angle,funnel:smooth(t,2.24,4.46),rise:catchLight+passLight,hands:handPhase,flight,
+ reach:[cos(direction),sin(direction),lean+.69*bump(t,23.086,.249),recoil+.49*bump(t,23.369,.174)],response:[typing,caught,resolved,0]}
  place(shadow,bodyX+x*.7,y+w*.403,w/350*(1+.14*gather))
  alpha(shadow,.74*lift*(1-flight))
  place(sun,bodyX+x,y,w/263*(1+.24*a+.135*gather))
  alpha(sun,lift*(1-.51*letter))
- sun.style.setProperty('--ray',a>0?'rgba(255,135,68,'+(.42+.055*a)+')':resolved>0?'rgba(91,240,186,'+(.4*resolved)+')':'')
+ const heat=a*(.65+.35*catchLight)*(1-passLight)
+ sun.style.setProperty('--ray',heat>0?'rgba(255,'+Math.round(172-41*heat)+','+Math.round(102-22*heat)+','+fixed((data.day?.42:.4)-.08*heat)+')':resolved>0?'rgba(91,240,186,'+(.4*resolved)+')':'')
  const ref=smooth(t,1.79,2.68)*(1-smooth(t,5.54,6.21))
  files[0].style.setProperty('--br',fixed(ref*(.46+.39*gather)))
  files[0].style.setProperty('--x',fixed(50+.53*x)+'%')
- files[1].style.setProperty('--br',fixed(a*.79+.62*bump(t,20.152,.189)))
- files[1].style.setProperty('--x',fixed(78-48*wakeUp)+'%')
+ files[1].style.setProperty('--br',fixed(.47*bump(t,22.98,.21)+.62*bump(t,20.152,.189)))
+ files[1].style.setProperty('--x',fixed(87-13*catchLight)+'%')
  hub.style.setProperty('--br',fixed(.9*bump(t,24.787,.307)))
  hub.style.setProperty('--x',fixed(6+84*smooth(t,24.8,25.616))+'%')
  const spill=$('#spill')
  place(spill,bodyX+x*.9,y+w*.24,w/260,tilt)
- alpha(spill,.84*(ref+a))
+ alpha(spill,.84*ref+.34*heat)
  const dusk=turns.reduce((s,c)=>s+bump(t,c-.165,.22),0)
  room.style.setProperty('--dusk',fixed(dusk*(economise ? .62 : .81)))
  pressure(dt)
  lastShape=data
  if(glass)glass.draw(data,c)
  else{
- const sample=[1,gather,work,a,letter,clock]
+ // On devices without WebGL, keep one silhouette while the bell holds.
+ // Let the dial reveal it directly, then dissolve to the resting form.
+ const warning=smooth(t,22.83,23.04)*(1-smooth(t,24.46,24.931))
+ const sample=[1,gather,work,warning,letter,clock]
  let base=1
  for(let i=5;i>=0;i--){
  const k=sample[i]
  const opacity=k*base
  base*=1-k
  const tile=reliefs[i]
+ if(i===3&&opacity>.01)style(tile,'filter','saturate('+fixed(.62+.20*heat)+')')
  alpha(tile,opacity)
  if(opacity>.01)place(tile,0,0,1-.05*gather+.03*a+.026*recoil,wind*23+(quiet?0:3*sin(phase*.77)))
  }
@@ -928,7 +962,7 @@ function enterTrust(quick=false){
    fadeFromFilm(el,[{opacity:getComputedStyle(el).opacity,translate:'0 0'},{opacity:0,translate:el===handover?'0 10px':'0 -9px'}],el===handover?169:203)
   }else alpha(el,0)
  }
- $('#next-wrap').hidden=true;skip.hidden=true;again.hidden=true;tools.hidden=false
+ $('#next-wrap').hidden=true;skip.hidden=true;tools.hidden=false
  document.documentElement.classList.add('in-trust')
  holder.hidden=false
  stamp=elapsed
@@ -956,7 +990,6 @@ tools.onclick=()=>window.trustControls()
 
 function render(dt){
  if(mode==='trust'){trustSculpture(dt);return}
- again.hidden=mode!=='end'
  const t=moment
 
  skip.hidden=mode!=='story'||t>=25.2
@@ -1034,7 +1067,7 @@ next.onclick=()=>{
  else{moment=quietFrames[index];phase=origin+tempo(moment);wake()}
 }
 $('#skip-intro').onclick=()=>enterTrust(true)
-go.onclick=again.onclick=window.startOver=begin
+go.onclick=begin
 skip.onclick=()=>mode==='trust'?window.inExchange?.advance():enterTrust()
 reduce.addEventListener('change',()=>{if(reel)return;quiet=reduce.matches;layout();if(mode==='story'){index=quietFrames.findIndex(k=>k>=moment);if(quiet){if(index===-1||index===quietFrames.length-1)end(true);else {moment=quietFrames[index];phase=origin+tempo(moment)}}}wake()})
 document.addEventListener('visibilitychange',()=>{last=0;wake()})
@@ -1062,11 +1095,9 @@ function reviewFrame(plan,local,seconds,changed){
   skip.textContent='Skip'
   tools.hidden=!outside||holder.dataset.state==='letter'
   $('#next-wrap').hidden=true
-  again.hidden=true
   if(outside){
     stage.setAttribute('aria-hidden','true')
     tools.disabled=false
-    again.hidden=holder.dataset.state==='letter'
     skip.hidden=id!=='exchange'
   }else {
     stage.removeAttribute('aria-hidden')
@@ -1103,7 +1134,7 @@ function reviewFrame(plan,local,seconds,changed){
    for(const el of [hub,close,handover,heads,...all('#frames>*'),trail,glow,relay,$('#spill'),welcome]){
     if(!arriving||![hub,close,handover].includes(el))alpha(el,0)
    }
-   tools.hidden=again.hidden=holder.dataset.state==='letter'
+   tools.hidden=holder.dataset.state==='letter'
    skip.hidden=id!=='exchange'
    room.style.setProperty('--dusk','0')
    room.style.transform='scale(1.033)'

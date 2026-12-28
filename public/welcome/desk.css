@@ -4,8 +4,8 @@
   transition-duration:0s!important;transition-delay:0s!important;scroll-behavior:auto!important;
   caret-color:transparent!important; -webkit-touch-callout:none;
 }
-.film-desk body>:not(#review-dock) :focus{outline:none!important}
-.film-desk body>:not(#review-dock) :is(button,a,input,select,textarea){pointer-events:none!important}
+.film-desk body>:not(#review-dock) :focus:not(#theme){outline:none!important}
+.film-desk body>:not(#review-dock) :is(button,a,input,select,textarea):not(#theme){pointer-events:none!important}
 .film-desk #orb{pointer-events:none!important}
 .film-desk .j-print{animation-fill-mode:backwards}
 #review-dock{

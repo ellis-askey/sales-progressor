@@ -13,8 +13,8 @@ button.tool{width:44px;height:44px;min-height:44px;position:relative;display:inl
 button.tool svg{transition:transform .53s var(--snap)}
 button.tool:is(:focus-visible,:active):before{opacity:1}
 button.tool:disabled{opacity:.6}
-#again,#tools{animation:unveil .37s var(--snap) both}
-#again:where(:hover,:active,:focus-visible) svg,.reset-link:hover svg{transform:rotate(-320deg)}
+#tools{animation:unveil .37s var(--snap) both}
+.reset-link:hover svg{transform:rotate(-320deg)}
 header{gap:4px}
 header .tool:first-of-type{margin-right:3px}
 #theme{margin-left:4px}
@@ -136,8 +136,8 @@ header .tool:first-of-type{margin-right:3px}
 .envelope-head h3{margin:0 0 13px;font-weight:570;font-size:18px;line-height:1.25;letter-spacing:-.03em;overflow-wrap:anywhere}
 .identity{display:flex;align-items:center;gap:10px}
 .identity .agency>span{display:none}
-.identity .agency svg,.or-logo{width:35px}
-.or-logo{background:#41334e;color:#fff9f1;display:grid;place-items:center;font:italic 24px Georgia;border-radius:10px;flex:none;height:35px}
+.identity .agency:not([data-loaded]){display:none}
+.identity .agency[data-wide] .firm-seal{width:76px}
 .postcard{flex:1;min-width:0;font-size:14px;letter-spacing:-.018em}
 .postcard>div{display:flex;gap:6px}
 .postcard i,.postcard em{font-style:normal;color:#66605b}

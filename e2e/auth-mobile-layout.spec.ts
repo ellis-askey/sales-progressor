@@ -19,6 +19,19 @@ async function open(page: Page, route: string) {
   await page.evaluate(() => document.fonts.ready.then(() => true));
 }
 
+test("only the main Sign in button gets the one-off shine", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await open(page, "/login");
+  const signIn = page.locator("button[data-sign-in]");
+  await expect(signIn).toBeDisabled();
+  await expect.poll(() => signIn.evaluate(el => getComputedStyle(el, "::after").animationName)).toBe("auth-sheen");
+  await page.goto(origin + "/register", { waitUntil: "domcontentloaded" });
+  const proceed = page.getByRole("button", { name: "Continue", exact: true });
+  await expect(proceed).toBeVisible();
+  expect(await proceed.evaluate(el => getComputedStyle(el, "::after").animationName)).not.toContain("auth-sheen");
+  await expect(signIn).toHaveCount(0);
+});
+
 test("registration fits with separate account help and cookie targets", async ({ page }) => {
   await open(page, "/register");
   const guide = page.locator(".auth-guide-slot button, .auth-foot:visible").first();

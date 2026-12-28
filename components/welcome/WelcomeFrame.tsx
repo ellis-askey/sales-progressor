@@ -1,6 +1,7 @@
 "use client";
 import React, { Component, useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { revealTheme } from "@/components/ui/theme-reveal";
 import { createWelcomeStage } from "./WelcomeStage";
 import type { WelcomeIntent } from "@/lib/welcome/model";
 import type { Example } from "@/lib/email/welcome-examples";
@@ -10,7 +11,7 @@ import "@/components/futureglass/action-glass.css";
 // lifetime separate from the shell. We render the app's actual React controls
 // into it. No account, preference or document data goes into a URL or srcDoc.
 export interface StageActions {
-  identity: { name: string; first: string; company: string; role: string; org: boolean };
+  identity: { name: string; first: string; company: string; role: string; org: boolean; logoUrl?: string | null; logoTile?: string | null };
   mask: number;
   offer: boolean;
   firstClient: boolean;
@@ -40,6 +41,7 @@ interface Props {
   onLoaded?: () => void;
   onError: () => void;
   persist?: (url: string) => void;
+  onThemeChange?: (dark: boolean) => void;
 }
 function load(doc: Document, name: string) {
   return new Promise<void>((resolve, reject) => {
@@ -110,6 +112,8 @@ export default function WelcomeFrame(props: Props) {
       try {
         Object.assign(win, {
           startView: start,
+          revealTheme,
+          onWelcomeTheme: options.onThemeChange,
           walkUser: actions.identity,
           reviewQuery: review,
           persistFrame: persist,
@@ -138,6 +142,11 @@ export default function WelcomeFrame(props: Props) {
       el.onload = null;
     };
   }, [srcDoc, options]);
+  useEffect(() => {
+    if (!ready || props.dark === undefined) return;
+    const win = frame.current?.contentWindow as (Window & { setTheme?: (dark: boolean) => void }) | null;
+    if (win && (win.document.documentElement.dataset.theme === "dark") !== props.dark) win.setTheme?.(props.dark);
+  }, [ready, props.dark]);
   useEffect(() => {
     if (!ready) return;
     let disposed = false;

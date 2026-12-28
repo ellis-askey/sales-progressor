@@ -285,8 +285,8 @@ export const SPECIMEN_REVIEWS: Readonly<Record<string, Review>> = {
     requirements:[{state:"not_verified",requirement:"page.manual-evidence",component:"sale-intake",revision:"Add Sale · staging",variant:"Welcome and general entry",theme:"both",viewport:"not applicable",accountRole:"Professional",evidence:["static"],artifacts:["docs/design-system/ADD_SALE.md"],note:"Owner and physical device review pending."}],
   },
   "welcome-journey": {
-    revision:"Mobile welcome and first sale · staging review",
-    requirements:[{state:"not_verified",requirement:"page.manual-evidence",component:"welcome-journey",revision:"Mobile welcome and first sale · staging review",variant:"Onboarding and replay",theme:"both",viewport:"not applicable",accountRole:"Professional",evidence:["static"],artifacts:["docs/design-system/WELCOME_JOURNEY.md"],note:"Checked phone layouts, separate example and switch controls, delayed sign-in and local document handover. Physical device and owner review remain open."}],
+    revision:"Welcome · sender and Hub relay · staging review",
+    requirements:[{state:"not_verified",requirement:"page.manual-evidence",component:"welcome-journey",revision:"Welcome · sender and Hub relay · staging review",variant:"Onboarding and replay",theme:"both",viewport:"not applicable",accountRole:"Professional",evidence:["browser","responsive","automated"],artifacts:["docs/design-system/WELCOME_JOURNEY.md","e2e/surface-welcome-canonical-acceptance.spec.ts"],note:"Phone review covers both senders, the continuous property card, theme changes, email choices and sample document handover. Physical device and owner review remain open."}],
   },
   "shared-floating-label-input": {
     revision:"Paired fields 2026-12-18",

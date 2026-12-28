@@ -30,6 +30,10 @@ test("all five switches stay off on return, and a sample sale never writes to th
   const stage = page.frameLocator('iframe[title="Welcome to The Sales Progressor"]');
   await expect(stage.locator('.choice[data-on="true"]')).toHaveCount(5, { timeout: 25000 });
   await stage.getByRole("button", { name: "Switch all off" }).click();
+  await stage.locator("#theme").click();
+  await expect(stage.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(stage.locator('.choice[data-on="false"]')).toHaveCount(5);
+  await expect(stage.locator("html")).not.toHaveAttribute("data-theme-reveal", "");
   await stage.getByRole("button", { name: "Finish later" }).click();
   await page.getByRole("button", { name: /Continue your welcome/ }).click();
   await expect(stage.locator('.choice[data-on="false"]')).toHaveCount(5, { timeout: 25000 });
@@ -85,10 +89,46 @@ test("sign-in fits a phone but scrolls when there is too little room", async ({ 
   }
 });
 
+test("the sender and law firm stay recognisable as the same file reaches the Hub", async ({ page }) => {
+  await page.goto(origin + "/dev/canonical?view=welcome&chapter=agency-email");
+  const stage = page.frameLocator('iframe[title="Welcome to The Sales Progressor"]');
+  const menu = page.getByLabel("Review a scene");
+  const bar = stage.locator("#rv-range");
+  const seek = async (frame: number) => bar.evaluate((el: HTMLInputElement, n) => {
+    el.value = String(n);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  }, frame);
+  for (const [chapter, mark] of [["agency-email", "rose-vale"], ["progression-email", "orchard-progression"]]) {
+    if (chapter !== "agency-email") await menu.selectOption(chapter);
+    const logo = stage.locator('#letter .firm-seal img[src="/welcome/' + mark + '.svg"]');
+    await expect(logo).toBeVisible({ timeout: 25000 });
+    await expect.poll(() => logo.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0);
+  }
+  await menu.selectOption("deadline");
+  await expect(bar).toHaveValue("1944", { timeout: 25000 });
+  await expect(stage.locator("#rv-controls")).toBeInViewport({ ratio: 0.99 });
+  await expect(stage.locator("#wordmark, #again, #list-label svg")).toHaveCount(0);
+  await seek(2025);
+  await stage.locator("#theme").click();
+  await expect(stage.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(stage.locator("html")).not.toHaveAttribute("data-theme-reveal", "");
+  await expect(bar).toHaveValue("2025");
+  for (const frame of [2025, 2064, 2065, 2097, 2064]) {
+    await seek(frame);
+    const card = stage.locator(frame < 2065 ? "#file1" : "#hub");
+    await expect(card.locator(".address strong")).toHaveText("6 The Crescent");
+    await expect(card.locator('.person img[src="/welcome/maple-law.svg"]')).toBeVisible();
+    await expect(stage.locator(frame < 2065 ? "#hub" : "#file1")).toBeHidden();
+  }
+});
+
 test("the frame review remembers the exact frame after a refresh", async ({ page }) => {
   await page.goto(origin + "/dev/canonical?view=welcome&chapter=desk&night=1");
   const stage = page.frameLocator('iframe[title="Welcome to The Sales Progressor"]');
-  const bar = stage.locator('input[type="range"]').first();
+  // The slider exists while the film is still measuring its scenes. Only
+  // interact once its range is populated and the review dock is shown.
+  const bar = stage.locator("#review-dock.rv-ready #rv-range");
+  await expect(bar).toBeVisible({ timeout: 25000 });
   await bar.evaluate((el: HTMLInputElement) => {
     el.value = "291";
     el.dispatchEvent(new Event("input", { bubbles: true }));

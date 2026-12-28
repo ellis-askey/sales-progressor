@@ -6,7 +6,6 @@
 }
 #join .auth-live div[data-preview=true] h1{font-family:Geist,system-ui,sans-serif;font-weight:558;letter-spacing:-.045em}
 #join .auth-live [role=status] p{font-family:Geist,system-ui,sans-serif;font-weight:430;letter-spacing:-.017em}
-#wordmark img{border-radius:0}
 #join [data-preview] div:has(>[data-studio-mark]){box-shadow:0 9px 13px -9px #cb3b203b,0 18px 24px -12px #c1582a29}
 
 /* The animated stroke is the only mark. The status already owns the colour. */
@@ -20,7 +19,6 @@
 #response .trace-check{stroke-width:2.77}
 #ack .proof,.receipt .proof{color:inherit}
 #list-label{gap:8px}
-#list-label>svg{font-size:21px}
 #relay{position:absolute;left:50%;top:0;z-index:16;width:24px;height:24px;margin:-12px;pointer-events:none}
 #relay .proof{filter:drop-shadow(0 1px 2px var(--glass))}
 .cleared{isolation:isolate}
