@@ -1,5 +1,5 @@
 // @ts-nocheck
-// Vendored from uiarc.dev (cookie-consent, MIT). Verbatim. /dev gallery only.
+// Adapted from uiarc.dev (cookie-consent, MIT). Shared by the site and gallery.
 "use client";
 
 import { forwardRef, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -168,7 +168,7 @@ function Face({ id, width, side, reduced, focusOnMount, onSize, className, child
     const observer = new ResizeObserver(report);
     observer.observe(node);
     return () => observer.disconnect();
-  }, [id, onSize, present]);
+  }, [id, width, onSize, present]);
   useEffect(() => {
     if (!focusOnMount) return;
     ref.current?.querySelector<HTMLElement>("[data-autofocus]")?.focus({ preventScroll: true });
@@ -270,7 +270,7 @@ export const CookieConsent = forwardRef<CookieConsentHandle, CookieConsentProps>
 
   const x = useMotionValue(0), width = useMotionValue(0), height = useMotionValue(0), radius = useMotionValue(22);
   const heights = useRef<Record<Mode, number>>({ bar: 0, panel: 0, chip: CHIP });
-  const shape = useRef({ w: 0, h: 0, ready: false });
+  const shape = useRef<{ mode: Mode; w: number; h: number } | null>(null);
   const [tick, setTick] = useState(0);
   const onSize = useCallback((id: Mode, h: number) => {
     if (heights.current[id] === h) return;
@@ -279,17 +279,19 @@ export const CookieConsent = forwardRef<CookieConsentHandle, CookieConsentProps>
   }, []);
 
   useLayoutEffect(() => {
-    if (!mode || !layerWidth) { shape.current.ready = false; return; }
+    if (!mode || !layerWidth) { shape.current = null; return; }
     const w = widths[mode], h = mode === "chip" ? CHIP : heights.current[mode];
     if (!h) return;
     const next = { x: place(w, mode === "chip" ? chipSide : mode === "panel" ? panelSide : align), w, h, r: mode === "chip" ? CHIP / 2 : mode === "panel" ? 26 : 22 };
-    if (!shape.current.ready || reduced) {
+    const previous = shape.current;
+    shape.current = { mode, w, h };
+    // A scrollbar or a late font can rewrap the first line. Fit that change
+    // immediately, reserving the spring for a deliberate change of surface.
+    if (!previous || reduced || (previous.mode === mode && (previous.w !== w || previous.h !== h))) {
       x.jump(next.x); width.jump(next.w); height.jump(next.h); radius.jump(next.r);
-      shape.current = { w: next.w, h: next.h, ready: true };
       return;
     }
-    const transition = next.w * next.h >= shape.current.w * shape.current.h ? GROW : SHRINK;
-    shape.current = { w: next.w, h: next.h, ready: true };
+    const transition = w * h >= previous.w * previous.h ? GROW : SHRINK;
     animate(x, next.x, transition); animate(width, next.w, transition); animate(height, next.h, transition); animate(radius, next.r, transition);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, layerWidth, tick, reduced, align, chipSide, panelSide]);
@@ -306,11 +308,16 @@ export const CookieConsent = forwardRef<CookieConsentHandle, CookieConsentProps>
   const optional = categories.filter(category => !category.required);
   const allowedCount = optional.filter(category => draft[category.id]).length;
 
+  // Keep the entrance independent of x, which positions the surface during
+  // the subsequent bar ↔ preferences ↔ chip morphs.
+  const entry = align === "right" ? "14px 0px" : align === "left" ? "-14px 0px" : "0px 10px";
   return <div ref={layerRef} className={[styles.layer, strategy === "absolute" ? styles.absolute : "", className].filter(Boolean).join(" ")} data-position={position}>
     <AnimatePresence>
-      {mode ? <motion.div key="surface" className={styles.surface} style={{ x, width, height, borderRadius: radius }}
-        initial={reduced ? { opacity: 0 } : { opacity: 0, y: 24, scale: .98 }}
-        animate={{ opacity: 1, y: 0, scale: 1, transition: reduced ? { duration: motionTokens.duration.fast } : { y: SETTLE, scale: SETTLE, opacity: { duration: motionTokens.duration.standard, ease: enter } } }}
+      {/* A zero-width first measurement wraps every word, then springs the
+          oversized shell shut. Mount the face at its final width instead. */}
+      {mode && layerWidth > 0 ? <motion.div key="surface" className={styles.surface} style={{ x, width, height, borderRadius: radius }}
+        initial={{ opacity: 0, translate: reduced ? "0px 0px" : entry }}
+        animate={{ opacity: 1, translate: "0px 0px", transition: { duration: reduced ? motionTokens.duration.fast : motionTokens.duration.standard, ease: enter } }}
         exit={reduced ? { opacity: 0, transition: { duration: motionTokens.duration.instant } } : { opacity: 0, y: 12, scale: .96, transition: { duration: motionTokens.duration.exit, ease: standard } }}>
         <AnimatePresence initial={false}>
           {mode === "bar" ? <Face key="bar" id="bar" width={widths.bar} side={align} reduced={reduced} onSize={onSize} focusOnMount={focusTarget === "bar"}

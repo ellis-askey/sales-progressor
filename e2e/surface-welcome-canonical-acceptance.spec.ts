@@ -58,6 +58,13 @@ test("the mobile list clears the footer and preview stays separate from the swit
     el.scrollHeight - el.clientHeight,
   )).toBeLessThanOrEqual(1);
   await expect(stage.locator(".brief p, .commit .promise")).toHaveCount(0);
+  const insets = await stage.locator(".choice .read").evaluateAll(buttons => buttons.map(button => {
+    const row = button.getBoundingClientRect();
+    const title = button.querySelector("strong")!.getBoundingClientRect();
+    const text = button.querySelector("small")!.getBoundingClientRect();
+    return Math.min(title.top - row.top, row.bottom - text.bottom);
+  }));
+  expect(Math.min(...insets)).toBeGreaterThanOrEqual(11);
   const later = await stage.getByRole("button", { name: "Finish later" }).boundingBox();
   const confirm = await stage.getByRole("button", { name: "Confirm my choices" }).boundingBox();
   expect(later!.x + later!.width).toBeLessThan(confirm!.x);
@@ -79,6 +86,7 @@ test("the desktop reader keeps a single active eye, switches recipients and only
   await expect(eyes.first()).toHaveCSS("opacity", "1", { timeout: 25000 });
   await expect(stage.locator(".choice[data-picked=false] .viewIcon").first()).toHaveCSS("opacity", "0");
   await expect(reader.locator(".eyeMark, .more-info")).toHaveCount(0);
+  await expect(reader.locator(".testhint")).toBeEmpty();
   const seller = reader.getByRole("radio", { name: "Seller" });
   await seller.click();
   await expect(seller).toBeChecked();

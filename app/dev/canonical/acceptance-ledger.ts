@@ -278,6 +278,13 @@ export const SPECIMEN_REVIEWS: Readonly<Record<string, Review>> = {
       evidence: ["browser", "responsive", "automated"],
       artifacts: ["e2e/auth-mobile-layout.spec.ts", "docs/design-system/WELCOME_JOURNEY.md"],
       note: "WebKit and Chromium fit the form at rest. The document can grow for guidance, validation and a reduced viewport. Physical iPhone and owner review remain open.",
+    }, {
+      state: "verified", requirement: "interaction.motion", component: "auth-viewport",
+      revision: "Mobile Auth viewport · 2026-12-28", variant: "First cookie notice on Sign in",
+      theme: "light", viewport: { width: 390, height: 690 }, accountRole: "Signed out",
+      evidence: ["browser", "responsive", "automated"],
+      artifacts: ["e2e/auth-mobile-layout.spec.ts", "docs/design-system/WELCOME_JOURNEY.md"],
+      note: "Checked the first visible height, the right-hand entrance, the reduced-motion fade and focus after closing preferences. Physical phone review remains open.",
     }],
   },
   "sale-intake": {
@@ -285,8 +292,8 @@ export const SPECIMEN_REVIEWS: Readonly<Record<string, Review>> = {
     requirements:[{state:"not_verified",requirement:"page.manual-evidence",component:"sale-intake",revision:"Add Sale · staging",variant:"Welcome and general entry",theme:"both",viewport:"not applicable",accountRole:"Professional",evidence:["static"],artifacts:["docs/design-system/ADD_SALE.md"],note:"Owner and physical device review pending."}],
   },
   "welcome-journey": {
-    revision:"Welcome · email choices and personal test · local review",
-    requirements:[{state:"not_verified",requirement:"page.manual-evidence",component:"welcome-journey",revision:"Welcome · email choices and personal test · local review",variant:"Onboarding and replay",theme:"both",viewport:"not applicable",accountRole:"Professional",evidence:["browser","responsive","automated"],artifacts:["docs/design-system/WELCOME_JOURNEY.md","e2e/surface-welcome-canonical-acceptance.spec.ts"],note:"Check the single preview eye, sender identity, timing reveal, glass tabs and paired actions in both themes. Canonical simulates tests. Physical device and inbox review remain open."}],
+    revision:"Welcome · email choices and personal test · spacing review",
+    requirements:[{state:"not_verified",requirement:"page.manual-evidence",component:"welcome-journey",revision:"Welcome · email choices and personal test · spacing review",variant:"Onboarding and replay",theme:"both",viewport:"not applicable",accountRole:"Professional",evidence:["browser","responsive","automated"],artifacts:["docs/design-system/WELCOME_JOURNEY.md","e2e/surface-welcome-canonical-acceptance.spec.ts"],note:"Check the single preview eye, sender identity, timing reveal, glass tabs and paired actions in both themes. All five rows fit at 375 × 667 and 390 × 690. The Canonical footer stays quiet until a simulated test starts. Physical device and inbox review remain open."}],
   },
   "shared-floating-label-input": {
     revision:"Paired fields 2026-12-18",

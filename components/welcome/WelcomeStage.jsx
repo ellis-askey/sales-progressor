@@ -692,7 +692,7 @@ export function createWelcomeStage(window, api) {
           ? "Simulated test to ellis@example.test"
           : sending === "posting"
             ? "Preparing your test…"
-            : "Preview only. No emails are sent.";
+            : "";
     if (live)
       description =
         sending === "sent"

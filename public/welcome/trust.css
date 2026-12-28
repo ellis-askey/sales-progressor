@@ -50,7 +50,9 @@ header .tool:first-of-type{margin-right:3px}
 .choice:after{content:'';position:absolute;inset:3px 6px;z-index:-1;background:var(--faint);border-radius:16px;opacity:0;transition:opacity .22s,transform .36s var(--snap);transform:scale(.962)}
 .choice[data-picked=true]:after{opacity:1;transform:none}
 .choice[data-picked=true]:before,.choice[data-picked=true]+.choice:before{opacity:0}
-.read{position:relative;border-radius:16px;outline-offset:2px;flex:1;align-self:stretch;padding:10px 0 10px 15px;display:flex;min-width:0;gap:11px;align-items:center;text-align:left}
+/* The glass sits 3px inside each row. Leave the text room within it even
+   when a description wraps and determines the height of the row. */
+.read{position:relative;border-radius:16px;outline-offset:2px;flex:1;align-self:stretch;padding:12px 0 12px 15px;display:flex;min-width:0;gap:11px;align-items:center;text-align:left}
 #trust .read:active,#trust .segments button:active,#trust .timing:active{scale:1}
 .read strong{font-weight:550;letter-spacing:-.025em;line-height:1.24}
 .read small{line-height:1.3;margin-top:4px;font-size:14px;letter-spacing:-.019em}
@@ -228,7 +230,6 @@ header .tool:first-of-type{margin-right:3px}
  .pick-scroll{padding-bottom:12px}
  .groupTitle{margin-top:1px;min-height:40px}
  .choice{min-height:61px}
- .read{padding-block:8px}
  .promise,.problem{margin-bottom:10px}
 }
 @media(max-width:440px){
@@ -276,7 +277,7 @@ header .tool:first-of-type{margin-right:3px}
 /* Keep the five recommendations legible down to a short browser viewport. */
 
 #trust .choice{min-height:clamp(55px,calc(20dvh - 82px),80px)}
-#trust .read{padding-block:8px}
+@media(max-height:640px){#trust .read{padding-block:10px}}
 #trust .read small{text-wrap:pretty}
 .switchframe [role=switch]:not(:has(canvas[width])){background:#9999a059;box-shadow:inset 0 1px 4px #24242720;transition:background .3s}
 .switchframe [role=switch][aria-checked=true]:not(:has(canvas[width])){background:var(--coral)}
@@ -308,7 +309,6 @@ header .tool:first-of-type{margin-right:3px}
  .brief{padding-top:8px}
 
  .being{width:90px;top:12px;right:1px}
- #trust .read{padding-block:7px}
  #trust .read small{margin-top:2px}
  .pick-scroll{padding-bottom:10px}
  #trust .groupTitle{min-height:38px}
@@ -345,7 +345,6 @@ header .tool:first-of-type{margin-right:3px}
  #trust h1{font-size:31px}
 
  .being{width:97px;top:1px}
- #trust .read{padding-block:6px}
  .groupTitle{min-height:35px}
  .pick-scroll{padding-bottom:10px;padding-top:0}
  .choices{padding-bottom:6px}
@@ -386,7 +385,6 @@ header .tool:first-of-type{margin-right:3px}
  #trust .brief h1{font-size:25px}
  .being{width:79px;top:13px}
  .groupTitle{min-height:34px}
- #trust .read{padding-block:6px}
  #trust .read small{margin-top:1px}
  .commit .promise{margin-block:1px 7px}
 }

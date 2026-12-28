@@ -19,6 +19,39 @@ async function open(page: Page, route: string) {
   await page.evaluate(() => document.fonts.ready.then(() => true));
 }
 
+for (const width of [390, 1280]) {
+  test(`first cookie notice enters at its measured height at ${width}px`, async ({ page }) => {
+    const local = new URL(origin!);
+    expect(["127.0.0.1", "localhost"]).toContain(local.hostname);
+    await page.setViewportSize({ width, height: 690 });
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    // Start before hydration. Checking the resting size misses the oversized first frame.
+    await page.addInitScript(() => {
+      let excess = 0;
+      function measure() {
+        const bar = document.querySelector<HTMLElement>('.cookie-settings-layer [data-face="bar"]');
+        const surface = bar?.parentElement;
+        if (bar && surface && Number(getComputedStyle(surface).opacity) > 0) {
+          excess = Math.max(excess, surface.offsetHeight - bar.offsetHeight);
+          if (Number(getComputedStyle(surface).opacity) === 1) {
+            bar.dataset.maxExcess = String(excess);
+            return;
+          }
+        }
+        requestAnimationFrame(measure);
+      }
+      requestAnimationFrame(measure);
+    });
+    await page.goto(local.origin + "/login", { waitUntil: "domcontentloaded" });
+    const bar = page.locator('.cookie-settings-layer [data-face="bar"]');
+    await expect(bar).toHaveAttribute("data-max-excess", "0", { timeout: 30000 });
+    await bar.getByRole("button", { name: "Manage" }).click();
+    await expect(page.locator('[data-face="panel"]')).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(bar.getByRole("button", { name: "Manage" })).toBeFocused();
+  });
+}
+
 test("only the main Sign in button gets the one-off shine", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await open(page, "/login");
