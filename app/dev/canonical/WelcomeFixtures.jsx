@@ -443,12 +443,14 @@ export function reviewParts({
                   className="auth-link auth-back"
                   onClick={() => advance(1)}
                 >
-                  ← Back
+                  Back
                 </button>
               ) : (
                 <p className="auth-alt">
+                  {org ? "Registering as an estate agent?" : "Progressing sales independently?"}
+                  <br />
                   <button type="button" className="auth-link" disabled={disabled} onClick={() => business(!org)}>
-                    {org ? "Use an estate agency instead" : "Set up a progression business →"}
+                    {org ? "Set up an estate agency →" : "Set up a progression business →"}
                   </button>
                 </p>
               )}

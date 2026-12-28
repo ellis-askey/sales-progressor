@@ -201,6 +201,7 @@ export function GlassLens({ value, disabled = false }: GlassLensProps) {
     let selectedColor = 'white'
     /** The track the options sit on, as the clear lens shows it. */
     let track: Rgb = [1, 1, 1]
+    let shadowWeight = 1
     const luminance = (c: readonly number[]) => {
       const [r, g, b] = c.map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
       return 0.2126 * r + 0.7152 * g + 0.0722 * b
@@ -361,9 +362,9 @@ export function GlassLens({ value, disabled = false }: GlassLensProps) {
           // within the corner, and the bend keeps the depth it has on a pill.
           bevel: pill ? bevel : Math.min(bevel, (radius / unit) * 1.2),
           band: pill ? undefined : bevel * 0.35,
-          shadow: 0.12 * lerp(0.55, 1, pc),
+          shadow: 0.12 * shadowWeight * lerp(0.55, 1, pc),
           shadowSoftness: 34 * OPTICS * lerp(0.6, 1, pc),
-          shadowOffset: 22 * OPTICS * lerp(0.5, 1, pc),
+          shadowOffset: 22 * Math.sqrt(shadowWeight) * OPTICS * lerp(0.5, 1, pc),
           strength: pc,
           color,
           surface,
@@ -441,7 +442,10 @@ export function GlassLens({ value, disabled = false }: GlassLensProps) {
         remaining -= weight
         if (!node) break
       }
-      const t = engine.resolveColor(getComputedStyle(root).backgroundColor)
+      const hostStyle = getComputedStyle(root)
+      const weight = parseFloat(hostStyle.getPropertyValue('--glass-lens-shadow-weight'))
+      shadowWeight = Number.isFinite(weight) ? clamp(weight) : 1
+      const t = engine.resolveColor(hostStyle.backgroundColor)
       track = mixRgb(surface, [t[0], t[1], t[2]], t[3])
       const c = engine.resolveColor(getComputedStyle(hl).backgroundColor)
       color = mixRgb(track, [c[0], c[1], c[2]], c[3])

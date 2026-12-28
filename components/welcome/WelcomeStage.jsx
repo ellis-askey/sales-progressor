@@ -2,7 +2,7 @@
 // First-party welcome stage. The same composition renders in the signed-in
 // shell and Canonical. Bind DOM work to the disposable frame, never the shell.
 import React, { useState } from "react";
-import { flushSync } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { Button } from "@/components/arc/button/button";
 import { PropertyThumb } from "@/components/ui/PropertyThumb";
 import { ContactAvatar } from "@/components/ui/Avatar";
@@ -27,7 +27,6 @@ import {
   Scales,
   Chats,
   LinkSimple,
-  Info,
   X,
   Check,
   WarningCircle,
@@ -676,11 +675,30 @@ export function createWelcomeStage(window, api) {
       loadError = loaded?.id === active && !letter;
       refresh = () => retry((x) => x + 1);
     }
-    const [showTiming, setShowTiming] = useState(false);
+    const [showTiming, setShowTiming] = useState(!!api.inspection?.timing);
     const [pending, setPending] = useState(true);
     const area = ref(null),
       prev = ref(active),
       frame = ref(null);
+    layoutEffect(() => {
+      const pane = area.current;
+      const fade = (distance) => Math.min(24, Math.max(0, distance)) + "px";
+      const update = () => {
+        const remaining = pane.scrollHeight - pane.clientHeight - pane.scrollTop;
+        pane.style.setProperty("--fade-start", fade(pane.scrollTop));
+        pane.style.setProperty("--fade-end", fade(remaining));
+      };
+      // The letter can load or reflow, and the timing disclosure changes height.
+      const observer = new ResizeObserver(update);
+      observer.observe(pane);
+      for (const child of pane.children) observer.observe(child);
+      pane.addEventListener("scroll", update, { passive: true });
+      update();
+      return () => {
+        observer.disconnect();
+        pane.removeEventListener("scroll", update);
+      };
+    }, [active]);
     function toggleTiming() {
       area.current.scrollTo({ top: 0, behavior: reduced() ? "instant" : "smooth" });
       setShowTiming(open => !open);
@@ -717,8 +735,8 @@ export function createWelcomeStage(window, api) {
     }
     layoutEffect(() => {
       const direction = keys.indexOf(active) >= keys.indexOf(prev.current) ? 1 : -1;
+      if (prev.current !== active || !api.inspection?.timing) setShowTiming(false);
       prev.current = active;
-      setShowTiming(false);
       area.current.scrollTop = 0;
       if (mode === "slow") {
         setPending(true);
@@ -930,27 +948,21 @@ export function createWelcomeStage(window, api) {
         <div className="terms-inner">
           <div className="c-between">
             <h2 id="terms-title" tabIndex={-1}>
-              How the fee works
+              How pricing works
             </h2>
             <Round label="Close fee details" click={close}>
               <X size={18} />
             </Round>
           </div>
+          <dl className="exchange-rates">
+            <div><dt>Your first exchange</dt><dd>Free</dd></div>
+            <div><dt>Each exchange after that</dt><dd>£50</dd></div>
+            <div><dt>Sale falls through before exchange</dt><dd>£0</dd></div>
+          </dl>
           <h3>Which sale is free?</h3>
-          <p>
-            The first sale your agency exchanges is free, even if it was the last one you added. A sale that falls
-            through before exchange won’t use up the offer.
-          </p>
-          <h3>When do I need a card?</h3>
-          <p>
-            You can start your first sale without one. We’ll ask for a card when you add a second live sale, or
-            start another after your free exchange.
-          </p>
-          <h3>When will I pay?</h3>
-          <p>
-            There’s no charge for adding a sale. After your free exchange, it’s £50 each time a sale exchanges. No
-            exchange, no fee.
-          </p>
+          <p>Whichever sale your agency exchanges first, regardless of when you added it.</p>
+          <h3>When will I need a card?</h3>
+          <p>When you add a second live sale or start another after your free exchange.</p>
           <Button variant="primary" size="lg" onClick={close}>
             Got it
           </Button>
@@ -961,17 +973,22 @@ export function createWelcomeStage(window, api) {
   function Fee({ details }) {
     return (
       <button type="button" className="conditions" aria-haspopup="dialog" onClick={details}>
-        <strong>
-          {offer}. <Info size={16} />
-        </strong>
-        <small>{cost}</small>
+        <span className="offer-papers" aria-hidden="true">
+          <span className="amber">Contract</span><span className="periwinkle">Contract</span>
+        </span>
+        <span className="offer-copy">
+          <strong>{offer}.</strong>
+          <small>No card needed to get started.</small>
+          <small>£50 per exchange after that.</small>
+        </span>
+        <CaretRight size={16} />
       </button>
     );
   }
   function SearchAddress({ choose, change, postcode, looked, search }) {
-    const [results, list] = useState([]),
+    const [results, list] = useState(api.inspection?.results || []),
       lookupSeq = ref(0),
-      [offline, lookupFailed] = useState(false),
+      [offline, lookupFailed] = useState(!!api.inspection?.offline),
       [working, wait] = useState(false);
     const manual = (street, town = "") => api.leave({ kind: "manual", postcode: postcode.trim().toUpperCase(), street, town });
     const field = ref(null);
@@ -1306,7 +1323,7 @@ export function createWelcomeStage(window, api) {
         : record.client?.pending
           ? "Your connection is waiting for the director’s approval."
           : "Invite a new agency or connect with one that already uses TSP."
-      : "We’ll fill in the details for you to check before anyone is contacted.";
+      : "Upload your memorandum of sale. We’ll take care of the typing.";
     const input = (
       <SearchAddress
         {...{ choose, postcode, looked }}
@@ -1323,11 +1340,7 @@ export function createWelcomeStage(window, api) {
     const price = (
       <div className="balance start-in">
         {!org && api.offer && <Fee details={ask} />}
-        {identity.role !== "negotiator" ? (
-          <button type="button" className="review-choices" onClick={review}>
-            Review choices
-          </button>
-        ) : (
+        {identity.role === "negotiator" && (
           <small>Your director manages automatic emails.</small>
         )}
       </div>
@@ -1429,7 +1442,21 @@ export function createWelcomeStage(window, api) {
     }, [looked, post, ready]);
     return (
       <div className="first-steps" data-view={scene} ref={destination} inert={!ready}>
-        <div className="return-seat" aria-hidden="true" />
+        {ready && (welcome || post) && createPortal(
+          <nav className="entry-links" aria-label="Getting started">
+            {identity.role !== "negotiator" && (
+              <Round label="Review choices" click={review}><ArrowLeft size={19} /></Round>
+            )}
+            <button type="button" className="go-hub" onClick={() => to("hub")}>
+              Explore my Hub <ArrowRight size={17} />
+            </button>
+          </nav>, target("#entry-nav")
+        )}
+        <div className="return-seat" aria-hidden="true">
+          {welcome && !needsAgency && <div className="entry-paper">
+            <span>Memorandum<br />of sale</span>
+          </div>}
+        </div>
         {scene === "hub" ? (
           <SalesHome {...{ draft, record, to, write, review, org, value, ask }} />
         ) : welcome || post ? (
@@ -1468,9 +1495,6 @@ export function createWelcomeStage(window, api) {
                   Resume {record.draft.street || "draft sale"} <CaretRight size={15} />
                 </button>
               )}
-              <button className="go-hub" onClick={() => to("hub")}>
-                Explore my Hub <ArrowRight size={17} />
-              </button>
             </div>
             {price}
           </div>
@@ -1516,7 +1540,7 @@ export function createWelcomeStage(window, api) {
   function Exchange({ org, owner, count, value, session, review, fast, scenario, failNext }) {
     const root = ref(null),
       [ready, arrived] = useState(!!desk && desk.shot.scene !== "exchange"),
-      [terms, seePrice] = useState(false);
+      [terms, seePrice] = useState(!!api.inspection?.pricing);
     const [scene, at] = useState(
       desk
         ? desk.shot.scene === "exchange"
@@ -1717,7 +1741,7 @@ export function createWelcomeStage(window, api) {
       [liveDone, finish] = useState(false);
     const open = shot ? inMovie : liveOpen,
       done = shot ? shot.zone === "after" : liveDone;
-    const session = ref({ view: directPath }),
+    const session = ref({ view: directPath, pc: api.inspection?.postcode, looked: !!api.inspection?.results }),
       [recap, jump] = useState(0);
     const [fast, direct] = useState(handoffStart),
       landed = ref(false);
@@ -1736,11 +1760,11 @@ export function createWelcomeStage(window, api) {
       [error, unavailable] = useState(false),
       [prefs, setPrefs] = useState(false);
     const org = shot ? shot.org : realOrg;
-    const [isReading, read] = useState(false),
-      [active, choose] = useState("buyer");
+    const [isReading, read] = useState(!!api.inspection?.letter),
+      [active, choose] = useState(api.inspection?.letter || "buyer");
     const [selections, select] = useState([api.mask, api.mask]),
-      [saved, save] = useState(""),
-      [sent, update] = useState({});
+      [saved, save] = useState(api.inspection?.saveFailed ? "We couldn’t save your choices. They’re still here." : ""),
+      [sent, update] = useState(api.inspection?.test ? { [active]: api.inspection.test } : {});
     const [jobName, doing] = useState(""),
       [version, mount] = useState(0);
     const task = shot ? (shot.scene === "saving" ? "save" : shot.scene === "saved" ? "finish" : "") : jobName;
@@ -2476,6 +2500,7 @@ export function createWelcomeStage(window, api) {
             <Proof size={18} />
             Chase sent
           </div>
+          <div id="entry-nav" />
           <button id="skip" hidden>
             Skip
           </button>

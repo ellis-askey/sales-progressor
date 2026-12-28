@@ -12,7 +12,7 @@ import { Recovery } from "@/components/auth/Recovery";
 import "./auth-gallery.css";
 
 const person = { defaultName: "Alex Green", email: "alex@example.com" };
-const cards = [
+export const cards = [
   {
     title: "Sign in",
     states: [

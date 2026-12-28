@@ -93,6 +93,7 @@ const pageIcons = {
 const standaloneViews = [
   { value: "auth", label: "Auth", Icon: SignIn },
   { value: "welcome", label: "Welcome", Icon: Sparkle },
+  { value: "first-run", label: "First sale states", Icon: ListChecks },
   { value: "add-sale", label: "Add sale", Icon: Sparkle },
   { value: "first-looks", label: "First looks", Icon: Sparkle },
 ];

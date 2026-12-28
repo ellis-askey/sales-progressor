@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import { revealTheme } from "@/components/ui/theme-reveal";
-import { ArrowLeft, ArrowCounterClockwise, Moon, Sun, CaretDown } from "@phosphor-icons/react";
+import { ArrowLeft, ArrowCounterClockwise, Moon, Sun, CaretDown, ListChecks } from "@phosphor-icons/react";
 import { WelcomeReceipt, ContinueWelcome } from "@/components/welcome/WelcomeProvider";
 import { FirstSaleReview } from "@/components/welcome/FirstSaleReview";
 import WelcomeFrame, { type StageActions } from "@/components/welcome/WelcomeFrame";
@@ -133,6 +133,9 @@ export function WelcomeGallery() {
           <CaretDown size={14} />
         </label>
         <span>Sample data only</span>
+        <a href="/dev/canonical?view=first-run" aria-label="First sale states" title="First sale states">
+          <ListChecks size={19} />
+        </a>
         <button aria-label="Switch review theme" onClick={(event) =>
           revealTheme(event.currentTarget, () => flushSync(() => changeTheme(!dark)))}>
           {dark ? <Sun /> : <Moon />}

@@ -96,6 +96,10 @@ const icon={
 const btn=(id,label,content=icon[id])=>'<button type="button" id="rv-'+id+'" aria-label="'+label+'" title="'+label+'">'+content+'</button>'
 const desk=document.createElement('div')
 desk.id='review-dock'
+if(query.has('still')){
+ desk.style.display='none'
+ document.getElementById('tools')?.style.setProperty('display','none','important')
+}
 desk.innerHTML='<div id="rv-controls" role="region" aria-label="Screenshot controls">'+
  '<div class="rv-head"><button type="button" id="rv-menu" aria-haspopup="dialog" aria-label="Chapters and review options"><span></span>'+icon.chevron+'</button>'+
  '<output id="rv-time" aria-live="off"></output><span id="rv-duration"></span></div>'+

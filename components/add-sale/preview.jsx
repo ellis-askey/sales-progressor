@@ -951,7 +951,8 @@ function LivePlan({ d, fund }) {
       "Onward purchase",
       ["Seller’s purchase · " + (onward.street || "Address to follow")],
     ]);
-  const [expanded, toggle] = useState(false);
+  const {config} = useFile();
+  const [expanded, toggle] = useState(!!(config.canonical && config.specimen?.plan));
   const steps = groups.reduce((n, row) => n + row[2].length, 0);
   const planRoot = useRef(null);
   const previous = useRef(null);

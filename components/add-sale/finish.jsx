@@ -532,7 +532,9 @@ export function Finish() {
   useLayoutEffect(() => {
     if (!r || !editing) return;
     const t = setTimeout(() => {
-      if (r.viewport && Math.abs(r.viewport - innerWidth) > 200) {
+      if (example?.focus) {
+        document.getElementById(example.focus)?.scrollIntoView({block:"center",behavior:"instant"});
+      } else if (r.viewport && Math.abs(r.viewport - innerWidth) > 200) {
         const n = document.getElementById(r.d._edit ? "slot-" + r.d._edit : r.panel || "working");
         if (n && r.scroll) n.scrollIntoView({ block: "center" });
       } else document.getElementById("scroller").scrollTop = r.scroll || 0;
@@ -593,6 +595,11 @@ export function Finish() {
     if (sheet !== "lost") pop("");
   }
   const [feedback, say] = useState("");
+  useEffect(() => {
+    if (!example?.create) return;
+    const timer = setTimeout(() => begin(), 450);
+    return () => clearTimeout(timer);
+  }, []);
   function begin(duplicateId) {
     if (busy.current) return;
     if (base.config.gate?.()) return;

@@ -353,7 +353,7 @@ export function WarmLoginForm({ apple, preview }: { apple?: boolean; preview?: s
               }}
               className="auth-link wlink"
             >
-              ← Back
+              Back
             </button>
           </div>
         )}

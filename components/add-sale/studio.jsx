@@ -26,7 +26,7 @@ function Proof({ letter, chain }) {
     frame.onload = ready;
     frame.srcdoc =
       `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:">` +
-      letter.html +
+      letter.html.replaceAll("https://portal.thesalesprogressor.co.uk/emails/", "/emails/") +
       "<style>html{pointer-events:none;overflow:hidden}body{margin:0 auto!important;overflow-wrap:anywhere;display:flow-root}a{text-decoration:none}img{max-width:100%}" +
       (chain
         ? 'table[width="600"]{width:100%!important}table>tbody>tr>td{overflow-wrap:anywhere}body>table>tbody>tr>td{padding:0!important}'

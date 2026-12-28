@@ -25,16 +25,9 @@ function pane(i){
      <div class="plot"><img alt="" draggable="false" src="/welcome/house-a.jpg"/></div>
      <span class="sheet-street">14 Rose Lane</span>
      <span class="autograph">${i?'Sam Morgan':'Alex Taylor'}</span>
-     <div class="emboss">
-       <svg viewBox="0 0 32 32" fill="none" stroke="currentColor">
-         <circle cx="16" cy="16" r="13.8" stroke-dasharray=".65 1.15" stroke-width="1.72" opacity=".6"/>
-         <circle cx="16" cy="16" r="11.6" stroke-width=".65" opacity=".66"/>
-         <path d="M10.5 16l3.65 3.7 7.5-8" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"/>
-       </svg>
-     </div>
      <div class="facet"></div><div class="transmitted"></div>
    </div>
-   <div class="rim"></div><div class="pressure"></div></div>`
+   <div class="rim"></div></div>`
 }
 
 // Small cubic camera curves. Times are seconds from the actual save response.
@@ -78,7 +71,7 @@ function visit(el,k,out=0,dist=14){
 }
 // Measure each lift of the pen once so playback and scrubbing take the same path.
 function printer(f,i){
- const well=f.querySelector('.polished'),press=well.querySelector('.emboss')
+ const well=f.querySelector('.polished')
  const strokes=document.createElementNS('http://www.w3.org/2000/svg','svg')
  strokes.setAttribute('class','ink')
  strokes.setAttribute('viewBox','0 0 152 200')
@@ -114,7 +107,7 @@ function printer(f,i){
    }
    dot.style.opacity=active?'1':'0'
  }
- return {sign,press}
+ return {sign}
 }
 
 function makeArt(root){
@@ -130,7 +123,7 @@ function makeArt(root){
  </div>`
  const plane=root.firstElementChild,reflection=plane.querySelector('.reflection'),join=plane.querySelector('.joint'),light=plane.querySelector('.caustic')
  const items=Array.from(plane.querySelectorAll('.folio'),(f,i)=>({
-   f,i,s:i?1:-1,page:printer(f,i),rim:f.querySelector('.rim'),plot:f.querySelector('.plot'),photo:f.querySelector('.plot img'),press:f.querySelector('.pressure'),
+   f,i,s:i?1:-1,page:printer(f,i),rim:f.querySelector('.rim'),plot:f.querySelector('.plot'),photo:f.querySelector('.plot img'),
    spec:f.querySelector('.facet'),cast:f.querySelector('.transmitted'),thick:f.querySelector('.thickness'),
    strands:Array.from(plane.querySelectorAll('.thread')[i].children)
  }))
@@ -153,8 +146,7 @@ function makeArt(root){
   join.style.transform='scaleY('+r(1.015*s(3.68,3.97))+')'
   show(light,.24*spark+.25*pop(7.62,.185))
   light.style.transform='scale('+r(.15+1.45*s(3.68,4.17)-s(7.24,7.78))+')'
-  for(const {f,i,s:dir,page,rim,plot,photo,spec,press,cast,thick,strands} of items){
-    const die=page.press
+  for(const {f,i,s:dir,page,rim,plot,photo,spec,cast,thick,strands} of items){
     const time=t-i*.102*(1-s(2.45,3.62))+i*.077*s(7.19,7.62),at=curve.bind(null,time)
     const impact=3.923+i*.139, pressure=pop(impact,.069)
     const x=dir*at(1),y=dir*at(2)+pressure*1.45,z=-dir*at(3)-pressure*3.5
@@ -164,11 +156,6 @@ function makeArt(root){
     // Two ink strokes, each picked up at a different moment by the same pen light.
     const a=s(2.705+i*.202,3.64+i*.2)
     page.sign(cut(pow(a,.84)+.011*sin(a*PI*6)))
-    const imprint=s(impact-.144,impact)
-    die.style.transform='scale('+r(1.28-.28*imprint-.089*pressure+.041*pop(impact+.09,.061))+')'
-    die.style.opacity=r(imprint)
-    press.style.opacity=r(.47*pop(impact+.045,.084))
-    press.style.transform='scale('+r(.2+1.97*s(impact-.045,impact+.215))+')'
     const specular=-126+247*s(2.21+i*.29,3.5+i*.2)-266*s(4.25+i*.217,5.39+i*.28)+258*s(7.07+i*.075,7.84)
     spec.style.transform='translateX('+r(specular)+'%) skewX('+r(-17+yaw*.47)+'deg)'
     rim.style.opacity=r(.33+.49*key+.23*mid)
@@ -303,7 +290,7 @@ window.directExchange=(root,org,fast,completed)=>{
   room.style.setProperty('--daybreak',r(s(5.98,8.41)))
   steps.forEach((node,i)=>visit(node,s(7.7+.072*i,8.193+.072*i),0,16))
   if(t>=8.43&&!result){result=true;entry.inert=false;completed()}
-  // Split from the centre of the presence, draw into the join, follow the seal,
+  // Split from the centre of the presence, draw into the join, follow the signatures,
   // then flow back up through the same material as both counterparts close.
   const path=s(3.55,4.355),arc=s(4.29,5.43),thread=sin(PI*arc)
   const comeHome=s(7.13,7.855),rise=s(1.79,2.34)

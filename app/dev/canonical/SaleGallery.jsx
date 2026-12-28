@@ -326,12 +326,13 @@ export const saleOverlays = sections.flatMap(([section, items]) =>
   items.map(([id, name, params, type = "modal"]) => ({ section, id, name, params, type })),
 );
 
-function exampleConfig({ id, params: p }, dark, leave) {
+export function exampleConfig({ id, params: p }, dark, leave) {
   const rows = new Map();
   const cfg = fixture(p.mode || "standard", dark, leave, leave, rows);
   const memo = { ...paper, name: "Rose Lane.pdf" };
   const d = {
     ...form,
+    ...p.fields,
     ...(p.letter
       ? { buyerLaw: { name: "Maple Law", handler: "Robin Shaw", email: "legal@example.com", phone: "", matched: true } }
       : {}),
@@ -350,10 +351,11 @@ function exampleConfig({ id, params: p }, dark, leave) {
     d,
     s: { ...d, tenure: "Freehold" },
     example: p,
-    review: !!(p.sheet || p.notification || p.letter || p.outcome || p.transfer),
-    fund: "Cash",
+    review: !!(p.review || p.sheet || p.notification || p.letter || p.outcome || p.transfer),
+    fund: p.fund ?? "Cash",
     out: p.mode === "out",
     studio: p.studio,
+    sections: p.sections,
     panel: p.panel,
   };
   if (p.limited) Object.assign(cfg, { isDirector: false, canDesign: false, profile: "negotiator" });
