@@ -97,7 +97,7 @@ export function Survey({ list, chosen, pick, edit, locked, toList }) {
       <div className="map-note">
         <div className="focus-line">
           {list.length > 1 && (
-            <button className="round quiet" aria-label="Previous property" onClick={() => nav(-1)}>
+            <button className="agent-icon-btn agent-icon-btn-md fgsh-tbx-refresh sale-icon" aria-label="Previous property" onClick={() => nav(-1)}>
               {ico(CaretLeft, 18)}
             </button>
           )}
@@ -113,7 +113,7 @@ export function Survey({ list, chosen, pick, edit, locked, toList }) {
             </small>
           </div>
           {list.length > 1 && (
-            <button className="round quiet" aria-label="Next property" onClick={() => nav(1)}>
+            <button className="agent-icon-btn agent-icon-btn-md fgsh-tbx-refresh sale-icon" aria-label="Next property" onClick={() => nav(1)}>
               {ico(CaretRight, 18)}
             </button>
           )}

@@ -22,6 +22,7 @@ export function Outbox({ c }) {
       const item=top.find(p=>p.kind===demo.kind) || scheduled.find(p=>p.kind===demo.kind);
       return item ? {...item.people?.[0],...item,example:demo} : null;
     });
+  const recipient = item && top.find(p=>p.kind === item.kind && (item.k ? p.k === item.k : item.id && p.id === item.id));
   const on = scheduled.filter((n) => n.enabled);
   const expand = (k) => {
     sections.mail = k === open ? "" : k;
@@ -205,7 +206,7 @@ export function Outbox({ c }) {
           </>,
         )}
       </div>
-      {item && <Letter c={c} item={item} close={() => L(null)} />}
+      {item && <Letter c={c} item={recipient ? {...item,...recipient} : item} close={() => L(null)} />}
     </div>
   );
 }

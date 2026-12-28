@@ -83,7 +83,7 @@ export function Library({ book: b }) {
         {ico(CaretRight, 18)}
       </button>
       {!single && !r.live && (
-        <button className="round quiet" aria-label={"Remove draft for " + title(r.d)} onClick={() => A(r)}>
+        <button className="agent-icon-btn agent-icon-btn-md fgsh-tbx-refresh sale-icon" aria-label={"Remove draft for " + title(r.d)} onClick={() => A(r)}>
           {ico(Trash, 17)}
         </button>
       )}
@@ -698,13 +698,13 @@ export function Finish() {
                 {notice}
               </div>
             )}
-            <button className="round" aria-label="Back to editing" onClick={back}>
+            <button className="agent-icon-btn agent-icon-btn-md fgsh-tbx-refresh sale-icon" aria-label="Back to editing" onClick={back}>
               {ico(CaretLeft, 20)}
             </button>
             <h1 tabIndex={-1}>
               {entry === "welcome" ? "Your first sale" : out ? "Review handover" : "Review sale"}
             </h1>
-            <button className="round" aria-label="Save and close draft" onClick={leave}>
+            <button className="agent-icon-btn agent-icon-btn-md fgsh-tbx-refresh sale-icon" aria-label="Save and close draft" onClick={leave}>
               {ico(FloppyDisk, 20)}
             </button>
           </header>

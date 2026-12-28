@@ -765,8 +765,8 @@ export function createWelcomeStage(window, api) {
     }, [active, org, mode]);
     const unready = pending || !letter || loadError;
     const sender = live && letter?.from
-      ? letter.from.replace(/\s*<[^>]*>$/, "").replace(/^"|"$/g, "")
-      : identity.first + " at " + people;
+      ? letter.from.replace(/\s*<[^>]*>$/, "").replace(/^"|"$/g, "").replace(/^(.+?) (?:at|·) (.+)$/, (_, name, firm) => (name === identity.first ? identity.name || name : name) + " @ " + firm)
+      : (identity.name || identity.first) + " @ " + people;
     const address = live && letter?.from?.match(/<([^>]+)>$/)?.[1];
     return (
       <div className="reader" aria-labelledby="letterTitle">

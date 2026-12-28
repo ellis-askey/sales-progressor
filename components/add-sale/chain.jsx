@@ -203,7 +203,7 @@ function Editor({ action, commit, clear, finish, back, move, list }) {
             <strong>{locationText(item)}</strong>
             <small>{item.stage}</small>
             <small>
-              {item.agent} · {local ? agency.agency : "Our file"}
+              {item.agent}{local ? " @ " + agency.agency : " · Our file"}
             </small>
           </div>
         </div>
@@ -853,7 +853,7 @@ export function ChainStudio({ start, close }) {
           {links.length > 0 && !action && (
             <div className="quick-side">
               <button
-                className="round"
+                className="agent-icon-btn agent-icon-btn-md fgsh-tbx-refresh sale-icon"
                 aria-label="Add to chain"
                 aria-expanded={menu}
                 onClick={() => menuSet(!menu)}
@@ -884,7 +884,7 @@ export function ChainStudio({ start, close }) {
             </div>
           )}
           {action ? (
-            <button className="round quiet" aria-label="Cancel edit" onClick={leave}>
+            <button className="agent-icon-btn agent-icon-btn-md fgsh-tbx-refresh sale-icon" aria-label="Cancel edit" onClick={leave}>
               {ico(X, 20)}
             </button>
           ) : (

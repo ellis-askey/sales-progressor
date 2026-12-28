@@ -494,7 +494,7 @@ export function Launch({ request, c, reduced, arrived, landed, replay }) {
             }}
           />
           <span ref={text} />
-          <button aria-label="End replay" onClick={landed}>
+          <button className="agent-icon-btn agent-icon-btn-md fgsh-tbx-refresh sale-icon" aria-label="End replay" onClick={landed}>
             {ico(X, 21)}
           </button>
         </div>

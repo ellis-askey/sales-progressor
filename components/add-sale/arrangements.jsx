@@ -1,4 +1,5 @@
-import { useState, useEffect, useRef } from "react";
+import { DocumentViewer } from "@/components/ui/DocumentViewer";
+import { useState, useRef } from "react";
 import { ContactAvatar } from "@/components/ui/Avatar";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import Segmented from "@/components/arc/segmented-control/segmented-control";
@@ -558,19 +559,7 @@ function Extras() {
     picker = useRef(null),
     [message, say] = useState(""),
     [preview, see] = useState(c.config.canonical && c.book.loading?.example?.paper ? files[0] : null);
-  const photo = preview?.type?.startsWith("image/");
-  const [url, U] = useState("");
-  useEffect(() => {
-    if (!preview) return;
-    if (preview.path) {
-      let live=true;
-      c.book.read(preview.path).then(url=>{if(live) U(url);}).catch(()=>{if(live){ see(null); say("Couldn’t open this document. Try again."); }});
-      return ()=>{live=false;};
-    }
-    const u = URL.createObjectURL(preview);
-    U(u);
-    return () => URL.revokeObjectURL(u);
-  }, [preview]);
+
   const add = (e) => {
     const next = files.slice();
     let err = "";
@@ -637,7 +626,7 @@ function Extras() {
               </button>
               <button
                 aria-label={"Remove " + f.name}
-                className="round quiet"
+                className="agent-icon-btn agent-icon-btn-md fgsh-tbx-refresh sale-icon"
                 onClick={() => {
                   say("");
                   patch({ papers: files.filter((x) => x !== f), undoPaper: f });
@@ -679,21 +668,10 @@ function Extras() {
           title={preview.name}
           close={() => {
             see(null);
-            U("");
           }}
           wide
         >
-          {url &&
-            (photo ? (
-              <img className="local-image" src={url} alt={preview.name} />
-            ) : (
-              <div className="file-open">
-                <p>PDF · {Math.ceil(preview.size / 1024)} KB</p>
-                <a href={url} target="_blank" rel="noreferrer noopener">
-                  View document
-                </a>
-              </div>
-            ))}
+          <DocumentViewer file={preview} read={c.book.read} initiallyExpanded={c.config.canonical && c.book.loading?.example?.paper === "expanded"} />
         </Modal>
       )}
     </section>
