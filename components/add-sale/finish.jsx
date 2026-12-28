@@ -30,7 +30,7 @@ import { Launch } from "./launch";
 const title = (d) => d.street || d.pc || "New sale";
 const locationOf = (d) => [d.town, d.pc].filter(Boolean).join(", ");
 const sub = (r) =>
-  [r.entry === "client" ? r.agency.agency : "", r.check || "Ready for review"].filter(Boolean).join(" · ");
+  [r.entry === "client" ? r.agency?.agency : "", r.check || "Ready for review"].filter(Boolean).join(" · ");
 const ago = (t) => {
   const m = Math.max(0, Math.floor((Date.now() - t) / 6e4));
   return m < 1

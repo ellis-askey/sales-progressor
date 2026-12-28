@@ -1,3 +1,4 @@
+import { restoreDraftAgencies } from "@/lib/sale-intake/drafts";
 import { useState, useEffect, useRef } from "react";
 import { request, preparePeople, uploadFile } from "./gateway";
 import { discardDraftAction } from "@/app/actions/transactions";
@@ -101,7 +102,7 @@ export function useNotebook({ config, agency, entry, reopen, announce }) {
         const extras = config.initialDrafts
           .map((r) => legacy(r, config.agencyId))
           .filter((r) => !rows.some((a) => a.id === r.id) && !config.retired.has(r.id));
-        list([...rows, ...extras]);
+        list(restoreDraftAgencies([...rows, ...extras], config.clients));
         error(false);
       })
       .catch(() => error(true));

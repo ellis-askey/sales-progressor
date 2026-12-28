@@ -1,3 +1,4 @@
+import { restoreDraftAgencies } from "@/lib/sale-intake/drafts";
 import { mapSale, money, submission } from "@/lib/sale-intake/input";
 import { checkOutsourcedHandoverReadiness } from "@/lib/services/handover-readiness";
 
@@ -15,6 +16,16 @@ const build = (fields: object = {}, overrides: object = {}, client?: string) =>
   );
 
 describe("Add Sale review", () => {
+  it("restores the correct client on refresh and omits disconnected clients", () => {
+    const current = { id: "client", agency: "Current name", rate: { pence: 23750 } };
+    const rows = [
+      { entry: "client", agencyId: "client" },
+      { entry: "client", agencyId: "removed" },
+      { entry: "client", agencyId: "client", agency: { agency: "Stale name" } },
+    ];
+    const drafts = restoreDraftAgencies(rows, [{ ...current, id: "other" }, current]);
+    expect(drafts.map((d) => d.agency)).toEqual([current, current]);
+  });
   it("can start an incomplete file and converts pounds to pence", () => {
     const { input, recipients, receiptCodes } = build();
     expect(input.purchasePrice).toBe(45678901);
