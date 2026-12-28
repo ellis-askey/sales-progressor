@@ -290,6 +290,15 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
     replacementGuidance: "Reuse the native DateField with an accessible name and workflow limits. Show the friendly placeholder only while the empty field is idle.",
     gallery: true,
   },
+  "auth-viewport": {
+    source: "components/auth/AuthViewport.tsx", exportName: "AuthViewport",
+    variants: ["Sign in", "Registration", "Two-step sign-in", "Social registration", "Work email", "Agency approval", "Recovery", "Invitation"],
+    states: ["Full height", "Short screen", "Keyboard", "Validation", "Cookie choices", "Help"],
+    ruleIds: ["contract.components", "contract.spacing", "contract.interaction", "contract.motion"],
+    dependencies: ["shared-auth-input", "shared-auth-last-used", "shared-auth-arrival", "shared-action-buttons"],
+    applicability: "shared", gallery: false,
+    replacementGuidance: "Use AuthFrame or InvitationFrame. Canonical → Auth uses the same form spacing. Check the stationary backdrop and scrolling on the standalone routes.",
+  },
   "shared-auth-arrival": {
     source: "components/auth/Arrival.tsx", exportName: "Arrival",
     variants: ["Account created", "Signed in", "Joining an agency"],

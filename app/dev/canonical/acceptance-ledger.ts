@@ -269,6 +269,17 @@ export const PAGE_REVIEWS: Readonly<Record<string, Review>> = {
 };
 
 export const SPECIMEN_REVIEWS: Readonly<Record<string, Review>> = {
+  "auth-viewport": {
+    revision: "Mobile Auth viewport · 2026-12-28",
+    requirements: [{
+      state: "verified", requirement: "responsive.reflow", component: "auth-viewport",
+      revision: "Mobile Auth viewport · 2026-12-28", variant: "Registration at rest and with validation",
+      theme: "light", viewport: { width: 393, height: 736 }, accountRole: "Signed out",
+      evidence: ["browser", "responsive", "automated"],
+      artifacts: ["e2e/auth-mobile-layout.spec.ts", "docs/design-system/WELCOME_JOURNEY.md"],
+      note: "WebKit and Chromium fit the form at rest. The document can grow for guidance, validation and a reduced viewport. Physical iPhone and owner review remain open.",
+    }],
+  },
   "sale-intake": {
     revision:"Add Sale · staging",
     requirements:[{state:"not_verified",requirement:"page.manual-evidence",component:"sale-intake",revision:"Add Sale · staging",variant:"Welcome and general entry",theme:"both",viewport:"not applicable",accountRole:"Professional",evidence:["static"],artifacts:["docs/design-system/ADD_SALE.md"],note:"Owner and physical device review pending."}],

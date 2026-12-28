@@ -3,7 +3,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { BrandMark } from "@/components/brand/BrandMark";
 import { PageTitle } from "@/components/ui/PageTitle";
 import { TrustStrip } from "@/components/ui/TrustStrip";
-import "./auth.css";
+import { AuthViewport } from "./AuthViewport";
 import "@/components/arc/cookie-consent/scope.css";
 
 export const coral = "#FF6B4A";
@@ -38,9 +38,12 @@ export function AuthFrame({
   useEffect(() => {
     const box = panel.current;
     if (!box) return;
-    const content = box.firstElementChild!;
+    const content = box.firstElementChild;
+    if (!(content instanceof HTMLElement)) return;
     const resize = () => {
-      box.style.height = content.getBoundingClientRect().height + "px";
+      // The entrance scales the sheet. Its painted height during that animation
+      // is smaller than the space the form and floating labels actually need.
+      box.style.height = content.offsetHeight + "px";
     };
     resize();
     const observer = new ResizeObserver(resize);
@@ -48,7 +51,8 @@ export function AuthFrame({
     return () => observer.disconnect();
   }, []);
   return (
-    <section
+    <AuthViewport
+      preview={preview}
       className={preview ? "auth-view auth-fixture" : "auth-view auth-live"}
       data-journey={journey || undefined}
       data-departing={!!arrival || undefined}
@@ -95,7 +99,7 @@ export function AuthFrame({
         )}
       </div>
       {arrival}
-    </section>
+    </AuthViewport>
   );
 }
 export function Feedback({ children }: { children: ReactNode }) {

@@ -24,6 +24,14 @@ Keep the example button distinct from its switch. All five choices fit at 390 ×
 
 Local checks covered Chromium and WebKit at phone sizes, light and dark choices, reduced motion, delayed sign-in and desktop drop. A synthetic PDF reached the New sale parser request once with its contents intact. The test supplied a simulated extraction result. A physical iPhone check and a live extraction check remain separate.
 
+### Mobile Auth layout
+
+Use `AuthFrame` for sign-in, registration and recovery and `InvitationFrame` for team invitations. Both share `AuthViewport`. Canonical → Auth shows the form states and spacing. Use the standalone pages to check scrolling, keyboard clearance and cookie controls.
+
+Registration fits at 393 × 736 and 390 × 690 with the browser controls visible and the consent prompt dismissed. Spacing adapts to the available height. Keep the type and touch targets at their usual sizes. When a smaller screen, keyboard, errors or larger text need more space, let the document scroll over the fixed scene. The logo fades as a unit near the top and returns on the way back. Keep the cookie shortcut clear of the final action and the account guide.
+
+Run `e2e/auth-mobile-layout.spec.ts` with `AUTH_E2E_ORIGIN` set to a local server. The reduced viewport check simulates lost height. Also check Safari on an iPhone with the onscreen keyboard open, including returning from the second registration step.
+
 ## Release checks
 
 Read the [product decisions](../PRODUCT_TRUTH.md) before enabling any offer. Apply the agency allowance and private Help revision migrations before deploying matching code. Keep the payment configuration, terms and email delivery configuration aligned with the release. Test a verified self-address in the email sandbox, a real parser response on a synthetic document, a provider return and a Stripe test-mode card before release. Review the Command drafts for the matching build. No product or pricing switch is changed by Canonical.

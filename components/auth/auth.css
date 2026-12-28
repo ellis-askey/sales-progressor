@@ -14,6 +14,7 @@
    document grow for errors, cookies, zoom and the keyboard, only as needed. */
 html:has(.auth-live) {
   overscroll-behavior-y: none;
+  scroll-padding-block: 32px 18px;
 }
 body:has(.auth-live) {
   min-height: 100dvh;
@@ -27,16 +28,42 @@ body:has(.auth-live) {
   align-items: flex-start;
   padding: clamp(32px, 9svh, 108px) 16px 36px;
 }
-.auth-live:before,
-.auth-gallery:before {
+.auth-live::before,
+.auth-gallery::before,
+.auth-live::after {
   content: "";
   position: fixed;
   inset: 0;
   z-index: -1;
+  pointer-events: none;
   background:
     radial-gradient(60% 55% at 50% 48%, #ffffffb8, #fff3 55%, transparent),
     var(--scene, url(/auth-bg-desktop.png)) center/cover no-repeat;
 }
+.auth-live::after {
+  content: none;
+}
+.auth-invitation {
+  align-items: center;
+  min-height: 100dvh;
+  padding: 2rem 1rem;
+}
+.auth-invite-content {
+  width: 100%;
+  min-width: 0;
+  max-width: 400px;
+  overflow-wrap: anywhere;
+}
+/* In an invitation the guide precedes the sign-in actions inside the card. */
+.auth-invite-content button[aria-haspopup="dialog"] {
+  margin-block: 0 16px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .auth-invitation::before { animation: auth-photo-in 820ms ease both; }
+  .auth-invite-content { animation: auth-invite-in 560ms cubic-bezier(.22,1,.36,1) both; }
+}
+@keyframes auth-photo-in { from { opacity: 0; } }
+@keyframes auth-invite-in { from { opacity: 0; transform: translateY(16px); } }
 @media (max-width: 1024px) {
   .auth-live,
   .auth-gallery {
@@ -48,8 +75,69 @@ body:has(.auth-live) {
   .auth-gallery {
     --scene: url(/auth-bg-mobile.png);
   }
+}
+/* Size the gaps against the small viewport so hiding Safari's toolbar doesn't
+   move the fields around. Registration also has a progress track and guide. */
+@media (max-width: 640px), (max-height: 520px) and (pointer: coarse) {
+  .auth-view,
+  .auth-invitation {
+    --auth-room: clamp(0px, 10svh - 58px, 10px);
+  }
+  .auth-view:has(.auth-track) {
+    --auth-room: clamp(0px, 10svh - 73.6px, 10px);
+  }
   .auth-live {
-    padding-top: max(28px, env(safe-area-inset-top));
+    padding-block: max(18px + var(--auth-room), env(safe-area-inset-top))
+      max(14px + 2.2 * var(--auth-room), env(safe-area-inset-bottom));
+  }
+  .auth-view .auth-brand {
+    margin-bottom: calc(14px + .6 * var(--auth-room));
+  }
+  .auth-view .auth-title { margin-bottom: calc(10px + var(--auth-room)); }
+  .auth-view .auth-track { margin-top: calc(6px + .3 * var(--auth-room)); }
+  .auth-view .auth-pad { padding-block: clamp(18px, 7cqi, 18px + var(--auth-room)); }
+  .auth-view form.auth-stack { --auth-gap: calc(10px + .4 * var(--auth-room)); }
+
+  /* The cookie shortcut sits at the end of the page when it overflows. Its
+     consent prompt and preferences panel still open in the fixed layer. */
+  body:has(.auth-live) { position: relative; }
+  body:has(.auth-live) .cookie-settings-layer:has([data-face="chip"]):not(:has([role="dialog"])) {
+    position: absolute;
+    bottom: max(16px, env(safe-area-inset-bottom));
+  }
+  .auth-live .auth-guide-slot {
+    padding-inline-end: clamp(36px, 418px - 100vw, 66px);
+  }
+  .auth-live .auth-foot { padding-inline: 58px; text-wrap: balance; }
+  .auth-live .auth-guide-slot > button { padding-inline: 13px; }
+  .auth-live:not(:has(.auth-guide-slot)) {
+    padding-bottom: calc(72px + env(safe-area-inset-bottom));
+  }
+
+  /* The photo and the very top strip share one stationary crop. Only content
+     moving through the top padding fades. No mask on the glass or dialogs. */
+  .auth-live::before,
+  .auth-live::after { height: 100lvh; }
+  @supports (mask-image: linear-gradient(black, transparent)) or (-webkit-mask-image: linear-gradient(black, transparent)) {
+    .auth-live:not([data-departing])::after {
+      content: "";
+      z-index: 1;
+      --auth-edge: linear-gradient(black, transparent max(18px, env(safe-area-inset-top)));
+      -webkit-mask-image: var(--auth-edge);
+      mask-image: var(--auth-edge);
+    }
+  }
+}
+/* Give the terms and fields more width on shorter phones.
+   Error messages and enlarged text still expand. */
+@media (max-width: 640px) and (max-height: 730px) {
+  .auth-view:has(.auth-track) {
+    .auth-brand { margin-bottom: 10px; }
+    .auth-title { margin-bottom: 6px; }
+    .auth-track { margin-bottom: 12px; }
+    .auth-pad { padding: 14px 18px; }
+    fieldset.auth-stack { --auth-gap: 12px; }
+    .auth-guide-slot > button { margin-top: 10px; }
   }
 }
 body:has([role="dialog"][aria-label="Manage cookies"]) .auth-live {
