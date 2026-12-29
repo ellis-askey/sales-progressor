@@ -231,7 +231,7 @@ export function LabelInput({
   };
 
   return (
-    <div className="lbi" data-size={size} data-up={up} data-focus={focus} data-filled={value.length > 0} data-full={fullWidth || undefined} data-solid={solid || undefined} data-locked={locked || undefined} ref={root} style={{
+    <div className="lbi" data-size={size} data-up={up} data-focus={focus} data-filled={value.length > 0} data-full={fullWidth || undefined} data-solid={solid || undefined} data-locked={locked || undefined} data-invalid={invalid || undefined} ref={root} style={{
       "--lbi-lift": `${H / 2}px`,
       "--lbi-fs": `${FS}px`,
       ...(accent ? { "--ink": accent } : {}),

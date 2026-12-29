@@ -36,7 +36,7 @@ export function TrustStrip({
       <div style={{ display: "flex", alignItems: "center", justifyContent: "center", flexWrap: "wrap", gap: "10px" }}>
         {items.map((it, i) => (
           <span key={it.label} style={{ display: "inline-flex", alignItems: "center", gap: "10px" }}>
-            <span style={{ fontSize: "11px", fontWeight: 500, color: "var(--agent-text-muted, rgba(32,36,46,0.45))" }}>{it.label}</span>
+            <span style={{ fontSize: "12px", fontWeight: 500, color: "var(--agent-text-muted, rgba(45,24,16,0.55))" }}>{it.label}</span>
             {i < items.length - 1 && (
               <span aria-hidden="true" style={{ fontSize: "11px", color: "var(--agent-text-faint, rgba(32,36,46,0.22))" }}>·</span>
             )}
