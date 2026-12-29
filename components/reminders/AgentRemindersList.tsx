@@ -177,13 +177,14 @@ function FileCardShell({
       label="Reminders · File card"
       defaultVariant="v05"
       className="wq-card-cq"
+      data-bloom
       style={{ borderRadius: 20 }}
     >
       {/* Property header — click it to collapse/expand the file's reminders
           (drawer-style). The address link + the action cluster stop propagation
           so they still do their own thing. */}
       <div
-        className="agent-card-hdr"
+        className="agent-card-hdr wq-file-hdr"
         role="button"
         aria-expanded={!collapsed}
         tabIndex={0}
@@ -607,13 +608,14 @@ function SplitFileCard({
       label="Reminders · File card"
       defaultVariant="v05"
       className="wq-card-cq"
+      data-bloom
       style={{ borderRadius: 20 }}
     >
       {/* Property header — click it to collapse/expand the file's reminders
           (drawer-style). The address link + the action cluster stop propagation
           so they still do their own thing. */}
       <div
-        className="agent-card-hdr"
+        className="agent-card-hdr wq-file-hdr"
         role="button"
         aria-expanded={!collapsed}
         tabIndex={0}
@@ -1439,7 +1441,8 @@ export function AgentRemindersList({ logs, photoByTx, milestoneInfo, autopilot, 
         defaultVariant="v06"
         style={{
           position: "sticky",
-          top: 0,
+          // Sit under the fixed top bar instead of sliding through it.
+          top: "calc(var(--agent-topbar-height, 44px) + 12px)",
           zIndex: 20,
           borderRadius: "var(--agent-radius-xl)",
           padding: "10px 16px",

@@ -87,13 +87,13 @@
   :global([data-attention-row]) .ghost[data-compact-secondary]:disabled { background: var(--surface-muted); }
 }
 @media (hover: hover) and (pointer: fine) {
-  .primary:hover:not(:disabled) { opacity: .91; box-shadow: var(--shadow-resting); }
+  .primary:hover:not(:disabled) { filter: brightness(0.97); box-shadow: var(--shadow-resting); }
   .secondary:hover:not(:disabled) { background: var(--surface-muted); box-shadow: var(--shadow-resting); }
   .ghost:hover:not(:disabled) { color: var(--foreground); background: var(--surface-muted); }
   .danger:hover:not(:disabled) { border-color: var(--danger); background: var(--surface-muted); }
 }
 /* Color feedback on press, so touch and menu triggers (which never scale) still answer the finger. */
-.primary:active:not(:disabled) { opacity: .84; }
+.primary:active:not(:disabled) { filter: brightness(0.92); }
 .secondary:active:not(:disabled), .ghost:active:not(:disabled) { color: var(--foreground); background: var(--surface-muted); }
 .danger:active:not(:disabled) { border-color: var(--danger); background: var(--surface-muted); }
 /* TSP addition — the coral-outlined CTA (ports agent-btn-ghost-bordered): coral
