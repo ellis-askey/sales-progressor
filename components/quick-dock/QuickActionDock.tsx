@@ -219,10 +219,10 @@ export function QuickActionDock({ isFounder = false, hasSales = true }: { isFoun
 // widen-to-fit labels, and the .qdock-fallback material for non-Chromium.
 const QDOCK_CSS = `
 .qdock-root[data-theme="dark"]{
-  --accent:#0a84ff; --ink:#f3f4f8; --line:rgba(255,255,255,0.1); --row-hover:rgba(255,255,255,0.045);
+  --accent:var(--agent-coral,#FF8A65); --ink:#f3f4f8; --line:rgba(255,255,255,0.1); --row-hover:rgba(255,255,255,0.045);
 }
 .qdock-root[data-theme="light"]{
-  --accent:#0a84ff; --ink:#11141b; --line:rgba(12,16,28,0.1); --row-hover:rgba(12,16,28,0.035);
+  --accent:var(--agent-coral-deep,#FF6B4A); --ink:#11141b; --line:rgba(12,16,28,0.1); --row-hover:rgba(12,16,28,0.035);
 }
 
 /* LiquidGlass base — verbatim .lgx-surface */
@@ -248,6 +248,7 @@ const QDOCK_CSS = `
 .qdock-root .ug-dock-btn svg{ width:17px; height:17px; flex-shrink:0; color:var(--accent); }
 .qdock-root .ug-dock-btn:hover{ background:var(--row-hover); }
 .qdock-root .ug-dock-btn:active{ transform:scale(.96); }
+.qdock-root .ug-dock-btn:focus-visible{ outline:none; box-shadow:var(--agent-focus-ring, 0 0 0 1.5px rgba(255,107,74,.55)); }
 .qdock-root .ug-dock-sep{ width:1px; height:22px; flex-shrink:0; background:var(--line); }
 
 /* Non-Chromium fallback — identical container, the enquiries dropdown's frosted
