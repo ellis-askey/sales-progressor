@@ -173,6 +173,10 @@ Recent but not settled; do not treat as stable (recent ≠ correct):
 
 ---
 
+## Connected assistants under local review, 30 December 2026
+
+On the [January candidate](active/connected-intelligence/62-professional-workflows.md), eligible agency and progression professionals can choose separate access to Personal settings, Business administration and Support. Only agency directors and external owners qualify for administration. [Consent](../lib/mcp/oauth/permissions.ts) and the [account service](../lib/services/mcp-account.ts) enforce the selected areas, membership and fresh approval for changes. Support conversations are shared within the organisation. Existing sales permissions remain unchanged. Credentials and payment details stay in TSP. The [delivery check](../lib/email/queue-delivery.ts) distinguishes suppressed queue entries from sends. These changes await staging and independent client checks.
+
 ## 11. Verification log (2026-11-01)
 
 Facts in this document were checked directly against: `lib/billing/fee.ts`, `lib/security/access-scope.ts`, `lib/progression/flags.ts`, `prisma/schema.prisma` (role/enum block), `package.json`, the model constants under `lib/`, `app/dashboard/page.tsx`, and `vercel env ls production` (names/presence only). The Oct-3 inventory was used as the starting draft and corrected where code had moved since (notably the `platform` scope, added 2026-10-19).

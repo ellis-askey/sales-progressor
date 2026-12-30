@@ -1,9 +1,9 @@
-import { validPermissions, WRITE } from "@/lib/mcp/oauth/permissions";
+import { accountPermission, accountActions, accountReads, validPermissions, WRITE } from "@/lib/mcp/oauth/permissions";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 
 // Explicit catalogue, shared by the in-app and HTTP test transports. No
 // permission is derived from these hints. Unknown tools default to writes.
-export const readTools = new Set([
+export const salesReadTools = new Set([
   "check_approval_status", "find_broker", "find_solicitor", "get_automation_state",
   "get_billing", "get_buyer_history", "get_chain_assessment", "get_chain_checkins", "get_chain_status",
   "get_chain_workspace", "get_checkpoints", "get_client_care", "get_connection_info", "get_correspondence",
@@ -15,7 +15,7 @@ export const readTools = new Set([
 ]);
 
 // Each preview can persist a pending human approval, so it is a write.
-export const approvalTools = new Set([
+export const salesApprovalTools = new Set([
   "preview_amend_referral_fee", "preview_amend_sale_details", "preview_amend_sale_price", "preview_amend_share_of_freehold",
   "preview_assign_broker", "preview_assign_file", "preview_assign_solicitor", "preview_chain_resolution",
   "preview_change_status", "preview_checkpoint", "preview_confirm_completion", "preview_confirm_exchange",
@@ -25,7 +25,7 @@ export const approvalTools = new Set([
   "preview_set_not_required", "preview_undo_milestone",
 ]);
 
-export const actionTools = new Set([
+export const salesActionTools = new Set([
   "add_sale_note", "amend_referral_fee", "amend_sale_details", "amend_sale_price",
   "amend_share_of_freehold", "amend_task", "assign_broker", "assign_file",
   "assign_solicitor", "change_status", "complete_task", "confirm_chain_ready",
@@ -38,6 +38,10 @@ export const actionTools = new Set([
   "send_enquiry_chase", "set_chain_progress", "set_chain_solicitor", "set_not_required",
   "snooze_task", "undo_milestone",
 ]);
+
+export const readTools = new Set([...salesReadTools, ...Object.keys(accountReads)]);
+export const actionTools = new Set([...salesActionTools, ...Object.keys(accountActions)]);
+export const approvalTools = new Set([...salesApprovalTools, ...Object.keys(accountActions).map(name => "preview_" + name)]);
 
 const localChanges = new Set([
   "add_sale_note", "amend_task", "complete_task", "create_task", "manage_sticky_note", "reschedule_task", "snooze_task",
@@ -63,7 +67,9 @@ export class ProfessionalMcpServer extends McpServer {
   override registerTool: McpServer["registerTool"] = (name, config, callback) => {
     const tool = super.registerTool(name, { ...config, annotations: toolHints(name) }, callback);
     // The SDK excludes disabled tools from both listing and direct calls.
-    if (!validPermissions(this.scopes) || (!readTools.has(name) && !this.scopes.includes(WRITE))) tool.disable();
+    const required = accountPermission(name);
+    if (!validPermissions(this.scopes) || (required && !this.scopes.includes(required)) ||
+        (!readTools.has(name) && !this.scopes.includes(WRITE))) tool.disable();
     return tool;
   };
 }

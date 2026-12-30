@@ -35,7 +35,7 @@ import {
   verifyRefreshToken,
 } from "@/lib/mcp/oauth/tokens";
 
-import { READ, samePermissions, validPermissions } from "./permissions";
+import { READ, WRITE, samePermissions, validPermissions } from "./permissions";
 function nowS(): number {
   return Math.floor(Date.now() / 1000);
 }
@@ -109,7 +109,8 @@ export class SyntheticOAuthProvider implements OAuthServerProvider {
   // synthetic TSP login. We do NOT issue a code until the user has authenticated.
   async authorize(client: OAuthClientInformationFull, params: AuthorizationParams, res: Response): Promise<void> {
     const scopes = params.scopes?.length ? params.scopes : [READ];
-    if (!validPermissions(scopes)) throw new Error("invalid_scope");
+    // The standalone synthetic transport has no account consent screen.
+    if (!validPermissions(scopes) || scopes.some(scope => scope !== READ && scope !== WRITE)) throw new Error("invalid_scope");
     const pendingId = randomUUID();
     this.pending.set(pendingId, {
       clientId: client.client_id,

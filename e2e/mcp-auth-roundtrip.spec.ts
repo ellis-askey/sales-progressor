@@ -8,6 +8,10 @@
 import { test, expect } from "@playwright/test";
 import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { generateTotp } from "../lib/security/totp";
@@ -39,6 +43,36 @@ const b64url = (b: Buffer) => b.toString("base64url");
 const txt = (r: unknown) => (((r as { content?: Array<{ text?: string }> }).content) ?? []).map((c) => c.text ?? "").join("\n");
 const js = <T>(r: unknown): T => JSON.parse((((r as { content?: Array<{ text?: string }> }).content) ?? [])[1]?.text ?? "{}") as T;
 
+// Optional installed Claude Code transport smoke. A disposable project, no
+// model prompt or stored authorisation. No CLI output or token in test logs.
+function checkClaudeTransport(token: string) {
+  const binary = process.env.MCP_TEST_CLAUDE;
+  if (!binary) return;
+  expect(new URL(RES).hostname).toBe("127.0.0.1");
+  const cwd = mkdtempSync(join(tmpdir(), "tsp-claude-health-"));
+  try {
+    writeFileSync(join(cwd, ".mcp.json"), JSON.stringify({ mcpServers: {
+      "tsp-local": { type: "http", url: RES, headers: { Authorization: "Bearer ${LOCAL_PILOT_TOKEN}" } },
+    } }));
+    const env: NodeJS.ProcessEnv = {
+      NODE_ENV: "test", PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, TEMP: tmpdir(), TMP: tmpdir(), HOME: cwd,
+      USERPROFILE: cwd, CLAUDE_CONFIG_DIR: join(cwd, "config"), DISABLE_TELEMETRY: "1",
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", LOCAL_PILOT_TOKEN: token,
+    };
+    const report = execFileSync(binary, ["mcp", "list"], { cwd, env, encoding: "utf8", timeout: 90000,
+      windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+    if (!/tsp-local[^\r\n]*\bConnected\b/i.test(report)) throw new Error();
+    console.log("Claude Code connected to the local signed-in MCP transport");
+  } catch {
+    throw new Error("Local Claude Code transport did not confirm a connection");
+  } finally {
+    const resolved = realpathSync(cwd);
+    if (dirname(resolved) === realpathSync(tmpdir()) && basename(resolved).startsWith("tsp-claude-health-")) {
+      rmSync(resolved, { recursive: true, force: true });
+    }
+  }
+}
+
 async function mcpClient(accessToken: string): Promise<Client> {
   const transport = new StreamableHTTPClientTransport(new URL(RES), { requestInit: { headers: { Authorization: `Bearer ${accessToken}` } } });
   const c = new Client({ name: "roundtrip", version: "0.0.0" });
@@ -57,7 +91,12 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
   });
 
   // DCR (public endpoint).
-  const reg = await (await page.request.post(`${BASE}/api/mcp/oauth/register`, { timeout: 180000, data: { redirect_uris: [REDIRECT], client_name: "roundtrip" } })).json();
+  const registration = await page.request.post(`${BASE}/api/mcp/oauth/register`, {
+    timeout: 180000, data: { redirect_uris: [REDIRECT], client_name: "roundtrip" },
+  });
+  expect(registration.status()).toBe(201);
+  expect(registration.headers()["content-type"]).toContain("application/json");
+  const reg = await registration.json();
   expect(reg.client_id).toBeTruthy();
 
   // ── GENUINE login via the real /login UI (password then TOTP) ──
@@ -71,7 +110,7 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
   // On success the form does window.location.assign("/") — wait until we leave /login.
   await page.waitForURL((u) => !u.toString().includes("/login"), { timeout: 180000 });
 
-  async function consent(scope: string, allow = true) {
+  async function consent(scope: string, allow = true, choices: string[] = []) {
     const verifier = b64url(randomBytes(32));
     const challenge = b64url(createHash("sha256").update(verifier).digest());
     const authUrl = new URL(BASE + "/api/mcp/oauth/authorize");
@@ -80,6 +119,20 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     await page.goto(authUrl.toString());
     const heading = scope.includes("sales:write") ? "Allow access to read and change sales?" : "Allow read-only access to sales?";
     await expect(page.getByRole("heading", { name: heading })).toBeVisible();
+    const boxes = page.getByRole("checkbox");
+    if (scope.includes("personal:settings")) {
+      await expect(boxes).toHaveCount(3);
+      for (const box of await boxes.all()) await expect(box).not.toBeChecked();
+      for (const choice of choices) {
+        const box = page.getByRole("checkbox", { name: new RegExp(choice, "i") });
+        await box.focus();
+        await page.keyboard.press("Space");
+        await expect(box).toBeChecked();
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      const mode = choices.length === 3 ? "dark" : "light";
+      await page.screenshot({ path: "../mcp-consent-" + mode + ".png", fullPage: true });
+    } else await expect(boxes).toHaveCount(0);
     const response = page.waitForResponse(r => r.url() === BASE + "/api/mcp/oauth/authorize" && r.request().method() === "POST");
     await page.getByRole("button", { name: allow ? "Allow access" : "Cancel", exact: true }).click();
     const decision = await response;
@@ -120,6 +173,44 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     expect(listed.tools.some(tool => tool.name === "preview_email")).toBe(false);
   } finally { await reader.close(); }
   console.log("Read-only client listed 40 tools");
+  const options = " personal:settings business:admin support:messages";
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+  const selected = await consent("sales:read" + options, true, ["Personal settings"]);
+  expect(selected.scope).toBe("sales:read personal:settings");
+  const partial = await mcpClient(selected.access_token);
+  try {
+    const names = (await partial.listTools()).tools.map(t => t.name);
+    expect(names).toHaveLength(41);
+    expect(names).toContain("get_personal_settings");
+    expect(names).not.toContain("get_support");
+    expect(names).not.toContain("preview_change_personal_settings");
+  } finally { await partial.close(); }
+  await page.setViewportSize({ width: 1280, height: 960 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  const complete = await consent("sales:read sales:write" + options, true, ["Personal settings", "Business administration", "Support"]);
+  expect(complete.scope).toBe("sales:read sales:write" + options);
+  const account = await mcpClient(complete.access_token);
+  try {
+    expect((await account.listTools()).tools).toHaveLength(129);
+    const change = { operation: "profile", field: "jobTitle", value: "Local test role" };
+    const review = js<{ approvalRef: string; approvalUrl: string }>(await account.callTool({
+      name: "preview_change_personal_settings", arguments: { change },
+    }));
+    const apply = async () => js<{ executed: boolean }>(await account.callTool({
+      name: "change_personal_settings", arguments: { change, approvalRef: review.approvalRef },
+    }));
+    expect((await apply()).executed).toBe(false);
+    await page.goto(review.approvalUrl);
+    await expect(page.getByText("Local test role")).toBeVisible();
+    await page.getByRole("button", { name: "Approve", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Action approved" })).toBeVisible();
+    expect((await apply()).executed).toBe(true);
+    expect((await apply()).executed).toBe(false);
+    console.log("Separate opt-ins, 41 and 129 tools, signed-in profile review, single use");
+    checkClaudeTransport(complete.access_token);
+  } finally { await account.close(); }
+  await page.emulateMedia({ colorScheme: "light" });
   const tok = await consent("sales:read sales:write");
 
   // ── Bearer MCP call via the SDK (genuine resource request) ──
@@ -191,6 +282,19 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     expect(archived).toContain("Former Example");
     expect(archived).not.toContain("Incoming Example");
     console.log("Replacement reviewed and executed once. Previous buyer is separate.");
+    if (process.env.MCP_CHECK_CANONICAL === "1") {
+      await page.goto(BASE + "/dev/canonical?view=components#mcp-connection-review", { timeout: 240000 });
+      await page.setViewportSize({ width: 1920, height: 1100 });
+      // Frame the review itself, independently of hydration of the development toolbar.
+      const specimen = page.frameLocator('iframe[title="Read and change sales"]').first();
+      await expect(specimen.getByRole("checkbox")).toHaveCount(3, { timeout: 60000 });
+      await expect(specimen.locator("form")).toHaveCount(0);
+      await expect(specimen.getByRole("checkbox").first()).not.toBeChecked();
+      const frame = page.locator('iframe[title="Read and change sales"]').first();
+      await frame.evaluate(el => el.scrollIntoView({ block: "center" }));
+      await frame.screenshot({ path: "../mcp-canonical.png" });
+      console.log("Canonical consent specimen uses the same choices without a live submission");
+    }
   } finally {
     await client.close();
   }

@@ -66,14 +66,14 @@ export async function startAuthorization(db: Db, p: AuthorizeParams): Promise<{ 
   const realm = p.realm ?? DEFAULT_REALM;
   if (!isKnownRealm(realm)) throw new OAuthFlowError("invalid_request", "unknown realm");
   const scopes = [...new Set((p.scope ?? READ).split(" ").filter(Boolean))];
-  if (!validPermissions(scopes)) throw new OAuthFlowError("invalid_scope", "Request sales:read, optionally with sales:write");
+  if (!validPermissions(scopes)) throw new OAuthFlowError("invalid_scope", "Request sales:read with supported optional permissions");
   // createPendingAuthorization validates the client, realm and that redirect_uri is registered.
   return store.createPendingAuthorization(db, { clientId: p.clientId, realm, codeChallenge: p.codeChallenge, redirectUri: p.redirectUri, scopes, resource: p.resource ?? null, state: p.state ?? null });
 }
 
 // ── Complete authorize: bind the AUTHENTICATED NextAuth user (never client-supplied). ──
-export async function completeAuthorization(db: Db, grantId: string, session: { userId: string; sessionVersion: number; realm?: string }): Promise<{ code: string; redirectUri: string; state: string | null }> {
-  return store.bindUserAndIssueCode(db, grantId, { userId: session.userId, sessionVersion: session.sessionVersion, realm: session.realm ?? DEFAULT_REALM });
+export async function completeAuthorization(db: Db, grantId: string, session: { userId: string; sessionVersion: number; realm?: string; options?: string[]; membership?: string | null }): Promise<{ code: string; redirectUri: string; state: string | null }> {
+  return store.bindUserAndIssueCode(db, grantId, { userId: session.userId, sessionVersion: session.sessionVersion, realm: session.realm ?? DEFAULT_REALM, options: session.options, membership: session.membership });
 }
 
 // ── Token endpoint ──

@@ -53,9 +53,11 @@ async function parked(scope?: string) {
   expect(await prisma.mcpOAuthGrant.findUnique({ where: { id: grant } })).toMatchObject({ status: "pending", codeHash: null });
   return { html, grant, csrf };
 }
-function decide({ grant, csrf }: { grant: string; csrf: string }, decision = "allow", origin = base) {
+function decide({ grant, csrf }: { grant: string; csrf: string }, decision = "allow", origin = base, options: string[] = []) {
+  const form = new URLSearchParams({ grant, csrf, decision });
+  for (const key of options) form.append("option", key);
   return POST(new NextRequest(endpoint, { method: "POST", headers: { origin },
-    body: new URLSearchParams({ grant, csrf, decision }) }));
+    body: form }));
 }
 
 it("requires an explicit choice and issues a code only once", async () => {
@@ -68,6 +70,33 @@ it("requires an explicit choice and issues a code only once", async () => {
   expect(url.origin + url.pathname).toBe(destination);
   expect(url.searchParams.has("code")).toBe(true);
   expect(url.searchParams.get("state")).toBe("test-state");
+});
+const full = "sales:read sales:write personal:settings business:admin support:messages";
+it.each([[], ["personal:settings"], ["business:admin"], ["support:messages"], full.split(" ").slice(2)].map(options => ({ options })))(
+  "grants only the explicit choices $options", async ({ options }) => {
+    const request = await parked(full);
+    expect(request.html.match(/type="checkbox"/g)).toHaveLength(3);
+    expect(request.html).not.toContain(" checked");
+    expect((await decide(request, "allow", base, options)).status).toBe(303);
+    const grant = await prisma.mcpOAuthGrant.findUniqueOrThrow({ where: { id: request.grant } });
+    expect(grant.scopes).toEqual(["sales:read", "sales:write", ...options]);
+    expect(grant.accountBinding).toEqual(options.length ? JSON.stringify(["agency", agencyId, "director"]) : null);
+  });
+it("rejects additional, repeated, unavailable and changed-role options", async () => {
+  const request = await parked("sales:read personal:settings");
+  for (const options of [["support:messages"], ["sales:write"], ["personal:settings", "personal:settings"]]) {
+    expect((await decide(request, "allow", base, options)).status).toBe(400);
+  }
+  await prisma.user.update({ where: { id: actor }, data: { role: "negotiator", canViewAllFiles: true } });
+  try {
+    signIn(actor, "negotiator");
+    expect((await decide(request)).status).toBe(403);
+    const limited = await parked(full);
+    expect(limited.html).not.toContain("business:admin");
+    expect((await decide(limited, "allow", base, ["business:admin"])).status).toBe(400);
+  } finally {
+    await prisma.user.update({ where: { id: actor }, data: { role: "director", canViewAllFiles: false } });
+  }
 });
 it("cancellation returns no code and cannot be reversed by resubmission", async () => {
   const request = await parked();

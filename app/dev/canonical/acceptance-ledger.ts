@@ -269,6 +269,17 @@ export const PAGE_REVIEWS: Readonly<Record<string, Review>> = {
 };
 
 export const SPECIMEN_REVIEWS: Readonly<Record<string, Review>> = {
+  "mcp-connection-review": {
+    revision: "MCP optional permissions · 2026-12-30",
+    requirements: [{
+      state: "verified", requirement: "responsive.reflow", component: "mcp-connection-review",
+      revision: "MCP optional permissions · 2026-12-30", variant: "Personal read access and three options with sales changes",
+      theme: "both", viewport: { width: 360, height: 780 }, accountRole: "Synthetic agency director",
+      evidence: ["browser", "responsive", "automated"],
+      artifacts: ["e2e/mcp-auth-roundtrip.spec.ts", "docs/active/connected-intelligence/62-professional-workflows.md"],
+      note: "Chromium at 360 × 780 in light mode and 1280 × 960 in dark mode. Options start clear and work by keyboard. Vertical scrolling is available. Screen reader, physical device and owner review remain open.",
+    }],
+  },
   "auth-viewport": {
     revision: "Mobile Auth viewport · 2026-12-28",
     requirements: [{

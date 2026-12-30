@@ -27,7 +27,7 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
   },
   "mcp-connection-review": {
     source: "lib/mcp/http/approval-shell.ts", exportName: "connectionReviewPage",
-    variants: ["Read only", "Read and write"], states: ["pending", "staging", "production"],
+    variants: ["Read only", "Read and write", "Optional personal, business and support permissions"], states: ["pending", "staging", "production", "unchecked", "selected"],
     ruleIds: ["contract.components", "contract.interaction"], dependencies: [],
     applicability: "shared", gallery: true,
     replacementGuidance: "Use the server-rendered approval shell for MCP connections. Only the authorisation route supplies a form.",

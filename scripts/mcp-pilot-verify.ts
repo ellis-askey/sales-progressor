@@ -47,6 +47,13 @@ async function verifyStagingPrivacy(superuserUrl: string) {
     schemaPush >= 0 && schemaPush < guard && guard < deploy.indexOf(boundaryPath) && deploy.indexOf(boundaryPath) < deploy.indexOf("prisma/sql/verify-staging-schema.sql"));
   await db.connect();
   try {
+    const options = readFileSync("prisma/migrations/20261230181600_mcp_opt_ins/migration.sql", "utf8");
+    await db.query('ALTER TABLE "McpOAuthGrant" DROP COLUMN IF EXISTS "accountBinding"');
+    await db.query(options);
+    await db.query(options);
+    check("Opt-in grant migration replays with no default permissions", (await db.query(`
+      SELECT 1 FROM information_schema.columns WHERE table_name='McpOAuthGrant' AND column_name='accountBinding'
+      AND column_default IS NULL AND is_nullable='YES'`)).rowCount === 1);
     await db.query(readFileSync("prisma/sql/staging-raw-constraints.sql", "utf8"));
     const audience = async () => (await db.query(`SELECT pg_get_expr(polqual, polrelid) AS predicate
       FROM pg_policy WHERE polname='mcp_manualtask_audience' AND NOT polpermissive
@@ -113,13 +120,15 @@ async function main() {
         redirect_uris: [redirectUri], token_endpoint_auth_method: "none", client_name: "Synthetic pilot connector",
       });
       const clientId = registration.client_id;
-      const login = async (userId: string = id, sessionVersion: number = user.sessionVersion, scope: string | null = "sales:read sales:write") => {
+      const login = async (userId: string = id, sessionVersion: number = user.sessionVersion, scope: string | null = "sales:read sales:write", options: string[] = []) => {
         const verifier = randomUUID() + randomUUID();
         const { grantId } = await flow.startAuthorization(prisma, {
           clientId, redirectUri, codeChallengeMethod: "S256", resource, state: "test-only", scope: scope ?? undefined,
           codeChallenge: createHash("sha256").update(verifier).digest("base64url"),
         });
-        const auth = await flow.completeAuthorization(prisma, grantId, { userId, sessionVersion });
+        const { membershipKey } = await import("@/lib/mcp/oauth/permissions");
+        const membership = options.length ? membershipKey(await prisma.user.findUniqueOrThrow({ where: { id: userId } })) : undefined;
+        const auth = await flow.completeAuthorization(prisma, grantId, { userId, sessionVersion, options, membership });
         assert.equal(auth.redirectUri, redirectUri);
         assert.equal(auth.state, "test-only");
         const token = await flow.exchangeToken(prisma, { grant_type: "authorization_code", client_id: clientId,
@@ -155,7 +164,7 @@ async function main() {
       await prisma.agency.update({ where: { id: FIC.agencyA }, data: { mcpEnabled: false } });
       check("Disabled tenant refuses the user", (await rpc("tools/list")).status === 403);
       await prisma.agency.update({ where: { id: FIC.agencyA }, data: { mcpEnabled: true } });
-      const { readTools, approvalTools, actionTools, toolHints } = await import("@/lib/mcp/http/professional-server");
+      const { salesReadTools: readTools, salesApprovalTools: approvalTools, salesActionTools: actionTools, toolHints } = await import("@/lib/mcp/http/professional-server");
       const readonly = await login(id, user.sessionVersion, null);
       const allowed = (await (await rpc("tools/list", {}, readonly.access_token)).json()).result.tools as Tool[];
       check("Omitting scope defaults to the exact read catalogue", readonly.scope === "sales:read" &&
@@ -188,7 +197,7 @@ async function main() {
       for (const invalid of ["sales:write", "sales:read extra", ""]) {
         await assert.rejects(() => login(id, user.sessionVersion, invalid), { code: "invalid_scope" });
       }
-      check("Unknown, empty and write-only scope requests are refused", flow.protectedResourceMetadata(origin).scopes_supported.length === 2);
+      check("Unknown, empty and write-only scope requests are refused", flow.protectedResourceMetadata(origin).scopes_supported.length === 5);
       await assert.rejects(() => flow.exchangeToken(prisma, { grant_type: "refresh_token", refresh_token: readonly.refresh_token!,
         client_id: clientId, scope: "sales:read sales:write" }), { code: "invalid_scope" });
       const readRenewal = await flow.exchangeToken(prisma, { grant_type: "refresh_token", refresh_token: readonly.refresh_token!, client_id: clientId });
@@ -880,6 +889,126 @@ async function main() {
       check("Archive separates past buyers, private notes, current contacts and files",
         archivedView.historical && archivedView.buyers.includes(oldBuyer.name) &&
         !/Restricted business note|Private outgoing buyer|Test Replacement|signedUrl|storagePath|portalToken/.test(JSON.stringify(archivedView)));
+      const { OPTIONAL_SCOPES, accountActions, accountReads } = await import("@/lib/mcp/oauth/permissions");
+      const extraNames = [...Object.keys(accountReads), ...Object.keys(accountActions).flatMap(name => ["preview_" + name, name])];
+      const extraScope = "sales:read sales:write " + OPTIONAL_SCOPES.join(" ");
+      const extras = await login(id, user.sessionVersion, extraScope, OPTIONAL_SCOPES);
+      const defaults = await login(id, user.sessionVersion, extraScope);
+      const available = async (t: string) => ((await (await rpc("tools/list", {}, t)).json()).result.tools as Tool[]).map(tool => tool.name);
+      const blocked = async (t: string, name: string) => /disabled|not found/i.test(JSON.stringify(
+        await (await rpc("tools/call", { name, arguments: {} }, t)).json()));
+      const invoke = async (t: string, name: string, args: Record<string, unknown> = {}) =>
+        JSON.parse((await call(name, args, t))[1].text);
+      const optionalCatalogue = await available(extras.access_token);
+      check("All three explicit opt-ins expose exactly nine additional tools",
+        optionalCatalogue.length === 129 && extraNames.every(n => optionalCatalogue.includes(n)));
+      check("Unticked options and original connections stay sales-only", defaults.scope === "sales:read sales:write" &&
+        (await available(defaults.access_token)).length === 120 && (await available(first.access_token)).length === 120);
+      for (const name of extraNames) check("Old write grant refuses " + name, await blocked(first.access_token, name));
+      const grants = new Map<string, string>();
+      for (const option of OPTIONAL_SCOPES) {
+        const single = await login(id, user.sessionVersion, extraScope, [option]);
+        const names = await available(single.access_token);
+        grants.set(option, single.access_token);
+        const own = Object.entries(accountReads).find(([, key]) => key === option)![0];
+        check("Independent grant " + option, names.length === 123 && names.includes(own) &&
+          extraNames.filter(n => names.includes(n)).length === 3);
+        for (const name of extraNames.filter(n => !names.includes(n))) assert(await blocked(single.access_token, name));
+        await assert.rejects(() => flow.exchangeToken(prisma, { grant_type: "refresh_token", refresh_token: single.refresh_token!,
+          client_id: clientId, scope: extraScope }), { code: "invalid_scope" });
+        const renewal = await flow.exchangeToken(prisma, { grant_type: "refresh_token", refresh_token: single.refresh_token!, client_id: clientId });
+        check("Refresh preserves just " + option, renewal.scope === "sales:read sales:write " + option);
+      }
+      const readExtras = await login(id, user.sessionVersion, "sales:read " + OPTIONAL_SCOPES.join(" "), OPTIONAL_SCOPES);
+      const readsOnly = await available(readExtras.access_token);
+      check("Optional reads do not authorise any proposals or writes", readsOnly.length === 43 &&
+        readsOnly.every(n => readTools.has(n) || Object.hasOwn(accountReads, n)));
+      for (const name of extraNames.filter(n => !readsOnly.includes(n))) assert(await blocked(readExtras.access_token, name));
+      const self = await invoke(readExtras.access_token, "get_personal_settings");
+      const team = await invoke(readExtras.access_token, "get_business_settings");
+      check("Only safe personal settings and the correct agency team", !!self.profile && !!self.alerts.push &&
+        team.team.some((m: { memberRef: string }) => m.memberRef === id) &&
+        !/password|token|stripe|payment|agentPreferences|totp/i.test(JSON.stringify([self, team])) &&
+        !JSON.stringify(team).includes(FIC.emailBDirector));
+      const approve = async (ref: string, uid: string = id) => {
+        const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+        const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+        const record = await loadApproval(prisma, ref);
+        assert(record && await canReviewApproval(record, uid) && !await canReviewApproval(record, "unrelated"));
+        assert(await activatePersistentApproval((sql, params) => prisma.$queryRawUnsafe(sql, ...params), ref, uid));
+      };
+      const previewAccount = async (action: string, change: object, t = extras.access_token) => {
+        const proposed = await invoke(t, "preview_" + action, { change });
+        assert(proposed.approvalRef, "Expected review of " + action + " " + JSON.stringify(change));
+        return { ...proposed, apply: (input = change, token = t) => invoke(token, action, { change: input, approvalRef: proposed.approvalRef }) };
+      };
+      const profile = { operation: "profile", field: "jobTitle", value: "Test job" };
+      const changeTitle = await previewAccount("change_personal_settings", profile);
+      check("Unapproved profile change has no effect and is scoped to the original connection", !(await changeTitle.apply()).executed &&
+        JSON.stringify(await invoke(extras.access_token, "list_pending_approvals")).includes(changeTitle.approvalRef) &&
+        !JSON.stringify(await invoke(grants.get("personal:settings")!, "list_pending_approvals")).includes(changeTitle.approvalRef));
+      await approve(changeTitle.approvalRef);
+      check("A changed field or another grant cannot consume a profile approval",
+        !(await changeTitle.apply({ ...profile, value: "Different" })).executed &&
+        !(await changeTitle.apply(profile, grants.get("personal:settings")!)).executed);
+      check("Approved profile update is single use and persists", (await changeTitle.apply()).executed &&
+        !(await changeTitle.apply()).executed && (await invoke(extras.access_token, "get_personal_settings")).profile.jobTitle === profile.value);
+      const staleProfile = await previewAccount("change_personal_settings", { ...profile, value: "New job" });
+      await approve(staleProfile.approvalRef);
+      await prisma.user.update({ where: { id }, data: { jobTitle: "Updated in TSP" } });
+      check("Concurrent profile edit wins", !(await staleProfile.apply()).executed);
+      const agencyPortal = await previewAccount("change_business_settings",
+        { operation: "portal", field: "showPortalKeyDates", enabled: !team.settings.showPortalKeyDates });
+      await approve(agencyPortal.approvalRef);
+      check("Signed-in approval updates only the agency portal default", (await agencyPortal.apply()).executed &&
+        (await invoke(extras.access_token, "get_business_settings")).settings.showPortalKeyDates === !team.settings.showPortalKeyDates);
+      for (const change of [
+        { operation: "memberAccess", memberRef: id, seeAllFiles: false },
+        { operation: "memberAccess", memberRef: FIC.userBDirector, seeAllFiles: true },
+        { operation: "businessOption", field: "chaseClientsEnabled", enabled: true },
+      ]) assert(!(await invoke(extras.access_token, "preview_change_business_settings", { change })).approvalRef);
+      check("Agency director cannot change own access, foreign colleagues or owner settings", true);
+      const start = await previewAccount("manage_support", { operation: "start", subject: "Synthetic only", kind: "question", body: "Synthetic support request" });
+      await approve(start.approvalRef);
+      const created = await start.apply();
+      assert(created.conversationRef, "Synthetic conversation created");
+      const conversationRef = created.conversationRef as string;
+      const support = () => invoke(extras.access_token, "get_support", { conversationRef });
+      check("Support opened exactly once", !(await start.apply()).executed && (await support()).messages.length === 1);
+      await prisma.supportMessage.create({ data: { conversationId: conversationRef, senderUserId: id, senderKind: "system", body: "Hidden incident" } });
+      await prisma.supportMessage.create({ data: { conversationId: conversationRef, senderUserId: id, senderKind: "tsp", body: "Visible reply" } });
+      const inbox = await support();
+      check("Support read omits internal notes and leaves shared read state unchanged",
+        inbox.unreadCount === 1 && (await support()).unreadCount === 1 && JSON.stringify(inbox).includes("Visible reply") &&
+        !/Hidden incident|linkedFeedback|storagePath/.test(JSON.stringify(inbox)));
+      const clear = await previewAccount("manage_support", { operation: "markRead", conversationRef });
+      await approve(clear.approvalRef);
+      check("Marking a support message read requires review", (await clear.apply()).executed && (await support()).unreadCount === 0);
+      await prisma.supportConversation.update({ where: { id: conversationRef }, data: { status: "resolved", resolvedAt: new Date() } });
+      const reply = await previewAccount("manage_support", { operation: "reply", conversationRef, body: "Reviewed reply" });
+      await approve(reply.approvalRef);
+      const replies = await Promise.all([reply.apply(), reply.apply()]);
+      check("Concurrent approved replies reopen once", replies.filter(r => r.executed).length === 1 &&
+        (await support()).status === "waiting_tsp" && (await support()).messages.length === 3);
+      const suggestion = await previewAccount("manage_support", {
+        operation: "start", subject: "Example change", kind: "suggestion", body: "Synthetic feature preference",
+      });
+      await approve(suggestion.approvalRef);
+      const suggested = await suggestion.apply();
+      const request = await prisma.supportConversation.findUniqueOrThrow({ where: { id: suggested.conversationRef } });
+      check("Suggestion creates one linked feedback record without exposing internal links", request.linkedFeedbackIds.length === 1 &&
+        await prisma.feedbackSubmission.count({ where: { id: request.linkedFeedbackIds[0], userId: id, agencyId: FIC.agencyA } }) === 1 &&
+        !JSON.stringify(await invoke(extras.access_token, "get_support", { conversationRef: request.id })).includes(request.linkedFeedbackIds[0]));
+      const revoked = await previewAccount("manage_support", { operation: "reply", conversationRef, body: "Must never land" });
+      await approve(revoked.approvalRef);
+      await revokeConnection(prisma, extras.grantId);
+      check("Revocation before a support reply prevents execution", (await rpc("tools/call", {
+        name: "manage_support", arguments: { change: { operation: "reply", conversationRef, body: "Must never land" }, approvalRef: revoked.approvalRef },
+      }, extras.access_token)).status === 401 && await prisma.supportMessage.count({ where: { body: "Must never land" } }) === 0);
+      await prisma.user.update({ where: { id }, data: { role: "negotiator", canViewAllFiles: true } });
+      check("A change of role invalidates the additional permissions", (await rpc("tools/list", {}, readExtras.access_token)).status === 401);
+      await assert.rejects(() => login(id, user.sessionVersion, extraScope, ["business:admin"]));
+      await prisma.user.update({ where: { id }, data: { role: "director" } });
       await revokeConnection(prisma, first.grantId);
       check("Revocation blocks the renewed token immediately", (await rpc("tools/list", {}, renewed.access_token)).status === 401);
       check("An independent connection still works", (await rpc("tools/list", {}, other.access_token)).status === 200);
@@ -923,6 +1052,39 @@ async function main() {
       check("Session revocation rejects the existing token", (await rpc("tools/list", {}, staffAuth.access_token)).status === 403);
       await prisma.progressionBusiness.update({ where: { id: business.id }, data: { mcpEnabled: false } });
       check("Disabling a business also blocks the owner", (await rpc("tools/list", {}, ownerAuth.access_token)).status === 403);
+      await prisma.progressionBusiness.update({ where: { id: business.id }, data: { mcpEnabled: true } });
+      const ownerToken = (await login(owner.id, owner.sessionVersion, extraScope, OPTIONAL_SCOPES)).access_token;
+      const staff = (await login(progressor.id, progressor.sessionVersion + 1, extraScope, ["support:messages"])).access_token;
+      check("A progression member cannot read agency support or administer the business", !(await invoke(staff, "get_support", { conversationRef })).messages &&
+        !(await invoke(staff, "preview_manage_support", { change: { operation: "reply", conversationRef, body: "Wrong organisation" } })).approvalRef &&
+        await blocked(staff, "get_business_settings"));
+      const ownerView = await invoke(ownerToken, "get_business_settings");
+      check("Owner reads only this business team", ownerView.team.length === 2 &&
+        !JSON.stringify(ownerView).includes(FIC.emailBDirector) && !JSON.stringify(ownerView).includes(id));
+      const ownerChange = async (change: object) => {
+        const plan = await previewAccount("change_business_settings", change, ownerToken);
+        assert(await invoke(ownerToken, "get_business_settings"));
+        await approve(plan.approvalRef, owner.id);
+        assert((await plan.apply()).executed, "Owner approval executes " + JSON.stringify(change));
+      };
+      await ownerChange({ operation: "memberAccess", memberRef: progressor.id, seeAllFiles: true });
+      const widerBook = await book(staff);
+      check("One approved team access change affects the live book and stays in the business",
+        widerBook.includes(unassigned.id) && !widerBook.includes(FIC.saleB1));
+      await ownerChange({ operation: "memberAccess", memberRef: progressor.id, seeAllFiles: false });
+      check("Revoking wider access removes files on the same connection", !(await book(staff)).includes(unassigned.id));
+      await ownerChange({ operation: "rename", name: "Synthetic updated company", shortName: "Example" });
+      await ownerChange({ operation: "portal", field: "showPortalCosts", enabled: !ownerView.settings.showPortalCosts });
+      await ownerChange({ operation: "businessOption", field: "weeklyClientUpdatesEnabled", enabled: !ownerView.settings.weeklyClientUpdatesEnabled });
+      await ownerChange({ operation: "invitationMode", mode: ownerView.settings.autoInviteOnAgentAdd ? "manual" : "agent_only" });
+      const saved = (await invoke(ownerToken, "get_business_settings")).settings;
+      check("Reviewed business name, automation, portal and invitation choices persist independently",
+        saved.shortName === "Example" && saved.showPortalCosts !== ownerView.settings.showPortalCosts &&
+        saved.weeklyClientUpdatesEnabled !== ownerView.settings.weeklyClientUpdatesEnabled &&
+        saved.autoInviteOnAgentAdd !== ownerView.settings.autoInviteOnAgentAdd && !saved.autoInviteOnOwnAdd);
+      process.env.PROGRESSION_BUSINESSES_ENABLED = "false";
+      check("Progression feature gate blocks business administration", !(await invoke(ownerToken, "get_business_settings")).team);
+      process.env.PROGRESSION_BUSINESSES_ENABLED = "true";
       const elevated = await prisma.user.create({ data: {
         role: "admin", agencyId: FIC.agencyA, name: "Synthetic admin", email: "synthetic-admin@example.invalid", mcpEnabled: true,
       } });

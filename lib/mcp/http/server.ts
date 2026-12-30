@@ -36,7 +36,7 @@ import type { SyntheticPrincipal } from "@/lib/mcp/auth";
 import type { PrismaClient } from "@prisma/client";
 import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
 
-import { READ, SUPPORTED_SCOPES } from "@/lib/mcp/oauth/permissions";
+import { READ, WRITE } from "@/lib/mcp/oauth/permissions";
 
 // Canonical-integration dependencies (I-2+). When present, the server authenticates
 // with REAL TSP credentials (authDb) and resolves every request's identity + data
@@ -97,7 +97,7 @@ export function buildApp(baseUrl: string, deps?: CanonicalDeps, opts?: { publicH
       issuerUrl: base,
       baseUrl: base,
       resourceServerUrl: resource,
-      scopesSupported: SUPPORTED_SCOPES,
+      scopesSupported: [READ, WRITE],
       resourceName: "The Sales Progressor (synthetic)",
     }),
   );

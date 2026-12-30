@@ -7977,6 +7977,7 @@ model McpOAuthGrant {
   codeChallenge  String // PKCE S256 challenge (public value, safe to store)
   redirectUri    String
   scopes         String[]
+  accountBinding String? // Additional opt-ins only. Organisation and role at consent.
   resource       String? // RFC 8707 audience the issued token carries
   state          String?
   userId         String? // bound once the user authenticates via NextAuth (real User.id)

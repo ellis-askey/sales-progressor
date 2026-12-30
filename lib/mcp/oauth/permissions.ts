@@ -1,7 +1,55 @@
 // Do not infer write access from the client's name, role or tool hints.
 export const READ = "sales:read";
 export const WRITE = "sales:write";
-export const SUPPORTED_SCOPES = [READ, WRITE];
+export const PERSONAL = "personal:settings";
+export const BUSINESS = "business:admin";
+export const SUPPORT = "support:messages";
+export const OPTIONAL_SCOPES = [PERSONAL, BUSINESS, SUPPORT];
+export const SUPPORTED_SCOPES = [READ, WRITE, ...OPTIONAL_SCOPES];
+export const accountActions: Readonly<Record<string, string>> = {
+  change_personal_settings: PERSONAL, change_business_settings: BUSINESS, manage_support: SUPPORT,
+};
+export const accountReads: Readonly<Record<string, string>> = {
+  get_personal_settings: PERSONAL, get_business_settings: BUSINESS, get_support: SUPPORT,
+};
+export function accountPermission(name: string): string | undefined {
+  if (Object.hasOwn(accountReads, name)) return accountReads[name];
+  const action = name.replace(/^preview_/, "");
+  return Object.hasOwn(accountActions, action) ? accountActions[action] : undefined;
+}
+
+export interface Membership {
+  role: string;
+  agencyId: string | null;
+  progressionBusinessId: string | null;
+  progressionBusinessRole: string | null;
+}
+
+// A reconnect is required to use a different role or organisation. Never infer
+// administration from wider file visibility or a sales write grant.
+export function membershipKey(user: Membership) {
+  if (user.agencyId && !user.progressionBusinessId && ["director","negotiator"].includes(user.role)) {
+    return JSON.stringify(["agency", user.agencyId, user.role]);
+  }
+  if (user.role === "sales_progressor" && user.progressionBusinessId && !user.agencyId &&
+      (user.progressionBusinessRole === "owner" || user.progressionBusinessRole === "progressor")) {
+    return JSON.stringify(["business", user.progressionBusinessId, user.progressionBusinessRole]);
+  }
+  return null;
+}
+
+export function offeredOptions(scopes: string[], member: Membership) {
+  if (!membershipKey(member)) return [];
+  return OPTIONAL_SCOPES.filter(key => scopes.includes(key) && (key !== BUSINESS ||
+    member.role === "director" || (member.role === "sales_progressor" && member.progressionBusinessRole === "owner")));
+}
+
+export function consentedScopes(request: string[], selected: string[], user?: Membership) {
+  const offered = user ? offeredOptions(request, user) : [];
+  if (!validPermissions(request) || new Set(selected).size !== selected.length ||
+      selected.some(key => !offered.includes(key))) throw new Error("Invalid permission selection");
+  return request.filter(key => key === READ || key === WRITE || selected.includes(key));
+}
 
 export function validPermissions(scopes: string[]) {
   return scopes.includes(READ) && scopes.every(scope => SUPPORTED_SCOPES.includes(scope));

@@ -116,6 +116,7 @@ function sideFor(actor: SupportActor): SupportSide {
 async function unreadCounts(
   conversationIds: string[],
   side: SupportSide,
+  prisma: Prisma.TransactionClient,
 ): Promise<Map<string, number>> {
   const out = new Map<string, number>();
   if (conversationIds.length === 0) return out;
@@ -152,14 +153,14 @@ async function unreadCounts(
 /** List the conversations this actor may see. Customer: their org's, newest
  *  activity first. Superadmin: ALL conversations in triage order —
  *  waiting_tsp first, then unread, then lastMessageAt desc. */
-export async function listMyConversations(actor: SupportActor): Promise<SupportConversationSummary[]> {
+export async function listMyConversations(actor: SupportActor, db: Prisma.TransactionClient = prisma): Promise<SupportConversationSummary[]> {
   const where: Prisma.SupportConversationWhereInput = actor.isSuperadmin ? {} : customerOrgWhere(actor);
-  const rows = await prisma.supportConversation.findMany({
+  const rows = await db.supportConversation.findMany({
     where,
     orderBy: { lastMessageAt: "desc" },
   });
   const side = sideFor(actor);
-  const unread = await unreadCounts(rows.map((r) => r.id), side);
+  const unread = await unreadCounts(rows.map((r) => r.id), side, db);
   const summaries: SupportConversationSummary[] = rows.map((r) => ({
     id: r.id,
     agencyId: r.agencyId,
@@ -198,8 +199,9 @@ export async function listMyConversations(actor: SupportActor): Promise<SupportC
 export async function getConversation(
   actor: SupportActor,
   conversationId: string,
+  db: Prisma.TransactionClient = prisma,
 ): Promise<SupportConversationDetail | null> {
-  const convo = await prisma.supportConversation.findUnique({
+  const convo = await db.supportConversation.findUnique({
     where: { id: conversationId },
     include: {
       messages: { orderBy: { createdAt: "asc" }, include: { attachments: true } },
@@ -208,7 +210,7 @@ export async function getConversation(
   if (!convo) return null;
   if (!actorOwnsConversation(actor, convo)) return null;
   const side = sideFor(actor);
-  const unread = await unreadCounts([convo.id], side);
+  const unread = await unreadCounts([convo.id], side, db);
   // M4: "system" notes (incident link/unlink trail) are TSP-side bookkeeping —
   // technical exception ids are never surfaced to customers (voice rule).
   const visibleMessages =
@@ -259,6 +261,7 @@ export async function startConversation(
     kind?: string | null;
     attachments?: SupportAttachmentInput[];
   },
+  db: Prisma.TransactionClient = prisma,
 ): Promise<SupportConversationDetail> {
   const body = input.body.trim();
   const attachments = input.attachments ?? [];
@@ -274,7 +277,7 @@ export async function startConversation(
   if (!agencyId && !businessId) {
     throw new Error("Support conversations can only be started by an agency or progression-business member");
   }
-  const convo = await prisma.supportConversation.create({
+  const convo = await db.supportConversation.create({
     data: {
       agencyId,
       businessId,
@@ -305,7 +308,7 @@ export async function startConversation(
       readStates: { create: { side: "customer" } },
     },
   });
-  const detail = await getConversation(actor, convo.id);
+  const detail = await getConversation(actor, convo.id, db);
   if (!detail) throw new Error("Conversation not readable after creation");
   return detail;
 }
@@ -323,6 +326,7 @@ export async function sendMessage(
     clientMsgId?: string | null;
     attachments?: SupportAttachmentInput[];
   },
+  db: Prisma.TransactionClient = prisma,
 ): Promise<SupportMessageRow> {
   const body = input.body.trim();
   const attachments = input.attachments ?? [];
@@ -330,7 +334,7 @@ export async function sendMessage(
   // M4: cross-tenant storage paths refused before anything is written.
   const attachmentRejection = validateSupportAttachmentsForActor(actor, attachments);
   if (attachmentRejection) throw new Error(attachmentRejection);
-  const convo = await prisma.supportConversation.findUnique({
+  const convo = await db.supportConversation.findUnique({
     where: { id: input.conversationId },
     select: { id: true, agencyId: true, businessId: true },
   });
@@ -340,7 +344,7 @@ export async function sendMessage(
   const senderKind = sideFor(actor);
   let message;
   try {
-    message = await prisma.supportMessage.create({
+    message = await db.supportMessage.create({
       data: {
         conversationId: convo.id,
         senderKind,
@@ -368,7 +372,7 @@ export async function sendMessage(
       err.code === "P2002" &&
       input.clientMsgId
     ) {
-      const existing = await prisma.supportMessage.findUnique({
+      const existing = await db.supportMessage.findUnique({
         where: {
           conversationId_clientMsgId: {
             conversationId: convo.id,
@@ -381,7 +385,7 @@ export async function sendMessage(
     }
     throw err;
   }
-  await prisma.supportConversation.update({
+  await db.supportConversation.update({
     where: { id: convo.id },
     data: {
       status: senderKind === "customer" ? "waiting_tsp" : "waiting_customer",
@@ -425,8 +429,8 @@ function toMessageRow(m: {
 
 /** Mark the conversation read for the actor's side (upsert). Cross-tenant
  *  refused the same as every other access. */
-export async function markRead(actor: SupportActor, conversationId: string): Promise<void> {
-  const convo = await prisma.supportConversation.findUnique({
+export async function markRead(actor: SupportActor, conversationId: string, db: Prisma.TransactionClient = prisma): Promise<void> {
+  const convo = await db.supportConversation.findUnique({
     where: { id: conversationId },
     select: { id: true, agencyId: true, businessId: true },
   });
@@ -434,12 +438,12 @@ export async function markRead(actor: SupportActor, conversationId: string): Pro
     throw new Error("Conversation not found");
   }
   const side = sideFor(actor);
-  const latest = await prisma.supportMessage.findFirst({
+  const latest = await db.supportMessage.findFirst({
     where: { conversationId },
     orderBy: { createdAt: "desc" },
     select: { id: true },
   });
-  await prisma.supportReadState.upsert({
+  await db.supportReadState.upsert({
     where: { conversationId_side: { conversationId, side } },
     create: { conversationId, side, lastReadMessageId: latest?.id ?? null },
     update: { lastReadAt: new Date(), lastReadMessageId: latest?.id ?? null },
@@ -736,7 +740,7 @@ export async function listOrgConversationHistory(
 export async function unreadCountFor(actor: SupportActor): Promise<number> {
   const where: Prisma.SupportConversationWhereInput = actor.isSuperadmin ? {} : customerOrgWhere(actor);
   const rows = await prisma.supportConversation.findMany({ where, select: { id: true } });
-  const unread = await unreadCounts(rows.map((r) => r.id), sideFor(actor));
+  const unread = await unreadCounts(rows.map((r) => r.id), sideFor(actor), prisma);
   let total = 0;
   for (const n of unread.values()) total += n;
   return total;

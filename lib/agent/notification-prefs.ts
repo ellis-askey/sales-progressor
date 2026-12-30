@@ -137,6 +137,10 @@ export async function getNotificationPrefs(userId: string): Promise<Notification
     select: { agentPreferences: true, retentionEmailOptOut: true },
   });
   if (!user) return { ...DEFAULT_NOTIFICATION_PREFS, push: { ...DEFAULT_PUSH_PREFS } };
+  return resolveNotificationPrefs(user);
+}
+
+export function resolveNotificationPrefs(user: { agentPreferences: unknown; retentionEmailOptOut: boolean }): NotificationPrefs {
   const overrides = parseNotificationOverrides(user.agentPreferences);
   return {
     ...DEFAULT_NOTIFICATION_PREFS,

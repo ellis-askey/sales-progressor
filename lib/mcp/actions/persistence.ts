@@ -14,6 +14,7 @@ import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import type { AccessScope } from "@/lib/security/access-scope";
 import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
+import { accountActions, WRITE } from "@/lib/mcp/oauth/permissions";
 import { hashPayload } from "@/lib/mcp/actions/approval";
 
 export class PersistApprovalError extends Error {}
@@ -94,6 +95,7 @@ export async function rejectPersistentApproval(
 
 interface ApprovalAccess {
   scope: AccessScope;
+  permissions?: string[];
   grantId?: string | null;
 }
 
@@ -102,12 +104,15 @@ interface ApprovalAccess {
 // New-sale approvals are issued before the property exists.
 function approvalAccess(access?: ApprovalAccess) {
   if (!access) return Prisma.empty;
-  const { scope, grantId } = access;
+  const { scope, grantId, permissions = [] } = access;
+  const permitted = grantId && permissions.includes(WRITE)
+    ? Object.keys(accountActions).filter(action => permissions.includes(accountActions[action])) : [];
   const creation = scope.kind === "agency"
     ? Prisma.sql`agency_id = ANY(${scope.agencyIds}::text[])`
     : Prisma.sql`${scope.kind === "business"}`;
   return Prisma.sql` AND grant_id IS NOT DISTINCT FROM ${grantId ?? null}::text
-    AND ((action = 'create_sale' AND sale_id LIKE 'create:%' AND ${creation})
+    AND ((action = ANY(${permitted}::text[]) AND sale_id = 'account:' || action)
+      OR (action = 'create_sale' AND sale_id LIKE 'create:%' AND ${creation})
       OR EXISTS (SELECT 1 FROM "PropertyTransaction" file WHERE file.id = "McpApproval".sale_id))`;
 }
 

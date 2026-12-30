@@ -48,6 +48,7 @@ async function main() {
     const totpSecret = generateTotpSecret();
     const password = secret();
     const email = "pilot.totp@fic.example";
+    let fixtureId: string;
     const app = new PrismaClient({ datasources: { db: { url: pg.appUrl } } });
     try {
       await app.systemSetting.upsert({ where: { id: "singleton" }, update: { mcpEnabled: true, mcpDeliveryMode: "intercept" },
@@ -58,15 +59,18 @@ async function main() {
         data: { status: "withdrawn", activeBuyerRoundId: previous.id } });
       await app.contact.create({ data: { propertyTransactionId: FIC.saleA2, buyerRoundId: previous.id,
         roleType: "purchaser", name: "Former Example" } });
-      await app.user.create({ data: { email, name: "TOTP Pilot", role: "director", agencyId: FIC.agencyA,
+      const pilot = await app.user.create({ data: { email, name: "TOTP Pilot", role: "director", agencyId: FIC.agencyA,
         mcpEnabled: true, canViewAllFiles: true, password: await hash(password, 10), totpSecret,
         totpActivatedAt: new Date(), totpBackupCodes: [] } });
+      fixtureId = pilot.id;
     } finally {
       await app.$disconnect();
     }
 
     const env = { ...process.env, NODE_ENV: "development", NEXT_TELEMETRY_DISABLED: "1",
       NEXTAUTH_URL: baseUrl, NEXTAUTH_URL_INTERNAL: baseUrl, NEXTAUTH_SECRET: secret(),
+      // Only this temporary local Next process and its disposable database.
+      FUTUREGLASS_AUTHORIZED_USER_ID: process.env.MCP_CHECK_CANONICAL === "1" ? fixtureId : "",
       NEXT_PUBLIC_BASE_URL: baseUrl, MCP_PUBLIC_BASE_URL: baseUrl, MCP_TOKEN_SECRET: secret(),
       ADMIN_TOTP_ENCRYPTION_KEY: secret(), ADMIN_AUDIT_HMAC_KEY: secret(),
       DATABASE_URL: pg.appUrl, DIRECT_URL: pg.superuserUrl, MCP_DATABASE_URL: pg.mcpUrl,

@@ -12,6 +12,7 @@ Last updated: 2026-12-30
 - [x] ~~Decide whether a replacement buyer can be proposed.~~ Require a fresh approval for each replacement.
 - [x] ~~Choose connection permissions.~~ Separate opt-ins for personal settings, business administration and support. Require fresh approval for sensitive changes.
 - [x] ~~Decide how to report withheld emails.~~ Exclude them from sends. Preserve opt-outs and pauses.
+- [ ] Review the Notifications issue. Saving an email choice currently resets saved mobile choices. Confirm the behaviour for the two channels before exposing those changes.
 - [ ] After independent review and staging approval, test both connections against the [live workflow checklist](connected-intelligence/62-professional-workflows.md). Check the private Help proposals in Command before publication.
 
 ---

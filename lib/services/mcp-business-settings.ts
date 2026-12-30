@@ -1,0 +1,138 @@
+import "server-only";
+import type { Prisma } from "@prisma/client";
+import { progressionBusinessesEnabled } from "@/lib/progression/flags";
+import { titleCase } from "@/lib/utils";
+import type { AccountPlan, BusinessChange } from "@/lib/mcp/actions/account-requests";
+import type { Membership } from "@/lib/mcp/oauth/permissions";
+
+type Operator = Membership & { id: string; firmName: string | null };
+const portal = {
+  showPortalKeyDates: true, showPortalCosts: true, showPortalProgressPercent: true, showPortalWelcomeSheet: true,
+} as const;
+const labels = {
+  showPortalKeyDates: "Show key dates", showPortalCosts: "Show costs", showPortalProgressPercent: "Show progress percentage",
+  showPortalWelcomeSheet: "Show welcome sheet", aiExplainEmailEnabled: "Explain emails in the portal",
+  autoInviteClientsOnAdd: "Invite clients on handover", showTimeOnFileToAgents: "Show time on file to agents",
+  chaseClientsEnabled: "Client chases", chaseSolicitorsEnabled: "Solicitor chases", chaseEnquiriesEnabled: "Enquiry chases",
+  weeklyClientUpdatesEnabled: "Weekly client updates", chainUpdatesEnabled: "Chain updates",
+  autoChainInvitesEnabled: "Send chain invitations on creation",
+};
+const modes = {
+  auto: { autoInviteOnAgentAdd: true, autoInviteOnOwnAdd: true },
+  agent_only: { autoInviteOnAgentAdd: true, autoInviteOnOwnAdd: false },
+  manual: { autoInviteOnAgentAdd: false, autoInviteOnOwnAdd: false },
+};
+const inviteText = { auto: "Every new sale", agent_only: "Agency handovers only", manual: "Manual invitations only" };
+const onOff = (value: boolean) => value ? "On" : "Off";
+
+// The management boundary is an agency director or an external owner.
+// Neither scope.kind === business nor canViewAllFiles alone confers this right.
+export async function businessSnapshot(db: Prisma.TransactionClient, user: Operator) {
+  const agencyId = user.agencyId;
+  const businessId = user.progressionBusinessId;
+  const director = !!agencyId && !businessId && user.role === "director";
+  const owner = !!businessId && !agencyId && user.role === "sales_progressor" &&
+    user.progressionBusinessRole === "owner" && progressionBusinessesEnabled();
+  if (!director && !owner) throw new Error();
+  const settings = director
+    ? await db.agency.findFirstOrThrow({ where: { id: agencyId, mcpEnabled: true },
+      select: { name: true, ...portal, aiExplainEmailEnabled: true, autoInviteClientsOnAdd: true } })
+    : await db.progressionBusiness.findFirstOrThrow({ where: { id: businessId!, isTsp: false, mcpEnabled: true },
+      select: { name: true, shortName: true, ...portal, showTimeOnFileToAgents: true, chaseClientsEnabled: true,
+        chaseSolicitorsEnabled: true, chaseEnquiriesEnabled: true, weeklyClientUpdatesEnabled: true, chainUpdatesEnabled: true,
+        autoChainInvitesEnabled: true, autoInviteOnAgentAdd: true, autoInviteOnOwnAdd: true } });
+  const members = await db.user.findMany({
+    where: director
+      ? { agencyId, role: { in: ["director", "negotiator"] }, ...(user.firmName ? { firmName: user.firmName } : {}) }
+      : { progressionBusinessId: businessId, role: "sales_progressor" },
+    select: { id: true, name: true, role: true, progressionBusinessRole: true, email: true, canViewAllFiles: true, deactivatedAt: true },
+    orderBy: [{ name: "asc" }, { id: "asc" }],
+  });
+  const team = members.map(member => ({
+    memberRef: member.id, name: member.name, email: member.email, role: director ? member.role : member.progressionBusinessRole,
+    canViewAllFiles: member.canViewAllFiles, removed: !!member.deactivatedAt,
+    canChangeAccess: !member.deactivatedAt && member.id !== user.id &&
+      (director ? member.role === "negotiator" : member.progressionBusinessRole === "progressor"),
+  }));
+  return { organisation: director ? "agency" : "progression business", settings, team };
+}
+
+export async function businessPlan(db: Prisma.TransactionClient, user: Operator, change: BusinessChange): Promise<AccountPlan> {
+  const agencyId = user.agencyId;
+  const businessId = user.progressionBusinessId;
+  const { settings, team } = await businessSnapshot(db, user);
+  const rows = [{ label: "Organisation", value: settings.name }];
+  const compare = (before: string, after: string) => {
+    if (before === after) throw new Error();
+    rows.push({ label: "Current", value: before }, { label: "Proposed", value: after });
+  };
+  if (change.operation === "memberAccess") {
+    const member = team.find(m => m.memberRef === change.memberRef);
+    if (!member?.canChangeAccess) throw new Error();
+    rows.push({ label: "Team member", value: [member.name, member.email].filter(Boolean).join(" · ") });
+    const visibility = (all: boolean) => all ? "All files in this organisation" : "Standard access for this member";
+    compare(visibility(member.canViewAllFiles), visibility(change.seeAllFiles));
+    return { heading: "Change file access", rows, state: { name: settings.name, member },
+      apply: async () => {
+        const result = await db.user.updateMany({
+          where: { id: member.memberRef, deactivatedAt: null, canViewAllFiles: member.canViewAllFiles,
+            ...(agencyId ? { agencyId, role: "negotiator", ...(user.firmName ? { firmName: user.firmName } : {}) }
+              : { progressionBusinessId: businessId!, role: "sales_progressor", progressionBusinessRole: "progressor" }) },
+          data: { canViewAllFiles: change.seeAllFiles },
+        });
+        if (result.count !== 1) throw new Error();
+        return { paths: [[agencyId ? "/agent/account/team" : "/agent/team"]] };
+      } };
+  }
+
+  let heading: string;
+  let data: Record<string, string | boolean | null>;
+  let paths: NonNullable<Awaited<ReturnType<AccountPlan["apply"]>>["paths"]>;
+  if (change.operation === "rename") {
+    heading = "Change the organisation name";
+    if ("shortName" in settings && businessId) {
+      const shortName = change.shortName === undefined ? settings.shortName : change.shortName || null;
+      compare(JSON.stringify([settings.name, settings.shortName]), JSON.stringify([change.name, shortName]));
+      rows.splice(1, 2, { label: "New name", value: change.name }, { label: "Current short name", value: settings.shortName || "None" },
+        { label: "New short name", value: shortName || "None" });
+      data = { name: change.name, shortName };
+      paths = [["/agent/settings/business"], ["/agent/clients"]];
+    } else {
+      if (change.shortName !== undefined) throw new Error();
+      const name = titleCase(change.name);
+      if (!name) throw new Error();
+      compare(settings.name, name);
+      data = { name };
+      paths = [["/agent/account/team", "page"], ["/agent/transactions/[id]", "page"], ["/portal/[token]", "layout"], ["/s/[token]", "layout"]];
+    }
+    rows.push({ label: "Visible to", value: "Your team and clients" });
+  } else if (change.operation === "invitationMode") {
+    if (!businessId || !("autoInviteOnAgentAdd" in settings)) throw new Error();
+    heading = "Change client invitations";
+    const current = settings.autoInviteOnOwnAdd ? (settings.autoInviteOnAgentAdd ? inviteText.auto : "Own sales only")
+      : settings.autoInviteOnAgentAdd ? inviteText.agent_only : inviteText.manual;
+    compare(current, inviteText[change.mode]);
+    data = modes[change.mode];
+    paths = [["/agent/settings/client-portal"]];
+  } else {
+    const { field, enabled } = change;
+    if (!Object.hasOwn(settings, field) || typeof (settings as Record<string, unknown>)[field] !== "boolean") throw new Error();
+    heading = labels[field];
+    compare(onOff((settings as Record<string, boolean | string | null>)[field] === true), onOff(enabled));
+    data = { [field]: enabled };
+    if (change.operation === "businessOption") {
+      if (!businessId) throw new Error();
+      paths = [[field === "showTimeOnFileToAgents" ? "/agent/settings/business" : "/agent/settings/chases"]];
+      rows.push({ label: "Applies to", value: "The business and the sales it progresses" });
+    } else {
+      paths = agencyId ? [["/agent/account/client-portal"]] : [["/agent/settings/client-portal"], ["/agent/clients"]];
+      rows.push({ label: "Applies to", value: "Client portal defaults, subject to file overrides" });
+    }
+  }
+  return { heading, rows, state: settings, apply: async () => {
+    if (agencyId) await db.agency.update({ where: { id: agencyId }, data });
+    else if (businessId) await db.progressionBusiness.update({ where: { id: businessId }, data });
+    else throw new Error();
+    return { paths };
+  } };
+}

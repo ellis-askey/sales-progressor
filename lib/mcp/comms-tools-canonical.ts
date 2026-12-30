@@ -117,7 +117,7 @@ function firstName(name: string): string {
   return extractFirstName(name) || "there";
 }
 
-export function registerCanonicalCommsTools(server: McpServer, scope: AccessScope, actor: McpActor, mcp: McpPrisma, baseUrl?: string): void {
+export function registerCanonicalCommsTools(server: McpServer, scope: AccessScope, actor: McpActor, mcp: McpPrisma, baseUrl?: string, permissions?: string[]): void {
   const saleRef = { saleRef: z.string().min(1).describe("The sale id") };
   const agencyId = scope.kind === "agency" ? scope.agencyIds[0] : scope.kind === "business" ? scope.businessId : actor.agency;
   const progressionBusinessId = scope.kind === "business" ? scope.businessId : null;
@@ -252,7 +252,7 @@ export function registerCanonicalCommsTools(server: McpServer, scope: AccessScop
     },
     async (a) => {
       const { readPersistentApprovalStatus } = await import("@/lib/mcp/actions/persistence");
-      const s = await readPersistentApprovalStatus(mcp, actor.userId, String(a.approvalRef), { scope, grantId: actor.grantId });
+      const s = await readPersistentApprovalStatus(mcp, actor.userId, String(a.approvalRef), { scope, grantId: actor.grantId, permissions });
       const human: Record<string, string> = {
         pending: "Pending — the user has not approved it yet. Wait for them to open the link and approve, before the approval window expires.",
         approved: "Approved — you may now execute: call the EXECUTE tool matching the preview that minted this approval (e.g. send_email, confirm_milestone, reverse_milestone, undo_milestone, set_not_required, invite_to_portal, create_sale, amend_sale_details) with this approvalRef. Note: approval and execution have SEPARATE deadlines; once approved there is a short execution window, so execute promptly.",
@@ -274,7 +274,7 @@ export function registerCanonicalCommsTools(server: McpServer, scope: AccessScop
       inputSchema: {},
     },
     async () => {
-      const items = await listPendingApprovals(mcp, actor.userId, 25, { scope, grantId: actor.grantId });
+      const items = await listPendingApprovals(mcp, actor.userId, 25, { scope, grantId: actor.grantId, permissions });
       // Attach the recoverable approval link so a fresh conversation can re-present it without the raw ref.
       const enriched = items.map((it) => ({ ...it, approvalUrl: it.status === "pending" ? approvalUrl(it.ref) : null }));
       const lines = enriched.map((it) => {
@@ -324,7 +324,7 @@ export function registerCanonicalCommsTools(server: McpServer, scope: AccessScop
       const orgDesc = scope.kind === "agency" ? (orgName ? `${orgName} (estate agency)` : "your agency") : scope.kind === "business" ? (orgName ? `${orgName} (external progression business)` : "your progression business") : scope.kind === "assigned" ? "assigned files only" : scope.kind === "all" ? "all TSP-internal files" : scope.kind === "platform" ? "platform (founder)" : scope.kind;
       return out(
         `Connected as ${identity?.name ?? "(name not resolved)"}${role ? `, ${role}` : ""}${identity?.email ? ` (${identity.email})` : ""} at ${orgDesc}. Environment: ${environmentLabel}. MCP email delivery: ${delivery}.`,
-        { identity: { name: identity?.name ?? null, email: identity?.email ?? null, role }, organisation: { name: orgName, kind: scope.kind }, scope: scope.kind, environment: environmentLabel, emailDelivery: isProd ? "governed" : "intercepted" },
+        { permissions, identity: { name: identity?.name ?? null, email: identity?.email ?? null, role }, organisation: { name: orgName, kind: scope.kind }, scope: scope.kind, environment: environmentLabel, emailDelivery: isProd ? "governed" : "intercepted" },
       );
     },
   );

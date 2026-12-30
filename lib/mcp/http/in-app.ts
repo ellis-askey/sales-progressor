@@ -19,6 +19,7 @@ import { registerHistoryTools } from "@/lib/mcp/history-tools-canonical";
 import { registerReplacementTools } from "@/lib/mcp/replacement-tools-canonical";
 import { registerStickyTools } from "@/lib/mcp/sticky-tools-canonical";
 import { registerCareTools } from "@/lib/mcp/care-tools-canonical";
+import { registerAccountTools } from "@/lib/mcp/account-tools-canonical";
 import { registerPendingMailTools } from "@/lib/mcp/pending-mail-tools-canonical";
 import { registerHandoverTools } from "@/lib/mcp/handover-tools-canonical";
 import { registerDocumentTools } from "@/lib/mcp/document-tools-canonical";
@@ -95,6 +96,7 @@ export async function handleMcpRequest(
     mcp: mcpDb, scope, actor, identity, baseUrl,
     canOpen: async (file: { agentUserId: string | null; assignedUserId: string | null }) => !!(await canRelease(identity, file)),
   };
+  registerAccountTools(server, { ...fileContext, permissions: authInfo.scopes });
   registerCareTools(server, fileContext);
   registerStickyTools(server, fileContext);
   registerReplacementTools(server, fileContext);
@@ -125,7 +127,7 @@ export async function handleMcpRequest(
   registerCanonicalBookingTools(server, scope, actor, mcpDb, baseUrl); // Phase 4 Batch 4C
   registerCanonicalStatusTools(server, scope, actor, mcpDb, baseUrl);
   registerCanonicalWriteTools(server, scope, actor, mcpDb, baseUrl);
-  registerCanonicalCommsTools(server, scope, actor, mcpDb, baseUrl);
+  registerCanonicalCommsTools(server, scope, actor, mcpDb, baseUrl, authInfo.scopes);
   registerCanonicalChainTools(server, scope, actor, mcpDb, baseUrl);
   registerCanonicalCorrespondenceTools(server, scope, actor, mcpDb);
 

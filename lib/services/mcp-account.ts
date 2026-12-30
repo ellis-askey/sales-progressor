@@ -1,0 +1,184 @@
+import "server-only";
+import { Prisma } from "@prisma/client";
+import { revalidatePath } from "next/cache";
+import { prisma } from "@/lib/prisma";
+import { resolveNotificationPrefs } from "@/lib/agent/notification-prefs";
+import { isMcpDeliveryLive, isMcpEnabledForUser } from "./mcp-controls";
+import { businessPlan, businessSnapshot } from "./mcp-business-settings";
+import { getConversation, listMyConversations, markRead, sendMessage, startConversation, recordSuggestionFeedback,
+  type SupportActor } from "./support/service";
+import { consumeApprovalOnTx, hashPayload } from "@/lib/mcp/actions/persistence";
+import { accountPermission, membershipKey, offeredOptions, samePermissions, WRITE } from "@/lib/mcp/oauth/permissions";
+import type { McpIdentityRow } from "@/lib/mcp/oauth/identity";
+import type { AccountChange, AccountPlan, PersonalChange, SupportChange } from "@/lib/mcp/actions/account-requests";
+
+type Tx = Prisma.TransactionClient;
+type Subject = { identity: McpIdentityRow; grantId?: string | null; permissions: string[] };
+
+// Account operations have no sale to anchor them. Recheck the live connection,
+// tenant, user and role inside the same transaction as the scoped operation.
+// The assistant never supplies an organisation ID, user ID or database filter.
+async function account(db: Tx, subject: Subject, tool: string, write: boolean) {
+  const { identity, grantId, permissions } = subject;
+  const required = accountPermission(tool);
+  if (!required || !grantId || !permissions.includes(required) || (write && !permissions.includes(WRITE))) throw new Error();
+  if (write) {
+    await db.$queryRaw`SELECT id FROM "McpOAuthGrant" WHERE id = ${grantId} AND "userId" = ${identity.id} FOR SHARE`;
+    await db.$queryRaw`SELECT id FROM "User" WHERE id = ${identity.id} FOR UPDATE`;
+  }
+  const grant = await db.mcpOAuthGrant.findFirstOrThrow({
+    where: { id: grantId, userId: identity.id, sessionVersion: identity.sessionVersion, status: "consumed", realm: "tsp", revokedAt: null },
+    select: { scopes: true, accountBinding: true },
+  });
+  const me = await db.user.findFirstOrThrow({
+    where: { id: identity.id, isDemo: false, sessionVersion: identity.sessionVersion, deactivatedAt: null, mcpEnabled: true },
+    select: { id: true, role: true, agencyId: true, firmName: true, progressionBusinessId: true, progressionBusinessRole: true },
+  });
+  if (!grant.accountBinding || grant.accountBinding !== membershipKey(me) ||
+      !offeredOptions(grant.scopes, me).includes(required) || !samePermissions(permissions, grant.scopes)) throw new Error();
+  const org = me.agencyId
+    ? await db.agency.findFirstOrThrow({ where: { id: me.agencyId, mcpEnabled: true }, select: { id: true, name: true } })
+    : await db.progressionBusiness.findFirstOrThrow({ where: { id: me.progressionBusinessId!, mcpEnabled: true, isTsp: false },
+        select: { id: true, name: true } });
+  const actor: SupportActor = { userId: me.id, agencyId: me.agencyId, businessId: me.progressionBusinessId, isSuperadmin: false };
+  return { me, org, actor, grantId, binding: grant.accountBinding };
+}
+
+async function personal(db: Tx, id: string) {
+  const row = await db.user.findUniqueOrThrow({ where: { id },
+    select: { name: true, jobTitle: true, phone: true, directMobile: true, agentPreferences: true, retentionEmailOptOut: true } });
+  const { name, jobTitle, phone, directMobile } = row;
+  return { profile: { name, jobTitle, phone, directMobile }, alerts: resolveNotificationPrefs(row) };
+}
+
+export async function readAccount(subject: Subject, tool: "get_personal_settings" | "get_business_settings" | "get_support",
+  conversationRef?: string): Promise<Record<string, unknown>> {
+  if (!await isMcpEnabledForUser(subject.identity.id)) throw new Error();
+  return prisma.$transaction(async db => {
+    const { me, actor } = await account(db, subject, tool, false);
+    if (tool === "get_personal_settings") return personal(db, me.id);
+    if (tool === "get_business_settings") return businessSnapshot(db, me);
+    if (!conversationRef) {
+      const conversations = await listMyConversations(actor, db);
+      return { conversations: conversations.map(({ id, subject, status, kind, lastMessageAt, unreadCount }) =>
+        ({ conversationRef: id, subject, status, kind, lastMessageAt, unreadCount })) };
+    }
+    const thread = await getConversation(actor, conversationRef, db);
+    if (!thread) throw new Error();
+    return { conversationRef, subject: thread.subject, status: thread.status, kind: thread.kind,
+      unreadCount: thread.unreadCount, messages: thread.messages.map(({ senderKind, createdAt, body, attachments }) =>
+        ({ senderKind, createdAt, body, attachmentCount: attachments?.length ?? 0 })) };
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+}
+
+async function personalPlan(db: Tx, id: string, change: PersonalChange): Promise<AccountPlan> {
+  const state = await personal(db, id);
+  if (change.operation === "retentionEmails") {
+    if (change.enabled === state.alerts.retentionEmails) throw new Error();
+    return { heading: "Change retention emails", state: state.alerts.retentionEmails,
+      rows: [{ label: "Post-exchange follow-ups", value: change.enabled ? "Turn on" : "Turn off" }],
+      apply: async () => {
+        await db.user.update({ where: { id }, data: { retentionEmailOptOut: !change.enabled } });
+        return { paths: [["/agent", "layout"]] };
+      } };
+  }
+  const { field, value } = change;
+  if (field === "name" && value.length < 2) throw new Error();
+  const labels = { name: "Name", phone: "Phone", directMobile: "Direct mobile", jobTitle: "Job title" };
+  const current = state.profile[field];
+  if ((current ?? "") === value) throw new Error();
+  return { heading: "Change your profile", state: state.profile,
+    rows: [{ label: "Field", value: labels[field] }, { label: "Current", value: current || "Empty" },
+      { label: "Proposed", value: value || "Remove this value" }],
+    apply: async () => {
+      await db.user.update({ where: { id }, data: { [field]: value || null } });
+      return { paths: [["/agent", "layout"]] };
+    } };
+}
+
+async function supportPlan(db: Tx, actor: SupportActor, change: SupportChange): Promise<AccountPlan> {
+  const audience = { label: "Shared with", value: "Your organisation and TSP support" };
+  if (change.operation === "start") {
+    return {
+      heading: "Start a support conversation", state: { actor }, body: change.body,
+      rows: [audience, { label: "Subject", value: change.subject }, { label: "Type", value: change.kind }],
+      apply: async ref => {
+        const thread = await startConversation(actor, { ...change, clientMsgId: ref }, db);
+        return { conversationRef: thread.id, messageId: thread.messages[0].id };
+      },
+    };
+  }
+  const thread = await getConversation(actor, change.conversationRef, db);
+  if (!thread) throw new Error();
+  const reply = change.operation === "reply";
+  if (!reply && !thread.unreadCount) throw new Error();
+  const latest = thread.messages.at(-1);
+  return {
+    heading: reply ? "Send a support reply" : "Mark support conversation read for your team",
+    state: { id: thread.id, subject: thread.subject, latest: latest?.id, status: thread.status, unread: thread.unreadCount },
+    rows: [audience, { label: "Conversation", value: thread.subject || "Support" },
+      { label: "Latest message", value: latest?.body || "Attachment" },
+      { label: "Effect", value: !reply ? "Clear the shared unread count" :
+        thread.status === "resolved" ? "Reopen and send to TSP" : "Send to TSP" }],
+    body: reply ? change.body : undefined,
+    apply: async ref => {
+      if (!reply) {
+        await markRead(actor, thread.id, db);
+        return { conversationRef: thread.id };
+      }
+      const message = await sendMessage(actor, { conversationId: thread.id, body: change.body, clientMsgId: ref }, db);
+      return { conversationRef: thread.id, messageId: message.id };
+    },
+  };
+}
+
+async function afterSupport(subject: Subject, actor: SupportActor, change: SupportChange, conversationRef: string, messageId: string) {
+  if (change.operation === "markRead") return;
+  if (change.operation === "start") {
+    await import("@/lib/help/enquiries").then(h =>
+      h.recordEnquiry(actor.userId, null, change.subject, change.body)).catch(() => {});
+    if (change.kind === "suggestion") await recordSuggestionFeedback(actor, conversationRef, {
+      body: change.body, userEmail: subject.identity.email, userRole: subject.identity.role,
+    }).catch(() => {});
+  }
+  await import("./support/drafts").then(s => s.invalidateSupportDraft(conversationRef, "new_customer_message")).catch(() => {});
+  if (process.env.VERCEL_ENV === "production" && await isMcpDeliveryLive()) {
+    const push = await import("./support/push");
+    const sender = await push.createLiveWebPushSender();
+    if (sender) await push.sendSupportPushForMessage(messageId, sender);
+  }
+}
+
+export async function reviewAccountChange(subject: Subject, request: AccountChange, ref?: string) {
+  if (!await isMcpEnabledForUser(subject.identity.id)) throw new Error();
+  const result = await prisma.$transaction(async db => {
+    const { me, org, actor, grantId, binding } = await account(db, subject, request.action, true);
+    const plan = request.action === "change_personal_settings" ? await personalPlan(db, me.id, request.change)
+      : request.action === "change_business_settings" ? await businessPlan(db, me, request.change)
+      : await supportPlan(db, actor, request.change);
+    const display = {
+      heading: plan.heading, kind: "account" as const, propertyAddress: org.name, rows: plan.rows,
+      ...(plan.body ? { body: plan.body, bodyLabel: "Message to support" } : {}),
+    };
+    const expected = {
+      action: request.action, agencyId: org.id, saleId: "account:" + request.action,
+      payloadHash: hashPayload({ request, display }), stateVersion: hashPayload({ state: plan.state, binding, userId: me.id }),
+    };
+    if (!ref) return { binding: expected, display };
+    const used = await consumeApprovalOnTx(db, {
+      ref, actorUserId: me.id, expected, executingGrantId: grantId, idempotencyKey: "account:" + ref,
+    }, () => plan.apply(ref));
+    if ("replay" in used) throw new Error();
+    return { actor, saved: used.result };
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+
+  if (!result.saved) return { binding: result.binding, display: result.display };
+  const { paths, conversationRef, messageId } = result.saved;
+  for (const [path, type] of paths ?? []) {
+    try { revalidatePath(path, type); } catch { /* Outside Next in the isolated acceptance runner. */ }
+  }
+  if (request.action === "manage_support" && conversationRef && messageId) {
+    await afterSupport(subject, result.actor, request.change, conversationRef, messageId).catch(() => {});
+  }
+  return { executed: true as const, ...(conversationRef ? { conversationRef } : {}) };
+}

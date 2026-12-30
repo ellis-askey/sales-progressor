@@ -1,3 +1,5 @@
+import { PERSONAL, BUSINESS, SUPPORT } from "../oauth/permissions";
+
 export const esc = (s: string) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
 // ── presentation ─────────────────────────────────────────────────────────────
 // VISUAL-ONLY layer. It reuses the canonical TSP authentication design language (app/login:
@@ -55,6 +57,14 @@ export function shell(title: string, inner: string, terminal = false): string {
     .connection .id{margin-top:8px;overflow-wrap:anywhere}
     .connection .kv div{display:grid;gap:4px}
     .connection .kv .v{overflow-wrap:anywhere;font-weight:600}
+    .connection fieldset{min-width:0;margin:18px 0 0;padding:0;border:0}
+    .connection legend{font-size:14px;font-weight:600;padding:0}
+    .connection label{display:flex;align-items:center;gap:10px;margin:0;padding:10px 0;color:var(--ink);font-size:13px;line-height:1.45;cursor:pointer}
+    .connection label+label{border-top:1px solid var(--hair)}
+    .connection label:hover strong,.connection label:active strong{text-decoration:underline}
+    .connection input[type=checkbox]{width:18px;height:18px;flex-shrink:0;margin:0;padding:0;accent-color:var(--coral);cursor:pointer}
+    .connection input:focus-visible,.connection button:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+    .connection .btn:active{box-shadow:inset 0 0 0 2px var(--ink)}
     .seclabel{font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:var(--faint);margin:18px 0 6px}
     .email{border:1px solid var(--hair);border-radius:12px;overflow:hidden;margin:4px 0 0}
     .email .efrom{padding:10px 14px;border-bottom:1px solid var(--hair);font-size:12.5px;color:var(--muted)}
@@ -100,12 +110,23 @@ export interface ConnectionReview {
   destination: string;
   write: boolean;
   staging: boolean;
+  options?: string[];
 }
 
 // The preview never receives a grant or CSRF token and has no form action.
 export function connectionReviewPage(data: ConnectionReview, submit?: { grantId: string; csrf: string }) {
   const heading = data.write ? "Allow access to read and change sales?" : "Allow read-only access to sales?";
-  const actions = `<div class="actions">
+  const choices = [
+    [PERSONAL, "Personal settings", "Your profile and alert choices"],
+    [BUSINESS, "Business administration", "Your organisation’s settings and team"],
+    [SUPPORT, "Support", "Your organisation’s shared support conversations"],
+  ].filter(([scope]) => data.options?.includes(scope));
+  const extras = choices.length ? `<fieldset>
+    <legend>Optional access</legend>
+    <p class="sub">${data.write ? "Allow reading in the areas you choose. Each change needs your approval in TSP." : "Choose any other areas the assistant can read."}</p>
+    ${choices.map(([scope, label, meaning]) => `<label><input type="checkbox" name="option" value="${scope}" autocomplete="off"><span><strong>${label}</strong><br>${meaning}</span></label>`).join("")}
+  </fieldset>` : "";
+  const actions = `${extras}<div class="actions">
     <button class="btn btn-ghost" type="submit" name="decision" value="deny">Cancel</button>
     <button class="btn btn-primary" type="submit" name="decision" value="allow">Allow access</button>
   </div>`;
@@ -118,7 +139,7 @@ export function connectionReviewPage(data: ConnectionReview, submit?: { grantId:
     <p class="sub">The assistant can read sales you can access, including contact details and correspondence.</p>
     ${data.write ? '<p class="sub">It can also add notes and change tasks directly. Actions such as sending an email need your separate approval.</p>'
       : '<p class="sub">It cannot change a sale, request approval or send messages.</p>'}
-    <div class="consent">Only allow access if you recognise the destination and started this connection. Access continues until the connection expires or is revoked.</div>
+    <div class="consent">Check the destination. Access continues until it expires or you disconnect. Keep passwords and payment details in TSP.</div>
     ${submit ? `<form method="post" action="/api/mcp/oauth/authorize">
       <input type="hidden" name="grant" value="${esc(submit.grantId)}"/>
       <input type="hidden" name="csrf" value="${esc(submit.csrf)}"/>

@@ -17,6 +17,7 @@
 //  • DCR-growth protection (per-window registration cap + prune-on-register).
 
 import { samePermissions } from "./permissions";
+import { consentedScopes, membershipKey, OPTIONAL_SCOPES } from "./permissions";
 import { createHash, randomBytes } from "node:crypto";
 import type { Prisma, PrismaClient } from "@prisma/client";
 
@@ -101,16 +102,24 @@ export async function createPendingAuthorization(
 export async function bindUserAndIssueCode(
   db: Db,
   grantId: string,
-  user: { userId: string; sessionVersion: number; realm: string },
+  user: { userId: string; sessionVersion: number; realm: string; options?: string[]; membership?: string | null },
 ): Promise<{ code: string; redirectUri: string; state: string | null }> {
   const g = await db.mcpOAuthGrant.findUnique({ where: { id: grantId } });
   if (!currentGrant(grantId) || !g || g.status !== "pending" || g.revokedAt) throw new OAuthStoreError("no pending authorization");
   if (g.expiresAt < new Date()) throw new OAuthStoreError("authorization request expired");
   if (g.realm !== user.realm) throw new OAuthStoreError("realm mismatch"); // realm-confusion refusal
+  const options = user.options ?? [];
+  const member = options.length ? await db.user.findFirst({
+    where: { id: user.userId, sessionVersion: user.sessionVersion, deactivatedAt: null },
+    select: membershipFields,
+  }) : null;
+  const accountBinding = member && membershipKey(member);
+  if (options.length && (!accountBinding || user.membership !== accountBinding)) throw new OAuthStoreError("Reconnect to confirm access");
+  const scopes = consentedScopes(g.scopes, options, member ?? undefined);
   const code = token();
   const issued = await db.mcpOAuthGrant.updateMany({
-    where: { id: grantId, status: "pending", revokedAt: null, expiresAt: { gt: new Date() } },
-    data: { status: "code", codeHash: sha256(code), userId: user.userId, sessionVersion: user.sessionVersion, expiresAt: new Date(Date.now() + CODE_TTL_MS) },
+    where: { id: grantId, status: "pending", revokedAt: null, scopes: { equals: g.scopes }, expiresAt: { gt: new Date() } },
+    data: { status: "code", scopes, accountBinding, codeHash: sha256(code), userId: user.userId, sessionVersion: user.sessionVersion, expiresAt: new Date(Date.now() + CODE_TTL_MS) },
   });
   if (issued.count !== 1) throw new OAuthStoreError("authorization no longer available");
   return { code, redirectUri: g.redirectUri, state: g.state };
@@ -193,14 +202,20 @@ async function runAtomic(db: Db, fn: (tx: Prisma.TransactionClient) => Promise<v
 async function expireGrantApprovals(tx: Prisma.TransactionClient, grantId: string): Promise<void> {
   await tx.mcpApproval.updateMany({ where: { grantId, status: { in: ["proposed", "approved"] } }, data: { status: "expired" } });
 }
+const membershipFields = { role: true, agencyId: true, progressionBusinessId: true, progressionBusinessRole: true } as const;
+
 export async function permitsRequest(db: Db, grantId: string, input: {
   clientId: string; userId: string; scopes: string[]; realm: string; resource: string; sessionVersion: number;
 }): Promise<boolean> {
   if (!currentGrant(grantId) || !input.userId || !input.clientId || !input.realm) return false;
   const g = await db.mcpOAuthGrant.findUnique({ where: { id: grantId }, select: {
     status: true, revokedAt: true, userId: true, sessionVersion: true, realm: true,
-    clientId: true, scopes: true, resource: true,
+    clientId: true, scopes: true, resource: true, accountBinding: true,
   } });
+  if (g && g.scopes.some(s => OPTIONAL_SCOPES.includes(s))) {
+    const member = await db.user.findUnique({ where: { id: input.userId }, select: membershipFields });
+    if (!member || !g.accountBinding || g.accountBinding !== membershipKey(member)) return false;
+  }
   return !!g && g.status === "consumed" && !g.revokedAt && g.userId === input.userId &&
     g.clientId === input.clientId && g.realm === input.realm && g.sessionVersion === input.sessionVersion &&
     (!g.resource || g.resource === input.resource) && samePermissions(g.scopes, input.scopes);

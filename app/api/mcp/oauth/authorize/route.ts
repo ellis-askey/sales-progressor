@@ -10,7 +10,7 @@ import { baseUrlOf } from "@/lib/mcp/http/in-app";
 
 import { csrf, eq, isStagingEnv } from "@/lib/mcp/http/confirm-page";
 import { connectionReviewPage } from "@/lib/mcp/http/approval-shell";
-import { pilotRole, WRITE } from "@/lib/mcp/oauth/permissions";
+import { membershipKey, offeredOptions, pilotRole, WRITE } from "@/lib/mcp/oauth/permissions";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -28,7 +28,7 @@ async function account() {
   if (!pilotRole(session.user.role) || !["agency", "assigned", "business"].includes(scope.kind) ||
       !(await isMcpEnabledForUser(session.user.id))) return false;
   const user = await prisma.user.findUnique({
-    where: { id: session.user.id }, select: { id: true, name: true, role: true, sessionVersion: true, deactivatedAt: true },
+    where: { id: session.user.id }, select: { id: true, name: true, role: true, agencyId: true, progressionBusinessId: true, progressionBusinessRole: true, sessionVersion: true, deactivatedAt: true },
   });
   if (!user || user.deactivatedAt || user.role !== session.user.role || !process.env.NEXTAUTH_SECRET) return false;
   return user;
@@ -61,8 +61,8 @@ export async function GET(req: NextRequest) {
     });
     const html = connectionReviewPage({
       name: user.name || "your account", destination: new URL(pending.redirectUri).origin,
-      write: pending.scopes.includes(WRITE), staging: isStagingEnv(),
-    }, { grantId, csrf: csrf(user.id, `connect:${user.sessionVersion}:${grantId}`) });
+      write: pending.scopes.includes(WRITE), staging: isStagingEnv(), options: offeredOptions(pending.scopes, user),
+    }, { grantId, csrf: csrf(user.id, `connect:${user.sessionVersion}:${grantId}:${membershipKey(user)}`) });
     return new NextResponse(html, { headers: {
       ...noStore, "Content-Type": "text/html; charset=utf-8",
       // A form under no-referrer posts Origin: null in Chromium. Send the
@@ -86,7 +86,7 @@ export async function POST(req: NextRequest) {
   const form = await req.formData().catch(() => null);
   const grantId = String(form?.get("grant") ?? "");
   const decision = form?.get("decision");
-  if (!currentGrant(grantId) || !eq(String(form?.get("csrf") ?? ""), csrf(user.id, `connect:${user.sessionVersion}:${grantId}`)) ||
+  if (!currentGrant(grantId) || !eq(String(form?.get("csrf") ?? ""), csrf(user.id, `connect:${user.sessionVersion}:${grantId}:${membershipKey(user)}`)) ||
       (decision !== "allow" && decision !== "deny")) return denied();
   const pending = await prisma.mcpOAuthGrant.findFirst({
     where: { id: grantId, status: "pending", revokedAt: null, expiresAt: { gt: new Date() }, resource: base + "/api/mcp" },
@@ -100,7 +100,10 @@ export async function POST(req: NextRequest) {
     to.searchParams.set("error", "access_denied");
   } else {
     try {
-      const { code } = await completeAuthorization(prisma, grantId, { userId: user.id, sessionVersion: user.sessionVersion });
+      const { code } = await completeAuthorization(prisma, grantId, {
+        userId: user.id, sessionVersion: user.sessionVersion, membership: membershipKey(user),
+        options: (form?.getAll("option") ?? []).map(String),
+      });
       to.searchParams.set("code", code);
     } catch {
       return refuse("invalid_request", "This request is unavailable. Start the connection again.");
