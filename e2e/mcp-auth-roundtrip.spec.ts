@@ -209,6 +209,50 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     expect((await apply()).executed).toBe(false);
     console.log("Separate opt-ins, 41 and 129 tools, signed-in profile review, single use");
     checkClaudeTransport(complete.access_token);
+
+    // Exercise the founder's example through a real TSP save, a fresh MCP
+    // read, and the reverse direction using the exact signed-in approval.
+    const notifications = BASE + "/agent/account/notifications";
+    const readChoices = async () => js<{ alerts: { clientConfirmationEmails: boolean; morningDigest: boolean;
+      push: { clientConfirmation: boolean; fileAssigned: boolean } } }>(
+      await account.callTool({ name: "get_personal_settings", arguments: {} })).alerts;
+    const emailRow = page.getByText("Email me when a buyer or seller confirms a milestone.", { exact: true })
+      .locator("xpath=../..").getByRole("switch");
+    const phoneRow = page.getByText("When a buyer or seller confirms a milestone.", { exact: true })
+      .locator("xpath=../..").getByRole("switch");
+    const shared = { morningDigest: false, push: { clientConfirmation: true, fileAssigned: false } };
+    expect(await readChoices()).toMatchObject({ ...shared, clientConfirmationEmails: true });
+    await page.goto(notifications, { timeout: 180000 });
+    await expect(emailRow).toHaveAttribute("aria-checked", "true", { timeout: 60000 });
+    await expect(phoneRow).toHaveAttribute("aria-checked", "true");
+    await page.waitForLoadState("load");
+    const saved = page.waitForResponse(r => r.request().method() === "POST" && r.url() === notifications && !!r.request().headers()["next-action"]);
+    await emailRow.click();
+    expect((await saved).ok()).toBe(true);
+    await expect(emailRow).toHaveAttribute("aria-checked", "false");
+    expect(await readChoices()).toMatchObject({ ...shared, clientConfirmationEmails: false });
+    await page.reload();
+    await expect(phoneRow).toHaveAttribute("aria-checked", "true", { timeout: 60000 });
+    await expect(emailRow).toHaveAttribute("aria-checked", "false");
+
+    const phone = { operation: "phoneAlert", key: "clientConfirmation", enabled: false };
+    const proposal = js<{ approvalRef: string; approvalUrl: string }>(await account.callTool({
+      name: "preview_change_personal_settings", arguments: { change: phone },
+    }));
+    await page.goto(proposal.approvalUrl);
+    await expect(page.getByRole("heading", { name: "Change your phone alert" })).toBeVisible();
+    await expect(page.getByText("Client confirmations", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Approve", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Action approved" })).toBeVisible();
+    const outcome = js<{ executed: boolean }>(await account.callTool({ name: "change_personal_settings",
+      arguments: { change: phone, approvalRef: proposal.approvalRef } }));
+    expect(outcome.executed).toBe(true);
+    await page.goto(notifications);
+    await expect(phoneRow).toHaveAttribute("aria-checked", "false", { timeout: 60000 });
+    await expect(emailRow).toHaveAttribute("aria-checked", "false");
+    expect(await readChoices()).toMatchObject({ morningDigest: false, clientConfirmationEmails: false,
+      push: { clientConfirmation: false, fileAssigned: false } });
+    console.log("TSP email save preserves both mobile choices. Reviewed phone change preserves email choices.");
   } finally { await account.close(); }
   await page.emulateMedia({ colorScheme: "light" });
   const tok = await consent("sales:read sales:write");

@@ -1008,7 +1008,8 @@ async function main() {
       await approve(oldCare.approvalRef);
       const myPrefs = await prisma.user.findUniqueOrThrow({ where: { id }, select: { agentPreferences: true } });
       const otherPrefs = { ...((myPrefs.agentPreferences ?? {}) as Record<string, unknown>), clientCare: { interval: 14 },
-        notifications: { push: { clientConfirmation: true }, morningDigest: false } };
+        theme: "night", notifications: { push: { clientConfirmation: true, fileAssigned: false, saleRelisted: false },
+          morningDigest: false, clientConfirmationEmails: true } };
       await prisma.user.update({ where: { id }, data: { agentPreferences: JSON.parse(JSON.stringify(otherPrefs)) } });
       check("A newer personal Client Care default invalidates a stale proposal", !(await oldCare.apply()).executed);
       const sidePlans = await prisma.clientCarePlan.findMany({ orderBy: { sideKey: "asc" } });
@@ -1019,6 +1020,63 @@ async function main() {
       assert.deepEqual(await prisma.clientCarePlan.findMany({ orderBy: { sideKey: "asc" } }), sidePlans);
       check("The personal reminder default preserves phone and email choices and individual plans",
         careSaved.careWorkingDays === setMyCare.workingDays && careSaved.alerts.push.clientConfirmation && !careSaved.alerts.morningDigest);
+      const { NOTIFICATION_KEYS, PUSH_KEYS, saveNotificationChoice } = await import("@/lib/agent/notification-prefs");
+      const myAlerts = async (token = extras.access_token) => (await invoke(token, "get_personal_settings")).alerts;
+      const emailOff = { operation: "emailAlert", key: "clientConfirmationEmails", enabled: false };
+      const phoneOff = { operation: "phoneAlert", key: "clientConfirmation", enabled: false };
+      const alertPlan = (change: object, token = extras.access_token) => previewAccount("change_personal_settings", change, token);
+      const oneEmail = await alertPlan(emailOff);
+      check("Changing the client confirmation email requires a fresh review",
+        !(await oneEmail.apply()).executed && (await myAlerts()).clientConfirmationEmails);
+      await approve(oneEmail.approvalRef);
+      check("A different channel, event or connection cannot use that decision",
+        !(await oneEmail.apply(phoneOff)).executed && !(await oneEmail.apply({ ...emailOff, key: "weeklyBrief" })).executed &&
+        !(await oneEmail.apply(emailOff, grants.get("personal:settings")!)).executed);
+      assert((await oneEmail.apply()).executed);
+      const afterEmail = await myAlerts();
+      assert.deepEqual(afterEmail, { ...careSaved.alerts, clientConfirmationEmails: false });
+      check("Switching off the email keeps the phone alert on, file assignment off and the digest off",
+        afterEmail.push.clientConfirmation && !afterEmail.push.fileAssigned && !afterEmail.morningDigest &&
+        !("saleRelisted" in afterEmail.push) && !(await oneEmail.apply()).executed);
+      for (const change of [{ ...phoneOff, key: "saleRelisted" }, { ...emailOff, key: "clientConfirmation" },
+          { ...phoneOff, enabled: "false" }, { ...phoneOff, userId: FIC.userBDirector }, emailOff]) {
+        const reply = await (await rpc("tools/call", { name: "preview_change_personal_settings", arguments: { change } },
+          extras.access_token)).json();
+        assert(reply.error || reply.result?.isError ||
+          (reply.result?.content?.[1] && JSON.parse(reply.result.content[1].text).available === false));
+      }
+      check("Hidden, mismatched, malformed, foreign and unchanged choices are rejected", true);
+      const stalePhone = await alertPlan(phoneOff);
+      await approve(stalePhone.approvalRef);
+      await Promise.all([
+        prisma.$transaction(tx => saveNotificationChoice(tx, id, { channel: "push", key: "clientConfirmation", enabled: false })),
+        prisma.$transaction(tx => saveNotificationChoice(tx, id, { channel: "push", key: "fileAssigned", enabled: true })),
+        prisma.$transaction(tx => saveNotificationChoice(tx, id, { channel: "email", key: "chainEmails", enabled: false })),
+        prisma.$transaction(tx => saveNotificationChoice(tx, id, { channel: "email", key: "weeklyBrief", enabled: false })),
+      ]);
+      assert.deepEqual(await myAlerts(), { ...afterEmail, weeklyBrief: false, chainEmails: false,
+        push: { ...afterEmail.push, fileAssigned: true, clientConfirmation: false } });
+      check("Four simultaneous TSP switches survive and a superseded phone proposal cannot run", !(await stalePhone.apply()).executed);
+      const visiblePush = PUSH_KEYS.filter(k => k !== "saleRelisted");
+      assert.deepEqual(Object.keys(afterEmail.push).sort(), [...visiblePush].sort());
+      for (const key of [...NOTIFICATION_KEYS, "retentionEmails", ...visiblePush]) {
+        const before = await myAlerts();
+        const push = Object.hasOwn(before.push, key);
+        const enabled = !(push ? before.push[key] : before[key]);
+        const change = key === "retentionEmails" ? { operation: "retentionEmails", enabled }
+          : { operation: push ? "phoneAlert" : "emailAlert", key, enabled };
+        const review = await alertPlan(change);
+        await approve(review.approvalRef);
+        assert((await review.apply()).executed);
+        assert.deepEqual(await myAlerts(), push ? { ...before, push: { ...before.push, [key]: enabled } }
+          : { ...before, [key]: enabled });
+        check("Only the reviewed choice changes for " + key, !(await review.apply()).executed);
+      }
+      const prefRow = await prisma.user.findUniqueOrThrow({ where: { id }, select: { agentPreferences: true } });
+      const rawPrefs = prefRow.agentPreferences as { theme: string; notifications: { push: { saleRelisted: boolean } } };
+      check("Unlisted phone preferences, appearance and Client Care stay intact", rawPrefs.theme === "night" &&
+        rawPrefs.notifications.push.saleRelisted === false &&
+        (await invoke(extras.access_token, "get_personal_settings")).careWorkingDays === setMyCare.workingDays);
       const { buildChaseRuleSnapshot } = await import("@/lib/services/transactions");
       const snapshots = (agency = FIC.agencyA) => buildChaseRuleSnapshot(agency, true);
       const initial = await snapshots();
@@ -1221,9 +1279,26 @@ async function main() {
           timing.escalateAfterChases === after && timing.enabled && (await snapshots()).PM5.escalateAfterChases === 4);
       }
       assert(!await prisma.businessChaseRuleOverride.count({ where: { progressionBusinessId: business.id, milestoneCode: "PM5" } }));
+      const memberPersonal = (await login(progressor.id, progressor.sessionVersion + 1, extraScope, ["personal:settings"])).access_token;
+      const beforeMember = await myAlerts(memberPersonal);
+      const beforeOwner = await myAlerts(ownerToken);
+      const memberPhone = await alertPlan({ ...phoneOff, enabled: !beforeMember.push.clientConfirmation }, memberPersonal);
+      await approve(memberPhone.approvalRef, progressor.id);
+      assert((await memberPhone.apply()).executed);
+      assert.deepEqual(await myAlerts(memberPersonal), { ...beforeMember,
+        push: { ...beforeMember.push, clientConfirmation: !beforeMember.push.clientConfirmation } });
+      assert.deepEqual(await myAlerts(ownerToken), beforeOwner);
+      check("A business member can choose a phone alert for themselves only", !await blocked(memberPersonal, "get_personal_settings"));
+      const memberEmail = { ...emailOff, enabled: !beforeMember.clientConfirmationEmails };
+      const memberPending = await alertPlan(memberEmail, memberPersonal);
+      await approve(memberPending.approvalRef, progressor.id);
       process.env.PROGRESSION_BUSINESSES_ENABLED = "false";
+      check("The business feature gate hides alerts, denies new reviews and prevents a pending approval",
+        !(await myAlerts(memberPersonal)) && !(await memberPending.apply()).executed &&
+        !(await invoke(memberPersonal, "preview_change_personal_settings", { change: memberEmail })).approvalRef);
       check("Progression feature gate blocks business administration", !(await invoke(ownerToken, "get_business_settings")).team);
       process.env.PROGRESSION_BUSINESSES_ENABLED = "true";
+      assert.equal((await myAlerts(memberPersonal)).clientConfirmationEmails, beforeMember.clientConfirmationEmails);
       const elevated = await prisma.user.create({ data: {
         role: "admin", agencyId: FIC.agencyA, name: "Synthetic admin", email: "synthetic-admin@example.invalid", mcpEnabled: true,
       } });

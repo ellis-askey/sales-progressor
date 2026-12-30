@@ -61,7 +61,7 @@ export function registerAccountTools(server: McpServer, ctx: Context) {
   }, async ({ conversationRef }) => read("get_support", conversationRef));
 
   server.registerTool("preview_change_personal_settings", {
-    description: "Review one change to your profile, retention emails or default Client Care frequency (1 to 90 working days). An empty value clears an optional profile field. Change sign-in details only in TSP.",
+    description: "Review one profile field, email alert, phone alert, retention setting or default Client Care frequency (1 to 90 working days). Email and phone choices are independent. An empty value clears an optional profile field. Device permission and sign-in details stay in TSP.",
     inputSchema: { change: personalChange },
   }, async ({ change }) => review({ action: "change_personal_settings", change }));
   server.registerTool("change_personal_settings", {

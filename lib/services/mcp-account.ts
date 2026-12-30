@@ -2,7 +2,8 @@ import "server-only";
 import { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
-import { resolveNotificationPrefs } from "@/lib/agent/notification-prefs";
+import { resolveNotificationPrefs, saveNotificationChoice } from "@/lib/agent/notification-prefs";
+import { progressionBusinessesEnabled } from "@/lib/progression/flags";
 import { canUseClientCare, settings } from "./client-care";
 import { applyCareChange, changes } from "./client-care-changes";
 import { isMcpDeliveryLive, isMcpEnabledForUser } from "./mcp-controls";
@@ -59,7 +60,14 @@ export async function readAccount(subject: Subject, tool: "get_personal_settings
   if (!await isMcpEnabledForUser(subject.identity.id)) throw new Error();
   return prisma.$transaction(async db => {
     const { me, actor } = await account(db, subject, tool, false);
-    if (tool === "get_personal_settings") return personal(db, me.id);
+    if (tool === "get_personal_settings") {
+      const { alerts, ...profile } = await personal(db, me.id);
+      if (me.progressionBusinessId && !progressionBusinessesEnabled()) return profile;
+      // The relisted-sale notification is not a switch on either settings page.
+      const { saleRelisted: hidden, ...push } = alerts.push;
+      void hidden;
+      return { ...profile, alerts: { ...alerts, push } };
+    }
     if (tool === "get_business_settings") return businessSnapshot(db, me);
     if (!conversationRef) {
       const conversations = await listMyConversations(actor, db);
@@ -89,6 +97,32 @@ async function personalPlan(db: Tx, id: string, role: string, change: PersonalCh
         // change unexpectedly reaches the branch for an individual sale.
         await applyCareChange(db, { id: { in: [] } }, id, input);
         return { paths: [["/agent/focus"], ["/agent/hub"]] };
+      } };
+  }
+  if (role === "sales_progressor" && !progressionBusinessesEnabled() && change.operation !== "profile") throw new Error();
+  if (change.operation === "emailAlert" || change.operation === "phoneAlert") {
+    const labels = {
+      morningDigest: "Morning digest", weeklyBrief: "Weekly brief", clientConfirmationEmails: "Client confirmations",
+      chainEmails: "Chain updates", appointmentReminders: "Appointment reminders", clientConfirmation: "Client confirmations",
+      clientChaseNote: "Client replies on Respond page", chaseEscalation: "Chase escalations",
+      fileAssigned: "Files assigned to me", exchangeApproaching: "Exchange approaching",
+      mortgageOfferExpiring: "Mortgage offer expiring", chainEvent: "Chain updates",
+    };
+    const email = change.operation === "emailAlert";
+    const current = email ? state.alerts[change.key] : state.alerts.push[change.key];
+    if (current === change.enabled) throw new Error();
+    return { heading: email ? "Change your email alert" : "Change your phone alert",
+      state: { operation: change.operation, key: change.key, current },
+      rows: [{ label: "Alert", value: labels[change.key] },
+        { label: "Current", value: current ? "On" : "Off" },
+        { label: "Proposed", value: change.enabled ? "On" : "Off" },
+        { label: "Effect", value: email ? "Only this email choice changes. Your phone alerts stay the same."
+          : "Only this phone choice changes. Your email alerts stay the same. Enable your device separately in TSP." }],
+      apply: async () => {
+        await saveNotificationChoice(db, id, email
+          ? { channel: "email", key: change.key, enabled: change.enabled }
+          : { channel: "push", key: change.key, enabled: change.enabled });
+        return { paths: [[role === "sales_progressor" ? "/agent/settings/notifications" : "/agent/account/notifications"]] };
       } };
   }
   if (change.operation === "retentionEmails") {

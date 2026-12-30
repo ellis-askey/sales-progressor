@@ -12,6 +12,7 @@
 // opt in. Adding a new toggle means: extend NotificationPrefs + add a default
 // here + read the new key wherever the email fires.
 
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 
 export type NotificationKey =
@@ -99,6 +100,35 @@ export function isNotificationKey(value: string): value is NotificationKey {
 
 export function isPushKey(value: string): value is PushKey {
   return (PUSH_KEYS as readonly string[]).includes(value);
+}
+
+type AlertChange =
+  | { channel: "email"; key: NotificationKey; enabled: boolean }
+  | { channel: "push"; key: PushKey; enabled: boolean };
+
+function objectPrefs(value: unknown): Prisma.JsonObject {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Prisma.JsonObject : {};
+}
+
+// Callers supply the signed-in user and their transaction. The UI can submit
+// several switches together. Lock before reading so each write starts with
+// the result of the previous one, including overrides from the other channel.
+// Do not materialise defaults, subscribe a device or touch retention emails.
+export async function saveNotificationChoice(db: Prisma.TransactionClient, userId: string, change: AlertChange) {
+  if (typeof change.enabled !== "boolean" ||
+      !(change.channel === "email" ? isNotificationKey(change.key) : change.channel === "push" && isPushKey(change.key))) {
+    throw new Error("Invalid notification choice");
+  }
+  const [user] = await db.$queryRaw<Array<{ agentPreferences: Prisma.JsonValue }>>`
+    SELECT "agentPreferences" FROM "User" WHERE id = ${userId} FOR UPDATE
+  `;
+  if (!user) throw new Error("Account unavailable");
+  const root = objectPrefs(user.agentPreferences);
+  const existing = objectPrefs(root.notifications);
+  const notifications = change.channel === "email"
+    ? { ...existing, [change.key]: change.enabled }
+    : { ...existing, push: { ...objectPrefs(existing.push), [change.key]: change.enabled } };
+  await db.user.update({ where: { id: userId }, data: { agentPreferences: { ...root, notifications } }, select: { id: true } });
 }
 
 // Parses the agentPreferences JSON safely — returns the partial overrides only;

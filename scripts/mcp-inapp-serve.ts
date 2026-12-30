@@ -61,6 +61,8 @@ async function main() {
         roleType: "purchaser", name: "Former Example" } });
       const pilot = await app.user.create({ data: { email, name: "TOTP Pilot", role: "director", agencyId: FIC.agencyA,
         mcpEnabled: true, canViewAllFiles: true, password: await hash(password, 10), totpSecret,
+        agentPreferences: { notifications: { morningDigest: false, clientConfirmationEmails: true,
+          push: { clientConfirmation: true, fileAssigned: false } } },
         totpActivatedAt: new Date(), totpBackupCodes: [] } });
       fixtureId = pilot.id;
     } finally {

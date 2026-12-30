@@ -7,6 +7,11 @@ export const personalChange = z.discriminatedUnion("operation", [
   z.object({ operation: z.literal("profile"), field: z.enum(["name", "phone", "directMobile", "jobTitle"]),
     value: z.string().trim().max(200) }).strict(),
   z.object({ operation: z.literal("careFrequency"), workingDays: z.number().int().min(1).max(90) }).strict(),
+  z.object({ operation: z.literal("emailAlert"), key: z.enum(["morningDigest", "weeklyBrief", "clientConfirmationEmails",
+    "chainEmails", "appointmentReminders"]), enabled: z.boolean() }).strict(),
+  // Only the seven switches in MobilePushSection. Never change the hidden relist override.
+  z.object({ operation: z.literal("phoneAlert"), key: z.enum(["clientConfirmation", "clientChaseNote", "chaseEscalation",
+    "fileAssigned", "exchangeApproaching", "mortgageOfferExpiring", "chainEvent"]), enabled: z.boolean() }).strict(),
   z.object({ operation: z.literal("retentionEmails"), enabled: z.boolean() }).strict(),
 ]);
 export const businessChange = z.discriminatedUnion("operation", [

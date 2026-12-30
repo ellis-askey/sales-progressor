@@ -256,6 +256,14 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     check("Help: each reminder guide gets one private timing proposal", timings.rows.length === 3 &&
       (await count()) === original + ids.length + 45 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
 
+    const alertDrafts = migration("20261230192500_help_mcp_alerts");
+    await admin.query(alertDrafts);
+    await admin.query(alertDrafts);
+    const alerts = await admin.query(`SELECT guide FROM "HelpRevision" WHERE decision='draft' AND actor IS NULL
+      AND source='jan04-alerts' AND guide IN ('help.w083','help.w107') AND version=4`);
+    check("Help: independent email and phone choices have one private draft per guide", alerts.rows.length === 2 &&
+      (await count()) === original + ids.length + 47 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
+
     await admin.query("ROLLBACK TO SAVEPOINT seeded");
     newGuides.push("help.w089");
     await admin.query('UPDATE "HelpRevision" SET actor=$1 WHERE guide=ANY($2)', ["owner", newGuides]);
@@ -292,6 +300,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     await admin.query(outcomeDrafts);
     await admin.query(optionDrafts);
     await admin.query(timingDrafts);
+    await admin.query(alertDrafts);
     check("Help: edited or released assistant guidance is protected", (await count()) === protectedCount);
     check("Help: no changes to edited, released, rejected, stale or superseded guides",
       JSON.stringify(before) === JSON.stringify(await history()));

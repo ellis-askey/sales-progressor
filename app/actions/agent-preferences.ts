@@ -9,7 +9,7 @@ import { isThemeMode, type ThemeMode } from "@/lib/agent/theme-mode";
 import { clampAuroraOpacity } from "@/lib/agent/aurora-opacity";
 import { isGlassVariantId, DEFAULT_VARIANT } from "@/lib/glass/variants";
 import { isCustomStyleId, parseGlassStyles, type GlassStyle } from "@/lib/glass/custom";
-import { isNotificationKey, isPushKey, type NotificationKey, type PushKey } from "@/lib/agent/notification-prefs";
+import { isNotificationKey, isPushKey, saveNotificationChoice, type NotificationKey, type PushKey } from "@/lib/agent/notification-prefs";
 import { pushToUser } from "@/lib/services/push";
 
 // Personal "All files / Just mine" view toggle (persists on agentPreferences).
@@ -310,117 +310,32 @@ export async function updateAgentNightMode(nightMode: boolean | null) {
   return { ok: true as const };
 }
 
-// Flips a single email-notification toggle (morningDigest / weeklyBrief /
-// clientConfirmationEmails / chainEmails) inside agentPreferences.notifications.
-// Read-merge-write at two depths so we don't clobber other notification keys
-// OR other root-level prefs (theme, mobileTheme, nightMode).
+// Channel-specific switches share the same locked update with MCP approvals.
 export async function updateAgentNotificationPrefAction(input: {
   key: NotificationKey;
   value: boolean;
 }) {
   const session = await requireSession();
-
-  if (!isNotificationKey(input.key)) {
+  if (!isNotificationKey(input.key) || typeof input.value !== "boolean") {
     return { ok: false as const, error: "Invalid notification key" };
   }
-
-  const user = await prisma.user.findUnique({
-    where: { id: session.user.id },
-    select: { agentPreferences: true },
-  });
-
-  const root =
-    user?.agentPreferences && typeof user.agentPreferences === "object"
-      ? (user.agentPreferences as Record<string, unknown>)
-      : {};
-
-  // Narrow existing notification overrides to boolean values only — anything
-  // else in there is data we didn't write and shouldn't preserve. Keeps the
-  // type compatible with Prisma's InputJsonValue.
-  const existingNotif: Record<string, boolean> = {};
-  if (root.notifications && typeof root.notifications === "object") {
-    for (const [k, v] of Object.entries(root.notifications as Record<string, unknown>)) {
-      if (typeof v === "boolean") existingNotif[k] = v;
-    }
-  }
-
-  await prisma.user.update({
-    where: { id: session.user.id },
-    data: {
-      agentPreferences: {
-        ...root,
-        notifications: {
-          ...existingNotif,
-          [input.key]: input.value,
-        },
-      },
-    },
-  });
-
+  await prisma.$transaction(db => saveNotificationChoice(db, session.user.id, {
+    channel: "email", key: input.key, enabled: input.value,
+  }));
   return { ok: true as const, key: input.key, value: input.value };
 }
 
-// Flips a single push-notification toggle inside
-// agentPreferences.notifications.push. Read-merge-write at three depths:
-// preserves root prefs (theme), other notification keys, and other push
-// keys. Same pattern as updateAgentNotificationPrefAction.
 export async function updateAgentPushPrefAction(input: {
   key: PushKey;
   value: boolean;
 }) {
   const session = await requireSession();
-
-  if (!isPushKey(input.key)) {
+  if (!isPushKey(input.key) || typeof input.value !== "boolean") {
     return { ok: false as const, error: "Invalid push key" };
   }
-
-  const user = await prisma.user.findUnique({
-    where: { id: session.user.id },
-    select: { agentPreferences: true },
-  });
-
-  const root =
-    user?.agentPreferences && typeof user.agentPreferences === "object"
-      ? (user.agentPreferences as Record<string, unknown>)
-      : {};
-
-  const existingNotif: Record<string, unknown> =
-    root.notifications && typeof root.notifications === "object"
-      ? (root.notifications as Record<string, unknown>)
-      : {};
-
-  // Narrow existing push overrides to boolean values only.
-  const existingPush: Record<string, boolean> = {};
-  if (existingNotif.push && typeof existingNotif.push === "object") {
-    for (const [k, v] of Object.entries(existingNotif.push as Record<string, unknown>)) {
-      if (typeof v === "boolean") existingPush[k] = v;
-    }
-  }
-
-  // Also narrow sibling notification keys (booleans only) so we don't poison
-  // the JSON with stray unknown values during the merge.
-  const cleanedNotif: Record<string, boolean | Record<string, boolean>> = {};
-  for (const [k, v] of Object.entries(existingNotif)) {
-    if (k === "push") continue;
-    if (typeof v === "boolean") cleanedNotif[k] = v;
-  }
-
-  await prisma.user.update({
-    where: { id: session.user.id },
-    data: {
-      agentPreferences: {
-        ...root,
-        notifications: {
-          ...cleanedNotif,
-          push: {
-            ...existingPush,
-            [input.key]: input.value,
-          },
-        },
-      },
-    },
-  });
-
+  await prisma.$transaction(db => saveNotificationChoice(db, session.user.id, {
+    channel: "push", key: input.key, enabled: input.value,
+  }));
   return { ok: true as const, key: input.key, value: input.value };
 }
 
