@@ -1220,6 +1220,11 @@ async function main() {
         data: { accountBinding: JSON.stringify(["agency", FIC.agencyA, "director", 6]) } });
       check("An older business permission cannot read partner fees or agency notes",
         (await rpc("tools/list", {}, beforePartners.access_token)).status === 401);
+      const beforeSender = await login(id, user.sessionVersion, extraScope, ["business:admin"]);
+      await prisma.mcpOAuthGrant.update({ where: { id: beforeSender.grantId },
+        data: { accountBinding: JSON.stringify(["agency", FIC.agencyA, "director", 7]) } });
+      check("Prior business permissions cannot read sending addresses",
+        (await rpc("tools/list", {}, beforeSender.access_token)).status === 401);
       const optionalCatalogue = await available(extras.access_token);
       check("All three explicit opt-ins expose exactly twelve additional tools",
         optionalCatalogue.length === 133 && extraNames.every(n => optionalCatalogue.includes(n)));
@@ -1292,6 +1297,41 @@ async function main() {
         email: "script@example.invalid", agencyId: FIC.agencyA, mcpEnabled: true } });
       const colleague = (await login(negotiator.id, negotiator.sessionVersion, extraScope, ["personal:settings"])).access_token;
       assert.deepEqual((await myScript(colleague)).points, teamInput.points);
+      const addresses = async (token: string, offset?: number) => (await invoke(token, "get_personal_settings",
+        { section: "sendingAddresses", offset })).sendingAddresses;
+      {
+        const director = await prisma.user.findUniqueOrThrow({ where: { id }, select: { email: true } });
+        const domain = await prisma.verifiedDomain.create({ data: { agencyId: FIC.agencyA,
+          domain: negotiator.email.split("@")[1], status: "verified", createdByUserId: id, sendgridDomainId: 987654125,
+          cnameRecords: [{ value: "hidden-provider-entry" }] } });
+        const saved = await prisma.userVerifiedEmail.create({ data: { userId: negotiator.id, email: "private-sender@example.invalid",
+          verifiedDomainId: domain.id, verificationCodeHash: "private-inbox-field", verificationToken: "private-inbox-field" } });
+        await prisma.userVerifiedEmail.createMany({ data: [
+          { userId: id, email: "othersender@example.invalid", status: "verified" },
+          { userId: negotiator.id, email: "removed-sender@example.invalid", status: "revoked" },
+        ] });
+        const mine = await addresses(colleague);
+        const own = await addresses(readExtras.access_token);
+        check("Separate personal inbox and domain status with no other person, revoked address, secret or automatic sharing",
+          !self.sendingAddresses && own.workAddress === director.email && own.addresses.length === 1 &&
+          own.addresses[0].address === "othersender@example.invalid" && mine.workAddress === negotiator.email &&
+          mine.agencyDomainVerified && mine.addresses.length === 1 && mine.addresses[0].status === "pending_inbox_check" &&
+          mine.addresses[0].domainStatus === "verified" && mine.addresses[0].address === saved.email &&
+          !/hidden-provider|private-inbox|verificationToken|CodeHash|sendgrid|cname|removed-sender|password/i.test(JSON.stringify([mine, own])));
+        await prisma.verifiedDomain.update({ where: { id: domain.id }, data: { status: "removed" } });
+        await prisma.userVerifiedEmail.update({ where: { id: saved.id }, data: { status: "expired" } });
+        const expired = await addresses(colleague);
+        check("Changed verification is rechecked immediately without invoking a provider",
+          !expired.agencyDomainVerified && expired.addresses[0].status === "expired" && expired.addresses[0].domainStatus === "removed");
+        await prisma.userVerifiedEmail.createMany({ data: Array.from({ length: 25 }, (_, i) => ({
+          userId: negotiator.id, email: "sample" + i + "@example.invalid", status: "verified" as const,
+        })) });
+        const firstPage = await addresses(colleague);
+        const next = await addresses(colleague, firstPage.nextOffset);
+        check("Only my addresses are paged, once each", firstPage.addresses.length === 25 && firstPage.nextOffset === 25 &&
+          next.nextOffset === null && next.addresses.length === 1 &&
+          new Set([...firstPage.addresses, ...next.addresses].map(a => a.address)).size === 26);
+      }
       await assert.rejects(() => login(negotiator.id, negotiator.sessionVersion, extraScope, ["business:admin"]));
       const privatePlan = await previewAccount("change_personal_settings", welcome([individualPoint]), colleague);
       await approve(privatePlan.approvalRef, negotiator.id);
@@ -2058,6 +2098,9 @@ async function main() {
           prisma.user.create({ data: { name: alias, role, agencyId, email: alias + "@client.example.invalid",
             canViewAllFiles: false, password: active ? "synthetic-marker" : null, mcpEnabled: true } });
         const staffToken = (await login(progressor.id, progressor.sessionVersion + 1, extraScope, ["personal:settings"])).access_token;
+        check("External owners and staff can check only their own personal addresses",
+          (await addresses(staffToken)).workAddress === progressor.email && (await addresses(ownerToken)).workAddress === owner.email &&
+          (await addresses(staffToken)).addresses.length === 0 && (await addresses(ownerToken)).addresses.length === 0);
         const draftStart = { operation: "start", street: "7 Example Path", clientRef };
         const newDraft = await previewAccount("change_sale_draft", draftStart, staffToken);
         await approve(newDraft.approvalRef, progressor.id);
@@ -2077,6 +2120,45 @@ async function main() {
         await prisma.propertyTransaction.update({ where: { id: assigned.id }, data: { originalAgentUserId: visible.id } });
         const director = (await login(main.id, main.sessionVersion, extraScope, ["business:admin"])).access_token;
         const ownerRead = (await login(owner.id, owner.sessionVersion, "sales:read business:admin", ["business:admin"])).access_token;
+        const sender = async (clientRef?: string, token = ownerToken) =>
+          (await invoke(token, "get_business_settings", { section: "sender", clientRef })).sender;
+        check("Business sender requires an owner. An unset address has no verification method",
+          !ownerView.sender && !(await sender(undefined, director)) && !(await sender(FIC.agencyA)) &&
+          !(await sender())?.method && !(await sender())?.address && await blocked(staff, "get_business_settings"));
+        const domainRecord = { createdByUserId: owner.id, sendgridDomainId: 987654123,
+          cnameRecords: [{ host: "private-record.invalid", value: "dummy-provider-record" }] };
+        const verified = await prisma.verifiedDomain.create({ data: { ...domainRecord, domain: "office.invalid",
+          progressionBusinessId: business.id, dkimValid: true, spfValid: true, status: "verified" } });
+        await prisma.progressionBusiness.update({ where: { id: business.id }, data: {
+          senderEmail: "updates@office.invalid", senderVerified: true,
+        } });
+        await prisma.verifiedDomain.create({ data: { ...domainRecord, sendgridDomainId: 987654124,
+          domain: "client.invalid", agencyId: clientRef } });
+        await prisma.progressionBusinessClient.update({ where: { id: managed.id }, data: {
+          senderEmail: "desk@client.invalid", senderVerified: false,
+        } });
+        const outsideOffice = await prisma.progressionBusiness.create({ data: {
+          isTsp: false, name: "Other office", mcpEnabled: true, senderEmail: "other@private-office.invalid",
+        } });
+        await prisma.progressionBusinessClient.create({ data: {
+          progressionBusinessId: outsideOffice.id, agencyId: independent.agencyId,
+          senderEmail: "other@private-office.invalid", senderVerified: true,
+        } });
+        const office = await sender(undefined, ownerRead);
+        const local = await sender(clientRef, ownerRead);
+        const alternate = await sender(independent.agencyId, ownerRead);
+        check("A different business’s override cannot fill an empty sender at the same client",
+          alternate.scope === "client" && !alternate.address && !alternate.method && !alternate.verified &&
+          !JSON.stringify(alternate).includes("private-office"));
+        check("Owner sees separate business, pending client and empty independent client senders",
+          office.verified && office.method === "domain" && office.address === "updates@office.invalid" &&
+          office.domain.dkimValid && local.address === "desk@client.invalid" && !local.verified &&
+          local.domain.status === "pending" && local.method === "single" && !alternate.address);
+        check("Sending status excludes provider references, setup records, verification codes and inbox details",
+          !JSON.stringify([office, local]).includes(verified.id) &&
+          !/private-record|dummy-provider|98765412|cname|verificationToken|CodeHash|password|replyTo|inboundHost/i.test(JSON.stringify([office, local])));
+        await prisma.verifiedDomain.update({ where: { id: verified.id }, data: { status: "removed" } });
+        check("A withdrawn domain is no longer shown as verification evidence", (await sender()).domain === null);
         const clients = (fields: object = {}, token = ownerToken) => invoke(token, "get_business_settings", { section: "clients", ...fields });
         const refused = async (change: object, token = ownerToken) =>
           !(await invoke(token, "preview_change_business_settings", { change })).approvalRef;
@@ -2182,6 +2264,7 @@ async function main() {
         await approve(openRate.approvalRef, owner.id);
         await ownerChange(remove);
         const frozen = await detail();
+        check("Removing the relationship closes client sender status", !(await sender(clientRef)));
         check("Removing the client hides the author’s draft and blocks the approved edit",
           !(await draftAt(staffToken)).draft && !(await holdEdit.apply()).executed);
         check("Removed client history survives while the link is frozen and earlier approvals are refused",
@@ -2189,6 +2272,7 @@ async function main() {
           await refused(remove) && !(await openRate.apply()).executed && accessRecord && !await canReviewApproval(accessRecord, owner.id));
         await ownerChange(reinstate);
         const recovered = await detail();
+        check("Reinstating a client restores only its saved sender", (await sender(clientRef)).address === "desk@client.invalid");
         check("Restoring the client returns the existing draft but the earlier edit still needs a new review",
           (await draftAt(staffToken)).draft.street === draftStart.street && !(await holdEdit.apply()).executed);
         assert.deepEqual(recovered.client.rate, tiers);

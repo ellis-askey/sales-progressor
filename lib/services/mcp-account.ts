@@ -8,7 +8,7 @@ import { canUseClientCare, settings } from "./client-care";
 import { applyCareChange, changes } from "./client-care-changes";
 import { isMcpDeliveryLive, isMcpEnabledForUser } from "./mcp-controls";
 import { businessPlan, businessSnapshot } from "./mcp-business-settings";
-import { readClientAgencies } from "./mcp-client-agencies";
+import { readClientAgencies, readBusinessSender } from "./mcp-client-agencies";
 import { readPartners } from "./mcp-partners";
 import { readSaleDrafts, saleDraftPlan } from "./mcp-sale-drafts";
 import { welcomeCallPlan, welcomeCallSettings } from "./mcp-welcome-call";
@@ -65,9 +65,31 @@ async function personal(db: Tx, id: string) {
     careWorkingDays: settings(row.agentPreferences).interval ?? 5 };
 }
 
+// The Sending addresses card belongs to the current person. The account
+// domain and each individual inbox have distinct verification states.
+// No provider identifiers, DNS records, links, codes or mailbox secrets.
+async function sendingAddresses(db: Tx, me: { id: string; agencyId: string | null }, offset = 0) {
+  if (!me.agencyId && !progressionBusinessesEnabled()) throw new Error();
+  const { email } = await db.user.findUniqueOrThrow({ where: { id: me.id }, select: { email: true } });
+  const domain = email?.split("@")[1]?.toLowerCase();
+  const verified = me.agencyId && domain ? await db.verifiedDomain.findFirst({
+    where: { agencyId: me.agencyId, domain, status: "verified" }, select: { id: true },
+  }) : null;
+  const rows = await db.userVerifiedEmail.findMany({
+    where: { userId: me.id, status: { not: "revoked" } },
+    select: { email: true, status: true, verifiedDomain: { select: { status: true } } },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }], skip: offset, take: 26,
+  });
+  return { sendingAddresses: {
+    workAddress: email, agencyDomainVerified: !!verified,
+    addresses: rows.slice(0, 25).map(r => ({ address: r.email, status: r.status, domainStatus: r.verifiedDomain?.status ?? null })),
+    nextOffset: rows.length > 25 ? offset + 25 : null, setupInTsp: true,
+  } };
+}
+
 export type AccountRead = {
   conversationRef?: string;
-  section?: "welcomeCall" | "weather" | "productUpdates" | "emailTemplates" | "clients" | "partners";
+  section?: "welcomeCall" | "weather" | "productUpdates" | "emailTemplates" | "clients" | "partners" | "sender" | "sendingAddresses";
   solicitorRef?: string;
   brokerRef?: string;
   clientRef?: string;
@@ -82,10 +104,10 @@ export async function readAccount(subject: Subject, tool: "get_sale_drafts" | "g
   options: AccountRead = {}, values?: TemplateVarValues): Promise<Record<string, unknown>> {
   if (options.section !== "emailTemplates" && (options.templateRef || options.saleRef || values)) throw new Error();
   if (options.section !== "partners" && (options.solicitorRef || options.brokerRef)) throw new Error();
-  if (options.section !== "clients" && options.clientRef) throw new Error();
+  if (options.section !== "clients" && options.section !== "sender" && options.clientRef) throw new Error();
   if (options.draftRef && tool !== "get_sale_drafts") throw new Error();
   if (tool !== "get_sale_drafts" && options.section !== "emailTemplates" && options.section !== "clients" && options.section !== "partners" &&
-      (options.query !== undefined || options.offset !== undefined)) throw new Error();
+      (options.query !== undefined || (options.section !== "sendingAddresses" && options.offset !== undefined))) throw new Error();
   if (!await isMcpEnabledForUser(subject.identity.id)) throw new Error();
   if (options.section === "weather") {
     if (tool !== "get_personal_settings") throw new Error();
@@ -104,6 +126,14 @@ export async function readAccount(subject: Subject, tool: "get_sale_drafts" | "g
     const { me, actor } = await account(db, subject, tool, false);
     if (tool === "get_sale_drafts") return readSaleDrafts(db, me, options);
     const { section, conversationRef } = options;
+    if (section === "sendingAddresses") {
+      if (tool !== "get_personal_settings") throw new Error();
+      return sendingAddresses(db, me, options.offset);
+    }
+    if (section === "sender") {
+      if (tool !== "get_business_settings") throw new Error();
+      return readBusinessSender(db, me, options.clientRef);
+    }
     if (section === "partners") {
       if (tool !== "get_business_settings") throw new Error();
       return readPartners(db, me, options);

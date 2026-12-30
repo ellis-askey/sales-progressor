@@ -87,15 +87,15 @@ export function registerAccountTools(server: McpServer, ctx: Context) {
     offset: z.number().int().min(0).optional(), query: z.string().trim().max(120).optional(),
   };
   server.registerTool("get_personal_settings", {
-    description: "Read your own profile, email and phone alert choices and Client Care reminder frequency. Request welcomeCall for your own script, weather for your saved Hub postcode and forecast, or productUpdates for the What’s new dot. Use emailTemplates for your own and shared reusable email templates. Omit section for the overview. Reads never clear the dot. Credentials and devices stay in TSP.",
-    inputSchema: { section: z.enum(["welcomeCall", "weather", "productUpdates", "emailTemplates"]).optional(), ...templateOptions },
+    description: "Read your own profile, email and phone alert choices and Client Care reminder frequency. Request welcomeCall for your own script, weather for your saved Hub postcode and forecast, or productUpdates for the What’s new dot. Use emailTemplates for your own and shared reusable email templates. Use sendingAddresses for your own address and verification states. Continue with nextOffset as offset. These settings cannot establish the sender of a particular message. Complete setup in TSP. Omit section for the overview. Reads never clear the dot. Credentials and devices stay in TSP.",
+    inputSchema: { section: z.enum(["welcomeCall", "weather", "productUpdates", "emailTemplates", "sendingAddresses"]).optional(), ...templateOptions },
   }, async args => read("get_personal_settings", args));
   server.registerTool("get_business_settings", {
-    description: "Directors and enabled business owners only. Read your own team, file visibility, portal, automation defaults and client reminder timings. Agency directors can request welcomeCall for the team script or partners for their preferred broker and recommended solicitors. Fees are in pence. Use emailTemplates for shared templates only. Progression owners can request clients to list their client agencies, including removed ones, or give a clientRef for contacts and agreed rates. No payment details.",
-    inputSchema: { section: z.enum(["welcomeCall", "emailTemplates", "clients", "partners"]).optional(), ...templateOptions,
+    description: "Directors and enabled business owners only. Read your own team, file visibility, portal, automation defaults and client reminder timings. Agency directors can request welcomeCall for the team script or partners for their preferred broker and recommended solicitors. Fees are in pence. Use emailTemplates for shared templates only. Progression owners can request clients to list their client agencies, including removed ones, or give a clientRef for contacts and agreed rates. Owners can use sender to check the default sending address or give clientRef for that client’s override. Verification stays in TSP. This setting alone cannot establish how an individual message was sent. No payment details.",
+    inputSchema: { section: z.enum(["welcomeCall", "emailTemplates", "clients", "partners", "sender"]).optional(), ...templateOptions,
       solicitorRef: ref.optional().describe("In partners, give a solicitor firm ID to see shared handlers, eligible cases and any private agency note. Use nextOffset for more."),
       brokerRef: ref.optional().describe("In partners, give the preferred broker firm ID for eligible linked cases."),
-      clientRef: ref.optional().describe("One agency in clients. Use offset for the next page of contacts or agencies.") },
+      clientRef: ref.optional().describe("Give the agency reference in clients or sender. Use offset for the next page of contacts or agencies.") },
   }, async args => read("get_business_settings", args));
   server.registerTool("get_support", {
     description: "List shared support conversations for your organisation or read a conversation by reference. Does not mark it read. Attachment contents stay in TSP.",

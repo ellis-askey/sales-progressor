@@ -18,6 +18,34 @@ function owner(me: Membership) {
   return me.progressionBusinessId;
 }
 
+// Both routes read the business owner from the signed-in account. A client
+// override belongs to the current relationship, never to the agency's next
+// business or to the business's own sender.
+export async function readBusinessSender(db: Tx, me: Membership, agencyId?: string) {
+  const progressionBusinessId = owner(me);
+  const fields = { senderEmail: true, senderVerified: true } as const;
+  const sender = agencyId
+    ? await db.progressionBusinessClient.findFirstOrThrow({
+      where: { progressionBusinessId, agencyId, removedAt: null },
+      select: { ...fields, agency: { select: { name: true } } },
+    })
+    : await db.progressionBusiness.findFirstOrThrow({ where: { id: progressionBusinessId, isTsp: false },
+      select: { ...fields, name: true } });
+  const domain = await db.verifiedDomain.findFirst({
+    where: { ...(agencyId ? { agencyId, progressionBusinessId: null } : { progressionBusinessId, agencyId: null }),
+      status: { not: "removed" } },
+    orderBy: { createdAt: "asc" },
+    select: { domain: true, status: true, dkimValid: true, spfValid: true },
+  });
+  const { senderMethod } = await import("@/lib/services/verified-emails");
+  return { sender: {
+    scope: agencyId ? "client" : "business", name: "agency" in sender ? sender.agency.name : sender.name,
+    address: sender.senderEmail, verified: sender.senderVerified,
+    method: senderMethod(sender.senderEmail, domain), domain,
+    setupInTsp: true,
+  } };
+}
+
 const person = { id: true, name: true, email: true, role: true, deactivatedAt: true,
   canViewAllFiles: true, updatedAt: true } as const;
 const client = { id: true, removedAt: true, agencyId: true, provisionedByBusiness: true,

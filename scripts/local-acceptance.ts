@@ -325,8 +325,16 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     check("Help: preferred partners add two private proposals only", partnerHelp.rows.length === 2 &&
       (await count()) === original + ids.length + 66 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
 
+    const senderDrafts = migration("20261230214500_help_mcp_sender_status");
+    await admin.query(senderDrafts);
+    await admin.query(senderDrafts);
+    const senderHelp = await admin.query(`SELECT guide FROM "HelpRevision" WHERE decision='draft' AND actor IS NULL
+      AND source='jan04-sender-status' AND ((guide='help.w087' AND version=2) OR (guide='help.w102' AND version=3) OR (guide='help.w114' AND version=18))`);
+    check("Help: personal and business senders add three private proposals only", senderHelp.rows.length === 3 &&
+      (await count()) === original + ids.length + 69 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
+
     await admin.query("ROLLBACK TO SAVEPOINT seeded");
-    newGuides.push("help.w075", "help.w035", "help.w089", "help.w091", "help.w014", "help.w088", "templates.share", "help.w093", "help.w094", "help.w095", "help.w018");
+    newGuides.push("help.w087", "help.w102", "help.w075", "help.w035", "help.w089", "help.w091", "help.w014", "help.w088", "templates.share", "help.w093", "help.w094", "help.w095", "help.w018");
     await admin.query('UPDATE "HelpRevision" SET actor=$1 WHERE guide=ANY($2)', ["owner", newGuides]);
     await admin.query(`
       UPDATE "HelpRevision" SET actor='owner' WHERE guide IN ('help.w010','help.w015','help.w070','help.w111');
@@ -369,6 +377,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     await admin.query(privateDrafts);
     await admin.query(chatDrafts);
     await admin.query(partnerDrafts);
+    await admin.query(senderDrafts);
     check("Help: edited or released assistant guidance is protected", (await count()) === protectedCount);
     check("Help: no changes to edited, released, rejected, stale or superseded guides",
       JSON.stringify(before) === JSON.stringify(await history()));

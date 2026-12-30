@@ -7,11 +7,11 @@ Use the [pilot evidence](61-january-pilot.md) for the earlier local run. Every r
 | Current assessment | Guides |
 | --- | ---: |
 | D · Direct operation available for the principal step, variants need verification | 22 |
-| P · Partial support or adjacent evidence only | 69 |
-| G · No matching implementation identified | 7 |
+| P · Partial support or adjacent evidence only | 71 |
+| G · No matching implementation identified | 5 |
 | T · Current signed-in TSP, identity provider or device step | 16 |
 
-The table records some local evidence on 64 of 114 rows, including failed comparisons. Verified in hosted Claude on 0 rows and in ChatGPT on 0 rows. A link can describe only one step and does not certify the guide.
+The table records some local evidence on 66 of 114 rows, including failed comparisons. Verified in hosted Claude on 0 rows and in ChatGPT on 0 rows. A link can describe only one step and does not certify the guide.
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
 
@@ -21,15 +21,15 @@ Guide counts cannot establish a percentage of professional functionality. Use th
 
 | Local run on 30 December | Verified result | Limit |
 | --- | --- | --- |
-| Jest | 2,919 passed in 266 suites | Includes workflow inventory, relisting and the restriction on direct application database imports. |
-| TypeScript | Passed on the preferred partners candidate. | Regenerated route types after the browser test. |
-| Database integration | 110 passed in 15 suites | Current account required to open approval details. Includes incorrect account and invalid form submission. |
+| Jest | 2,919 passed in 266 suites on preferred partners. Two inventory checks passed on sender status | Includes workflow inventory, relisting and the restriction on direct application database imports. |
+| TypeScript | Passed on the sender status candidate. | Regenerated route types after the browser test. |
+| Database integration | 110 passed in 15 suites on preferred partners | Current account required to open approval details. Includes incorrect account and invalid form submission. |
 | Canonical MCP | 281 passed on the preferred partners candidate. The 10,504-file sweep took 2,579 ms. Two earlier runs passed on the portfolio branch. | The two earlier timeouts are described in the [portfolio investigation](#portfolio-read-investigation). |
-| Local acceptance | 90 passed | Includes private draft migration replay and unchanged edited or released history |
-| [Authenticated pilot](../../../scripts/mcp-pilot-verify.ts) | 360 checks passed with all 41 sales reads exercised and 80 sales changes or proposals refused on a read-only grant | Includes release SQL checks. Selected writes, refusals and saved outcomes. Simulated object storage. No real messages or payments. |
+| Local acceptance | 91 passed on sender status | Includes private draft migration replay and unchanged edited or released history |
+| [Authenticated pilot](../../../scripts/mcp-pilot-verify.ts) | 372 checks passed on sender status with all 41 sales reads exercised and 80 sales changes or proposals refused on a read-only grant | Includes release SQL checks. Selected writes, refusals and saved outcomes. Simulated object storage. No real messages or payments. |
 | Separate file comparison | **8 of 8 now agree locally** | Initial run failed 4 scenarios. Nine comparisons per scenario plus denial tests below. |
 | Claude Code | The installed CLI connected to the local server with the temporary grant. | Connection health only. No hosted chat, prompt or model action. |
-| [Chromium with a local SDK client](../../../e2e/mcp-auth-roundtrip.spec.ts) | Passed sign-in and second factor, consent cancellation, sales catalogues of 41 and 121 tools, optional catalogues of 43 and 133, reviewed profile change, independent email and phone saves, agency script approval and reset, saved preferred broker and fee review, approved personal email template, reopened draft, held email, reviewed replacement, replay refusal and retrieval of the former buyer’s archive | Neither native client has been verified. Real provider storage and file rendering remain open. |
+| [Chromium with a local SDK client](../../../e2e/mcp-auth-roundtrip.spec.ts) | Passed sign-in and second factor, consent cancellation, sales catalogues of 41 and 121 tools, optional catalogues of 43 and 133, own sending address, reviewed profile change, independent email and phone saves, agency script approval and reset, saved preferred broker and fee review, approved personal email template, reopened draft, held email, reviewed replacement, replay refusal and retrieval of the former buyer’s archive | Neither native client has been verified. Real provider storage and file rendering remain open. |
 | Help and safeguards | Help review gate and milestone authority checks passed. | Private Help proposals require owner review on the matching build. Guidance was not published. |
 
 Run the [original local checks](61-january-pilot.md) plus the file comparison. Suites overlap. Recheck the integrated candidate. The browser left stale generated route types in the disposable Next cache. Regenerate the route types before checking TypeScript if this recurs.
@@ -70,7 +70,8 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | sale-drafts | `1057e3d6` | Author’s New sale drafts. Start, review, amend and discard. Submission stays in TSP. |
 | whatsapp-history | `5ccf818f` | Read mapped conversations and message history without marking them read. |
 | preferred-partners | `3a63dff0`, `0c625fb6` | Director-only settings, linked cases, referral terms and private solicitor notes. |
-| sale-outcomes | This candidate | Saved outcomes for status, survey, valuation, exchange, completion and partner checks. Directory selection blocked. |
+| sale-outcomes | `1d652cb4` | Saved outcomes for status, survey, valuation, exchange, completion and partner checks. Directory selection blocked. |
+| sender-status | This candidate | Personal address checks and owner checks for default and active client senders. Setup stays in TSP. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -80,8 +81,8 @@ Leave individual boxes empty to decline them. An existing sales connection has n
 
 | Choice | Implemented in this candidate | Still open |
 | --- | --- | --- |
-| Personal settings and drafts | Start or resume your own New sale drafts and update property or contact details. Read your own profile and current notification choices. Change one profile field, one email or phone alert, retention emails or the Client Care reminder default after approval. Ask specifically for your welcome call script, weather location, What’s new status or personal and shared template library. You can create and change personal templates and duplicate a shared one. Each change needs a separate review. | Sign-in, photos, device registration and test pushes stay in TSP. |
-| Business administration | Agency directors and enabled progression owners can inspect their own team, change file visibility for an eligible colleague and change portal defaults. Agency directors can set or reset the agency welcome call script and manage preferred partners, referral terms and private solicitor notes. Both can manage company email templates. Switching template visibility needs both personal and business access. Both can review six automation switches, client reminder schedules and changes to their organisation’s name. Owners can also set invitation mode and time visibility, manage client relationships, review eligible contacts and change client rates. | Invitations, staff departures, billing, client branding and file exceptions need independent work. |
+| Personal settings and drafts | Start or resume your own New sale drafts and update property or contact details. Read your own profile, sending addresses and current notification choices. Change one profile field, one email or phone alert, retention emails or the Client Care reminder default after approval. Ask specifically for your welcome call script, weather location, What’s new status or personal and shared template library. You can create and change personal templates and duplicate a shared one. Each change needs a separate review. | Sign-in, photos, device registration and test pushes stay in TSP. |
+| Business administration | Agency directors and enabled progression owners can inspect their own team, change file visibility for an eligible colleague and change portal defaults. Agency directors can set or reset the agency welcome call script and manage preferred partners, referral terms and private solicitor notes. Both can manage company email templates. Switching template visibility needs both personal and business access. Both can review six automation switches, client reminder schedules and changes to their organisation’s name. Owners can also set invitation mode and time visibility, manage client relationships, review eligible contacts, change client rates and check business or client sender status. | Invitations, staff departures, billing, client branding and file exceptions need independent work. |
 | Support | Shared organisational conversations, new text requests and replies. Marking read affects the team. TSP-only notes and file contents are excluded. | File attachments, production push and both hosted clients remain open. |
 
 The [authenticated pilot](../../../scripts/mcp-pilot-verify.ts) checks the three single grants, the combined reads and writes, direct-call refusals, refresh and role changes. It also checks a stale profile, grant mismatch, concurrent support replies, file access on a live connection, a second organisation, business settings and the progression flag. These observations do not certify every variant.
@@ -206,6 +207,22 @@ Run `node --import tsx --import ./scripts/e2e-server-only-loader.mjs scripts/mcp
 
 **Help impact** for sale outcome checks is evidence only. No customer instructions or application behaviour changed in this test run.
 
+### Personal sending addresses
+
+With Personal settings and drafts selected, ask about your own sending addresses. `get_personal_settings` with `section: "sendingAddresses"` checks the current account, its agency domain and each saved inbox separately. It omits revoked addresses and does not include teammates. Use the returned offset for the next 25. Check [Account, Connections, Sending addresses](../../../app/(account)/agent/account/connections/page.tsx) and finish verification in TSP. Status alone does not identify the sender on an individual sale.
+
+### Business sender status
+
+A progression business owner with Business administration can ask for the business sender or the sender saved for a specific active client. Use `get_business_settings` with `section: "sender"`. Include `clientRef` for a client override. The [owner check](../../../lib/services/mcp-client-agencies.ts) runs on each request. The [business default](../../../app/api/agent/settings/sender/route.ts) and [client setting](../../../app/api/agent/clients/[agencyId]/sender/route.ts) are separate. An empty client setting stays empty here. A message may use a fallback. Inspect its delivery record before reporting what actually happened.
+
+The result includes the saved address, verification state and method, and domain checks where present. Setup, codes, domain records and credentials stay in TSP. This read never starts verification. Existing connections with optional access must reconnect to share these settings.
+
+The pilot checked a director and negotiator in the same agency, a verified domain with a pending inbox, a removed domain, expired and revoked inboxes, pagination, external owners and team members. A second business at the same client could not fill the first business’s empty address. Removing the client immediately stopped access. Reinstatement showed the saved address. Provider records, verification material and mailbox details stayed out of the results.
+
+The first Chromium run timed out on returning from second factor. Two orphaned disposable PostgreSQL workers were stopped after checking the parent processes and start times. A separate rerun passed in two minutes. The read-only connection returned the signed-in person’s work address and the browser opened Sending addresses in Connections. The opt-ins remained separate and could be selected by keyboard in [light mode](evidence/sender-status/light.png) at 360 × 780 and [dark mode](evidence/sender-status/dark.png) at 1280 × 960. [Canonical](evidence/sender-status/canonical.png) had no choices preselected. The narrow view scrolls vertically. No physical device, screen reader or native client was tested.
+
+**Help impact** covers W087 title, answer, start and finish, W102 start and W114 finish. The [private proposals](../../../prisma/migrations/20261230214500_help_mcp_sender_status/migration.sql) require owner review.
+
 ## File access release check
 
 **Stricter file access approved 30 December.** The first local retest passed all eight comparisons. From the review checkout with a generated Prisma client run the following isolated check in addition to the normal pilot.
@@ -243,10 +260,10 @@ One raw result from that run was `FILE ACCESS assignment removed deny {"list":tr
 - [x] **Connection permissions agreed.** Separate opt-ins for personal settings, business administration and support. Reconnect to add access, require fresh approval for sensitive changes and keep credentials, payment details and provider sign-in in TSP. Local checks passed for the scenarios above. Both hosted client checks remain open.
 - [x] **Independent notifications approved.** Keep phone alert choices when saving email settings. Use the same rule in TSP and each connected assistant. A local in-memory test of the actual TSP actions turned off only the client confirmation email. The confirmation phone alert also changed from on to off and the file assignment phone alert from off to on. The morning digest remained off. The [browser regression check](#independent-email-and-phone-choices) now passes locally.
 - [x] **Delivery correction approved.** Distinguish withheld messages from sends. Preserve queue retirement and recipient preferences. Verify paused and opted-out records against actual sent totals, history and the MCP. Send now and retry remain separate work.
-- [ ] **Bell decision.** The current [MCP list](../../../lib/mcp/repo/canonical-client.ts) labels per-row read flags as the bell. The [TSP bell](../../../app/api/agent/notifications/route.ts) merges completed steps with selected updates, uses the last opened time, checks live tasks and excludes your own confirmations from the unread count. The eight file comparisons check access to a stored notification only. They do not prove bell parity. Keep stricter live-file checks in either implementation.
-- [ ] **CRM decision.** Agency negotiators and directors can [register interest](../../../app/actions/crm-connect.ts). Business administration is restricted to directors and eligible business owners. Decide how to offer the request without granting team administration. TSP does not connect a CRM through this action.
-- [ ] **Director connections.** The W081 Help draft refers to Team. The browser [request banner](../../../components/progression/ConnectionRequestBanner.tsx) is mounted on the Hub. Resolve the wording and approval route with the founder before adding a response.
-- [ ] **Sending addresses.** The W087 draft describes agency verification under Emails. The [director screen](../../../app/(account)/agent/account/emails/page.tsx) directs each person to [Connections](../../../app/(account)/agent/account/connections/page.tsx). Decide whether to correct the draft and share individual status under Personal settings. Verification and credentials stay in TSP.
+- [x] **Bell decision approved.** Use TSP’s bell with current file access. Reading in chat leaves the bell untouched. The old notification list uses a different rule. Implementation and retest are pending.
+- [x] **CRM decision approved.** Use Support for agency directors and negotiators. One signed-in approval per request. Recording interest does not start an integration. Implementation and retest are pending.
+- [x] **Director response approved.** Use the Hub in the W081 draft. Allow directors with Business administration to review the named company and confirm each decision separately in TSP. Access stays per assigned file. Implementation and retest are pending.
+- [x] **Sending status approved.** Check individual status with Personal settings. Complete setup on Connections. The W087 correction is private pending owner review.
 - [ ] **Directory decision.** A [separate comparison](#sale-outcome-checks) found demo people and selections saved with the wrong firm. Decide how to enforce real matching pairs in TSP and the MCP. Leave existing records untouched for review.
 - [ ] **Other sales work.** Legacy drafts, live submission of saved drafts, memorandum intake, historic sale migration, WhatsApp filing, follow-up changes after relisting and every partial variant below still need implementation or testing. Do not count a browser link or a similar read as the completed operation.
 - [ ] **Integration.** Review the cumulative branches alongside the primary checkout’s two additional staging commits and current work. Files in common include the Canonical catalogue and discovery, guide registry and Help decisions. Reconcile by guide, rerun the gates on the integrated revision and check intended role access before any rollout.
@@ -345,7 +362,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w084 | Install and enable notifications | T | — | Install on device and grant notification permission | — | — | — |
 | help.w085 | Connect or repair a mailbox | T | — | Connect or repair mailbox and provider credentials | — | — | — |
 | help.w086 | Request a CRM connection | G | — | Record CRM integration request | — | — | — |
-| help.w087 | Set who sends emails | G | — | Sender configuration and address verification | — | — | — |
+| help.w087 | Set who sends emails | P | `get_personal_settings` | Complete setup and verify the address in TSP | [Personal status](#personal-sending-addresses) | — | — |
 | help.w088 | Edit or reset a template | D | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` `get_business_settings` `preview_change_business_settings` `change_business_settings` | Private copy, edit, remove and switch visibility. Rich formatting and automated copy remain open | [Template checks](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w089 | Set automatic chase rules | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Six agency switches and client timings. Preview delivery and welcome variants remain open | [Switches, isolation and saved schedules](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w090 | Configure the client experience | P | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Agency defaults. Verify file overrides and client rendering | [Key dates](../../../scripts/mcp-pilot-verify.ts) | — | — |
@@ -360,7 +377,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w099 | Invoice clients | G | — | Invoice design, schedule, issue, payment state and reporting | — | — | — |
 | help.w100 | Set business automation | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Verify all six switches with downstream automation and the feature gate | [Weekly updates, timings and presets](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w101 | Set portal defaults | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Verify portal fields and invitations across business and client-managed files | [Costs and invitations](../../../scripts/mcp-pilot-verify.ts) | — | — |
-| help.w102 | Verify a business sender | G | — | Business sender and domain verification | — | — | — |
+| help.w102 | Verify a business sender | P | `get_business_settings` | Check sender and domain status. Verification remains in TSP | [Owner status](#business-sender-status) | — | — |
 | templates.share | Share templates | D | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` `get_business_settings` `preview_change_business_settings` `change_business_settings` | Test all owner and director variations. Sending an email is separate | [Private and shared copies](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w104 | Check personal integrations | T | — | Member mailbox credentials and provider connections | — | — | — |
 | help.w105 | Change personal details | P | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Profile fields. Sign-in address and photos stay in TSP | — | — | — |
@@ -390,8 +407,8 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 147 | 28 |
-| G | 188 | 89 |
+| R | 147 | 31 |
+| G | 188 | 86 |
 | H | 58 | 35 |
 | X | 0 | 23 |
 
@@ -703,7 +720,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | `DELETE /api/agent/clients/[agencyId]/logo` | G | — |
 | `PATCH /api/agent/clients/[agencyId]/logo` | G | — |
 | `POST /api/agent/clients/[agencyId]/logo` | G | — |
-| `GET /api/agent/clients/[agencyId]/sender` | G | — |
+| `GET /api/agent/clients/[agencyId]/sender` | R | `get_business_settings` |
 | `POST /api/agent/clients/[agencyId]/sender/domain` | H | — |
 | `POST /api/agent/clients/[agencyId]/sender/domain/[id]/check` | H | — |
 | `POST /api/agent/clients/[agencyId]/sender/single` | H | — |
@@ -734,7 +751,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | `POST /api/agent/settings/milestone-emails/reset` | G | — |
 | `GET /api/agent/settings/milestone-emails/resolve` | G | — |
 | `POST /api/agent/settings/milestone-emails/save` | G | — |
-| `GET /api/agent/settings/sender` | G | — |
+| `GET /api/agent/settings/sender` | R | `get_business_settings` |
 | `POST /api/agent/settings/sender/domain` | H | — |
 | `POST /api/agent/settings/sender/domain/[id]/check` | H | — |
 | `POST /api/agent/settings/sender/single` | H | — |
@@ -753,7 +770,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | `DELETE /api/agent/upload-avatar` | G | — |
 | `POST /api/agent/upload-avatar` | G | — |
 | `POST /api/agent/upload-property-photo` | G | — |
-| `GET /api/agent/verified-emails` | G | — |
+| `GET /api/agent/verified-emails` | R | `get_personal_settings` |
 | `DELETE /api/agent/verified-emails/[id]` | H | — |
 | `POST /api/agent/verified-emails/[id]` | H | — |
 | `POST /api/agent/verified-emails/detect-registrar` | H | — |
@@ -870,6 +887,8 @@ After access correction, branch review and staging approval, use two separate di
 | Ask the assistant | Confirm independently in TSP | Claude | ChatGPT |
 | --- | --- | --- | --- |
 | “Show my sales needing attention and explain the evidence for each.” | Count the same files and sides in the Hub. Repeat after removing an assignment. No address, name, search result or count from a hidden file. | — | — |
+| “Can I send from my own address yet?” | Compare personal address and domain status on Connections. Try a pending inbox, a revoked address and another team member. Verification must stay in TSP. | — | — |
+| “Which address has my business verified, and what is saved for this client?” | As an owner, compare the default and an active client. Remove the client and repeat on the same connection. Try as a member and as a director. Expect no credentials, verification link, codes or test message. | — | — |
 | “Show the solicitor’s linked sales and change our usual referral fee to £125.50 including VAT.” | Compare All and Mine. Confirm the exact firm, VAT and agency. Refuse a colleague without the director role. Verify existing referral fees and another agency’s notes are unchanged. | — | — |
 | “What did the buyer say in the WhatsApp group about exchange?” | Check the dated messages and sender. Compare the unread count before opening the chat in TSP. Try the same chat after removing the assignment. No media, link or reply. | — | — |
 | “Show the documents on this sale. Ask me before opening just the one I select.” | Listing shows no contents. Reject once. Approve only the selected version for the named connection, try a different document, then replay. Verify actual readable content with controlled storage. | — | — |

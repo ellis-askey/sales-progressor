@@ -126,10 +126,10 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     const boxes = page.getByRole("checkbox");
     if (scope.includes("personal:settings")) {
       await expect(boxes).toHaveCount(3);
-      await expect(page.getByText(/reminders, welcome call script, Hub weather postcode, personal and shared email templates/)).toBeVisible();
+      await expect(page.getByText(/reminders, welcome call script, Hub weather postcode, sending addresses and personal and shared email templates/)).toBeVisible();
       await expect(page.getByText(/Your own New sale drafts include property and contact details/)).toBeVisible();
       await expect(page.getByText(/preferred partners, referral fees and private firm notes/)).toBeVisible();
-      await expect(page.getByText(/Owners also share client agencies, contacts and rates/)).toBeVisible();
+      await expect(page.getByText(/Owners also share client agencies, contacts, rates and sending addresses/)).toBeVisible();
       for (const box of await boxes.all()) await expect(box).not.toBeChecked();
       for (const choice of choices) {
         const box = page.getByRole("checkbox", { name: new RegExp(choice, "i") });
@@ -195,6 +195,12 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     expect(names).toContain("get_personal_settings");
     expect(names).not.toContain("get_support");
     expect(names).not.toContain("preview_change_personal_settings");
+    const senders = js<{ sendingAddresses: { workAddress: string; setupInTsp: boolean } }>(
+      await partial.callTool({ name: "get_personal_settings", arguments: { section: "sendingAddresses" } }));
+    expect(senders.sendingAddresses.workAddress).toBe(env.email);
+    expect(senders.sendingAddresses.setupInTsp).toBe(true);
+    await page.goto(BASE + "/agent/account/connections");
+    await expect(page.getByText("Sending addresses", { exact: true }).first()).toBeVisible();
   } finally { await partial.close(); }
   await page.setViewportSize({ width: 1280, height: 960 });
   await page.emulateMedia({ colorScheme: "dark" });
