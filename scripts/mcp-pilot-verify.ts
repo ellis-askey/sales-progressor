@@ -329,6 +329,204 @@ async function main() {
       check("The queue drain leaves one unsent email on hold with a correspondence record", drained.sent === 0 &&
         drained.skipped === 1 && row.sentAt === null && row.errorAt === null && !!row.outboundMessageId);
       const other = await login();
+      if (process.argv.includes("--sale-outcomes")) {
+        const invoke = async (tool: string, args: object, token = first.access_token) => {
+          const response = await call(tool, { ...args }, token);
+          return JSON.parse(response[1]?.text ?? "{}");
+        };
+        const plan = async (action: string, request: object) => {
+          const proposed = await invoke("preview_" + action, request);
+          assert(proposed.approvalRef, "Missing review for " + action + " " + JSON.stringify(request));
+          const args = { ...request, approvalRef: proposed.approvalRef };
+          return {
+            proposed,
+            approve: async () => {
+              const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+              const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+              const record = await loadApproval(prisma, args.approvalRef);
+              assert(record && await canReviewApproval(record, id) && !await canReviewApproval(record, FIC.userBDirector));
+              assert(await simulateReview(args.approvalRef));
+            },
+            apply: (patch = {}, token = first.access_token) => invoke(action, { ...args, ...patch }, token),
+          };
+        };
+        const create = async (propertyAddress: string) => {
+          const file = await prisma.propertyTransaction.create({ data: { agencyId: FIC.agencyA, agentUserId: id, propertyAddress,
+            status: "active", serviceType: "self_managed", tenure: "freehold", purchaseType: "mortgage" } });
+          const round = await prisma.buyerRound.create({ data: { transactionId: file.id, roundNumber: 1 } });
+          await prisma.propertyTransaction.update({ where: { id: file.id }, data: { activeBuyerRoundId: round.id } });
+          return { saleRef: file.id, round: round.id };
+        };
+        const anchor = Date.now();
+        const time = (days: number) => new Date(anchor + days * 86_400_000).toISOString().slice(0, 10);
+        const statuses = await create("Status comparison");
+        const status = (operation: string, extra = {}) => ({ saleRef: statuses.saleRef, operation, ...extra });
+        const readStatus = () => prisma.propertyTransaction.findUniqueOrThrow({ where: { id: statuses.saleRef } });
+        const hold = status("hold", { returnDate: time(8), reason: "Waiting for a search" });
+        const rule = await prisma.reminderRule.create({ data: { name: "Example buyer reminder", targetMilestoneCode: "PM9" } });
+        const reminder = await prisma.reminderLog.create({ data: { reminderRuleId: rule.id, transactionId: statuses.saleRef,
+          nextDueDate: new Date(time(4)), buyerRoundId: statuses.round } });
+        const reminderStatus = () => prisma.reminderLog.findUniqueOrThrow({ where: { id: reminder.id } });
+        check("A linked withdrawal needs a reason. A foreign status, impossible date and invalid transition are refused",
+          !(await invoke("preview_change_status", { saleRef: FIC.saleX1, operation: "withdraw" })).approvalRef &&
+          !(await invoke("preview_change_status", { ...hold, saleRef: FIC.saleB1 })).approvalRef &&
+          !(await invoke("preview_change_status", { ...hold, returnDate: "2027-02-30" })).approvalRef &&
+          !(await invoke("preview_change_status", status("resume"))).approvalRef);
+        const stop = await plan("change_status", hold);
+        assert(!(await stop.apply()).executed);
+        await stop.approve();
+        assert(!(await stop.apply({ returnDate: time(9) })).executed);
+        assert((await stop.apply()).executed);
+        const period = await prisma.transactionHoldPeriod.findFirstOrThrow({ where: { transactionId: statuses.saleRef } });
+        check("The expected return records a review date and does not restart the sale",
+          period.plannedEndAt?.toISOString().slice(0, 10) === time(8) && !period.endedAt && (await readStatus()).status === "on_hold");
+        const back = await plan("change_status", status("resume"));
+        await back.approve();
+        check("Resuming closes the hold once", (await back.apply()).executed && !(await back.apply()).executed &&
+          (await readStatus()).status === "active" && !!(await prisma.transactionHoldPeriod.findUniqueOrThrow({ where: { id: period.id } })).endedAt);
+        const withdraw = await plan("change_status", status("withdraw", { reason: "Funding delayed", withdrawalReason: "BUYER_WITHDREW" }));
+        await withdraw.approve();
+        check("Withdrawal cancels the active buyer reminder", (await withdraw.apply()).executed &&
+          (await readStatus()).status === "withdrawn" && (await reminderStatus()).status === "cancelled");
+        const resume = await plan("change_status", status("resume"));
+        await resume.approve();
+        assert((await resume.apply()).executed);
+        const restarted = await readStatus();
+        check("Resuming after withdrawal restores reminders for the same buyer",
+          restarted.status === "active" && restarted.activeBuyerRoundId === statuses.round && (await reminderStatus()).status === "active");
+
+        const defs = await prisma.milestoneDefinition.findMany({ select: { id: true, code: true, side: true } });
+        const def = (code: string) => defs.find(d => d.code === code)!.id;
+        const visits = await create("Survey comparison");
+        const log = (code: string, buyerRoundId = visits.round) => prisma.milestoneCompletion.create({
+          data: { transactionId: visits.saleRef, milestoneDefinitionId: def(code), buyerRoundId, state: "complete",
+            eventDate: new Date(time(12)), completedAt: new Date(), awaitingBookingConfirmation: true },
+        });
+        const saved = (id: string) => prisma.milestoneCompletion.findUniqueOrThrow({ where: { id } });
+        const older = await prisma.buyerRound.create({ data: { transactionId: visits.saleRef, roundNumber: 2 } });
+        const unrelated = await log("PM9", older.id);
+        const survey = { saleRef: visits.saleRef, milestoneCode: "PM9", operation: "confirm", keyCollectionRequired: true, eventDate: time(10) };
+        const preview = (input: object) => invoke("preview_manage_booking", input);
+        check("A different buyer’s booking or a foreign sale cannot be confirmed", !(await preview(survey)).approvalRef &&
+          !(await preview({ ...survey, saleRef: FIC.saleB1 })).approvalRef);
+        const surveyRow = await log("PM9");
+        const move = { saleRef: visits.saleRef, milestoneCode: "PM9", operation: "reschedule", newDate: time(14) };
+        check("Provisional appointments cannot be moved and surveys cannot be desktop valuations",
+          !(await preview(move)).approvalRef && !(await preview({ ...survey, eventDate: undefined, desktop: true, keyCollectionRequired: false })).approvalRef &&
+          !(await preview({ ...survey, eventDate: "2027-02-30" })).approvalRef &&
+          !(await preview({ saleRef: visits.saleRef, operation: "release", milestoneCode: "PM9", outcome: "not_required" })).approvalRef);
+        const stale = await plan("manage_booking", survey);
+        await stale.approve();
+        await prisma.milestoneCompletion.update({ where: { id: surveyRow.id }, data: { eventDate: new Date(time(15)) } });
+        check("A changed booking invalidates its approval",
+          !(await stale.apply()).executed && (await saved(surveyRow.id)).awaitingBookingConfirmation);
+        const visit = await plan("manage_booking", survey);
+        await visit.approve();
+        assert(!(await visit.apply({ keyCollectionRequired: false })).executed);
+        assert((await visit.apply()).executed);
+        const revised = await saved(surveyRow.id);
+        check("The reviewed date and key collection apply only to the selected buyer", !revised.awaitingBookingConfirmation &&
+          revised.eventDate?.toISOString().slice(0,10) === time(10) && revised.keyCollectionRequired === true &&
+          (await saved(unrelated.id)).awaitingBookingConfirmation && !(await visit.apply()).executed);
+        const reschedule = await plan("manage_booking", move);
+        await reschedule.approve();
+        const changed = await reschedule.apply();
+        check("The survey moves once with diary delivery intercepted", changed.executed && changed.diaryOutcome === "held" &&
+          (await saved(surveyRow.id)).eventDate?.toISOString().slice(0,10) === time(14) && !(await reschedule.apply()).executed);
+        const valuation = await log("PM6");
+        const desktop = { saleRef: visits.saleRef, milestoneCode: "PM6", operation: "confirm", desktop: true };
+        check("A desktop valuation cannot have a visit or keys", !(await preview({ ...desktop, keyCollectionRequired: true })).approvalRef &&
+          !(await preview({ ...desktop, eventDate: time(6) })).approvalRef);
+        const value = await plan("manage_booking", desktop);
+        await value.approve();
+        assert((await value.apply()).executed);
+        const recorded = await saved(valuation.id);
+        check("Desktop valuation removes the physical visit and key collection",
+          !recorded.awaitingBookingConfirmation && recorded.eventDate === null && !recorded.keyCollectionRequired);
+
+        const finish = await create("Completion comparison");
+        const completion = { saleRef: finish.saleRef, milestoneCode: "VM20", eventDate: time(0) };
+        const exchanges = ["VM19", "PM26"];
+        const completions = ["VM20", "PM27"];
+        const cutoff = [...exchanges, ...completions];
+        await prisma.milestoneCompletion.createMany({ data: defs.map(d => ({
+          transactionId: finish.saleRef, milestoneDefinitionId: d.id, buyerRoundId: d.side === "vendor" ? null : finish.round,
+          state: exchanges.includes(d.code) ? "available" as const : completions.includes(d.code) ? "locked" as const : "complete" as const,
+          completedAt: cutoff.includes(d.code) ? null : new Date(time(-3)),
+        })) });
+        check("Completion is unavailable before exchange and on a foreign sale",
+          !(await invoke("preview_confirm_completion", completion)).approvalRef &&
+          !(await invoke("preview_confirm_completion", { ...completion, saleRef: FIC.saleB1 })).approvalRef);
+        const exchange = await plan("confirm_exchange", { saleRef: finish.saleRef, milestoneCode: "VM19", eventDate: time(-1),
+          completionDate: time(3) });
+        await exchange.approve();
+        const result = await exchange.apply();
+        assert(result.executed, "Exchange failed on a ready self-managed file");
+        const completionStatus = () => prisma.propertyTransaction.findUniqueOrThrow({ where: { id: finish.saleRef } });
+        const count = (codes: string[]) => prisma.milestoneCompletion.count({ where: { transactionId: finish.saleRef,
+          milestoneDefinition: { code: { in: codes } }, state: "complete" } });
+        check("Exchange confirms both sides, keeps completion separate and prevents a withdrawal",
+          await count(exchanges) === 2 && await count(completions) === 0 && !!(await completionStatus()).exchangedAt &&
+          result.deliveryMode === "intercept" && !(await exchange.apply()).executed &&
+          !(await invoke("preview_change_status", { saleRef: finish.saleRef, operation: "withdraw" })).approvalRef);
+        const actual = await plan("confirm_completion", completion);
+        assert(!(await actual.apply()).executed);
+        await actual.approve();
+        check("Another connection or a different actual date cannot spend completion approval",
+          !(await actual.apply({}, other.access_token)).executed && !(await actual.apply({ eventDate: time(-1) })).executed &&
+          await count(completions) === 0);
+        const done = await actual.apply();
+        const file = await completionStatus();
+        check("Completion closes the sale and both sides once, with no live delivery",
+          done.executed && done.deliveryMode === "intercept" && file.status === "completed" && await count(completions) === 2 &&
+          !(await actual.apply()).executed && (await completionStatus()).status === "completed");
+
+        const firms = [
+          { tool: "find_solicitor", firm: await prisma.solicitorFirm.create({ data: { name: "Directory example conveyancers",
+            handlers: { create: { name: "Solicitor sample", email: "solicitor@example.invalid", phone: "07700900212" } } },
+            include: { handlers: true } }) },
+          { tool: "find_broker", firm: await prisma.brokerFirm.create({ data: { name: "Directory example mortgage",
+            handlers: { create: { name: "Broker sample", email: "broker@example.invalid", phone: "07700900212" } } },
+            include: { handlers: true } }) },
+        ];
+        const demo = await prisma.solicitorFirm.create({ data: { name: "Directory example conveyancers demo", isDemo: true } });
+        const colleague = await prisma.user.create({ data: { agencyId: FIC.agencyA, role: "negotiator", name: "Example colleague",
+          email: "colleague@example.invalid", mcpEnabled: true, canViewAllFiles: false } });
+        const colleagueToken = (await login(colleague.id, colleague.sessionVersion, "sales:read")).access_token;
+        for (const { tool, firm } of firms) {
+          for (const token of [readonly.access_token, colleagueToken]) {
+            const query = await invoke(tool, { query: firm.name.toUpperCase() }, token);
+            const view = await invoke(tool, { firmId: firm.id }, token);
+            const missing = await invoke(tool, { firmId: "missing" }, token);
+            check(tool + " returns bounded shared fields only for a " + (token === colleagueToken ? "negotiator" : "director"),
+              query.firms.length === 1 && query.firms[0].firmId === firm.id && view.handlers.length === 1 &&
+              view.handlers[0].handlerId === firm.handlers[0].id && missing.handlers.length === 0 &&
+              !JSON.stringify(query).includes(demo.id) && !/email|phone|private|feePence|@example/.test(JSON.stringify(view)));
+          }
+        }
+        const selection = await create("Directory selection");
+        const selected = () => prisma.propertyTransaction.findUniqueOrThrow({ where: { id: selection.saleRef } });
+        await prisma.propertyTransaction.update({ where: { id: selection.saleRef }, data: {
+          brokerReferralFee: 17500, brokerReferralFeeReceived: true, referralFee: 13000,
+        } });
+        for (const { tool, firm } of firms) {
+          const action = tool.replace("find_", "assign_");
+          const request = { saleRef: selection.saleRef, side: "purchaser", firmId: firm.id, handlerId: firm.handlers[0].id };
+          const pick = await plan(action, request);
+          assert(!(await pick.apply()).handlerId);
+          await pick.approve();
+          assert(!(await pick.apply({ side: "vendor" })).handlerId);
+          check(action + " uses only the reviewed side and handler once", (await pick.apply()).handlerId === request.handlerId &&
+            !(await pick.apply()).handlerId);
+        }
+        const assigned = await selected();
+        check("Existing agency fees survive buyer assignments and the seller remains unchanged",
+          assigned.purchaserSolicitorContactId === firms[0].firm.handlers[0].id && assigned.brokerContactId === firms[1].firm.handlers[0].id &&
+          !assigned.vendorSolicitorContactId && !assigned.onwardBrokerContactId &&
+          assigned.brokerReferralFee === 17500 && assigned.brokerReferralFeeReceived && assigned.referralFee === 13000);
+        console.log("SALE OUTCOME CHECKS PASSED", passed);
+        return;
+      }
       // Only Supabase storage is simulated. Real connection, route, RLS, approval,
       // version checks, SDK binary encoding and integration audit on disposable PG.
       const normalFetch = globalThis.fetch;

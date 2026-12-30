@@ -11,6 +11,8 @@ Use the [pilot evidence](61-january-pilot.md) for the earlier local run. Every r
 | G · No matching implementation identified | 7 |
 | T · Current signed-in TSP, identity provider or device step | 16 |
 
+The table records some local evidence on 64 of 114 rows, including failed comparisons. Verified in hosted Claude on 0 rows and in ChatGPT on 0 rows. A link can describe only one step and does not certify the guide.
+
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
 
 ## Local evidence and outstanding decisions
@@ -67,7 +69,8 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | client-agencies | `94ca9486`, `5998044f` | Owner client list, contacts, access, rate cards and archiving. Verified Help checksum for the exact approval review entry. |
 | sale-drafts | `1057e3d6` | Author’s New sale drafts. Start, review, amend and discard. Submission stays in TSP. |
 | whatsapp-history | `5ccf818f` | Read mapped conversations and message history without marking them read. |
-| preferred-partners | This candidate | Director-only settings, linked cases, referral terms and private solicitor notes. |
+| preferred-partners | `3a63dff0`, `0c625fb6` | Director-only settings, linked cases, referral terms and private solicitor notes. |
+| sale-outcomes | This candidate | Saved outcomes for status, survey, valuation, exchange, completion and partner checks. Directory selection blocked. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -189,6 +192,20 @@ The local browser checked the opt-ins at [360 × 780](evidence/preferred-partner
 
 **Help impact** covers W075 finish and W114 finish. The [private proposals](../../../prisma/migrations/20261230212000_help_mcp_preferred_partners/migration.sql) require owner review.
 
+### Sale outcome checks
+
+Run `node --import tsx --import ./scripts/e2e-server-only-loader.mjs scripts/mcp-pilot-verify.ts --sale-outcomes` against the disposable fixture. The [pilot](../../../scripts/mcp-pilot-verify.ts) exercises the HTTP handler with synthetic identities. It activates the stored review in the test harness and checks the saved records. This mode passed 131 checks including 23 specific to these outcomes. It shares setup and access checks with the standard pilot. Do not add their counts together.
+
+- W028 checked a planned return date, hold and resume, withdrawal and restoration of an active reminder for the same buyer. A withdrawal on a chain without a reason was refused. Splitting a live chain still needs its own test.
+- W039 checked a changed appointment after approval, a provisional survey, collecting keys, rescheduling with the diary held and a desktop valuation without a visit. Another buyer’s provisional row stayed unchanged.
+- W040 and completion.confirm used a self-managed sale with prior steps ready. Exchange completed both sides and kept completion separate. A second connection, changed completion date and replay could not repeat the approved operation. Both sides and the sale closed. Outstanding steps, outsourced billing and live delivery remain open.
+- W025 and W074 checked directory search as director and negotiator, fields returned and valid buyer-side selections. The existing fees and seller side stayed untouched. **A separate comparison failed** as described below.
+- W034 used a filed inbound email in the pilot and the eight file comparisons. Separately, the [canonical integration run](../../../scripts/mcp-canonical-verify.ts) checked W046 with an unapproved attempt, one approved invitation held for delivery, replay, share link creation and revocation. Additional links to that suite in the table identify the exact subsets checked on the preferred partners build.
+
+**Directory release blocker.** A separate disposable comparison put a demo-only solicitor under an ordinary firm and another under a demo firm. Search hid the demo firm but the [handler lookup](../../../lib/services/solicitor-directory.ts) returned both demo people when given the firm references. The [assignment tools](../../../lib/mcp/repo/canonical-professional.ts) saved a demo solicitor, a solicitor belonging to a different firm and a broker adviser belonging to a different firm after individual test approvals. The approval displayed identifiers. The [TSP picker](../../../app/api/solicitor-firms/[id]/handlers/route.ts) also looks up by firm without the [schema’s demo exclusion](../../../prisma/schema.prisma). The comparison sent nothing and changed no real files. Check the named person, firm and current relationship at review and save. Keep W025 and W074 open pending a decision and rerun.
+
+**Help impact** for sale outcome checks is evidence only. No customer instructions or application behaviour changed in this test run.
+
 ## File access release check
 
 **Stricter file access approved 30 December.** The first local retest passed all eight comparisons. From the review checkout with a generated Prisma client run the following isolated check in addition to the normal pilot.
@@ -230,6 +247,7 @@ One raw result from that run was `FILE ACCESS assignment removed deny {"list":tr
 - [ ] **CRM decision.** Agency negotiators and directors can [register interest](../../../app/actions/crm-connect.ts). Business administration is restricted to directors and eligible business owners. Decide how to offer the request without granting team administration. TSP does not connect a CRM through this action.
 - [ ] **Director connections.** The W081 Help draft refers to Team. The browser [request banner](../../../components/progression/ConnectionRequestBanner.tsx) is mounted on the Hub. Resolve the wording and approval route with the founder before adding a response.
 - [ ] **Sending addresses.** The W087 draft describes agency verification under Emails. The [director screen](../../../app/(account)/agent/account/emails/page.tsx) directs each person to [Connections](../../../app/(account)/agent/account/connections/page.tsx). Decide whether to correct the draft and share individual status under Personal settings. Verification and credentials stay in TSP.
+- [ ] **Directory decision.** A [separate comparison](#sale-outcome-checks) found demo people and selections saved with the wrong firm. Decide how to enforce real matching pairs in TSP and the MCP. Leave existing records untouched for review.
 - [ ] **Other sales work.** Legacy drafts, live submission of saved drafts, memorandum intake, historic sale migration, WhatsApp filing, follow-up changes after relisting and every partial variant below still need implementation or testing. Do not count a browser link or a similar read as the completed operation.
 - [ ] **Integration.** Review the cumulative branches alongside the primary checkout’s two additional staging commits and current work. Files in common include the Canonical catalogue and discovery, guide registry and Help decisions. Reconcile by guide, rerun the gates on the integrated revision and check intended role access before any rollout.
 
@@ -250,12 +268,12 @@ Record a test reference in the relevant column only after checking the business 
 | help.w009 | Find a page or file | P | `search_sales` | Page and shortcut search | — | — | — |
 | help.w010 | See a colleague’s file | P | `search_sales` `get_sale_details` | Exercise own, assigned, wider and refused access | [Local access comparison](#file-access-release-check) | — | — |
 | help.w011 | Understand the business book | D | `list_sales` `list_client_agencies` | Compare member, wider, owner and disconnected books | [Pilot](../../../scripts/mcp-pilot-verify.ts) subset | — | — |
-| help.w012 | Work from the Hub | P | `get_pipeline_overview` `get_work_queue` `get_sale_tasks` | Check Hub-specific cards, diary and care | — | — | — |
+| help.w012 | Work from the Hub | P | `get_pipeline_overview` `get_work_queue` `get_sale_tasks` | Check Hub-specific cards, diary and care | [Queue signals, counts and assigned scope](../../../scripts/mcp-canonical-verify.ts) | — | — |
 | help.w013 | Interpret counts and alerts | P | `get_notifications` `get_work_queue` | Badges, mark read and dismiss | — | — | — |
 | help.w014 | Use the weather card | D | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Personal location, clear and forecast. Real provider check open | [Simulated forecast](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w015 | Find recent changes | D | `get_recent_updates` `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Audience-filtered updates and separate mark seen | [Pilot](../../../scripts/mcp-pilot-verify.ts) agency and business | — | — |
-| help.w016 | Add a sale | P | `preview_create_sale` `create_sale` | Compare assignment, intake options, duplicates and downstream setup | — | — | — |
-| help.w017 | Start work for a client | P | `list_client_agencies` `preview_create_sale` `create_sale` | Client connection and any billing intervention | — | — | — |
+| help.w016 | Add a sale | P | `preview_create_sale` `create_sale` | Compare assignment, intake options, duplicates and downstream setup | [Joint parties, duplicate checks, price, replay and incomplete setup](../../../scripts/mcp-canonical-verify.ts) | — | — |
+| help.w017 | Start work for a client | P | `list_client_agencies` `preview_create_sale` `create_sale` | Client connection and any billing intervention | [Outsourced file ownership, one fee entry and held introduction](../../../scripts/mcp-canonical-verify.ts) | — | — |
 | help.w018 | Resume or abandon a draft | P | `get_sale_drafts` `preview_change_sale_draft` `change_sale_draft` | Current private drafts only. Older drafts, removal with papers and promotion remain in TSP | [Author and revision checks](#private-new-sale-drafts) | — | — |
 | help.w019 | Use a memorandum of sale | G | — | Import and attach a memorandum, including on relist | — | — | — |
 | help.w020 | Bring in an existing sale | G | — | Migrate an existing sale with historic progress | — | — | — |
@@ -263,47 +281,47 @@ Record a test reference in the relevant column only after checking the business 
 | help.w022 | Understand the property file | P | `get_sale_details` `get_sale_activity` `get_sale_milestones` `get_evidence_log` | Compare all conditional panels and file history | — | — | — |
 | help.w023 | Finish setup | P | `amend_sale_details` | Finish setup checklist and recovery | — | — | — |
 | help.w024 | Correct property details | P | `preview_amend_sale_details` `amend_sale_details` `preview_amend_sale_price` `amend_sale_price` `preview_amend_share_of_freehold` `amend_share_of_freehold` | Verify each address, tenure, management and purchase variant | — | — | — |
-| help.w025 | Update people or solicitors | P | `get_sale_contacts` `preview_contact_change` `manage_contact` `preview_assign_solicitor` `assign_solicitor` `preview_assign_broker` `assign_broker` | Check each contact role, partner and onward relationship | — | — | — |
+| help.w025 | Update people or solicitors | P | `get_sale_contacts` `preview_contact_change` `manage_contact` `preview_assign_solicitor` `assign_solicitor` `preview_assign_broker` `assign_broker` | Check each contact role, partner and onward relationship | [Buyer assignments, unchanged fees. **Wrong firm and demo selection failed**](#sale-outcome-checks) | — | — |
 | help.w026 | Record fees and referrals | P | `get_referral` `preview_amend_referral_fee` `amend_referral_fee` | Agent fees and earnings locks | — | — | — |
-| help.w027 | Change who handles a sale | P | `preview_assign_file` `assign_file` | Verify transfers and service type changes | — | — | — |
-| help.w028 | Pause or withdraw a sale | D | `preview_change_status` `change_status` | Test hold, withdraw and resume against chain and reminder effects | — | — | — |
+| help.w027 | Change who handles a sale | P | `preview_assign_file` `assign_file` | Verify transfers and service type changes | [Director transfer, changed owner, invalid agency and replay](../../../scripts/mcp-canonical-verify.ts) | — | — |
+| help.w028 | Pause or withdraw a sale | D | `preview_change_status` `change_status` | Test hold, withdraw and resume against chain and reminder effects | [Hold, resume, withdrawal and restored buyer reminder](#sale-outcome-checks) | — | — |
 | help.w029 | Handle a replacement buyer | P | `preview_replace_buyer` `replace_buyer` `get_buyer_history` | Relist with a new buyer and retain isolated previous rounds | [Pilot](../../../scripts/mcp-pilot-verify.ts) subset | — | — |
 | help.w030 | Record the introductory call | P | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` `get_handover` `preview_record_handover` `record_handover` | Test notes, move details and completion. Keep costs in TSP for now | [Pilot](../../../scripts/mcp-pilot-verify.ts) subset | — | — |
 | help.w031 | Keep a note or send email | P | `get_sticky_notes` `preview_manage_sticky_note` `manage_sticky_note` `add_sale_note` `prepare_email` `preview_email` `send_email` | Personal contact history, positioning sticky notes and follow-ups | [Pilot](../../../scripts/mcp-pilot-verify.ts) sticky changes and held email | — | — |
-| help.w032 | Invite or re-invite a client | P | `preview_invite_to_portal` `invite_to_portal` `get_portal_engagement` | Check resend, invite mode, expiry and recipient changes | — | — | — |
+| help.w032 | Invite or re-invite a client | P | `preview_invite_to_portal` `invite_to_portal` `get_portal_engagement` | Check resend, invite mode, expiry and recipient changes | [Single held invite, replay and portal link rotation](../../../scripts/mcp-canonical-verify.ts) | — | — |
 | help.w033 | Add and find documents | P | `get_documents` `preview_read_document` `read_document` | Upload, large files and native rendering after per-document consent | [Sharing subset](../../../scripts/mcp-pilot-verify.ts), simulated storage | — | — |
-| help.w034 | Find file conversations | P | `get_correspondence` `search_inbound_correspondence` | Verify eligible message channels and thread replies | — | — | — |
+| help.w034 | Find file conversations | P | `get_correspondence` `search_inbound_correspondence` | Verify eligible message channels and thread replies | [Filed email, other agency denial and loss of access](#sale-outcome-checks) | — | — |
 | help.w035 | Understand WhatsApp on a file | P | `get_sale_whatsapp` | Verify pairing, pasted history, media, provider availability, replies and marking read | [Mapped chats](#whatsapp-history) | — | — |
-| help.w036 | Confirm what has happened | P | `get_sale_milestones` `preview_milestone_confirmation` `confirm_milestone` `get_checkpoints` `preview_checkpoint` `manage_checkpoint` | Exercise step-specific details, dependencies and date rules | — | — | — |
+| help.w036 | Confirm what has happened | P | `get_sale_milestones` `preview_milestone_confirmation` `confirm_milestone` `get_checkpoints` `preview_checkpoint` `manage_checkpoint` | Exercise step-specific details, dependencies and date rules | [Checkpoint read, blocked side and unapproved change refused](../../../scripts/mcp-canonical-verify.ts) | — | — |
 | help.w037 | Skip a step or correct an error | P | `preview_set_not_required` `set_not_required` `preview_reverse_milestone` `reverse_milestone` `preview_undo_milestone` `undo_milestone` `preview_retain_position` `confirm_retain_position` | Mortgage reinstatement and every reversal consequence | — | — | — |
-| help.w038 | Read progress and outstanding work | P | `get_sale_milestones` `get_evidence_log` `get_checkpoints` | Compare display stages, eligibility and progress weights | — | — | — |
-| help.w039 | Update survey or valuation | D | `preview_manage_booking` `manage_booking` | Verify booking, outcome, changed date and diary in staging | — | — | — |
-| help.w040 | Get ready to exchange | P | `preview_confirm_exchange` `confirm_exchange` | Full multi-step reconciliation and exceptions | — | — | — |
+| help.w038 | Read progress and outstanding work | P | `get_sale_milestones` `get_evidence_log` `get_checkpoints` | Compare display stages, eligibility and progress weights | [Outstanding blocking checkpoint only](../../../scripts/mcp-canonical-verify.ts) | — | — |
+| help.w039 | Update survey or valuation | D | `preview_manage_booking` `manage_booking` | Verify booking, outcome, changed date and diary in staging | [Survey confirmation, move, keys and desktop valuation](#sale-outcome-checks) | — | — |
+| help.w040 | Get ready to exchange | P | `preview_confirm_exchange` `confirm_exchange` | Full multi-step reconciliation and exceptions | [Both sides on a prepared sale](#sale-outcome-checks) | — | — |
 | help.w041 | Correct a planned date | P | `get_sale_details` | Correct planned date with conflict detection | — | — | — |
-| completion.confirm | Confirm actual completion | D | `preview_confirm_completion` `confirm_completion` | Check actual date, prior exchange, changed plans and duplicates | — | — | — |
+| completion.confirm | Confirm actual completion | D | `preview_confirm_completion` `confirm_completion` | Check actual date, prior exchange, changed plans and duplicates | [Pre-exchange refusal, changed date, other connection, replay and both sides](#sale-outcome-checks) | — | — |
 | help.w112 | Record key collection | D | `get_handover` `preview_record_handover` `record_handover` | Check collection and correction on exchanged and completed sales | [Pilot](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w043 | Read the diary and performance | P | `get_reporting` `get_pipeline_overview` | Exact diary and performance filters | — | — | — |
 | help.w044 | Start or locate a chain | P | `get_chain_workspace` `get_chain_status` `preview_grow_chain` `grow_chain` | Start an unlinked chain, first-use permissions | — | — | — |
 | help.w045 | Connect or rearrange a link | P | `preview_manage_chain_structure` `manage_chain_structure` `set_chain_solicitor` | Test every move and no-chain state | — | — | — |
-| help.w046 | Invite a neighbouring agent | D | `preview_invite_chain_neighbour` `invite_chain_neighbour` | Check audience and delivery restrictions | — | — | — |
+| help.w046 | Invite a neighbouring agent | D | `preview_invite_chain_neighbour` `invite_chain_neighbour` | Check audience and delivery restrictions | [Approval, held invitation, replay and link revocation](../../../scripts/mcp-canonical-verify.ts) | — | — |
 | help.w047 | Respond to an invitation | T | — | Claim, authenticate, confirm or decline invitation | — | — | — |
 | help.w048 | Chase a link and mark readiness | P | `get_chain_assessment` `get_chain_checkins` `mark_chain_chased` `mark_chain_complete` `confirm_chain_ready` `log_chain_update` `save_chain_intel` `set_chain_progress` `preview_chain_resolution` `confirm_chain_resolution` | Neighbour settings, live chase delivery and conflicts | — | — | — |
 | help.w049 | Understand a missing queue | P | `get_work_queue` | Explain self-managed history and absence of queue | — | — | — |
 | help.w050 | Clear a reminder | P | `get_work_queue` `confirm_milestone` | Clear a specific reminder with any required prerequisite | — | — | — |
-| help.w051 | Delay or bring back reminders | P | `manage_chase` | Bulk and individual snooze, extend and wake | — | — | — |
-| help.w052 | Chase without duplicating contact | P | `get_automation_state` `manage_chase` | Check escalation, log conversion and preview before contact | — | — | — |
+| help.w051 | Delay or bring back reminders | P | `manage_chase` | Bulk and individual snooze, extend and wake | [Single reminder snooze and wake](../../../scripts/mcp-canonical-verify.ts) | — | — |
+| help.w052 | Chase without duplicating contact | P | `get_automation_state` `manage_chase` | Check escalation, log conversion and preview before contact | [Recorded chase once and escalation with push held](../../../scripts/mcp-canonical-verify.ts) | — | — |
 | help.w053 | Inspect a chase timeline | P | `get_sale_activity` `get_automation_state` | Match full conditional chase history | — | — | — |
-| help.w054 | Find the next enquiry to act on | P | `get_enquiries` `get_work_queue` | Cross-file enquiry order and filters | — | — | — |
-| help.w055 | Record progress or satisfaction | P | `manage_enquiry` `confirm_milestone` | Check every partial reply, movement and satisfaction rule | — | — | — |
-| help.w056 | Chase a solicitor or defer | P | `preview_enquiry_chase` `send_enquiry_chase` `manage_enquiry` | Both chase types, defer and manual logging | — | — | — |
+| help.w054 | Find the next enquiry to act on | P | `get_enquiries` `get_work_queue` | Cross-file enquiry order and filters | [Stalled enquiry, attention flags and filtered history](../../../scripts/mcp-canonical-verify.ts) | — | — |
+| help.w055 | Record progress or satisfaction | P | `manage_enquiry` `confirm_milestone` | Check every partial reply, movement and satisfaction rule | [Movement, replies, next side, touch and pack hold](../../../scripts/mcp-canonical-verify.ts) | — | — |
+| help.w056 | Chase a solicitor or defer | P | `preview_enquiry_chase` `send_enquiry_chase` `manage_enquiry` | Both chase types, defer and manual logging | [Logged chase and expected date change only](../../../scripts/mcp-canonical-verify.ts) | — | — |
 | help.w057 | Find clients due an update | D | `get_client_care` `get_work_queue` | Check joint sides, working days and Hub scope | [Pilot](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w058 | Understand what restarts contact | P | `get_client_care` `get_sale_activity` `get_correspondence` | Classify events by side, voicemail, delivery and automation | [Pilot](../../../scripts/mcp-pilot-verify.ts) callback subset | — | — |
 | help.w059 | Defer, pause or change frequency | D | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` `get_client_care` `preview_manage_client_care` `manage_client_care` | Personal reminder defaults and side overrides. Check calendar and holiday variants | [Pilot](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w060 | Promise a callback | D | `get_client_care` `preview_manage_client_care` `manage_client_care` | Check the private phone record and linked task | [Pilot](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w061 | Fix missing contact details | P | `get_sale_contacts` `manage_contact` | Verify care-specific details on current side | — | — | — |
 | help.w062 | Create a personal or file task | P | `create_task` | Personal tasks without a file | — | — | — |
-| help.w063 | Assign or request work | P | `manage_task` | Request and review flows and assignee discovery | — | — | — |
-| help.w064 | Finish, restore or delete | P | `complete_task` `manage_task` | Creator-only deletion, restoration and review | — | — | — |
+| help.w063 | Assign or request work | P | `manage_task` | Request and review flows and assignee discovery | [Eligible colleague and deactivated or wrong agency refusal](../../../scripts/mcp-canonical-verify.ts) | — | — |
+| help.w064 | Finish, restore or delete | P | `complete_task` `manage_task` | Creator-only deletion, restoration and review | [Reopen clears completion time](../../../scripts/mcp-canonical-verify.ts) | — | — |
 | help.w065 | Find a task or understand an alert | P | `get_sale_tasks` `amend_task` `reschedule_task` `snooze_task` | Personal queue and reminder history | — | — | — |
 | help.w066 | Follow updates across files | P | `get_sale_activity` | Cross-file updates by day | — | — | — |
 | help.w067 | Send, schedule or continue email | P | `prepare_email` `preview_email` `send_email` | Scheduled delivery and true threaded continuation | — | — | — |
@@ -311,10 +329,10 @@ Record a test reference in the relevant column only after checking the business 
 | mail.pending.move | Move a pending email | D | `get_pending_emails` `preview_manage_pending_email` `manage_pending_email` | Check calendar rollover. Due, parked and MCP-controlled messages stay in TSP | [Pilot](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w113 | Stop a pending email | D | `get_pending_emails` `preview_manage_pending_email` `manage_pending_email` | Check cancellation against delivery. Parked and MCP-controlled messages stay in TSP | [Pilot](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w070 | Send now or diagnose failure | P | `get_email_activity` | Send now, retry and full failure diagnosis | [Pilot](../../../scripts/mcp-pilot-verify.ts) withheld and delivered entries | — | — |
-| help.w071 | Pause the right automation | P | `manage_chase` `change_status` | Compare audience, contact, step and file-level switches | — | — | — |
+| help.w071 | Pause the right automation | P | `manage_chase` `change_status` | Compare audience, contact, step and file-level switches | [File, seller and individual contact pause and resume](../../../scripts/mcp-canonical-verify.ts) | — | — |
 | help.w072 | File an incoming message | P | `search_inbound_correspondence` `get_correspondence` | Search connected mailbox and file inbound mail | — | — | — |
 | help.w073 | Understand background activity | P | `get_automation_state` | Explain job eligibility and latest run | — | — | — |
-| help.w074 | Find a solicitor or broker | D | `find_solicitor` `find_broker` | Verify directory results under both scopes | — | — | — |
+| help.w074 | Find a solicitor or broker | D | `find_solicitor` `find_broker` | Verify directory results under both scopes | [Director and negotiator. **Demo handler filter failed**](#sale-outcome-checks) | — | — |
 | help.w075 | Maintain a preferred partner | P | `get_business_settings` `preview_change_business_settings` `change_business_settings` `find_solicitor` | Verify shared contact, file visibility, fee agreements and partner profiles in each client | [Director checks](#preferred-partners) | — | — |
 | help.w076 | Understand performance and time periods | P | `get_reporting` | Team, period and director-only referral statistics | — | — | — |
 | help.w077 | Maintain personal details | P | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Profile fields with review. Sign-in address and photos stay in TSP | [Job title](../../../scripts/mcp-pilot-verify.ts) | — | — |

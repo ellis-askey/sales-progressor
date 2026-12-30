@@ -68,6 +68,9 @@ const split = (section: string) => section.split("\n").filter(line => line.start
 it("tracks each distinct guide, each registered tool and separate verification columns", () => {
   const table = split(review.split("## Guide checklist")[1].split("## Additional")[0]);
   expect(table.map(row => row[0]).sort()).toEqual(guides.map(g => g.id).sort());
+  const evidenced = (column: number) => table.filter(row => row[column] !== "—").length;
+  expect(review).toContain("some local evidence on " + evidenced(5) + " of " + table.length + " rows");
+  expect(review).toContain("Verified in hosted Claude on " + evidenced(6) + " rows and in ChatGPT on " + evidenced(7) + " rows.");
   const names = new Set<string>();
   for (const row of table) {
     expect(row).toHaveLength(8);
