@@ -203,6 +203,14 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     check("Help: current file and approval permissions stay in private drafts", access.rows.length === 2 &&
       (await count()) === original + ids.length + 18 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
 
+    const replacementDrafts = migration("20261230161000_help_mcp_replacement");
+    await admin.query(replacementDrafts);
+    await admin.query(replacementDrafts);
+    const replacements = await admin.query(`SELECT guide FROM "HelpRevision" WHERE decision='draft' AND actor IS NULL
+      AND source='jan04-replacement' AND ((guide='help.w029' AND version=7) OR (guide='help.w114' AND version=8))`);
+    check("Help: replacement approval and mail checks stay private", replacements.rows.length === 2 &&
+      (await count()) === original + ids.length + 20 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
+
     await admin.query("ROLLBACK TO SAVEPOINT seeded");
     await admin.query(`
       UPDATE "HelpRevision" SET actor='owner' WHERE guide='help.w010';
@@ -231,6 +239,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     await admin.query(careDrafts);
     await admin.query(stickyDrafts);
     await admin.query(accessDrafts);
+    await admin.query(replacementDrafts);
     check("Help: edited or released assistant guidance is protected", (await count()) === protectedCount);
     check("Help: no changes to edited, released, rejected, stale or superseded guides",
       JSON.stringify(before) === JSON.stringify(await history()));
@@ -489,7 +498,7 @@ async function main(): Promise<void> {
           introCallPurchaserNotes: "Previous buyer only", introCallPurchaserNotesAt: new Date("2026-02-04T09:15:00Z"),
         } });
         const { archivePurchaserNotes, saveSideNotes } = await import("@/lib/intro-call/notes");
-        const { relistTransactionImpl } = await import("@/app/actions/transactions");
+        const { relistTransactionImpl } = await import("@/lib/services/relist-transaction");
         const priorNotes = await sale();
         let rolledBack = false;
         try {

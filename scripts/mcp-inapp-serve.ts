@@ -53,6 +53,11 @@ async function main() {
       await app.systemSetting.upsert({ where: { id: "singleton" }, update: { mcpEnabled: true, mcpDeliveryMode: "intercept" },
         create: { id: "singleton", mcpEnabled: true, mcpDeliveryMode: "intercept" } });
       await app.agency.update({ where: { id: FIC.agencyA }, data: { mcpEnabled: true } });
+      const previous = await app.buyerRound.create({ data: { transactionId: FIC.saleA2, roundNumber: 1 } });
+      await app.propertyTransaction.update({ where: { id: FIC.saleA2 },
+        data: { status: "withdrawn", activeBuyerRoundId: previous.id } });
+      await app.contact.create({ data: { propertyTransactionId: FIC.saleA2, buyerRoundId: previous.id,
+        roleType: "purchaser", name: "Former Example" } });
       await app.user.create({ data: { email, name: "TOTP Pilot", role: "director", agencyId: FIC.agencyA,
         mcpEnabled: true, canViewAllFiles: true, password: await hash(password, 10), totpSecret,
         totpActivatedAt: new Date(), totpBackupCodes: [] } });
@@ -93,7 +98,7 @@ async function main() {
       browser = spawn(process.execPath, [require.resolve("@playwright/test/cli"), "test",
         "e2e/mcp-auth-roundtrip.spec.ts", "--project=chromium", "--reporter=line", "--workers=1"], {
         windowsHide: true, stdio: ["ignore", "inherit", "inherit"],
-        env: { ...env, MCP_BROWSER_FIXTURE: JSON.stringify({ email, password, totpSecret, baseUrl, saleRef: FIC.saleX1 }) },
+        env: { ...env, MCP_BROWSER_FIXTURE: JSON.stringify({ email, password, totpSecret, baseUrl, saleRef: FIC.saleX1, replacementRef: FIC.saleA2 }) },
       });
       const code = await new Promise<number | null>((ok, fail) => browser!.once("exit", ok).once("error", fail));
       if (code === 0 || interrupted || !input) { process.exitCode = code ?? 1; break; }

@@ -49,7 +49,7 @@ jest.mock("@/lib/prisma", () => {
   return { prisma };
 });
 
-import { relistTransactionImpl } from "@/app/actions/transactions";
+import { relistTransactionImpl } from "@/lib/services/relist-transaction";
 import { prisma } from "@/lib/prisma";
 
 const p = prisma as any;

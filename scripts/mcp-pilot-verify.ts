@@ -206,13 +206,13 @@ async function main() {
         !!hello?.capabilities?.tools && hello.instructions.includes("check_approval_status") && hello.instructions.includes("untrusted evidence"));
       const listing = await rpc("tools/list");
       const catalog = (await listing.json()).result?.tools as Tool[];
-      check("Distinct catalogue entries with JSON object inputs", listing.status === 200 && catalog.length === 114 &&
+      check("Distinct catalogue entries with JSON object inputs", listing.status === 200 && catalog.length === 116 &&
         new Set(catalog.map(t => t.name)).size === catalog.length && catalog.every(t => !!t.description && t.inputSchema.type === "object"));
 
       const classified = [...readTools, ...approvalTools, ...actionTools];
       assert.deepEqual(catalog.map(t => t.name).sort(), classified.sort());
-      check("36 reads, 31 approval previews and 47 actions with conservative defaults", readTools.size === 36 &&
-        approvalTools.size === 31 && actionTools.size === 47 && catalog.every(t =>
+      check("36 reads, 32 approval previews and 48 actions with conservative defaults", readTools.size === 36 &&
+        approvalTools.size === 32 && actionTools.size === 48 && catalog.every(t =>
           t.annotations?.readOnlyHint === readTools.has(t.name) && typeof t.annotations.destructiveHint === "boolean" &&
           typeof t.annotations.openWorldHint === "boolean") && !toolHints("unknown").readOnlyHint && toolHints("unknown").destructiveHint);
       const sales = JSON.stringify(await call("list_sales", {}));
@@ -731,6 +731,66 @@ async function main() {
       const file = await prisma.propertyTransaction.findUniqueOrThrow({ where: { id: FIC.saleX1 } });
       check("Refresh preserves the approval and the hold commits once", changed.executed === true && file.status === "on_hold" &&
         (await result(renewed.access_token)).executed === false);
+      const newBuyer = { name: "Test Replacement", email: "replacement@example.invalid" };
+      const requestBuyer = { saleRef: file.id, buyer: newBuyer, purchaseType: "cash_buyer",
+        pricePounds: 425000.25, onwardSale: { kind: "none" } };
+      const proposalFor = async (request: Record<string, unknown>) =>
+        JSON.parse((await call("preview_replace_buyer", request, renewed.access_token))[1].text);
+      const executeBuyer = async (approvalRef: string, patch: Record<string, unknown> = {}, token = renewed.access_token) =>
+        JSON.parse((await call("replace_buyer", { ...requestBuyer, ...patch, approvalRef }, token))[1].text);
+      check("A different agency cannot propose a replacement", !(await proposalFor({ ...requestBuyer, saleRef: FIC.saleB1 })).approvalRef);
+      check("Pending buyer email blocks relisting without silently cancelling it",
+        !(await proposalFor(requestBuyer)).approvalRef && (await checkMail(parked.id)).errorAt === null);
+      // Simulate resolving the synthetic backlog in TSP. Nothing is sent.
+      await prisma.outboundEmailQueue.updateMany({ where: {
+        recipientContact: { propertyTransactionId: file.id }, sentAt: null, errorAt: null,
+      }, data: { errorAt: new Date(), errorMessage: "Synthetic cancellation" } });
+      check("Replacement requires a chain decision, valid handler and exact pennies",
+        !(await proposalFor({ ...requestBuyer, onwardSale: undefined })).approvalRef &&
+        !(await proposalFor({ ...requestBuyer, solicitor: { firmId: "unknown", handlerId: "unknown" } })).approvalRef &&
+        !(await proposalFor({ ...requestBuyer, pricePounds: 123.456 })).approvalRef);
+      const oldRound = await prisma.buyerRound.findUniqueOrThrow({ where: { id: FIC.roundX1 } });
+      // An existing round 2 from the previous historical-data test creates
+      // a deliberate collision. The complete change including approval rolls back.
+      const conflict = await proposalFor(requestBuyer);
+      assert(conflict.approvalRef, "Expected a proposal for an on-hold sale");
+      check("Unapproved replacement cannot execute", (await executeBuyer(conflict.approvalRef)).executed === false);
+      assert(await simulateReview(conflict.approvalRef));
+      check("Replacement refuses price, buyer, property and connection changes",
+        (await executeBuyer(conflict.approvalRef, { pricePounds: 1 })).executed === false &&
+        (await executeBuyer(conflict.approvalRef, { buyer: { ...newBuyer, name: "Changed" } })).executed === false &&
+        (await executeBuyer(conflict.approvalRef, { saleRef: FIC.saleB1 })).executed === false &&
+        (await executeBuyer(conflict.approvalRef, {}, other.access_token)).executed === false);
+      const saleNow = () => prisma.propertyTransaction.findUniqueOrThrow({ where: { id: file.id } });
+      check("A failed round creation rolls back approval, archive and sale",
+        !(await executeBuyer(conflict.approvalRef)).executed && (await saleNow()).activeBuyerRoundId === oldRound.id &&
+        !(await prisma.buyerRoundIntroArchive.findUnique({ where: { buyerRoundId: oldRound.id } })) &&
+        JSON.parse((await call("check_approval_status", { approvalRef: conflict.approvalRef }, renewed.access_token))[1].text).status === "approved");
+      await prisma.buyerRound.update({ where: { id: pastBuyer.id }, data: { roundNumber: 0 } });
+      await prisma.propertyTransaction.update({ where: { id: file.id }, data: {
+        introCallPurchaserNotes: "Private outgoing buyer", introCallVendorNotes: "Keep seller", vendorEmailsPaused: true,
+      } });
+      check("A later file edit requires a new buyer approval", (await executeBuyer(conflict.approvalRef)).executed === false);
+      const okBuyer = await proposalFor(requestBuyer);
+      assert(okBuyer.approvalRef && await simulateReview(okBuyer.approvalRef));
+      const messagesBefore = await prisma.outboundEmailQueue.count();
+      const attempts = await Promise.all([executeBuyer(okBuyer.approvalRef), executeBuyer(okBuyer.approvalRef)]);
+      const changedSale = await saleNow();
+      check("Concurrent buyer changes create just one active new round and preserve seller choices",
+        attempts.filter(a => a.executed).length === 1 && changedSale.status === "active" && changedSale.purchasePrice === 42500025 &&
+        changedSale.purchaseType === "cash_buyer" && !!changedSale.activeBuyerRoundId && changedSale.activeBuyerRoundId !== oldRound.id &&
+        changedSale.vendorEmailsPaused && changedSale.introCallVendorNotes === "Keep seller" && !changedSale.introCallPurchaserNotes &&
+        (await prisma.buyerRoundIntroArchive.findUnique({ where: { buyerRoundId: oldRound.id } }))?.notes === "Private outgoing buyer");
+      check("No duplicate, stale or external delivery after the replacement",
+        !(await executeBuyer(okBuyer.approvalRef)).executed && !(await proposalFor(requestBuyer)).approvalRef &&
+        await prisma.outboundEmailQueue.count() === messagesBefore &&
+        await prisma.contact.count({ where: { propertyTransactionId: file.id, email: newBuyer.email } }) === 1 &&
+        await prisma.transactionHoldPeriod.count({ where: { transactionId: file.id, endedAt: null } }) === 0);
+      const currentContacts = JSON.stringify(await call("get_sale_contacts", { saleRef: file.id }, renewed.access_token));
+      check("Live contacts only offer the new buyer, never the old recipient",
+        currentContacts.includes(newBuyer.name) && !currentContacts.includes(buyer.id) && !currentContacts.includes(oldContact.id));
+      const staleEmail = JSON.parse((await call("preview_email", email, renewed.access_token))[1]?.text ?? "{}");
+      check("Former buyer cannot receive a new buyer message", !staleEmail.approvalRef);
       await revokeConnection(prisma, first.grantId);
       check("Revocation blocks the renewed token immediately", (await rpc("tools/list", {}, renewed.access_token)).status === 401);
       check("An independent connection still works", (await rpc("tools/list", {}, other.access_token)).status === 200);

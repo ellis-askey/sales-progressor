@@ -7,15 +7,15 @@ Use the [pilot evidence](61-january-pilot.md) for the earlier local run. Every r
 | Current assessment | Guides |
 | --- | ---: |
 | D · Direct operation available for the principal step, variants need verification | 12 |
-| P · Partial support or adjacent evidence only | 53 |
-| G · No matching implementation identified | 33 |
+| P · Partial support or adjacent evidence only | 54 |
+| G · No matching implementation identified | 32 |
 | T · Current signed-in TSP, identity provider or device step | 16 |
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
 
 ## Local evidence and outstanding decisions
 
-**No staging or production deployment.** The implementation through `9a80a59c` offers 114 registered tools to a write-enabled account, including 36 reads, 31 previews and 47 actions. The number of tools and the number of guides happen to match. A tool can support several guides or just part of one.
+**No staging or production deployment.** The current candidate offers 116 registered tools for a write-enabled account, including 36 reads, 32 previews and 48 actions. A tool can support several guides or just part of one.
 
 | Local run on 30 December | Verified result | Limit |
 | --- | --- | --- |
@@ -23,10 +23,10 @@ Guide counts cannot establish a percentage of professional functionality. Use th
 | TypeScript | Passed after route-type regeneration. The subsequent commit hook passed too. | The first hook after the browser run reported malformed generated cache files. |
 | Database integration | 104 passed in 15 suites | Current account required to open approval details. Includes incorrect account and invalid form submission. |
 | Canonical MCP | 281 passed | Existing tool families against the disposable database |
-| Local acceptance | 76 passed | Includes private draft migration replay and unchanged edited or released history |
-| [Authenticated pilot](../../../scripts/mcp-pilot-verify.ts) | 104 checks passed with all 36 reads exercised | Includes release SQL checks. Selected writes, refusals and saved outcomes. Simulated object storage. No real messages or payments. |
+| Local acceptance | 77 passed | Includes private draft migration replay and unchanged edited or released history |
+| [Authenticated pilot](../../../scripts/mcp-pilot-verify.ts) | 115 checks passed with all 36 reads exercised | Includes release SQL checks. Selected writes, refusals and saved outcomes. Simulated object storage. No real messages or payments. |
 | Separate file comparison | **8 of 8 now agree locally** | Initial run failed 4 scenarios. Seven comparisons per scenario plus denial tests below. |
-| [Chromium with a local SDK client](../../../e2e/mcp-auth-roundtrip.spec.ts) | Passed sign-in and second factor, consent cancellation, separate 36 and 114 tool catalogues, review and held delivery | Neither native client has been verified. Real provider storage and file rendering remain open. |
+| [Chromium with a local SDK client](../../../e2e/mcp-auth-roundtrip.spec.ts) | Passed sign-in and second factor, consent cancellation, separate 36 and 116 tool catalogues, held email, reviewed replacement and replay refusal | Neither native client has been verified. Real provider storage and file rendering remain open. |
 | Help and safeguards | Impact review gate passed. Local rule scan found no errors in 79 changed application files. | Private Help proposals require owner review on the matching build. Guidance was not published. |
 
 Run the [original local checks](61-january-pilot.md) plus the file comparison. Suites overlap. Recheck the integrated candidate. The browser left stale generated route types in the disposable Next cache. Regenerate the route types before checking TypeScript if this recurs.
@@ -46,9 +46,10 @@ Use these after the [earlier stack](61-january-pilot.md). The final documentatio
 | file-stickies | `9a80a59c` | Read, add, edit, fold and remove shared sticky notes after review. Moving and resizing remain in TSP. |
 | milestone-guard | `1f456c1d` | Limit direct metadata writes to the PM14 expected date and the provisional booking flag. Retain the authority check. |
 | workflow-evidence | `a8d65a25` | Trace dynamic imports, page actions and API paths. Record remaining gaps. |
-| file-permissions | Review candidate | Current file and approval checks at discovery, signed-in review and execution. |
+| file-permissions | `e10d8e29` | Current file and approval checks at discovery, signed-in review and execution. |
+| replacement-buyer | Review candidate | Single replacement, signed-in approval each time, old buyer and queue checks. Joint buyers, transfer and memorandum remain in TSP. |
 
-**Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. Existing file-list filters stay unchanged.
+**Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. Existing file-list filters stay unchanged.
 
 ## File access release check
 
@@ -78,7 +79,8 @@ One raw result from that run was `FILE ACCESS assignment removed deny {"list":tr
 - [x] Checked an assigned write, removal, a refused write with no new row, an unavailable review link, pending and status checks, separate grant, an approved document, and a file leaving the external business.
 - [ ] Confirm counts, shared chains, nested records, history, handoffs, role changes and all direct and indirect reads with real client sessions.
 - [x] Ellis approved buyer replacement with separate approval each time.
-- [ ] Verify isolation of prior buyers and pending communications before enabling buyer replacement.
+- [x] Disposable pilot verified an outstanding message blocks replacement, a failed round creation rolls back approval and archive, two simultaneous attempts commit once and a previous buyer is unavailable for a new email.
+- [ ] Verify real client rendering, prior-round history, held introductions, chain variants, professional directory choices and outsourced cases before release.
 
 ## Guide checklist
 
@@ -114,7 +116,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w026 | Record fees and referrals | P | `get_referral` `preview_amend_referral_fee` `amend_referral_fee` | Agent fees and earnings locks | — | — | — |
 | help.w027 | Change who handles a sale | P | `preview_assign_file` `assign_file` | Verify transfers and service type changes | — | — | — |
 | help.w028 | Pause or withdraw a sale | D | `preview_change_status` `change_status` | Test hold, withdraw and resume against chain and reminder effects | — | — | — |
-| help.w029 | Handle a replacement buyer | G | — | Relist with a new buyer and retain isolated previous rounds | — | — | — |
+| help.w029 | Handle a replacement buyer | P | `preview_replace_buyer` `replace_buyer` | Relist with a new buyer and retain isolated previous rounds | [Pilot](../../../scripts/mcp-pilot-verify.ts) subset | — | — |
 | help.w030 | Record the introductory call | P | `get_handover` `preview_record_handover` `record_handover` | Test notes, move details and completion. Keep costs in TSP for now | [Pilot](../../../scripts/mcp-pilot-verify.ts) subset | — | — |
 | help.w031 | Keep a note or send email | P | `get_sticky_notes` `preview_manage_sticky_note` `manage_sticky_note` `add_sale_note` `prepare_email` `preview_email` `send_email` | Personal contact history, positioning sticky notes and follow-ups | [Pilot](../../../scripts/mcp-pilot-verify.ts) sticky changes and held email | — | — |
 | help.w032 | Invite or re-invite a client | P | `preview_invite_to_portal` `invite_to_portal` `get_portal_engagement` | Check resend, invite mode, expiry and recipient changes | — | — | — |
@@ -219,8 +221,8 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 92 | 25 |
-| G | 241 | 91 |
+| R | 93 | 25 |
+| G | 240 | 91 |
 | H | 60 | 36 |
 | X | 0 | 23 |
 
@@ -398,7 +400,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [survey-email](../../../app/actions/survey-email.ts) | — | `buildSurveyorEmailDraft` | — | — |
 | [tasks](../../../app/actions/tasks.ts) | `advanceChaseTaskAction` `extendReminderSnoozeAction` `snoozeTaskAction` `wakeupReminderAction` | `advanceManyChaseTasksAction` `chaseNowFromLogAction` `completeTaskAction` `getTransactionReminderCountAction` `markStepsChasedAction` `runReminderEngineAction` `snoozeManyAction` | — | `manage_chase` |
 | [transaction-summary](../../../app/actions/transaction-summary.ts) | — | `generateTransactionSummaryAction` | — | — |
-| [transactions](../../../app/actions/transactions.ts) | `assignUserAction` `changeStatusAction` `confirmSaleDetailsAction` `createTransactionAction` `getSaleDetailsDelta` `reassignAgentAction` `saveContactEmailAction` `saveIsShareOfFreeholdAction` `savePriceAction` `savePurchaseTypeAction` `saveSolicitorsAction` | `acknowledgeRelistAction` `applyRelistFileUpdatesAction` `attachRelistMosAction` `clearChainReconnectPendingAction` `clearChainSetupPendingAction` `discardDraftAction` `getPriorEarnedReferralAction` `recalibrateExchangeDateAction` `recoverSaleSetupAction` `relistTransactionAction` `reviseOverdueExchangeDateAction` `saveAddressAction` `saveAgentFeeAction` `saveBrokerReferralAction` `saveCompletionDateAction` `saveDraftAction` `saveHousingAssociationAction` `saveOverrideDateAction` `snoozeExchangeReminderAction` `switchServiceTypeAction` `toggleSuppressPortalConfirmEmailsAction` | `getSolicitorPortalLinkAction` | `assign_file` `change_status` `create_sale` `amend_sale_details` `manage_contact` `amend_share_of_freehold` `amend_sale_price` `assign_solicitor` |
+| [transactions](../../../app/actions/transactions.ts) | `assignUserAction` `changeStatusAction` `confirmSaleDetailsAction` `createTransactionAction` `getSaleDetailsDelta` `reassignAgentAction` `relistTransactionAction` `saveContactEmailAction` `saveIsShareOfFreeholdAction` `savePriceAction` `savePurchaseTypeAction` `saveSolicitorsAction` | `acknowledgeRelistAction` `applyRelistFileUpdatesAction` `attachRelistMosAction` `clearChainReconnectPendingAction` `clearChainSetupPendingAction` `discardDraftAction` `getPriorEarnedReferralAction` `recalibrateExchangeDateAction` `recoverSaleSetupAction` `reviseOverdueExchangeDateAction` `saveAddressAction` `saveAgentFeeAction` `saveBrokerReferralAction` `saveCompletionDateAction` `saveDraftAction` `saveHousingAssociationAction` `saveOverrideDateAction` `snoozeExchangeReminderAction` `switchServiceTypeAction` `toggleSuppressPortalConfirmEmailsAction` | `getSolicitorPortalLinkAction` | `assign_file` `change_status` `create_sale` `amend_sale_details` `manage_contact` `amend_share_of_freehold` `amend_sale_price` `assign_solicitor` `preview_replace_buyer` `replace_buyer` |
 | [two-factor](../../../app/actions/two-factor.ts) | — | — | `disableTwoFactor` `enableTwoFactor` `getTwoFactorStatus` `startTwoFactorEnrollment` | — |
 | [user-weather](../../../app/actions/user-weather.ts) | — | `setUserWeatherPostcode` | — | — |
 | [welcome-call-script](../../../app/actions/welcome-call-script.ts) | — | `getAgencyWelcomeCallScriptAction` `getWelcomeCallScriptAction` `updateAgencyWelcomeCallScript` `updatePersonalWelcomeCallScript` | — | — |

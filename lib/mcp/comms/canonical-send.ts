@@ -83,6 +83,10 @@ export async function enqueueInTx(
   { enqueueEmail, resolveAgencySenderForTransaction }: Awaited<ReturnType<typeof loadQueueServices>>,
   args: { emailType: string; sourceId: string; recipientEmail: string; recipientContactId: string; subject: string; body: string; saleId: string; actorUserId: string; chaseTaskId?: string | null; milestoneCode?: string | null },
 ): Promise<{ queueId: string | null; sender: string | null; fromEmail: string | null }> {
+  // Serialize this final recipient check and enqueue with a replacement.
+  // If the new round commits first the contact is no longer eligible. If
+  // the mail commits first the replacement sees an unresolved message.
+  await tx.$queryRaw`SELECT id FROM "PropertyTransaction" WHERE id = ${args.saleId} FOR KEY SHARE`;
   const current = await tx.propertyTransaction.findFirst({
     where: scopeOwnershipWhere(scope, args.saleId), select: { activeBuyerRoundId: true },
   });

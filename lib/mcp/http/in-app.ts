@@ -14,6 +14,7 @@ import { getRealmAdapter } from "@/lib/mcp/oauth/realm";
 import { registerReadTools } from "@/lib/mcp/tools";
 import { registerCanonicalPipelineTool } from "@/lib/mcp/repo/canonical-pipeline";
 import { registerCanonicalAttentionTools } from "@/lib/mcp/repo/canonical-attention";
+import { registerReplacementTools } from "@/lib/mcp/replacement-tools-canonical";
 import { registerStickyTools } from "@/lib/mcp/sticky-tools-canonical";
 import { registerCareTools } from "@/lib/mcp/care-tools-canonical";
 import { registerPendingMailTools } from "@/lib/mcp/pending-mail-tools-canonical";
@@ -94,6 +95,7 @@ export async function handleMcpRequest(
   };
   registerCareTools(server, fileContext);
   registerStickyTools(server, fileContext);
+  registerReplacementTools(server, fileContext);
   registerPendingMailTools(server, fileContext);
   registerHandoverTools(server, fileContext);
   // Document release requires an active OAuth grant, including after downloading.

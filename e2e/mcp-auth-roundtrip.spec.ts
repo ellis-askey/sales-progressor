@@ -14,7 +14,7 @@ import { generateTotp } from "../lib/security/totp";
 
 test.skip(!process.env.MCP_BROWSER_FIXTURE, "Run the isolated local MCP browser harness");
 const env = JSON.parse(process.env.MCP_BROWSER_FIXTURE || "{}") as {
-  email: string; password: string; totpSecret: string; baseUrl: string; saleRef: string;
+  email: string; password: string; totpSecret: string; baseUrl: string; saleRef: string; replacementRef: string;
 };
 const BASE = env.baseUrl;
 const RES = `${BASE}/api/mcp`;
@@ -125,8 +125,8 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
   // ── Bearer MCP call via the SDK (genuine resource request) ──
   const client = await mcpClient(tok.access_token);
   try {
-    expect((await client.listTools()).tools).toHaveLength(114);
-    console.log("Write client listed 114 tools");
+    expect((await client.listTools()).tools).toHaveLength(116);
+    console.log("Write client listed 116 tools");
     const sales = js<{ sales: Array<{ ref: string }> }>(await client.callTool({ name: "list_sales", arguments: {} }));
     expect(Array.isArray(sales.sales)).toBeTruthy();
     const contacts = js<{ contacts: Array<{ ref: string; kind: string }> }>(await client.callTool({ name: "get_sale_contacts", arguments: { saleRef: env.saleRef } }));
@@ -161,6 +161,28 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     expect(sent.delivered).toBe(false);
     expect(sent.sentExternally).toBe(false);
     expect((js<{ status: string }>(await client.callTool({ name: "check_approval_status", arguments: { approvalRef: prev.approvalRef } }))).status).toBe("executed");
+    // Use a separate withdrawn property for a real, independent buyer approval.
+    const replacement = { saleRef: env.replacementRef, buyer: { name: "Incoming Example" },
+      purchaseType: "mortgage", pricePounds: 312500 };
+    const review = js<{ approvalRef: string; approvalUrl: string }>(await client.callTool({
+      name: "preview_replace_buyer", arguments: replacement,
+    }));
+    expect(review.approvalRef).toBeTruthy();
+    const replace = async () => js<{ executed: boolean; round: number; notificationsHeld: boolean }>(await client.callTool({
+      name: "replace_buyer", arguments: { ...replacement, approvalRef: review.approvalRef },
+    }));
+    expect((await replace()).executed).toBe(false);
+    await page.goto(review.approvalUrl);
+    await expect(page.getByText("Incoming Example", { exact: true })).toBeVisible();
+    await expect(page.getByText("Former Example", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Approve", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Action approved" })).toBeVisible({ timeout: 30000 });
+    expect(await replace()).toMatchObject({ executed: true, round: 2, notificationsHeld: true });
+    expect((await replace()).executed).toBe(false);
+    const fresh = txt(await client.callTool({ name: "get_sale_contacts", arguments: { saleRef: env.replacementRef } }));
+    expect(fresh).toContain("Incoming Example");
+    expect(fresh).not.toContain("Former Example");
+    console.log("Replacement reviewed and executed once");
   } finally {
     await client.close();
   }
