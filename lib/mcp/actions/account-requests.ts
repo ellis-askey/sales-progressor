@@ -90,7 +90,15 @@ const partner = z.object({
 }).strict();
 export type PartnerChange = z.infer<typeof partner>;
 
+export const connectionResponse = z.object({
+  operation: z.literal("connectionResponse"), requestRef: id, decision: z.enum(["accept", "decline"]),
+}).strict();
+export const crmInterest = z.object({
+  operation: z.literal("requestCrm"), crmKey: id.optional(), other: z.string().trim().min(1).max(80).optional(),
+}).strict();
+
 export const businessChange = z.discriminatedUnion("operation", [
+  connectionResponse,
   partner,
   ...clientActions,
   welcomeCall, saveTemplate, removeTemplate, templateVisibility,
@@ -112,6 +120,7 @@ export const businessChange = z.discriminatedUnion("operation", [
     "autoChainInvitesEnabled"]), enabled: z.boolean() }).strict(),
 ]);
 export const supportChange = z.discriminatedUnion("operation", [
+  crmInterest,
   z.object({ operation: z.literal("start"), subject: z.string().trim().min(1).max(200),
     kind: z.enum(["question", "bug", "suggestion"]), body: message }).strict(),
   z.object({ operation: z.literal("reply"), conversationRef: id, body: message }).strict(),

@@ -1225,6 +1225,13 @@ async function main() {
         data: { accountBinding: JSON.stringify(["agency", FIC.agencyA, "director", 7]) } });
       check("Prior business permissions cannot read sending addresses",
         (await rpc("tools/list", {}, beforeSender.access_token)).status === 401);
+      for (const permission of ["support:messages", "business:admin"]) {
+        const old = await login(id, user.sessionVersion, extraScope, [permission]);
+        await prisma.mcpOAuthGrant.update({ where: { id: old.grantId },
+          data: { accountBinding: JSON.stringify(["agency", FIC.agencyA, "director", 8]) } });
+        check("New agency requests require renewed " + permission + " consent",
+          (await rpc("tools/list", {}, old.access_token)).status === 401);
+      }
       const optionalCatalogue = await available(extras.access_token);
       check("All three explicit opt-ins expose exactly twelve additional tools",
         optionalCatalogue.length === 133 && extraNames.every(n => optionalCatalogue.includes(n)));
@@ -1964,6 +1971,112 @@ async function main() {
       check("Reset removes the agency override and keeps the agency hand-back default",
         (await snapshots()).PM5.escalateAfterChases === 4 &&
         !await prisma.agencyChaseRuleOverride.count({ where: { agencyId: FIC.agencyA, milestoneCode: "PM5" } }));
+      {
+        const crm = async (token: string) => (await invoke(token, "get_support", { section: "crm" })).crm;
+        const agent = (await login(negotiator.id, negotiator.sessionVersion, extraScope, ["support:messages"])).access_token;
+        const listed = { operation: "requestCrm", crmKey: "reapit" };
+        const otherProduct = { operation: "requestCrm", other: "Example Office" };
+        const requested = () => prisma.crmConnectionRequest.findMany({ where: { agencyId: FIC.agencyA } });
+        await prisma.crmConnectionRequest.create({ data: {
+          agencyId: FIC.agencyB, crmKey: "alto", crmName: "Hidden CRM request", requestedById: FIC.userBDirector,
+        } });
+        const options = await crm(readExtras.access_token);
+        check("CRM choices need Support. Another agency's request is not our request",
+          options.catalogue.some((c: { crmKey: string }) => c.crmKey === listed.crmKey) &&
+          !options.requested.length && !JSON.stringify(options).includes("Hidden CRM request") &&
+          await blocked(colleague, "get_support") && await blocked(readExtras.access_token, "preview_manage_support"));
+        const denied = async (change: object) => !(await invoke(agent, "preview_manage_support", { change })).approvalRef;
+        check("Choose one catalogue entry or one other CRM", await denied({ ...listed, crmKey: "unknown" }) &&
+          await denied({ ...listed, other: "Name" }) && await denied({ operation: "requestCrm" }) &&
+          !(await invoke(agent, "get_support", { section: "crm", conversationRef: "other" })).crm);
+        const prior = await previewAccount("manage_support", listed);
+        const proposal = await previewAccount("manage_support", listed, agent);
+        assert(!(await proposal.apply()).executed && (await requested()).length === 0);
+        await approve(prior.approvalRef);
+        await approve(proposal.approvalRef, negotiator.id);
+        check("Only the negotiator's approved product can be registered once",
+          !(await proposal.apply(otherProduct)).executed && !(await proposal.apply(listed, extras.access_token)).executed &&
+          (await proposal.apply()).executed && !(await proposal.apply()).executed && !(await prior.apply()).executed);
+        const original = (await requested())[0];
+        const again = await previewAccount("manage_support", listed);
+        await approve(again.approvalRef);
+        const unchanged = await again.apply();
+        const rows = await requested();
+        check("Agency interest keeps its first requester and date on an approved repeat", unchanged.executed &&
+          rows.length === 1 && original.requestedById === negotiator.id && original.crmName === "Reapit" &&
+          rows[0].requestedById === original.requestedById && rows[0].createdAt.getTime() === original.createdAt.getTime());
+        const proposed = await previewAccount("manage_support", otherProduct);
+        await approve(proposed.approvalRef);
+        check("A director can register another product. No support conversation or external integration is opened",
+          (await proposed.apply()).executed && (await crm(agent)).requested.length === 2 &&
+          (await requested()).some(r => r.crmKey === "other:example-office" && r.requestedById === id) &&
+          !(await invoke(agent, "get_support")).conversations.length);
+      }
+      {
+        const office = await prisma.progressionBusiness.create({ data: { name: "Requested company", isTsp: false } });
+        const requester = await prisma.user.create({ data: { name: "Business requester", email: "firm@example.invalid",
+          role: "sales_progressor", progressionBusinessId: office.id, progressionBusinessRole: "owner" } });
+        const terms = { type: "flat", pence: 12755 };
+        const propose = (extra: { agencyId?: string; initiatedBy?: string; createdAt?: Date; status?: string } = {}) =>
+          prisma.progressionConnectionRequest.create({ data: { agencyId: FIC.agencyA, progressionBusinessId: office.id,
+            requestedByUserId: requester.id, feeModel: terms, ...extra } });
+        const list = async (token = extras.access_token) => (await invoke(token, "get_business_settings", { section: "connections" })).connections;
+        const action = (requestRef: string, decision = "accept") => ({ operation: "connectionResponse", requestRef, decision });
+        const review = (ref: string, decision?: string) => previewAccount(businessTool, action(ref, decision));
+        const refused = async (ref: string) => !(await invoke(extras.access_token, "preview_change_business_settings", { change: action(ref) })).approvalRef;
+        const find = (requestRef: string) => prisma.progressionConnectionRequest.findUniqueOrThrow({ where: { id: requestRef } });
+        const client = () => prisma.progressionBusinessClient.findUnique({ where: {
+          progressionBusinessId_agencyId: { progressionBusinessId: office.id, agencyId: FIC.agencyA },
+        } });
+        const pending = await propose();
+        const foreign = await propose({ agencyId: FIC.agencyB });
+        const expired = await propose({ createdAt: new Date(Date.now() - 31 * 86400000) });
+        const outbound = await propose({ initiatedBy: "agency" });
+        const withdrawn = await propose({ status: "cancelled" });
+        const requests = await list(readExtras.access_token);
+        check("Only incoming current agency requests appear. Other directions, old, withdrawn and foreign requests are refused",
+          requests.length === 1 && requests[0].requestRef === pending.id && requests[0].business === office.name &&
+          await refused(expired.id) && await refused(foreign.id) && await refused(outbound.id) && await refused(withdrawn.id) &&
+          await blocked(colleague, "get_business_settings") && !team.connections);
+        process.env.PROGRESSION_BUSINESSES_ENABLED = "false";
+        try {
+          check("The progression switch disables director listing and response", !(await list()) && await refused(pending.id));
+        } finally { process.env.PROGRESSION_BUSINESSES_ENABLED = "true"; }
+        const stale = await review(pending.id);
+        const prior = await review(pending.id);
+        await approve(stale.approvalRef);
+        const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+        const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+        const display = await loadApproval(prisma, prior.approvalRef);
+        assert(display && JSON.stringify(display.display).includes("£127.55") && JSON.stringify(display.display).includes(office.name));
+        await prisma.progressionConnectionRequest.update({ where: { id: pending.id }, data: { feeModel: { type: "flat", pence: 20000 } } });
+        check("Rate changes invalidate the pending page and approved action", !await canReviewApproval(display, id) &&
+          !(await stale.apply()).executed && !(await client()));
+        const reject = await review(pending.id, "decline");
+        await approve(reject.approvalRef);
+        check("Rejecting once creates no relationship. Accept cannot use the decline approval",
+          !(await reject.apply(action(pending.id))).executed && (await reject.apply()).executed && !(await reject.apply()).executed &&
+          (await find(pending.id)).status === "declined" && !(await client()));
+        const next = await propose();
+        const accept = await review(next.id);
+        assert(!(await accept.apply()).executed);
+        await approve(accept.approvalRef);
+        const accepted = await accept.apply();
+        const active = await client();
+        check("Accept records only this agency and rate. No sale is assigned",
+          accepted.executed && !!active && !active.removedAt && (active.feeModel as { pence: number }).pence === terms.pence &&
+          (await find(next.id)).respondedByUserId === id && (await find(next.id)).status === "accepted" &&
+          !(await accept.apply()).executed && !(await list()).length &&
+          await prisma.propertyTransaction.count({ where: { progressionBusinessId: office.id } }) === 0);
+        assert(active);
+        await prisma.progressionBusinessClient.update({ where: { id: active.id }, data: { removedAt: new Date() } });
+        const again = await propose();
+        const restore = await review(again.id);
+        await approve(restore.approvalRef);
+        const restored = await restore.apply();
+        const same = await client();
+        check("A fresh approval reinstates the same relationship", restored.executed && !!same && same.id === active.id && !same.removedAt);
+      }
       const start = await previewAccount("manage_support", { operation: "start", subject: "Synthetic only", kind: "question", body: "Synthetic support request" });
       await approve(start.approvalRef);
       const created = await start.apply();
@@ -2054,6 +2167,10 @@ async function main() {
       check("A progression member cannot read agency support or administer the business", !(await invoke(staff, "get_support", { conversationRef })).messages &&
         !(await invoke(staff, "preview_manage_support", { change: { operation: "reply", conversationRef, body: "Wrong organisation" } })).approvalRef &&
         await blocked(staff, "get_business_settings"));
+      check("Business owners do not see agency CRM or director requests",
+        !(await invoke(ownerToken, "get_support", { section: "crm" })).crm &&
+        !(await invoke(ownerToken, "preview_manage_support", { change: { operation: "requestCrm", crmKey: "alto" } })).approvalRef &&
+        !(await invoke(ownerToken, "get_business_settings", { section: "connections" })).connections);
       check("Owners cannot read or set an agency preference", !(await invoke(ownerToken, "get_business_settings",
         { section: "partners" })).recommendedSolicitors && !(await invoke(ownerToken, "preview_change_business_settings",
         { change: { operation: "partner", partner: { action: "removeBroker", firmRef: "foreign" } } })).approvalRef);

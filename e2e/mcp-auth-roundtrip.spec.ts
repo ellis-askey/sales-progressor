@@ -128,8 +128,9 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
       await expect(boxes).toHaveCount(3);
       await expect(page.getByText(/reminders, welcome call script, Hub weather postcode, sending addresses and personal and shared email templates/)).toBeVisible();
       await expect(page.getByText(/Your own New sale drafts include property and contact details/)).toBeVisible();
-      await expect(page.getByText(/preferred partners, referral fees and private firm notes/)).toBeVisible();
+      await expect(page.getByText(/preferred partners, referral fees, private firm notes and incoming business requests/)).toBeVisible();
       await expect(page.getByText(/Owners also share client agencies, contacts, rates and sending addresses/)).toBeVisible();
+      await expect(page.getByText(/Agencies can also share CRM requests/)).toBeVisible();
       for (const box of await boxes.all()) await expect(box).not.toBeChecked();
       for (const choice of choices) {
         const box = page.getByRole("checkbox", { name: new RegExp(choice, "i") });
@@ -225,6 +226,27 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     expect((await apply()).executed).toBe(false);
     console.log("Separate opt-ins, 43 and 133 tools, signed-in profile review, single use");
     checkClaudeTransport(complete.access_token);
+
+    const interest = { operation: "requestCrm", crmKey: "reapit" };
+    const vote = js<{ approvalRef: string; approvalUrl: string }>(await account.callTool({
+      name: "preview_manage_support", arguments: { change: interest },
+    }));
+    await page.goto(vote.approvalUrl);
+    await expect(page.getByRole("heading", { name: "Register interest in a CRM" })).toBeVisible();
+    await expect(page.getByText("Reapit", { exact: true })).toBeVisible();
+    await expect(page.getByText(/No sales are shared or imported/)).toBeVisible();
+    await page.getByRole("button", { name: "Approve", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Action approved" })).toBeVisible();
+    const registerInterest = async () => js<{ executed: boolean }>(await account.callTool({
+      name: "manage_support", arguments: { change: interest, approvalRef: vote.approvalRef },
+    }));
+    expect((await registerInterest()).executed).toBe(true);
+    expect((await registerInterest()).executed).toBe(false);
+    const support = js<{ crm: { requested: Array<{ crmKey: string }> } }>(await account.callTool({
+      name: "get_support", arguments: { section: "crm" },
+    }));
+    expect(support.crm.requested.map(row => row.crmKey)).toEqual(["reapit"]);
+    console.log("Approved one CRM request without starting a connection");
 
     // Exercise the founder's example through a real TSP save, a fresh MCP
     // read, and the reverse direction using the exact signed-in approval.

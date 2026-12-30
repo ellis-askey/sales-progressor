@@ -10,6 +10,7 @@ import { isMcpDeliveryLive, isMcpEnabledForUser } from "./mcp-controls";
 import { businessPlan, businessSnapshot } from "./mcp-business-settings";
 import { readClientAgencies, readBusinessSender } from "./mcp-client-agencies";
 import { readPartners } from "./mcp-partners";
+import { crmInterestList, crmInterestPlan, incomingConnections } from "./mcp-agency-requests";
 import { readSaleDrafts, saleDraftPlan } from "./mcp-sale-drafts";
 import { welcomeCallPlan, welcomeCallSettings } from "./mcp-welcome-call";
 import { hubPlan, hubPostcode, productUpdates } from "./mcp-hub-settings";
@@ -89,7 +90,7 @@ async function sendingAddresses(db: Tx, me: { id: string; agencyId: string | nul
 
 export type AccountRead = {
   conversationRef?: string;
-  section?: "welcomeCall" | "weather" | "productUpdates" | "emailTemplates" | "clients" | "partners" | "sender" | "sendingAddresses";
+  section?: "welcomeCall" | "weather" | "productUpdates" | "emailTemplates" | "clients" | "partners" | "sender" | "sendingAddresses" | "crm" | "connections";
   solicitorRef?: string;
   brokerRef?: string;
   clientRef?: string;
@@ -126,6 +127,14 @@ export async function readAccount(subject: Subject, tool: "get_sale_drafts" | "g
     const { me, actor } = await account(db, subject, tool, false);
     if (tool === "get_sale_drafts") return readSaleDrafts(db, me, options);
     const { section, conversationRef } = options;
+    if (section === "crm") {
+      if (tool !== "get_support" || conversationRef) throw new Error();
+      return crmInterestList(db, me);
+    }
+    if (section === "connections") {
+      if (tool !== "get_business_settings") throw new Error();
+      return incomingConnections(db, me);
+    }
     if (section === "sendingAddresses") {
       if (tool !== "get_personal_settings") throw new Error();
       return sendingAddresses(db, me, options.offset);
@@ -246,7 +255,7 @@ async function personalPlan(db: Tx, id: string, role: string, change: Exclude<Pe
     } };
 }
 
-async function supportPlan(db: Tx, actor: SupportActor, change: SupportChange): Promise<AccountPlan> {
+async function supportPlan(db: Tx, actor: SupportActor, change: Exclude<SupportChange, { operation: "requestCrm" }>): Promise<AccountPlan> {
   const audience = { label: "Shared with", value: "Your organisation and TSP support" };
   if (change.operation === "start") {
     return {
@@ -283,7 +292,7 @@ async function supportPlan(db: Tx, actor: SupportActor, change: SupportChange): 
 }
 
 async function afterSupport(subject: Subject, actor: SupportActor, change: SupportChange, conversationRef: string, messageId: string) {
-  if (change.operation === "markRead") return;
+  if (change.operation === "markRead" || change.operation === "requestCrm") return;
   if (change.operation === "start") {
     await import("@/lib/help/enquiries").then(h =>
       h.recordEnquiry(actor.userId, null, change.subject, change.body)).catch(() => {});
@@ -304,7 +313,8 @@ export async function reviewAccountChange(subject: Subject, request: AccountChan
   const result = await prisma.$transaction(async db => {
     const { me, org, actor, grantId, binding } = await account(db, subject, request.action, true);
     const plan = request.action === "change_sale_draft" ? await saleDraftPlan(db, me, request.change)
-      : request.action === "manage_support" ? await supportPlan(db, actor, request.change)
+      : request.action === "manage_support" ? request.change.operation === "requestCrm"
+        ? await crmInterestPlan(db, me, request.change) : await supportPlan(db, actor, request.change)
       : isTemplateChange(request.change)
         ? await templatePlan(db, sessionForIdentity(subject.identity),
           request.action === "change_personal_settings" ? "personal" : "company", request.change, subject.permissions.includes(PERSONAL))
@@ -314,6 +324,10 @@ export async function reviewAccountChange(subject: Subject, request: AccountChan
         : await businessPlan(db, me, request.change);
     const display = {
       heading: plan.heading, kind: "account" as const, propertyAddress: org.name, rows: plan.rows,
+      ...(request.action === "change_business_settings" && request.change.operation === "connectionResponse"
+        ? { connectionReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
+      ...(request.action === "manage_support" && request.change.operation === "requestCrm"
+        ? { crmReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
       ...(request.action === "change_sale_draft"
         ? { draftReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
       ...(request.action === "change_business_settings" && request.change.operation === "partner"

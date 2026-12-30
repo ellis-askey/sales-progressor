@@ -62,6 +62,8 @@ interface ApprovalEvidenceItem { role: string; from: string | null; subject: str
 export interface ApprovalDisplay {
   draftReview?: { change: import("../actions/sale-draft-requests").DraftChange; snapshot: string };
   clientReview?: { change: import("../actions/account-requests").ClientChange; snapshot: string };
+  connectionReview?: { change: Extract<import("../actions/account-requests").BusinessChange, { operation: "connectionResponse" }>; snapshot: string };
+  crmReview?: { change: Extract<import("../actions/account-requests").SupportChange, { operation: "requestCrm" }>; snapshot: string };
   partnerReview?: { change: import("../actions/account-requests").PartnerChange; snapshot: string };
   kind: "email" | "milestone" | "chain_resolution" | "account"; propertyAddress: string; heading: string; rows: ApprovalDisplayRow[]; body?: string; bodyLabel?: string; evidence?: ApprovalEvidenceItem[] }
 export interface ApprovalRecord { id: string; grant_id?: string | null; actor_user_id: string; status: string; display: ApprovalDisplay | null; expires_at: Date; confirmed_at: Date | null }

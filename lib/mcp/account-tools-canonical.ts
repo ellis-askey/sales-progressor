@@ -91,15 +91,15 @@ export function registerAccountTools(server: McpServer, ctx: Context) {
     inputSchema: { section: z.enum(["welcomeCall", "weather", "productUpdates", "emailTemplates", "sendingAddresses"]).optional(), ...templateOptions },
   }, async args => read("get_personal_settings", args));
   server.registerTool("get_business_settings", {
-    description: "Directors and enabled business owners only. Read your own team, file visibility, portal, automation defaults and client reminder timings. Agency directors can request welcomeCall for the team script or partners for their preferred broker and recommended solicitors. Fees are in pence. Use emailTemplates for shared templates only. Progression owners can request clients to list their client agencies, including removed ones, or give a clientRef for contacts and agreed rates. Owners can use sender to check the default sending address or give clientRef for that client’s override. Verification stays in TSP. This setting alone cannot establish how an individual message was sent. No payment details.",
-    inputSchema: { section: z.enum(["welcomeCall", "emailTemplates", "clients", "partners", "sender"]).optional(), ...templateOptions,
+    description: "Directors and enabled business owners only. Read your own team, file visibility, portal, automation defaults and client reminder timings. Agency directors can request welcomeCall for the team script or partners for their preferred broker and recommended solicitors. Fees are in pence. Use emailTemplates for shared templates only. Progression owners can request clients to list their client agencies, including removed ones, or give a clientRef for contacts and agreed rates. Directors can use connections for pending progression business requests on the Hub. Owners can use sender to check the default sending address or give clientRef for that client’s override. Verification stays in TSP. This setting alone cannot establish how an individual message was sent. No payment details.",
+    inputSchema: { section: z.enum(["welcomeCall", "emailTemplates", "clients", "partners", "sender", "connections"]).optional(), ...templateOptions,
       solicitorRef: ref.optional().describe("In partners, give a solicitor firm ID to see shared handlers, eligible cases and any private agency note. Use nextOffset for more."),
       brokerRef: ref.optional().describe("In partners, give the preferred broker firm ID for eligible linked cases."),
       clientRef: ref.optional().describe("Give the agency reference in clients or sender. Use offset for the next page of contacts or agencies.") },
   }, async args => read("get_business_settings", args));
   server.registerTool("get_support", {
-    description: "List shared support conversations for your organisation or read a conversation by reference. Does not mark it read. Attachment contents stay in TSP.",
-    inputSchema: { conversationRef: ref.optional() },
+    description: "List shared support conversations for your organisation or read a conversation by reference. Does not mark it read. Attachment contents stay in TSP. Agency directors and negotiators can use section crm to see available products and their agency’s interest. Registration does not connect services.",
+    inputSchema: { conversationRef: ref.optional(), section: z.literal("crm").optional() },
   }, async args => read("get_support", args));
 
   server.registerTool("preview_change_personal_settings", {
@@ -111,7 +111,7 @@ export function registerAccountTools(server: McpServer, ctx: Context) {
     inputSchema: { change: personalChange, approvalRef: ref },
   }, async ({ change, approvalRef }) => review({ action: "change_personal_settings", change }, approvalRef));
   server.registerTool("preview_change_business_settings", {
-    description: "Check get_business_settings first. Review one organisation name, portal default, member file access or automation change. Agency options, partners and the welcomeCall team script are director-only. Read partners before a partner change. Use find_solicitor and reuse a matching handler. A new solicitor contact is shared. Broker preferences and solicitor recommendations leave existing fees alone. Resetting the team script preserves personal copies. Use saveTemplate or removeTemplate for a shared reusable email template. templateVisibility also needs Personal settings. This never sends email. Business options, invitation mode and managing client agencies are owner-only. Read clients first. Rates apply to new assignments. Remove keeps history. Use contact actions only for agencies your business set up. Check the exact person and file access. Client timings use working days. Omit a field to retain it, or set afterChases to null to inherit. A preset replaces all client timings and turns on all eligible steps.",
+    description: "Check get_business_settings first. Review one organisation name, portal default, member file access or automation change. Agency options, partners and the welcomeCall team script are director-only. Use connectionResponse to accept or decline one current request. Confirm business, existing relationship and terms. Connecting never assigns files. Read partners before a partner change. Use find_solicitor and reuse a matching handler. A new solicitor contact is shared. Broker preferences and solicitor recommendations leave existing fees alone. Resetting the team script preserves personal copies. Use saveTemplate or removeTemplate for a shared reusable email template. templateVisibility also needs Personal settings. This never sends email. Business options, invitation mode and managing client agencies are owner-only. Read clients first. Rates apply to new assignments. Remove keeps history. Use contact actions only for agencies your business set up. Check the exact person and file access. Client timings use working days. Omit a field to retain it, or set afterChases to null to inherit. A preset replaces all client timings and turns on all eligible steps.",
     inputSchema: { change: businessChange },
   }, async ({ change }) => review({ action: "change_business_settings", change }));
   server.registerTool("change_business_settings", {
@@ -119,7 +119,7 @@ export function registerAccountTools(server: McpServer, ctx: Context) {
     inputSchema: { change: businessChange, approvalRef: ref },
   }, async ({ change, approvalRef }) => review({ action: "change_business_settings", change }, approvalRef));
   server.registerTool("preview_manage_support", {
-    description: "Review a new support conversation, a text reply or marking a thread read for the organisation. Shared with your team and TSP. Keep credentials and payment information out of messages.",
+    description: "Review a new support conversation, a text reply or marking a thread read for the organisation. Shared with your team and TSP. Agency directors and negotiators can use requestCrm with one listed crmKey or an unlisted product name in other to register interest once per agency. This never starts a sync. Keep credentials and payment information out of messages.",
     inputSchema: { change: supportChange },
   }, async ({ change }) => review({ action: "manage_support", change }));
   server.registerTool("manage_support", {

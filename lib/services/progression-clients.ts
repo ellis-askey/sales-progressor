@@ -229,8 +229,10 @@ export async function withdrawConnectionRequest(input: { requestId: string; busi
 export type RespondResult = { ok: true; accepted: boolean; businessName: string } | { ok: false; error: string };
 
 /** Agency director accepts/declines. Accept creates (or reinstates) the client link. */
-export async function respondToConnectionRequest(input: { requestId: string; accept: boolean; userId: string; userAgencyId: string | null }): Promise<RespondResult> {
-  const req = await prisma.progressionConnectionRequest.findUnique({
+export async function respondToConnectionRequest(input: { requestId: string; accept: boolean; userId: string; userAgencyId: string | null },
+  connectionTx?: Prisma.TransactionClient): Promise<RespondResult> {
+  const db = connectionTx ?? prisma;
+  const req = await db.progressionConnectionRequest.findUnique({
     where: { id: input.requestId },
     select: { id: true, status: true, createdAt: true, agencyId: true, progressionBusinessId: true, initiatedBy: true, feeModel: true, progressionBusiness: { select: { name: true } } },
   });
@@ -240,7 +242,7 @@ export async function respondToConnectionRequest(input: { requestId: string; acc
   if (req.createdAt < connectRequestCutoff()) return { ok: false, error: "This request has expired. Ask them to send a new one." };
 
   if (input.accept) {
-    await prisma.$transaction(async (tx) => {
+    const save = async (tx: Prisma.TransactionClient) => {
       await tx.progressionBusinessClient.upsert({
         where: { progressionBusinessId_agencyId: { progressionBusinessId: req.progressionBusinessId, agencyId: req.agencyId } },
         create: { progressionBusinessId: req.progressionBusinessId, agencyId: req.agencyId, ...(req.feeModel ? { feeModel: req.feeModel as Prisma.InputJsonValue } : {}) },
@@ -250,9 +252,11 @@ export async function respondToConnectionRequest(input: { requestId: string; acc
         where: { id: req.id },
         data: { status: "accepted", respondedAt: new Date(), respondedByUserId: input.userId },
       });
-    });
+    };
+    if (connectionTx) await save(connectionTx);
+    else await prisma.$transaction(save);
   } else {
-    await prisma.progressionConnectionRequest.update({
+    await db.progressionConnectionRequest.update({
       where: { id: req.id },
       data: { status: "declined", respondedAt: new Date(), respondedByUserId: input.userId },
     });
