@@ -1003,6 +1003,94 @@ async function main() {
         { operation: "businessOption", field: "chaseClientsEnabled", enabled: true },
       ]) assert(!(await invoke(extras.access_token, "preview_change_business_settings", { change })).approvalRef);
       check("Agency director cannot change own access, foreign colleagues or owner settings", true);
+      const setMyCare = { operation: "careFrequency", workingDays: self.careWorkingDays === 10 ? 7 : 10 };
+      const oldCare = await previewAccount("change_personal_settings", setMyCare);
+      await approve(oldCare.approvalRef);
+      const myPrefs = await prisma.user.findUniqueOrThrow({ where: { id }, select: { agentPreferences: true } });
+      const otherPrefs = { ...((myPrefs.agentPreferences ?? {}) as Record<string, unknown>), clientCare: { interval: 14 },
+        notifications: { push: { clientConfirmation: true }, morningDigest: false } };
+      await prisma.user.update({ where: { id }, data: { agentPreferences: JSON.parse(JSON.stringify(otherPrefs)) } });
+      check("A newer personal Client Care default invalidates a stale proposal", !(await oldCare.apply()).executed);
+      const sidePlans = await prisma.clientCarePlan.findMany({ orderBy: { sideKey: "asc" } });
+      const freshCare = await previewAccount("change_personal_settings", setMyCare);
+      await approve(freshCare.approvalRef);
+      assert((await freshCare.apply()).executed);
+      const careSaved = await invoke(extras.access_token, "get_personal_settings");
+      assert.deepEqual(await prisma.clientCarePlan.findMany({ orderBy: { sideKey: "asc" } }), sidePlans);
+      check("The personal reminder default preserves phone and email choices and individual plans",
+        careSaved.careWorkingDays === setMyCare.workingDays && careSaved.alerts.push.clientConfirmation && !careSaved.alerts.morningDigest);
+      const { buildChaseRuleSnapshot } = await import("@/lib/services/transactions");
+      const snapshots = (agency = FIC.agencyA) => buildChaseRuleSnapshot(agency, true);
+      const initial = await snapshots();
+      const clientRule = initial.PM5;
+      assert(clientRule);
+      const stored = await prisma.propertyTransaction.update({ where: { id: FIC.saleA1 },
+        data: { chaseRuleSnapshot: initial }, select: { chaseRuleSnapshot: true } });
+      const agencyChange = async (change: object) => {
+        const timingReview = await previewAccount("change_business_settings", change);
+        await approve(timingReview.approvalRef);
+        assert((await timingReview.apply()).executed, "Director approval executes " + JSON.stringify(change));
+        assert(!(await timingReview.apply()).executed, "Cannot replay agency automation change");
+      };
+      const chaseDefaultsView = async () => (await invoke(extras.access_token, "get_business_settings")).automation;
+      const agencyFlags = async () => prisma.agency.findUniqueOrThrow({ where: { id: FIC.agencyA }, select: {
+        chaseEmailsEnabled: true, enquiryRaiseChaseEnabled: true, enquiryReplyChaseEnabled: true, solicitorChaseEnabled: true,
+        weeklyClientUpdatesEnabled: true, chainNeighbourUpdatesEnabled: true, stepConfirmEmailsEnabled: true,
+      } });
+      const originalFlags = await agencyFlags();
+      for (const [field, column] of [["client", "chaseEmailsEnabled"], ["solicitor", "solicitorChaseEnabled"],
+          ["weekly", "weeklyClientUpdatesEnabled"], ["chain", "chainNeighbourUpdatesEnabled"], ["stepConfirm", "stepConfirmEmailsEnabled"]] as const) {
+        const enabled = !originalFlags[column];
+        await agencyChange({ operation: "agencyOption", field, enabled });
+        assert.deepEqual(await agencyFlags(), { ...originalFlags, [column]: enabled });
+        await agencyChange({ operation: "agencyOption", field, enabled: !enabled });
+      }
+      await prisma.agency.update({ where: { id: FIC.agencyA },
+        data: { enquiryRaiseChaseEnabled: true, enquiryReplyChaseEnabled: false } });
+      assert.equal((await chaseDefaultsView()).agencyOptions.enquiries, "mixed");
+      await agencyChange({ operation: "agencyOption", field: "enquiries", enabled: true });
+      check("Director switches preserve unrelated flags. Enquiries control both streams together",
+        (await agencyFlags()).enquiryRaiseChaseEnabled && (await agencyFlags()).enquiryReplyChaseEnabled &&
+        (await agencyFlags()).solicitorChaseEnabled === originalFlags.solicitorChaseEnabled);
+      await prisma.reminderRule.createMany({ data: [
+        { targetMilestoneCode: "VM18", name: "Excluded milestone" },
+        { targetMilestoneCode: "VM3", name: "Inactive rule", isActive: false },
+      ] });
+      const rule = { operation: "clientTiming", milestoneCode: "PM5", graceDays: 9, afterChases: 6, enabled: false };
+      const planRule = () => previewAccount("change_business_settings", rule);
+      for (const invalid of [{ milestoneCode: "VM18" }, { milestoneCode: "VM3" }, { milestoneCode: "unknown" },
+        { graceDays: 0 }, { graceDays: 31 }, { repeatEveryDays: 1 }, { afterChases: 7 }, { agencyId: FIC.agencyB }]) {
+        const reply = await (await rpc("tools/call", { name: "preview_change_business_settings",
+          arguments: { change: { ...rule, ...invalid } } }, extras.access_token)).json();
+        assert(reply.error || reply.result?.isError ||
+          (reply.result?.content?.[1] && JSON.parse(reply.result.content[1].text).available === false));
+      }
+      check("Inactive, unknown and excluded steps, invalid timings and a forged agency are refused",
+        !(await chaseDefaultsView()).rules.some((r: { milestoneCode: string }) => ["VM18", "VM3"].includes(r.milestoneCode)));
+      const earlier = await planRule();
+      await approve(earlier.approvalRef);
+      await agencyChange({ operation: "clientHandBack", afterChases: 4 });
+      check("Newer default invalidates an earlier reviewed schedule", !(await earlier.apply()).executed);
+      const timingReview = await planRule();
+      assert(JSON.stringify(timingReview.details).includes("PM5"));
+      await approve(timingReview.approvalRef);
+      assert(!(await timingReview.apply({ ...rule, enabled: true })).executed);
+      assert((await timingReview.apply()).executed);
+      const updatedRule = (await snapshots()).PM5;
+      assert.deepEqual(updatedRule, { ...clientRule, graceDays: 9, escalateAfterChases: 6, enabled: false });
+      const existing = await prisma.propertyTransaction.findUniqueOrThrow({ where: { id: FIC.saleA1 },
+        select: { chaseRuleSnapshot: true } });
+      assert.deepEqual(existing, stored);
+      check("An override affects future self-managed sales only. The current sale and other agency stay unchanged",
+        (await buildChaseRuleSnapshot(FIC.agencyB, true)).PM5.graceDays === clientRule.graceDays);
+      await agencyChange({ operation: "clientTiming", milestoneCode: "PM5", afterChases: null });
+      const inherited = (await snapshots()).PM5;
+      check("Clearing only the hand-back override preserves individual timings and paused steps",
+        inherited.graceDays === 9 && !inherited.enabled && inherited.escalateAfterChases === 4);
+      await agencyChange({ operation: "resetClientTiming", milestoneCode: "PM5" });
+      check("Reset removes the agency override and keeps the agency hand-back default",
+        (await snapshots()).PM5.escalateAfterChases === 4 &&
+        !await prisma.agencyChaseRuleOverride.count({ where: { agencyId: FIC.agencyA, milestoneCode: "PM5" } }));
       const start = await previewAccount("manage_support", { operation: "start", subject: "Synthetic only", kind: "question", body: "Synthetic support request" });
       await approve(start.approvalRef);
       const created = await start.apply();
@@ -1117,6 +1205,22 @@ async function main() {
         saved.shortName === "Example" && saved.showPortalCosts !== ownerView.settings.showPortalCosts &&
         saved.weeklyClientUpdatesEnabled !== ownerView.settings.weeklyClientUpdatesEnabled &&
         saved.autoInviteOnAgentAdd !== ownerView.settings.autoInviteOnAgentAdd && !saved.autoInviteOnOwnAdd);
+      const outsourced = async () => (await buildChaseRuleSnapshot(FIC.agencyA, false, business.id)).PM5;
+      check("A progression owner cannot change agency switches", !(await invoke(ownerToken, "preview_change_business_settings",
+        { change: { operation: "agencyOption", field: "weekly", enabled: true } })).approvalRef);
+      await ownerChange({ operation: "clientTiming", milestoneCode: "PM5", repeatEveryDays: 12, enabled: false });
+      const custom = await outsourced();
+      check("An outsourced sale uses only its business settings", custom.repeatEveryDays === 12 && !custom.enabled &&
+        custom.escalateAfterChases !== 4 && (await snapshots()).PM5.repeatEveryDays === clientRule.repeatEveryDays);
+      for (const [preset, multiplier, after] of [["gentle", 1.35, 3], ["responsive", 0.75, 2], ["steady", 1, 2]] as const) {
+        await ownerChange({ operation: "clientPreset", preset });
+        const timing = await outsourced();
+        check("Owner schedule " + preset + " matches the editor and leaves agency settings alone",
+          timing.graceDays === Math.max(1, Math.round(clientRule.graceDays * multiplier)) &&
+          timing.repeatEveryDays === Math.max(2, Math.round(clientRule.repeatEveryDays * multiplier)) &&
+          timing.escalateAfterChases === after && timing.enabled && (await snapshots()).PM5.escalateAfterChases === 4);
+      }
+      assert(!await prisma.businessChaseRuleOverride.count({ where: { progressionBusinessId: business.id, milestoneCode: "PM5" } }));
       process.env.PROGRESSION_BUSINESSES_ENABLED = "false";
       check("Progression feature gate blocks business administration", !(await invoke(ownerToken, "get_business_settings")).team);
       process.env.PROGRESSION_BUSINESSES_ENABLED = "true";

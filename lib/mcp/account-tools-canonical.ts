@@ -48,11 +48,11 @@ export function registerAccountTools(server: McpServer, ctx: Context) {
     });
 
   server.registerTool("get_personal_settings", {
-    description: "Read your own profile and current email and phone alert choices. Credentials and devices stay in TSP.",
+    description: "Read your own profile, email and phone alert choices and Client Care reminder frequency. Credentials and devices stay in TSP.",
     inputSchema: {},
   }, async () => read("get_personal_settings"));
   server.registerTool("get_business_settings", {
-    description: "Directors and enabled business owners only. Read your own team, file visibility and portal or automation defaults. No payment details.",
+    description: "Directors and enabled business owners only. Read your own team, file visibility, portal, automation defaults and client reminder timings. No payment details.",
     inputSchema: {},
   }, async () => read("get_business_settings"));
   server.registerTool("get_support", {
@@ -61,7 +61,7 @@ export function registerAccountTools(server: McpServer, ctx: Context) {
   }, async ({ conversationRef }) => read("get_support", conversationRef));
 
   server.registerTool("preview_change_personal_settings", {
-    description: "Review one change to your profile or retention emails. An empty value clears an optional profile field. Change sign-in details only in TSP.",
+    description: "Review one change to your profile, retention emails or default Client Care frequency (1 to 90 working days). An empty value clears an optional profile field. Change sign-in details only in TSP.",
     inputSchema: { change: personalChange },
   }, async ({ change }) => review({ action: "change_personal_settings", change }));
   server.registerTool("change_personal_settings", {
@@ -69,7 +69,7 @@ export function registerAccountTools(server: McpServer, ctx: Context) {
     inputSchema: { change: personalChange, approvalRef: ref },
   }, async ({ change, approvalRef }) => review({ action: "change_personal_settings", change }, approvalRef));
   server.registerTool("preview_change_business_settings", {
-    description: "Check get_business_settings first. Review one organisation name, portal default, member file access or progression business automation change. Invitation mode is for progression owners.",
+    description: "Check get_business_settings first. Review one organisation name, portal default, member file access or automation change. Agency options are director-only. Business options and invitation mode are owner-only. Client timings use working days. Omit a field to retain it, or set afterChases to null to inherit. A preset replaces all client timings and turns on all eligible steps.",
     inputSchema: { change: businessChange },
   }, async ({ change }) => review({ action: "change_business_settings", change }));
   server.registerTool("change_business_settings", {

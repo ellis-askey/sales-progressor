@@ -3,6 +3,8 @@ import { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { resolveNotificationPrefs } from "@/lib/agent/notification-prefs";
+import { canUseClientCare, settings } from "./client-care";
+import { applyCareChange, changes } from "./client-care-changes";
 import { isMcpDeliveryLive, isMcpEnabledForUser } from "./mcp-controls";
 import { businessPlan, businessSnapshot } from "./mcp-business-settings";
 import { getConversation, listMyConversations, markRead, sendMessage, startConversation, recordSuggestionFeedback,
@@ -48,7 +50,8 @@ async function personal(db: Tx, id: string) {
   const row = await db.user.findUniqueOrThrow({ where: { id },
     select: { name: true, jobTitle: true, phone: true, directMobile: true, agentPreferences: true, retentionEmailOptOut: true } });
   const { name, jobTitle, phone, directMobile } = row;
-  return { profile: { name, jobTitle, phone, directMobile }, alerts: resolveNotificationPrefs(row) };
+  return { profile: { name, jobTitle, phone, directMobile }, alerts: resolveNotificationPrefs(row),
+    careWorkingDays: settings(row.agentPreferences).interval ?? 5 };
 }
 
 export async function readAccount(subject: Subject, tool: "get_personal_settings" | "get_business_settings" | "get_support",
@@ -71,8 +74,23 @@ export async function readAccount(subject: Subject, tool: "get_personal_settings
   }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
 }
 
-async function personalPlan(db: Tx, id: string, change: PersonalChange): Promise<AccountPlan> {
+async function personalPlan(db: Tx, id: string, role: string, change: PersonalChange): Promise<AccountPlan> {
   const state = await personal(db, id);
+  if (change.operation === "careFrequency") {
+    if (!canUseClientCare(role) || change.workingDays === state.careWorkingDays) throw new Error();
+    const input = changes.parse({ prior: state.careWorkingDays, interval: change.workingDays });
+    if (!("interval" in input)) throw new Error();
+    return { heading: "Change your Client Care reminder frequency", state: state.careWorkingDays,
+      rows: [{ label: "Current working days", value: String(input.prior) },
+        { label: "New working days", value: String(input.interval) },
+        { label: "Applies to", value: "Your default only. Individual buyer and seller arrangements stay in place." }],
+      apply: async () => {
+        // The default arm needs no file. Pass an empty file set even if a future
+        // change unexpectedly reaches the branch for an individual sale.
+        await applyCareChange(db, { id: { in: [] } }, id, input);
+        return { paths: [["/agent/focus"], ["/agent/hub"]] };
+      } };
+  }
   if (change.operation === "retentionEmails") {
     if (change.enabled === state.alerts.retentionEmails) throw new Error();
     return { heading: "Change retention emails", state: state.alerts.retentionEmails,
@@ -153,7 +171,7 @@ export async function reviewAccountChange(subject: Subject, request: AccountChan
   if (!await isMcpEnabledForUser(subject.identity.id)) throw new Error();
   const result = await prisma.$transaction(async db => {
     const { me, org, actor, grantId, binding } = await account(db, subject, request.action, true);
-    const plan = request.action === "change_personal_settings" ? await personalPlan(db, me.id, request.change)
+    const plan = request.action === "change_personal_settings" ? await personalPlan(db, me.id, me.role, request.change)
       : request.action === "change_business_settings" ? await businessPlan(db, me, request.change)
       : await supportPlan(db, actor, request.change);
     const display = {

@@ -29,7 +29,7 @@ import type { StudioTheme } from "@/lib/email/email-theme-studio";
 import { resolveAgencySenderForTransaction } from "@/lib/email/agency-sender";
 import { resolveEmailTheme } from "@/lib/email/brand-theme";
 import { getMilestoneCopy } from "@/lib/portal-copy";
-import { CLIENT_CHASE_ESCALATE_MIN, CLIENT_CHASE_ESCALATE_MAX } from "@/lib/chase/chaseable-milestones";
+import { applyChasePolicy, validateChasePolicyInput, type UpdateAgencyChasePolicyInput } from "@/lib/services/chase-cadence";
 
 type ActionResult<T = void> =
   | ({ ok: true } & (T extends void ? object : { data: T }))
@@ -481,58 +481,7 @@ export async function reactivateFile(transactionId: string): Promise<ActionResul
 
 // ─── Per-agency action (director only) ──────────────────────────────────
 
-export type ChasePolicyRuleInput = {
-  milestoneCode: string;
-  graceDays: number;
-  repeatEveryDays: number;
-  // null = inherit the scope's global escalate default; a number overrides it
-  // for this milestone only.
-  escalateAfterChases?: number | null;
-  // Per-milestone client-chase on/off (default true). false = never chase the
-  // client on this step.
-  enabled?: boolean;
-};
-
-export type UpdateAgencyChasePolicyInput = {
-  // Optional: when omitted (undefined), the master on/off flag is left untouched.
-  // Used when the cadence editor is embedded under a page that already owns the
-  // client-chase toggle (the business Automation tab), so the two don't fight.
-  chaseEmailsEnabled?: boolean;
-  // The scope's global "hand back after N unanswered chases" default. Omitted =
-  // left untouched.
-  escalateAfterChases?: number;
-  rules: ChasePolicyRuleInput[];
-};
-
-// Shared validation for both the agency and business chase-policy actions.
-// Returns an error string, or null when the input is valid.
-function validateChasePolicyInput(input: UpdateAgencyChasePolicyInput): string | null {
-  if (
-    input.escalateAfterChases !== undefined &&
-    (!Number.isInteger(input.escalateAfterChases) ||
-      input.escalateAfterChases < CLIENT_CHASE_ESCALATE_MIN ||
-      input.escalateAfterChases > CLIENT_CHASE_ESCALATE_MAX)
-  ) {
-    return `Escalation count must be between ${CLIENT_CHASE_ESCALATE_MIN} and ${CLIENT_CHASE_ESCALATE_MAX}.`;
-  }
-  for (const r of input.rules) {
-    if (!Number.isInteger(r.graceDays) || r.graceDays < 1) {
-      return `Grace days must be at least 1 (got ${r.graceDays} for ${r.milestoneCode}).`;
-    }
-    if (!Number.isInteger(r.repeatEveryDays) || r.repeatEveryDays < 2) {
-      return `Repeat days must be at least 2 (got ${r.repeatEveryDays} for ${r.milestoneCode}).`;
-    }
-    if (
-      r.escalateAfterChases != null &&
-      (!Number.isInteger(r.escalateAfterChases) ||
-        r.escalateAfterChases < CLIENT_CHASE_ESCALATE_MIN ||
-        r.escalateAfterChases > CLIENT_CHASE_ESCALATE_MAX)
-    ) {
-      return `Escalation count for ${r.milestoneCode} must be between ${CLIENT_CHASE_ESCALATE_MIN} and ${CLIENT_CHASE_ESCALATE_MAX}.`;
-    }
-  }
-  return null;
-}
+export type { ChasePolicyRuleInput, UpdateAgencyChasePolicyInput } from "@/lib/services/chase-cadence";
 
 export async function updateAgencyChasePolicy(
   input: UpdateAgencyChasePolicyInput,
@@ -548,48 +497,7 @@ export async function updateAgencyChasePolicy(
   const invalid = validateChasePolicyInput(input);
   if (invalid) return { ok: false, error: invalid };
 
-  // Per-agency overrides (not the shared ReminderRule). ReminderRule holds the
-  // single platform default; we write this agency's own timings into
-  // AgencyChaseRuleOverride so they apply to THIS agency's self-managed files
-  // only, never to outsourced files or any other agency. A rule back at the
-  // platform default in every respect clears the override (clean reset).
-  const defaults = await prisma.reminderRule.findMany({
-    where: { isActive: true, targetMilestoneCode: { in: input.rules.map((r) => r.milestoneCode) } },
-    select: { targetMilestoneCode: true, graceDays: true, repeatEveryDays: true },
-  });
-  const defaultByCode = new Map(defaults.map((d) => [d.targetMilestoneCode!, d]));
-
-  // Single transaction so the master toggle + global default + override edits land together.
-  await prisma.$transaction(async (txc) => {
-    const agencyData: { chaseEmailsEnabled?: boolean; clientChaseEscalateAfter?: number } = {};
-    if (input.chaseEmailsEnabled !== undefined) agencyData.chaseEmailsEnabled = input.chaseEmailsEnabled;
-    if (input.escalateAfterChases !== undefined) agencyData.clientChaseEscalateAfter = input.escalateAfterChases;
-    if (Object.keys(agencyData).length) {
-      await txc.agency.update({ where: { id: agencyId }, data: agencyData });
-    }
-    for (const r of input.rules) {
-      const def = defaultByCode.get(r.milestoneCode);
-      const atDefaultTiming = !!def && def.graceDays === r.graceDays && def.repeatEveryDays === r.repeatEveryDays;
-      // A row only persists if it differs from default in SOME way: timing,
-      // a per-milestone escalate override, or being switched off.
-      const isDefault = atDefaultTiming && (r.enabled ?? true) === true && r.escalateAfterChases == null;
-      if (isDefault) {
-        await txc.agencyChaseRuleOverride.deleteMany({ where: { agencyId, milestoneCode: r.milestoneCode } });
-      } else {
-        const data = {
-          graceDays: r.graceDays,
-          repeatEveryDays: r.repeatEveryDays,
-          escalateAfterChases: r.escalateAfterChases ?? null,
-          enabled: r.enabled ?? true,
-        };
-        await txc.agencyChaseRuleOverride.upsert({
-          where: { agencyId_milestoneCode: { agencyId, milestoneCode: r.milestoneCode } },
-          create: { agencyId, milestoneCode: r.milestoneCode, ...data },
-          update: data,
-        });
-      }
-    }
-  });
+  await prisma.$transaction(tx => applyChasePolicy(tx, { agencyId }, input));
 
   revalidatePath("/agent/settings/automation");
   revalidatePath("/agent/account/chasing");
@@ -613,42 +521,7 @@ export async function updateBusinessChasePolicy(
   const invalid = validateChasePolicyInput(input);
   if (invalid) return { ok: false, error: invalid };
 
-  const defaults = await prisma.reminderRule.findMany({
-    where: { isActive: true, targetMilestoneCode: { in: input.rules.map((r) => r.milestoneCode) } },
-    select: { targetMilestoneCode: true, graceDays: true, repeatEveryDays: true },
-  });
-  const defaultByCode = new Map(defaults.map((d) => [d.targetMilestoneCode!, d]));
-
-  await prisma.$transaction(async (txc) => {
-    const bizData: { chaseClientsEnabled?: boolean; clientChaseEscalateAfter?: number } = {};
-    if (input.chaseEmailsEnabled !== undefined) bizData.chaseClientsEnabled = input.chaseEmailsEnabled;
-    if (input.escalateAfterChases !== undefined) bizData.clientChaseEscalateAfter = input.escalateAfterChases;
-    if (Object.keys(bizData).length) {
-      await txc.progressionBusiness.update({ where: { id: businessId }, data: bizData });
-    }
-    for (const r of input.rules) {
-      const def = defaultByCode.get(r.milestoneCode);
-      const atDefaultTiming = !!def && def.graceDays === r.graceDays && def.repeatEveryDays === r.repeatEveryDays;
-      const isDefault = atDefaultTiming && (r.enabled ?? true) === true && r.escalateAfterChases == null;
-      if (isDefault) {
-        await txc.businessChaseRuleOverride.deleteMany({
-          where: { progressionBusinessId: businessId, milestoneCode: r.milestoneCode },
-        });
-      } else {
-        const data = {
-          graceDays: r.graceDays,
-          repeatEveryDays: r.repeatEveryDays,
-          escalateAfterChases: r.escalateAfterChases ?? null,
-          enabled: r.enabled ?? true,
-        };
-        await txc.businessChaseRuleOverride.upsert({
-          where: { progressionBusinessId_milestoneCode: { progressionBusinessId: businessId, milestoneCode: r.milestoneCode } },
-          create: { progressionBusinessId: businessId, milestoneCode: r.milestoneCode, ...data },
-          update: data,
-        });
-      }
-    }
-  });
+  await prisma.$transaction(tx => applyChasePolicy(tx, { businessId }, input));
 
   revalidatePath("/agent/settings/automation");
   revalidatePath("/agent/settings/chases");

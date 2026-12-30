@@ -16,6 +16,7 @@
 
 import { useState, useRef, useEffect, useLayoutEffect, useTransition } from "react";
 import { updateAgencyChasePolicy, updateBusinessChasePolicy } from "@/app/actions/automation";
+import { MIN_GRACE, MIN_REPEAT, ESC_MIN, ESC_MAX, PRESETS, scaleVal, type PresetKey } from "@/lib/chase/timing-presets";
 import { LiquidToggle } from "@/components/ui/LiquidToggle";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/arc/button/button";
@@ -50,19 +51,6 @@ type Props = {
   showMasterToggle?: boolean;
 };
 
-const MIN_GRACE = 1;
-const MIN_REPEAT = 2;
-const ESC_MIN = 1;
-const ESC_MAX = 6;
-
-const PRESETS = [
-  { key: "responsive", name: "Responsive", mult: 0.75, esc: 2, weeks: 11, dots: 5, desc: "Quicker follow-ups for clients who tend to respond promptly." },
-  { key: "steady",     name: "Steady",     mult: 1,    esc: 2, weeks: 12, dots: 4, desc: "A balanced approach for most sales, with two reminders before it comes back to you." },
-  { key: "gentle",     name: "Gentle",     mult: 1.35, esc: 3, weeks: 14, dots: 3, desc: "More time between reminders for clients who prefer a lighter touch." },
-] as const;
-type PresetKey = (typeof PRESETS)[number]["key"];
-
-const scaleVal = (base: number, mult: number, floor: number) => Math.max(floor, Math.round(base * mult));
 
 // Presentational grouping of milestone codes into stages (the DB only knows
 // side + orderIndex). Any unmapped code falls into "Other steps".

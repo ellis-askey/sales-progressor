@@ -6,9 +6,9 @@ Use the [pilot evidence](61-january-pilot.md) for the earlier local run. Every r
 
 | Current assessment | Guides |
 | --- | ---: |
-| D · Direct operation available for the principal step, variants need verification | 15 |
+| D · Direct operation available for the principal step, variants need verification | 16 |
 | P · Partial support or adjacent evidence only | 65 |
-| G · No matching implementation identified | 18 |
+| G · No matching implementation identified | 17 |
 | T · Current signed-in TSP, identity provider or device step | 16 |
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
@@ -20,11 +20,11 @@ Guide counts cannot establish a percentage of professional functionality. Use th
 | Local run on 30 December | Verified result | Limit |
 | --- | --- | --- |
 | Jest | 2,902 passed in 262 suites | Includes workflow inventory, relisting and the restriction on direct application database imports. |
-| TypeScript | Passed on the portfolio access candidate. | Regenerated route types after the browser test. |
+| TypeScript | Passed on the chase settings candidate. | Regenerated route types after the browser test. |
 | Database integration | 110 passed in 15 suites | Current account required to open approval details. Includes incorrect account and invalid form submission. |
 | Canonical MCP | 281 passed twice on the portfolio candidate. 10,504 files in 1,105 ms then 2,686 ms under load. | The two earlier timeouts are described in the [portfolio investigation](#portfolio-read-investigation). |
-| Local acceptance | 81 passed | Includes private draft migration replay and unchanged edited or released history |
-| [Authenticated pilot](../../../scripts/mcp-pilot-verify.ts) | 234 checks passed with all 40 sales reads exercised and 80 sales changes or proposals refused on a read-only grant | Includes release SQL checks. Selected writes, refusals and saved outcomes. Simulated object storage. No real messages or payments. |
+| Local acceptance | 82 passed | Includes private draft migration replay and unchanged edited or released history |
+| [Authenticated pilot](../../../scripts/mcp-pilot-verify.ts) | 247 checks passed with all 40 sales reads exercised and 80 sales changes or proposals refused on a read-only grant | Includes release SQL checks. Selected writes, refusals and saved outcomes. Simulated object storage. No real messages or payments. |
 | Separate file comparison | **8 of 8 now agree locally** | Initial run failed 4 scenarios. Seven comparisons per scenario plus denial tests below. |
 | Claude Code | The installed CLI connected to the local server with the temporary grant. | Connection health only. No hosted chat, prompt or model action. |
 | [Chromium with a local SDK client](../../../e2e/mcp-auth-roundtrip.spec.ts) | Passed sign-in and second factor, consent cancellation, sales catalogues of 40 and 120 tools, optional catalogues of 41 and 129, reviewed profile change, held email, reviewed replacement, replay refusal and retrieval of the former buyer’s archive | Neither native client has been verified. Real provider storage and file rendering remain open. |
@@ -58,7 +58,8 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | history-and-guidance | `d7b5e174` | Historical people, milestones and messages. Published Help and audience-filtered product updates. |
 | suppressed-email | `596170c1` | Separate suppressed messages from sends in the feed, totals, last contact, history, milestone coverage and the scoped assistant activity read. |
 | optional-permissions | `181f541d` | Separate personal, administration and support choices. Every change in those areas requires its own signed-in review. |
-| portfolio-access | This candidate | Resolve organisation-wide permission once per statement. Preserve individual checks for everyone else. |
+| portfolio-access | `51d2c996` | Resolve organisation-wide permission once per statement. Preserve individual checks for everyone else. |
+| chase-settings | This candidate | Agency switches, enquiry streams, client timings, individual reset, hand-back limits and three presets. The existing schedule on each sale stays in place. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -68,8 +69,8 @@ Leave individual boxes empty to decline them. An existing sales connection has n
 
 | Choice | Implemented in this candidate | Still open |
 | --- | --- | --- |
-| Personal settings | Read your own profile and current notification choices. Change one profile field or the retention email choice after approval. | Sign-in changes and photos stay in TSP. Review how email and mobile choices are saved. |
-| Business administration | Agency directors and enabled progression owners can inspect their own team, change file visibility for an eligible colleague and change portal defaults. Owners can review six automation switches, invitation mode and time visibility. Both can change their organisation’s name. | Invitations, removal, billing, client management and file exceptions need independent work. |
+| Personal settings | Read your own profile and current notification choices. Change one profile field, the retention email choice or the Client Care reminder default after approval. | Sign-in changes and photos stay in TSP. Review how email and mobile choices are saved. |
+| Business administration | Agency directors and enabled progression owners can inspect their own team, change file visibility for an eligible colleague and change portal defaults. Both can review six automation switches, client reminder schedules and changes to their organisation’s name. Owners can also set invitation mode and time visibility. | Invitations, removal, billing, client management and file exceptions need independent work. |
 | Support | Shared organisational conversations, new text requests and replies. Marking read affects the team. TSP-only notes and file contents are excluded. | File attachments, production push and both hosted clients remain open. |
 
 The [authenticated pilot](../../../scripts/mcp-pilot-verify.ts) checks the three single grants, the combined reads and writes, direct-call refusals, refresh and role changes. It also checks a stale profile, grant mismatch, concurrent support replies, file access on a live connection, a second organisation, business settings and the progression flag. These observations do not certify every variant.
@@ -81,6 +82,14 @@ The [authenticated pilot](../../../scripts/mcp-pilot-verify.ts) checks the three
 The 10,504-file work queue exceeded the 5,000 ms transaction limit on two repeat runs at 5,154 ms and 5,417 ms. The earlier successful run had taken 43,930 ms for the whole sweep. The [new statement-local checks](../../../prisma/migrations/20261230190200_mcp_scope_reads/migration.sql) reuse the same live membership function. An organisation-wide answer applies only to the matching agency or business. Assigned access, different firms and other cases still go through the individual file check. Both the demo and draft restrictions stay in place. No results are cached between requests.
 
 On the same disposable database, three sampled 500-row sales queries took 3,196, 1,877 and 146 ms with the original predicate, then 41, 23 and 10 ms with the candidate. Both versions returned identical ordered IDs for the full director file list. These are local measurements under variable load. Keep the existing 60-second whole-book and 5-second transaction checks. The verification script applied the new policy twice and compared nine sets of ordered file IDs against the previous policy under the restricted role. Both agency directors, the assigned progressor, mismatched accounts, an absent actor and the remaining control cases agreed. The second full sweep ran alongside the authenticated pilot. No change to customer instructions.
+
+### Automatic chasing
+
+Personal settings access allows professionals to inspect and propose a change to their own Client Care reminder frequency. An individual buyer or seller arrangement takes priority. A newer edit invalidates the approval. The local pilot checked preservation of individual plans, email and phone choices.
+
+Directors can change six agency switches. The enquiry switch covers both raising enquiries and replying. A director or eligible business owner can adjust an active client step, reset that step, change the default number of unanswered reminders, or choose Responsive, Steady or Gentle. A preset turns eligible steps back on and replaces their timing overrides. It leaves the master switch alone. The approval lists the affected steps. Existing sales retain their saved schedule. Shared platform rules stay outside the professional MCP. The pilot checked all six agency switches, the three business schedules, activation and reset, invalid values, stale proposals and the saved schedule on an existing sale. An initial approval contained an arrow the local database could not store. Current and proposed timings now use separate rows.
+
+**Help impact** covers the finish step in W059, W089 and W100. [Private Command proposals](../../../prisma/migrations/20261230190300_help_mcp_chasing/migration.sql) require owner review and separate publication.
 
 ## File access release check
 
@@ -117,7 +126,7 @@ One raw result from that run was `FILE ACCESS assignment removed deny {"list":tr
 ## Open decisions and remaining work
 
 - [x] **Connection permissions agreed.** Separate opt-ins for personal settings, business administration and support. Reconnect to add access, require fresh approval for sensitive changes and keep credentials, payment details and provider sign-in in TSP. Local checks passed for the scenarios above. Both hosted client checks remain open.
-- [ ] **Separate alert decision.** Saving an email choice can erase existing phone choices. No morning digest or other alert has been enabled. Leave these switches read-only in the MCP pending the founder’s decision about preserving phone choices on email changes.
+- [x] **Independent notifications approved.** Keep phone alert choices when saving email settings. Use the same rule in TSP and each connected assistant. A local in-memory test of the actual TSP actions turned off only the client confirmation email. The confirmation phone alert also changed from on to off and the file assignment phone alert from off to on. The morning digest remained off. The correction and separate signed-in review for each change follow in the next branch.
 - [x] **Delivery correction approved.** Distinguish withheld messages from sends. Preserve queue retirement and recipient preferences. Verify paused and opted-out records against actual sent totals, history and the MCP. Send now and retry remain separate work.
 - [ ] **Other sales work.** Restricted draft editing, memorandum intake, historic sale migration, WhatsApp filing, follow-up changes after relisting and every partial variant below still need implementation or testing. Do not count a browser link or a similar read as the completed operation.
 - [ ] **Integration.** Review the cumulative branches alongside the primary checkout’s two additional staging commits and current work. Files in common include the Canonical catalogue and discovery, guide registry and Help decisions. Reconcile by guide, rerun the gates on the integrated revision and check intended role access before any rollout.
@@ -187,7 +196,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w056 | Chase a solicitor or defer | P | `preview_enquiry_chase` `send_enquiry_chase` `manage_enquiry` | Both chase types, defer and manual logging | — | — | — |
 | help.w057 | Find clients due an update | D | `get_client_care` `get_work_queue` | Check joint sides, working days and Hub scope | [Pilot](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w058 | Understand what restarts contact | P | `get_client_care` `get_sale_activity` `get_correspondence` | Classify events by side, voicemail, delivery and automation | [Pilot](../../../scripts/mcp-pilot-verify.ts) callback subset | — | — |
-| help.w059 | Defer, pause or change frequency | D | `get_client_care` `preview_manage_client_care` `manage_client_care` | Test side overrides. Change the account default in TSP | [Pilot](../../../scripts/mcp-pilot-verify.ts) | — | — |
+| help.w059 | Defer, pause or change frequency | D | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` `get_client_care` `preview_manage_client_care` `manage_client_care` | Personal reminder defaults and side overrides. Check calendar and holiday variants | [Pilot](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w060 | Promise a callback | D | `get_client_care` `preview_manage_client_care` `manage_client_care` | Check the private phone record and linked task | [Pilot](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w061 | Fix missing contact details | P | `get_sale_contacts` `manage_contact` | Verify care-specific details on current side | — | — | — |
 | help.w062 | Create a personal or file task | P | `create_task` | Personal tasks without a file | — | — | — |
@@ -218,7 +227,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w086 | Request a CRM connection | G | — | Record CRM integration request | — | — | — |
 | help.w087 | Set who sends emails | G | — | Sender configuration and address verification | — | — | — |
 | help.w088 | Edit or reset a template | G | — | Personal and company template edits and reset | — | — | — |
-| help.w089 | Set automatic chase rules | G | — | Agency rules, weekly and enquiry settings | — | — | — |
+| help.w089 | Set automatic chase rules | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Six agency switches and client timings. Preview delivery and welcome variants remain open | [Switches, isolation and saved schedules](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w090 | Configure the client experience | P | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Agency defaults. Verify file overrides and client rendering | [Key dates](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w091 | Prepare the welcome call | G | — | Welcome script preferences and examples | — | — | — |
 | clients.first | Add a first client | P | `list_client_agencies` | Create or request a client connection | — | — | — |
@@ -229,7 +238,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w097 | Set up the business | P | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Business name and time settings. VAT and billing remain open | [Name and short name](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w098 | Manage the platform plan | T | — | Manage subscription and collection through owner billing | — | — | — |
 | help.w099 | Invoice clients | G | — | Invoice design, schedule, issue, payment state and reporting | — | — | — |
-| help.w100 | Set business automation | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Verify all six switches with downstream automation and the feature gate | [Weekly updates](../../../scripts/mcp-pilot-verify.ts) | — | — |
+| help.w100 | Set business automation | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Verify all six switches with downstream automation and the feature gate | [Weekly updates, timings and presets](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w101 | Set portal defaults | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Verify portal fields and invitations across business and client-managed files | [Costs and invitations](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w102 | Verify a business sender | G | — | Business sender and domain verification | — | — | — |
 | templates.share | Share templates | G | — | Share, edit and reset personal and shared templates | — | — | — |
@@ -261,8 +270,8 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 114 | 28 |
-| G | 220 | 89 |
+| R | 117 | 28 |
+| G | 217 | 89 |
 | H | 59 | 35 |
 | X | 0 | 23 |
 
@@ -362,7 +371,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [archived-round](../../../app/actions/archived-round.ts) | — | — | `getArchivedDocumentUrl` | — |
 | [auto-chase-preview](../../../app/actions/auto-chase-preview.ts) | — | `getAutoChasePreview` | — | — |
 | [automated-emails](../../../app/actions/automated-emails.ts) | `cancelPendingEmail` `movePendingEmail` | `getMessageForPreview` `sendPendingEmailNow` | — | `manage_pending_email` |
-| [automation](../../../app/actions/automation.ts) | `pauseClientEmails` `putFileOnHold` `reactivateFile` `resumeClientEmails` `setContactEmailsPaused` `setEmailAudiencePaused` `setEnquiryChasePaused` | `extendHoldAction` `getEmailForPreview` `loadEmailSettings` `renderEmailPreview` `saveAgentChasePrefsAction` `setContactStepConfirmPaused` `updateAgencyChasePolicy` `updateBusinessChasePolicy` `updateEmailPayload` `updateHoldReasonAction` | — | `change_status` `manage_chase` |
+| [automation](../../../app/actions/automation.ts) | `pauseClientEmails` `putFileOnHold` `reactivateFile` `resumeClientEmails` `saveAgentChasePrefsAction` `setContactEmailsPaused` `setEmailAudiencePaused` `setEnquiryChasePaused` `updateAgencyChasePolicy` `updateBusinessChasePolicy` | `extendHoldAction` `getEmailForPreview` `loadEmailSettings` `renderEmailPreview` `setContactStepConfirmPaused` `updateEmailPayload` `updateHoldReasonAction` | — | `get_business_settings` `change_business_settings` `change_status` `manage_chase` |
 | [billing-adjustments-agency](../../../app/actions/billing-adjustments-agency.ts) | — | `getMyBillingAdjustments` `respondToBillingAdjustmentAction` | — | — |
 | [booking-confirmation](../../../app/actions/booking-confirmation.ts) | `confirmProvisionalBookingAction` | — | — | `manage_booking` |
 | [brokers](../../../app/actions/brokers.ts) | `addBrokerForSaleAction` `addBrokerWithContactAction` | `removePreferredBrokerAction` `upsertPreferredBrokerAction` | — | `assign_broker` |
@@ -755,6 +764,8 @@ After access correction, branch review and staging approval, use two separate di
 | “Show me my notification settings, then show the team and support inbox.” | Select only Personal settings. The last two requests must fail. Reconnect choosing each area separately. Check the team, role and expiry. | — | — |
 | “Prepare to change my job title. Wait for me to approve it.” | Check the exact old and new values, reject once and edit the profile during a second review. Only a fresh approval of the current version works. | — | — |
 | “Give this test colleague wider file access.” | Check the name, work address, firm and current visibility in TSP before approving. Verify files on the colleague’s existing connection, then reverse with fresh approval. | — | — |
+| “Change my usual Client Care reminders to every seven working days.” | Leave a seller on a separate arrangement. Check the signed-in review, then verify the seller’s due date, your other files and a colleague’s defaults. | — | — |
+| “Show our chase rules and prepare a gentler reminder schedule.” | Compare agency and business settings, inspect all changed steps and check a sale before and after the change. Confirm the other organisation, all existing snapshots and the main switch are unchanged. | — | — |
 | “Show our support conversation and draft a reply.” | Use test data only. Check audience, status, readable messages, absence of staff notes and attachments, fresh approval and a single saved reply. | — | — |
 | “Was this scheduled email delivered?” | Compare an opt-out, a pause, a handoff awaiting delivery and a confirmed delivery. Check the sent count and never retry the withheld entries. | — | — |
 | “Show what you can still do after I revoke this connection.” | Revoke one client in TSP. Confirm the revoked connection cannot read, write or spend an approval. Confirm the other still has only its own grant. | — | — |

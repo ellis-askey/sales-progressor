@@ -6,6 +6,7 @@ const message = z.string().trim().min(1).max(8000);
 export const personalChange = z.discriminatedUnion("operation", [
   z.object({ operation: z.literal("profile"), field: z.enum(["name", "phone", "directMobile", "jobTitle"]),
     value: z.string().trim().max(200) }).strict(),
+  z.object({ operation: z.literal("careFrequency"), workingDays: z.number().int().min(1).max(90) }).strict(),
   z.object({ operation: z.literal("retentionEmails"), enabled: z.boolean() }).strict(),
 ]);
 export const businessChange = z.discriminatedUnion("operation", [
@@ -14,6 +15,14 @@ export const businessChange = z.discriminatedUnion("operation", [
   z.object({ operation: z.literal("portal"), field: z.enum(["showPortalKeyDates", "showPortalCosts",
     "showPortalProgressPercent", "showPortalWelcomeSheet", "aiExplainEmailEnabled", "autoInviteClientsOnAdd"]), enabled: z.boolean() }).strict(),
   z.object({ operation: z.literal("invitationMode"), mode: z.enum(["auto", "agent_only", "manual"]) }).strict(),
+  z.object({ operation: z.literal("agencyOption"), field: z.enum(["client", "solicitor", "enquiries", "weekly", "chain", "stepConfirm"]),
+    enabled: z.boolean() }).strict(),
+  z.object({ operation: z.literal("clientHandBack"), afterChases: z.number().int().min(1).max(6) }).strict(),
+  z.object({ operation: z.literal("clientTiming"), milestoneCode: id, graceDays: z.number().int().min(1).max(30).optional(),
+    repeatEveryDays: z.number().int().min(2).max(30).optional(), enabled: z.boolean().optional(),
+    afterChases: z.number().int().min(1).max(6).nullable().optional() }).strict(),
+  z.object({ operation: z.literal("resetClientTiming"), milestoneCode: id }).strict(),
+  z.object({ operation: z.literal("clientPreset"), preset: z.enum(["responsive", "steady", "gentle"]) }).strict(),
   z.object({ operation: z.literal("businessOption"), field: z.enum(["showTimeOnFileToAgents", "chaseClientsEnabled",
     "chaseSolicitorsEnabled", "chaseEnquiriesEnabled", "weeklyClientUpdatesEnabled", "chainUpdatesEnabled",
     "autoChainInvitesEnabled"]), enabled: z.boolean() }).strict(),

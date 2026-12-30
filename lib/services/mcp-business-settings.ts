@@ -4,6 +4,7 @@ import { progressionBusinessesEnabled } from "@/lib/progression/flags";
 import { titleCase } from "@/lib/utils";
 import type { AccountPlan, BusinessChange } from "@/lib/mcp/actions/account-requests";
 import type { Membership } from "@/lib/mcp/oauth/permissions";
+import { chaseDefaults, chasePlan } from "./mcp-chase-settings";
 
 type Operator = Membership & { id: string; firmName: string | null };
 const portal = {
@@ -54,18 +55,23 @@ export async function businessSnapshot(db: Prisma.TransactionClient, user: Opera
     canChangeAccess: !member.deactivatedAt && member.id !== user.id &&
       (director ? member.role === "negotiator" : member.progressionBusinessRole === "progressor"),
   }));
-  return { organisation: director ? "agency" : "progression business", settings, team };
+  const automation = await chaseDefaults(db, director ? { agencyId } : { businessId: businessId! });
+  return { organisation: director ? "agency" : "progression business", settings, team, automation };
 }
 
 export async function businessPlan(db: Prisma.TransactionClient, user: Operator, change: BusinessChange): Promise<AccountPlan> {
   const agencyId = user.agencyId;
   const businessId = user.progressionBusinessId;
-  const { settings, team } = await businessSnapshot(db, user);
+  const { settings, team, automation } = await businessSnapshot(db, user);
   const rows = [{ label: "Organisation", value: settings.name }];
   const compare = (before: string, after: string) => {
     if (before === after) throw new Error();
     rows.push({ label: "Current", value: before }, { label: "Proposed", value: after });
   };
+  if (change.operation === "agencyOption" || change.operation === "clientTiming" || change.operation === "clientHandBack" ||
+      change.operation === "resetClientTiming" || change.operation === "clientPreset") {
+    return chasePlan(db, agencyId ? { agencyId } : { businessId: businessId! }, automation, change, rows);
+  }
   if (change.operation === "memberAccess") {
     const member = team.find(m => m.memberRef === change.memberRef);
     if (!member?.canChangeAccess) throw new Error();
