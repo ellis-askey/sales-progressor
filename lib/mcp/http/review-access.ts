@@ -20,6 +20,14 @@ export async function canReviewApproval(a: ApprovalRecord, uid: string): Promise
         (!grant.accountBinding || grant.accountBinding !== membershipKey(identity))) return false;
     const live = await readPersistentApprovalStatus(mcp, uid, a.id, { scope, grantId: a.grant_id, permissions: grant.scopes });
     if (live.status !== "pending") return false;
+    if (live.action === "change_sale_draft") {
+      if (!a.display?.draftReview) return false;
+      const { reviewAccountChange } = await import("@/lib/services/mcp-account");
+      const { draftChange } = await import("@/lib/mcp/actions/sale-draft-requests");
+      const fresh = await reviewAccountChange({ identity, grantId: a.grant_id, permissions: grant.scopes },
+        { action: "change_sale_draft", change: draftChange.parse(a.display.draftReview.change) });
+      return "display" in fresh && isDeepStrictEqual(fresh.display, a.display);
+    }
     // A pending decision can outlive the client relationship or a person's
     // access. Rebuild with the signed-in owner before showing any client data.
     if (a.display?.clientReview) {

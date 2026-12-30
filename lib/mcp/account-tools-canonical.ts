@@ -5,6 +5,7 @@ import { fileReply, type FileContext } from "./actions/reviewed-file";
 import { createPersistentApproval, recordPersistentAudit } from "./actions/persistence";
 import { personalChange, businessChange, supportChange, type AccountChange } from "./actions/account-requests";
 import { accountPermission, WRITE } from "./oauth/permissions";
+import { draftChange, draftRef, saleDraftsEnabled } from "./actions/sale-draft-requests";
 import type { McpIdentityRow } from "./oauth/identity";
 import { readAccount, reviewAccountChange, type AccountRead } from "@/lib/services/mcp-account";
 import { scopeOwnershipWhere } from "@/lib/security/access-scope";
@@ -47,7 +48,7 @@ export function registerAccountTools(server: McpServer, ctx: Context) {
       c.buyerRoundId === file.activeBuyerRoundId);
     return formatTemplateContext({ ...file, contacts }, identity.name).values;
   });
-  const read = (tool: "get_personal_settings" | "get_business_settings" | "get_support", options: AccountRead) =>
+  const read = (tool: "get_sale_drafts" | "get_personal_settings" | "get_business_settings" | "get_support", options: AccountRead) =>
     run(tool, async () => {
       if (options.saleRef && (options.section !== "emailTemplates" || !options.templateRef)) throw new Error();
       const values = options.saleRef ? await templateValues(options.saleRef) : undefined;
@@ -66,6 +67,20 @@ export function registerAccountTools(server: McpServer, ctx: Context) {
       });
     });
 
+  if (saleDraftsEnabled()) {
+    server.registerTool("get_sale_drafts", {
+      description: "List only your own unfinished New sale drafts in this workspace. Give a draftRef for a property's details and people. Use the current revision for a change. Drafts are separate from live files. No document contents or links.",
+      inputSchema: { draftRef: draftRef.optional(), offset: z.number().int().nonnegative().optional() },
+    }, async args => read("get_sale_drafts", args));
+    server.registerTool("preview_change_sale_draft", {
+      description: "Review starting a private New sale draft, editing property details or one person, or permanently discarding a draft without attachments. Use the latest revision. Omit unchanged fields. Use an empty string to clear a field. No live sale, messages or charges. Finish the sale in TSP.",
+      inputSchema: { change: draftChange },
+    }, async ({ change }) => review({ action: "change_sale_draft", change }));
+    server.registerTool("change_sale_draft", {
+      description: "Apply one exact preview_change_sale_draft change after signed-in approval. If interrupted check the saved drafts first.",
+      inputSchema: { change: draftChange, approvalRef: ref },
+    }, async ({ change, approvalRef }) => review({ action: "change_sale_draft", change }, approvalRef));
+  }
   const templateOptions = {
     templateRef: ref.optional().describe("One emailTemplates message. Omit to list up to 25 templates."),
     saleRef: ref.optional().describe("With templateRef, preview for a live sale you can currently open. Never sends."),

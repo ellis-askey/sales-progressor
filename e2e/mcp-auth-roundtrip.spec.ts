@@ -127,6 +127,7 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     if (scope.includes("personal:settings")) {
       await expect(boxes).toHaveCount(3);
       await expect(page.getByText(/reminders, welcome call script, Hub weather postcode, personal and shared email templates/)).toBeVisible();
+      await expect(page.getByText(/Your own New sale drafts include property and contact details/)).toBeVisible();
       await expect(page.getByText(/Owners also share client agencies, contacts and rates/)).toBeVisible();
       for (const box of await boxes.all()) await expect(box).not.toBeChecked();
       for (const choice of choices) {
@@ -187,7 +188,9 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
   const partial = await mcpClient(selected.access_token);
   try {
     const names = (await partial.listTools()).tools.map(t => t.name);
-    expect(names).toHaveLength(41);
+    expect(names).toHaveLength(42);
+    expect(names).toContain("get_sale_drafts");
+    expect(names).not.toContain("preview_change_sale_draft");
     expect(names).toContain("get_personal_settings");
     expect(names).not.toContain("get_support");
     expect(names).not.toContain("preview_change_personal_settings");
@@ -198,7 +201,7 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
   expect(complete.scope).toBe("sales:read sales:write" + options);
   const account = await mcpClient(complete.access_token);
   try {
-    expect((await account.listTools()).tools).toHaveLength(129);
+    expect((await account.listTools()).tools).toHaveLength(132);
     const change = { operation: "profile", field: "jobTitle", value: "Local test role" };
     const review = js<{ approvalRef: string; approvalUrl: string }>(await account.callTool({
       name: "preview_change_personal_settings", arguments: { change },
@@ -213,7 +216,7 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     await expect(page.getByRole("heading", { name: "Action approved" })).toBeVisible();
     expect((await apply()).executed).toBe(true);
     expect((await apply()).executed).toBe(false);
-    console.log("Separate opt-ins, 41 and 129 tools, signed-in profile review, single use");
+    console.log("Separate opt-ins, 42 and 132 tools, signed-in profile review, single use");
     checkClaudeTransport(complete.access_token);
 
     // Exercise the founder's example through a real TSP save, a fresh MCP
@@ -307,6 +310,33 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     }));
     expect(stored.template).toMatchObject({ scope: "personal", message: template.message });
     console.log("Approved personal template visible in TSP and the connector with variable preserved.");
+
+    const draftInput = { operation: "start", street: "17 Example Grove", town: "Exampletown",
+      postcode: "AB1 2CD", pricePounds: "254000", tenure: "Freehold", funding: "Cash" };
+    const newDraft = js<{ approvalRef: string; approvalUrl: string }>(await account.callTool({
+      name: "preview_change_sale_draft", arguments: { change: draftInput },
+    }));
+    await page.goto(newDraft.approvalUrl);
+    await expect(page.getByRole("heading", { name: "Start a private sale draft" })).toBeVisible();
+    await expect(page.getByText(draftInput.street, { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Approve", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Action approved" })).toBeVisible();
+    const savedDraft = js<{ executed: boolean; draft: { draftRef: string; revision: number } }>(await account.callTool({
+      name: "change_sale_draft", arguments: { change: draftInput, approvalRef: newDraft.approvalRef },
+    }));
+    expect(savedDraft.executed).toBe(true);
+    expect(savedDraft.draft.revision).toBe(1);
+    await page.goto(BASE + "/agent/transactions/new", { timeout: 180000 });
+    const resume = page.getByRole("button", { name: /17 Example Grove/ });
+    await expect(resume).toBeVisible({ timeout: 90000 });
+    await resume.click();
+    await expect(page.locator("#propertyTitle")).toContainText(draftInput.street, { timeout: 30000 });
+    await expect(page.getByText("£254,000", { exact: true }).first()).toBeVisible({ timeout: 15000 });
+    const listedDraft = js<{ draft: { street: string; pricePounds: string } }>(await account.callTool({
+      name: "get_sale_drafts", arguments: { draftRef: savedDraft.draft.draftRef },
+    }));
+    expect(listedDraft.draft).toMatchObject({ street: draftInput.street, pricePounds: draftInput.pricePounds });
+    console.log("A separately approved private draft reopened in New sale with the same property and price.");
   } finally { await account.close(); }
   await page.emulateMedia({ colorScheme: "light" });
   const tok = await consent("sales:read sales:write");

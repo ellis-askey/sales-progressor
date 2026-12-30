@@ -301,8 +301,16 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     check("Help: owner access adds four private proposals only", agencyHelp.rows.length === 4 &&
       (await count()) === original + ids.length + 60 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
 
+    const privateDrafts = migration("20261230205000_help_mcp_sale_drafts");
+    await admin.query(privateDrafts);
+    await admin.query(privateDrafts);
+    const privateHelp = await admin.query(`SELECT guide FROM "HelpRevision" WHERE decision='draft' AND actor IS NULL
+      AND source='jan04-sale-drafts' AND ((guide='help.w018' AND version=6) OR (guide='help.w114' AND version=15))`);
+    check("Help: private New sale drafts only change two proposals", privateHelp.rows.length === 2 &&
+      (await count()) === original + ids.length + 62 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
+
     await admin.query("ROLLBACK TO SAVEPOINT seeded");
-    newGuides.push("help.w089", "help.w091", "help.w014", "help.w088", "templates.share", "help.w093", "help.w094", "help.w095");
+    newGuides.push("help.w089", "help.w091", "help.w014", "help.w088", "templates.share", "help.w093", "help.w094", "help.w095", "help.w018");
     await admin.query('UPDATE "HelpRevision" SET actor=$1 WHERE guide=ANY($2)', ["owner", newGuides]);
     await admin.query(`
       UPDATE "HelpRevision" SET actor='owner' WHERE guide IN ('help.w010','help.w015','help.w070','help.w111');
@@ -342,6 +350,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     await admin.query(hubDrafts);
     await admin.query(templateDrafts);
     await admin.query(agencyDrafts);
+    await admin.query(privateDrafts);
     check("Help: edited or released assistant guidance is protected", (await count()) === protectedCount);
     check("Help: no changes to edited, released, rejected, stale or superseded guides",
       JSON.stringify(before) === JSON.stringify(await history()));

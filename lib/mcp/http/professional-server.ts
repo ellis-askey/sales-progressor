@@ -44,7 +44,7 @@ export const actionTools = new Set([...salesActionTools, ...Object.keys(accountA
 export const approvalTools = new Set([...salesApprovalTools, ...Object.keys(accountActions).map(name => "preview_" + name)]);
 
 const localChanges = new Set([
-  "add_sale_note", "amend_task", "complete_task", "create_task", "manage_sticky_note", "reschedule_task", "snooze_task",
+  "add_sale_note", "amend_task", "complete_task", "create_task", "manage_sticky_note", "reschedule_task", "snooze_task", "change_sale_draft",
 ]);
 
 export function toolHints(name: string) {

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { DraftChange, DraftResult } from "./sale-draft-requests";
 import { MAX_WELCOME_CALL_POINTS } from "@/lib/intro-call/script";
 
 const id = z.string().min(1).max(128);
@@ -93,6 +94,7 @@ export type PersonalChange = z.infer<typeof personalChange>;
 export type BusinessChange = z.infer<typeof businessChange>;
 export type SupportChange = z.infer<typeof supportChange>;
 export type AccountChange =
+  | { action: "change_sale_draft"; change: DraftChange }
   | { action: "change_personal_settings"; change: PersonalChange }
   | { action: "change_business_settings"; change: BusinessChange }
   | { action: "manage_support"; change: SupportChange };
@@ -105,6 +107,7 @@ export type AccountPlan = {
   bodyLabel?: string;
   apply: (ref: string) => Promise<{
     templateRef?: string;
+    draft?: DraftResult;
     conversationRef?: string;
     messageId?: string;
     paths?: [string, ("layout" | "page")?][];

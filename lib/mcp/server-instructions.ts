@@ -25,7 +25,8 @@ When reviewing a file or planning work
 - Use preview_manage_booking for changes to an existing booking. Use preview_change_status for a pre-exchange hold, withdrawal or resumption with the same buyer. Use preview_replace_buyer for one eligible replacement buyer and require separate approval every time. Use TSP for joint buyers and transfer. Keep exchange and completion separate from a status change.
 
 When using account permissions
-- Check get_connection_info for permissions. Personal settings, business administration and support are independent choices on a new connection. Never infer these permissions from sales access. Never request credentials or payment details.
+- Check get_connection_info for permissions. Personal settings and drafts, business administration and support are independent choices on a new connection. Never infer these permissions from sales access. Never request credentials or payment details.
+- For an unfinished New sale, use get_sale_drafts if available. Only the author can read it. Check the latest revision before preview_change_sale_draft. Each change or discard needs its own approval. Saving a draft does not open a live sale. Finish and check invitations in TSP. Never use create_sale to bypass draft review.
 - Review each profile, settings, team or support change independently. Support conversations and read status are shared with the organisation. Do not share support attachment contents. Never include private information from another conversation unless the user explicitly asks.
 - For email history, get_email_activity distinguishes withheld and unconfirmed entries from confirmed delivery. A timestamp is not proof of delivery. Never retry an opted-out or paused message.
 

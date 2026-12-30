@@ -138,6 +138,7 @@ async function main() {
     process.env.DATABASE_URL = pg.appUrl;
     process.env.DIRECT_URL = pg.superuserUrl;
     process.env.MCP_DATABASE_URL = pg.mcpUrl;
+    process.env.ADD_SALE_GLASS = "true";
     const { prisma } = await import("@/lib/prisma");
     const { FIC } = await import("@/lib/mcp/db/seed-canonical");
     const { NextRequest } = await import("next/server");
@@ -949,9 +950,14 @@ async function main() {
         data: { accountBinding: JSON.stringify(["agency", FIC.agencyA, "director", 3]) } });
       check("Settings access before template consent does not silently gain access",
         (await rpc("tools/list", {}, beforeTemplates.access_token)).status === 401);
+      const beforeDrafts = await login(id, user.sessionVersion, extraScope, ["personal:settings"]);
+      await prisma.mcpOAuthGrant.update({ where: { id: beforeDrafts.grantId },
+        data: { accountBinding: JSON.stringify(["agency", FIC.agencyA, "director", 5]) } });
+      check("Personal access without draft consent cannot read unfinished sales",
+        (await rpc("tools/list", {}, beforeDrafts.access_token)).status === 401);
       const optionalCatalogue = await available(extras.access_token);
-      check("All three explicit opt-ins expose exactly nine additional tools",
-        optionalCatalogue.length === 129 && extraNames.every(n => optionalCatalogue.includes(n)));
+      check("All three explicit opt-ins expose exactly twelve additional tools",
+        optionalCatalogue.length === 132 && extraNames.every(n => optionalCatalogue.includes(n)));
       check("Unticked options and original connections stay sales-only", defaults.scope === "sales:read sales:write" &&
         (await available(defaults.access_token)).length === 120 && (await available(first.access_token)).length === 120);
       for (const name of extraNames) check("Old write grant refuses " + name, await blocked(first.access_token, name));
@@ -960,9 +966,9 @@ async function main() {
         const single = await login(id, user.sessionVersion, extraScope, [option]);
         const names = await available(single.access_token);
         grants.set(option, single.access_token);
-        const own = Object.entries(accountReads).find(([, key]) => key === option)![0];
-        check("Independent grant " + option, names.length === 123 && names.includes(own) &&
-          extraNames.filter(n => names.includes(n)).length === 3);
+        const eligible = extraNames.filter(n => (accountReads[n] ?? accountActions[n.replace(/^preview_/, "")]) === option);
+        check("Independent grant " + option, eligible.length === (option === "personal:settings" ? 6 : 3) &&
+          names.length === 120 + eligible.length && eligible.every(n => names.includes(n)));
         for (const name of extraNames.filter(n => !names.includes(n))) assert(await blocked(single.access_token, name));
         await assert.rejects(() => flow.exchangeToken(prisma, { grant_type: "refresh_token", refresh_token: single.refresh_token!,
           client_id: clientId, scope: extraScope }), { code: "invalid_scope" });
@@ -971,7 +977,7 @@ async function main() {
       }
       const readExtras = await login(id, user.sessionVersion, "sales:read " + OPTIONAL_SCOPES.join(" "), OPTIONAL_SCOPES);
       const readsOnly = await available(readExtras.access_token);
-      check("Optional reads do not authorise any proposals or writes", readsOnly.length === 43 &&
+      check("Optional reads do not authorise any proposals or writes", readsOnly.length === 44 &&
         readsOnly.every(n => readTools.has(n) || Object.hasOwn(accountReads, n)));
       for (const name of extraNames.filter(n => !readsOnly.includes(n))) assert(await blocked(readExtras.access_token, name));
       const self = await invoke(readExtras.access_token, "get_personal_settings");
@@ -1056,6 +1062,107 @@ async function main() {
       }
       check("Empty, oversized and foreign script requests are refused without changing the team script",
         !(await teamScript()).hasOverride);
+      {
+        const list = (token: string, fields = {}) => invoke(token, "get_sale_drafts", fields);
+        const token = grants.get("personal:settings")!;
+        const view = readExtras.access_token;
+        const operation = "change_sale_draft";
+        const previewDraft = (input: object) => previewAccount(operation, input, token);
+        const deniedDraft = async (input: object, t = token) =>
+          !(await invoke(t, "preview_change_sale_draft", { change: input })).approvalRef;
+        const before = async () => Promise.all([prisma.propertyTransaction.count(), prisma.outboundEmailQueue.count(),
+          prisma.outboundMessage.count(), prisma.contact.count()]);
+        const counts = await before();
+        const start = { operation: "start", street: "13 Fictional Avenue", town: "Sample", postcode: "AB1 2CD",
+          tenure: "Leasehold", funding: "Mortgage", pricePounds: "300120.40" };
+        const proposed = await previewDraft(start);
+        check("A sale draft preview saves nothing. Supplying another agency never switches the author",
+          (await list(view)).drafts.length === 0 && !(await proposed.apply()).executed &&
+          await deniedDraft({ ...start, clientRef: FIC.agencyB }));
+        await approve(proposed.approvalRef);
+        const saved = (await proposed.apply()).draft;
+        assert(saved.revision === 1 && saved.draftRef);
+        const { draftRef } = saved;
+        const details = async () => (await list(view, { draftRef })).draft;
+        const firstDraft = await details();
+        const asOther = await list(colleague, { draftRef });
+        const edit = { operation: "property", ...saved, pricePounds: "305000" };
+        check("A read-only optional grant can continue the author's draft. Another creator cannot list, open or edit it",
+          firstDraft.pricePounds === start.pricePounds && firstDraft.postcode === start.postcode &&
+          !(await proposed.apply()).executed && !asOther.draft && !(await list(colleague)).drafts.length &&
+          await deniedDraft(edit, colleague) && !(await list(view)).drafts[0].people);
+        const record = await prisma.saleIntake.findUniqueOrThrow({ where: { id: draftRef } });
+        assert(record.workspace === "agency:" + FIC.agencyA && record.authorId === id && record.agencyId === FIC.agencyA);
+        const person = { side: "seller", position: 1, name: "Synthetic seller", email: "seller@agency.example.invalid" };
+        const step = { operation: "person", ...saved, person };
+        const contactProposal = await previewDraft(step);
+        const stale = await previewDraft(edit);
+        await approve(contactProposal.approvalRef);
+        await approve(stale.approvalRef);
+        const updated = (await contactProposal.apply()).draft;
+        assert.equal(updated.revision, 2);
+        check("Revision conflicts stop overwrites at review and save. Person details stay out of list results",
+          !(await stale.apply()).executed && await deniedDraft(edit) && (await details()).people[0].email === person.email &&
+          !JSON.stringify(await list(view)).includes(person.email));
+        const otherPerson = { side: "buyer", position: 2, name: "Joint buyer", email: "buyer@agency.example.invalid" };
+        const second = { operation: "person", ...updated, person: otherPerson };
+        const badContact = async (fields: object) => deniedDraft({ ...second, person: { ...otherPerson, ...fields } });
+        check("Draft contacts reject repeated emails and invalid phones before approval",
+          await badContact({ email: person.email }) && await badContact({ phone: "55" }));
+        const joint = await previewDraft(second);
+        await approve(joint.approvalRef);
+        const newest = (await joint.apply()).draft;
+        assert.equal((await details()).people.length, 2);
+        const remove = { ...newest, operation: "discard" };
+        const oldDiscard = await previewDraft(remove);
+        await approve(oldDiscard.approvalRef);
+        const previous = await prisma.saleIntake.findUniqueOrThrow({ where: { id: draftRef } });
+        const payload = JSON.parse(JSON.stringify(previous.payload));
+        const path = "intake/" + id + "/" + draftRef + "/" + randomUUID() + ".pdf";
+        payload.d.memo = { name: "synthetic.pdf", type: "application/pdf", path, size: 17 };
+        payload.d.note = "private memo detail";
+        payload.mail.copies = { ["seller|" + person.email + "|" + person.name]: "private invitation" };
+        payload.edits = { hidden: "unrelated editor state" };
+        await prisma.saleIntake.update({ where: { id: draftRef }, data: { payload, revision: { increment: 1 } } });
+        const paper = await details();
+        const rev = paper.revision;
+        check("Draft reads reveal no memo, path or editor state. Drafts with files stay in TSP for removal",
+          paper.hasAttachments && !paper.canDiscard && !/synthetic.pdf|intake\/|private memo|private invitation|unrelated editor/.test(JSON.stringify(paper)) &&
+          !(await oldDiscard.apply()).executed && await deniedDraft({ ...remove, revision: rev }) &&
+          await deniedDraft({ ...step, revision: rev, person: { ...person, email: "different@agency.example.invalid" } }));
+        await prisma.saleIntake.update({ where: { id: draftRef },
+          data: { payload: { ...payload, d: { ...payload.d, memo: { ...payload.d.memo, path: "intake/unrelated/paper.pdf" } } } } });
+        check("An invalid or foreign stored attachment prevents a save", await deniedDraft({ ...edit, revision: rev }));
+        await prisma.saleIntake.update({ where: { id: draftRef }, data: { payload } });
+        const change = await previewDraft({ ...edit, revision: rev });
+        await approve(change.approvalRef);
+        const revised = (await change.apply()).draft;
+        const kept = await prisma.saleIntake.findUniqueOrThrow({ where: { id: draftRef } });
+        assert.deepEqual(kept.payload, { ...payload, d: { ...payload.d, price: edit.pricePounds } });
+        check("A draft price edit kept the exact paper, invitation, joint contacts and other editor data",
+          (await details()).pricePounds === edit.pricePounds);
+        const pending = await previewDraft({ ...revised, operation: "property", town: "Elsewhere" });
+        await approve(pending.approvalRef);
+        process.env.ADD_SALE_GLASS = "false";
+        try {
+          check("With New sale off, draft tools vanish and a live approval cannot be applied",
+            !(await available(token)).includes("get_sale_drafts") && await blocked(token, operation) &&
+            await blocked(token, "get_sale_drafts"));
+        } finally { process.env.ADD_SALE_GLASS = "true"; }
+        await prisma.saleIntake.update({ where: { id: draftRef }, data: { saleId: FIC.saleA2 } });
+        check("A finished draft cannot be opened or changed through stale approval",
+          !(await details()) && !(await pending.apply()).executed && !(await list(view)).drafts.length);
+        const another = await previewDraft({ ...start, street: "23 Sample Lane" });
+        await approve(another.approvalRef);
+        const empty = (await another.apply()).draft;
+        const discard = await previewDraft({ ...empty, operation: "discard" });
+        await approve(discard.approvalRef);
+        check("Only a separate one-time decision permanently removes a manual draft",
+          (await discard.apply()).draft.discarded && !(await discard.apply()).executed &&
+          !(await prisma.saleIntake.findUnique({ where: { id: empty.draftRef } })) && !(await list(view)).drafts.length);
+        check("No live sale, file contact or outgoing message created by draft operations",
+          JSON.stringify(await before()) === JSON.stringify(counts));
+      }
       const templateRead = (token: string, options: object = {}, business = false) =>
         invoke(token, business ? "get_business_settings" : "get_personal_settings", { section: "emailTemplates", ...options });
       const personalTool = "change_personal_settings";
@@ -1550,6 +1657,18 @@ async function main() {
         const person = (alias: string, role: "negotiator" | "director", agencyId = clientRef, active = false) =>
           prisma.user.create({ data: { name: alias, role, agencyId, email: alias + "@client.example.invalid",
             canViewAllFiles: false, password: active ? "synthetic-marker" : null, mcpEnabled: true } });
+        const staffToken = (await login(progressor.id, progressor.sessionVersion + 1, extraScope, ["personal:settings"])).access_token;
+        const draftStart = { operation: "start", street: "7 Example Path", clientRef };
+        const newDraft = await previewAccount("change_sale_draft", draftStart, staffToken);
+        await approve(newDraft.approvalRef, progressor.id);
+        const draft = (await newDraft.apply()).draft;
+        const draftAt = (t: string) => invoke(t, "get_sale_drafts", { draftRef: draft.draftRef });
+        check("A member’s New sale draft is private from the owner and requires an active client",
+          (await draftAt(staffToken)).draft.clientRef === clientRef && !(await draftAt(ownerToken)).draft &&
+          !(await invoke(staffToken, "preview_change_sale_draft", { change: { ...draftStart, clientRef: FIC.agencyA } })).approvalRef);
+        const draftEdit = { operation: "property", ...draft, town: "Late change" };
+        const holdEdit = await previewAccount("change_sale_draft", draftEdit, staffToken);
+        await approve(holdEdit.approvalRef, progressor.id);
         const main = await person("clientdirector", "director");
         const invited = await person("firstinvite", "negotiator");
         const active = await person("activated", "negotiator", clientRef, true);
@@ -1663,11 +1782,15 @@ async function main() {
         await approve(openRate.approvalRef, owner.id);
         await ownerChange(remove);
         const frozen = await detail();
+        check("Removing the client hides the author’s draft and blocks the approved edit",
+          !(await draftAt(staffToken)).draft && !(await holdEdit.apply()).executed);
         check("Removed client history survives while the link is frozen and earlier approvals are refused",
           frozen.client.removed && !frozen.client.canManageContacts && await refused(access) &&
           await refused(remove) && !(await openRate.apply()).executed && accessRecord && !await canReviewApproval(accessRecord, owner.id));
         await ownerChange(reinstate);
         const recovered = await detail();
+        check("Restoring the client returns the existing draft but the earlier edit still needs a new review",
+          (await draftAt(staffToken)).draft.street === draftStart.street && !(await holdEdit.apply()).executed);
         assert.deepEqual(recovered.client.rate, tiers);
         check("Reinstatement restores the original relationship without reviving an old approval",
           !recovered.client.removed && !(await openRate.apply()).executed &&
