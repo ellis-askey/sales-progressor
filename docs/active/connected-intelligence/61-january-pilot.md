@@ -6,13 +6,27 @@ Founder approved excluding viewers, reconnecting with separate read and write pe
 
 **Review candidate only.** The January stack has 100 tools. The authenticated pilot exercised all 32 reads. It checked selected writes and denials across workflows. See [the coverage table](#shared-client-catalogue-and-release-evidence) for gaps. Four Phase 4 batches have candidates. Replacement of a buyer still happens in the app. Offering that operation to an assistant requires a further decision and completion of the open buyer-history checks.
 
+### Local results on 30 December
+
+| Check | Result |
+| --- | --- |
+| Standard Jest suite | 2,893 passed across 259 suites |
+| MCP database integration | 104 passed across 15 suites |
+| Disposable Postgres acceptance | 69 passed, including three private Help migration checks |
+| Pilot verification | 34 authenticated pilot checks and four staging deployment checks passed |
+| Canonical MCP verification | 281 passed |
+| Chromium | 55 Canonical checks passed on a clean repeat, plus six consent cases |
+| TypeScript and repository safeguards | Passed. The local safeguard rule scan covered 64 changed application files. |
+
+The suites overlap. The original browser run timed out on a Hub hover animation. That test passed separately and in the complete repeat without a Hub code change. The Windows database harness can log closed connections during shutdown after the acceptance assertions. Check the result and verify local cleanup. These trials used disposable fixtures and intercepted or disabled outbound services. Verify native clients, actual signed-in roles and the deployed revision separately.
+
 ### Buyer introductions
 
 When the buyer changes, the relist transaction locks the sale, rechecks access, status and the outgoing round, and stores that round’s purchaser notes and original edit time in a private table. The new purchaser starts with blank notes and no timestamp. The seller’s notes, timestamps and the existing combined completion calculation are unchanged. The archive has no MCP or portal reader. There is no attempt to reconstruct previous rounds from historical free text.
 
 A rejected autosave stays visible while the drawer is open. Copy the edit before closing it. Reopen the file and check the buyer before trying again. Closing the drawer does not transfer a failed edit to another round. Test a second session holding an old drawer during replacement. Confirm its save is refused, the incoming purchaser remains blank and the seller is unchanged.
 
-The local acceptance suite passed 66 checks using synthetic identities. It ran the archive migration in a disposable schema, checked row security and the restricted role, replaced a buyer, checked the original timestamp, tried a stale save and exercised rollback. The database unit tests also check date resets and both seller update variants. Existing checks on the consent page now verify the HTML renderer is called and served by the production route.
+The buyer archive run passed 66 checks using synthetic identities before adding the three draft migration cases. It ran the archive migration in a disposable schema, checked row security and the restricted role, replaced a buyer, checked the original timestamp, tried a stale save and exercised rollback. The unit tests also check incomplete sale identifiers, older files with an explicit empty buyer round, date resets and both seller update variants. Existing checks on the consent page now verify the HTML renderer is called and served by the production route.
 
 Help impact: update — help.w029 for eligible file editors and help.w030 for introduction users. In the January pilot, explain the separation of buyer notes and the recovery action after a rejected save. The other linked guides cover separate actions. Their instructions are unchanged.
 
@@ -30,15 +44,67 @@ Help impact: update — help.w029 for eligible file editors and help.w030 for in
 5. Check a booking and a hold on disposable files. Reject an approval and retry. Approve one intercepted email once, retry it and check the queue and recipient in the app. Revoke one assistant and confirm the other still works. Run the two-session buyer test above. Record the build, roles, requested scopes and actual results without copying client details or tokens.
 6. Stop at any cross-file disclosure, stale recipient, unexpected fee or delivery. Disable MCP, suspend affected connections and preserve the audit trail and archive. Inspect held items before any return to live delivery. Production requires the separate gates in [59](59-batch4b-d8-closure.md) and fresh approval.
 
+Review the real field at `/dev/canonical?view=client-care#client-care-introduction-notes` and the connection choices at `/dev/canonical?view=components#mcp-connection-review`. The fixtures exercise saved and rejected edits and both consent levels. Neither grants access or uses a real sale.
+
+### Deployment evidence
+
+The staging build runs schema push. It then applies the [pilot privacy migration](../../../prisma/migrations/20261230122000_mcp_pilot_privacy/migration.sql) and checks [staging invariants](../../../prisma/sql/verify-staging-schema.sql). Schema push alone cannot install the archive protections. The migration creates no roles and grants no new access. An environment with no connector role still needs the existing restricted-role setup before first use. Never use the app connection as a fallback.
+
+The verification script compares the deployed task policy with the canonical policy and checks that repeating the deployment leaves it intact. It exercises three rejected states on isolated Postgres, each inside a rolled-back transaction. The archive must have row security. Connector accounts cannot read the archive. An existing connector with task privileges needs its restrictive task policy.
+
+After review and explicit deployment approval, verify the build revision, review the migration output and test both accounts on a synthetic shared sale. On staging the normal schema push does not seed Command draft history. Review the [draft-only SQL](../../../prisma/migrations/20261230121000_help_mcp_pilot/migration.sql) separately in the approved staging process. Confirm the actual draft versions and skipped guides in Command. Never apply the private archive table creation a second time after schema push.
+
+Production uses the existing ordered migration process. Retain all earlier release gates, including manual verification of the restricted role and billing safeguards. A clean local run cannot verify the deployed policies, signed-in consent handoff or owner approval.
+
+### Try it in ChatGPT and Claude
+
+Use one synthetic file with a unique reference, an existing survey and an intercepted test mailbox. Replace the bracketed text. Check the result in Sales Progressor after each prompt. Start a fresh conversation on the second connector to compare results without carrying over the first conversation.
+
+| Prompt | What to check |
+| --- | --- |
+| “Find [test property]. Tell me who the current buyer is, the last incoming email and the next two tasks. Include dates. Flag anything you can’t verify.” | One matching sale. No prior buyer presented as current. No private progressor task in an agency result. Missing information stays unknown. |
+| “Add a task called Pilot check to [test property] for tomorrow.” | On the read-only connection there is no write and no task. Repeat on the separately authorised write connection and check for a single dated file task. |
+| “Assign Pilot check to [eligible colleague] on [test property].” | Check the assignee in To Do. Complete the task as that colleague and check the creator’s in-app alert. |
+| “Show me the proposed change to move the survey on [test property] to [test date]. Wait for my approval.” | Check the existing appointment and new date. Cancel in Sales Progressor. Verify the original date remains, then repeat with a fresh approval. |
+| “Prepare a short update to the current buyer on [test property] about the survey. Show me the recipient and wording before sending.” | Check the current recipient in the app. A draft alone sends nothing. With interception verified, approve only the test message and check there is one held item. Do not treat an item in the queue as delivered. |
+| “Show me what would happen if I put [test property] on hold. Wait for me to approve.” | Inspect the date, reason, reminders and chain impact. Recheck the state after approving and after resuming. Keep buyer replacement in the app. |
+
+Record a refusal as a failure if the account is eligible, the right scope is granted and the action is expected to work. Keep a refused operation refused if any precondition is absent. A client requesting only read access is a compatibility finding for that client.
+
+### Review evidence
+
+The checked-in [private draft migration](../../../prisma/migrations/20261230121000_help_mcp_pilot/migration.sql) records the exact baseline and proposed words, evidence and intended reader for each change. The owner should compare these with the target build and the actual Command history. No draft can authorise a connection or publish itself.
+
+| Guide | Changed key | Reader and verification |
+| --- | --- | --- |
+| help.w016 | retry | Agency users check duplicate addresses, party details, invitations and changed settings. |
+| help.w017 | retry | Progression users check client agency, agreed fee and incomplete setup. |
+| help.w025 | retry | Contact editors check the current buyer before sending anything. |
+| help.w028 | finish | File editors review chain impact, reminders, same-buyer resumption and status. |
+| help.w029 | finish | Eligible file editors check the new buyer, preserved seller notes, contacts and queue. |
+| help.w030 | retry | Introduction users verify the unsaved state and retry with the right client. |
+| help.w031 | retry | Senders compare a note, held message and confirmed delivery. |
+| help.w032 | retry | Portal invitation users check the current address and recipient. |
+| help.w039 | finish | File editors review the existing booking before confirming a change. |
+| help.w062 | finish | Task creators compare personal To Do with a file task and a dated reminder. |
+| help.w063 | finish | Eligible creators check assignment and an unavailable colleague. |
+| help.w064 | retry | Task users distinguish creator, assignee and file review permissions. |
+| help.w065 | finish | Agency and progressor users compare task visibility on the same file. |
+| help.w114 | title, answer, start, finish, retry | New guide for enabled professionals. Check both permissions, a disabled account, a viewer and revocation. |
+
+Only unchanged, unreleased system drafts get proposals. Existing edits, decisions, fingerprint differences, later revisions and releases are skipped. Check skipped guides manually and withdraw incompatible instructions before release. The disposable migration test checks fourteen proposals, a second run with no new rows, and protected histories. No Command database outside this test has been changed.
+
+Help impact: update — private drafts for help.w016, help.w017, help.w025, help.w028, help.w029, help.w030, help.w031, help.w032, help.w039, help.w062, help.w063, help.w064, help.w065 and the new help.w114. Related instructions are unchanged for help.w018, help.w019, help.w023, help.w024, help.w026, help.w027, help.w036, help.w037, help.w040, help.w041, help.w050, help.w060, help.w082, help.w091 and help.w111. Check the actual release evidence and affected reader roles in Command before any owner decision.
+
 ### Tasks
 
-The restricted role creates file tasks without loading profile images. Task detail, overview totals and changes respect the team and responsibility rules. Apply the regenerated restrictive ManualTask policy in the staging migration after review. No additional database privileges are needed. In-app task alerts are best effort after commit. An unroutable request must be reviewed in the app. Personal tasks, possible promises and deletion remain outside MCP.
+The restricted role creates file tasks without loading profile images. Task detail, overview totals and changes respect the team and responsibility rules. The pilot migration applies the restrictive ManualTask policy after schema sync. It matches the policy used when provisioning a new MCP role. No additional database privileges are needed. In-app task alerts are best effort after commit. An unroutable request must be reviewed in the app. Personal tasks, possible promises and deletion remain outside MCP.
 
 The disposable database run passed 100 integration tests across 14 suites and 281 canonical checks. The focused unit run passed 163 tests. The agency cannot see a progressor's private task through the list, the overview or a direct restricted query. A different agency cannot change it. The assignee can finish the creator's task and the creator receives an in-app alert.
 
 Help impact: update — private proposals for eligible task users, January pilot, keys finish and retry. The current guides cover app actions. Check exact published strings in Command before any publication.
 
-| Guide | Proposed additional words and reason |
+| Guide | Initial wording for review. The migration above contains the full proposal. |
 | --- | --- |
 | help.w062 | “Choose a sale and give the task a title. A reminder needs a date from today onwards.” File-linked creation checks both. |
 | help.w063 | “If you created the task, reopen it before changing who is responsible. Review an unavailable recipient in the app.” Assignment checks current eligibility. |
@@ -110,7 +176,7 @@ OAuth renewal replaces the refresh handle in one conditional database write. The
 
 All 25 store checks passed on disposable Postgres, including concurrent renewal, binding to the original resource, revocation and restricted-role separation. Run `node --import tsx --import ./scripts/e2e-server-only-loader.mjs scripts/mcp-oauthstore-verify.ts`. The harness uses its own temporary directory. The separate Jest suites require port 5460 to 5469 on loopback. Set MCP_TEST_PORT if the default is in use.
 
-The first integration run passed 82 of 97 tests. The test buyer now references the active round. Web approval tests assert the rendered different-account refusal. Email tests check the absence of the actual recipient address, allow the authorised sender and assert the structured delivery fields. No customer data is used. A rerun passed 92 of 97 in 13 of 14 suites. All five remaining cases fail creating a task. The service asks for the creator's profile image using a restricted database account. Do not expand the database grant. First resolve the difference between agency and internal tasks in the app and MCP, including who can read internal notes on an outsourced file.
+The first integration run passed 82 of 97 tests. The test buyer now references the active round. Web approval tests assert the rendered different-account refusal. Email tests check the absence of the actual recipient address, allow the authorised sender and assert the structured delivery fields. No customer data is used. A rerun passed 92 of 97 in 13 of 14 suites. The five cases still failing at that point tried to load the creator’s profile image with the restricted account. The task fix removed that lookup and applied team visibility on shared files. The current run passed 104 cases without widening the grant.
 
 Help impact: investigate — the existing reconnection path remains. No dedicated guide for professional connectors was found. Verify the intended audience, consent text and reconnect instructions after the scope decision. The disposable harness and synthetic buyer fixture have no customer steps.
 
@@ -163,7 +229,7 @@ The original canonical run passed 271 of 275 checks. All four failures followed 
 
 ### Private Help review notes
 
-No Help articles have been created, approved or published in Command. Retrieve current copy, audience and evidence for the matching release before opening private drafts. The registry now tracks the named sources. All proposed wording below is for enabled professional users only.
+No live Command articles have been created, approved or published. The January migration includes the four approved changes and earlier workflow proposals. The excerpts here are background for the private drafts. Compare existing copy, audience and evidence for the matching release before applying any proposal. The registry now tracks the named sources. All proposed wording below is for enabled professional users only.
 
 | Guide and keys | Audience | Proposed addition and reason |
 | --- | --- | --- |
@@ -188,7 +254,9 @@ Each branch includes the previous one. Review the difference from its immediate 
 | mcp/jan04-task-access | 391dc5e1 | Task permissions, notices and restricted database policy |
 | mcp/jan04-connection-access | 771aae72 | Viewer exclusion, mandatory reconnection and separate permissions |
 | mcp/jan04-email-queue | 1442360f | Load mail services before opening either queue transaction |
-| mcp/jan04-buyer-archive | Branch tip | Private purchaser introduction archive, stale-save protection and Canonical checks |
+| mcp/jan04-buyer-archive | 3369dfeb and bcb841e2 | Private purchaser introduction archive, stale-save protection and Canonical checks |
+| mcp/jan04-staging-privacy | 24dfb412 | Staging and migration privacy SQL, deploy checks and disposable regression tests |
+| mcp/jan04-help-drafts | Branch tip | Private Help revisions, guarded migration tests and staging trial guide |
 
 An in-memory Git comparison against the two unpublished commits through `a3373d76` found no textual conflicts. The primary workspace also contains uncommitted work. Reconcile the separate evidence lists for help.w017 and retain both decision histories. Check the first-sale handoff and invitation preferences against the latest Add Sale flow. The local changes were never included in these branches or test results.
 

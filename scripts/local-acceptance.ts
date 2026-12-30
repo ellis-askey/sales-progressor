@@ -105,6 +105,70 @@ export async function captureSaleOutcome(db: PrismaClient, txId: string): Promis
   };
 }
 
+// Replay the draft history against isolated temporary tables. No real Command
+// session or published article is used. Roll back even on an assertion failure.
+async function verifyPilotDrafts(admin: import("pg").Client, check: (label: string, ok: boolean) => void) {
+  const { readFileSync } = await import("node:fs");
+  const migration = (name: string) => readFileSync(`prisma/migrations/${name}/migration.sql`, "utf8");
+  const candidate = migration("20261230121000_help_mcp_pilot");
+  const ids = [
+    "help.w016", "help.w017", "help.w025", "help.w028", "help.w029", "help.w030", "help.w031",
+    "help.w032", "help.w039", "help.w062", "help.w063", "help.w064", "help.w065", "help.w114",
+  ];
+  const count = async () => Number((await admin.query('SELECT COUNT(*) FROM "HelpRevision"')).rows[0].count);
+  await admin.query("BEGIN");
+  try {
+    await admin.query(`
+      CREATE TEMP TABLE "HelpRevision" (LIKE public."HelpRevision" INCLUDING ALL);
+      CREATE TEMP TABLE "HelpRelease" (LIKE public."HelpRelease" INCLUDING ALL);
+      SET LOCAL search_path TO pg_temp;
+    `);
+    for (const name of [
+      "20261226101500_command_help_library", "20261226110000_command_help_signed_checks",
+      "20261227140000_help_welcome_journey", "20261228112000_help_sale_intake", "20261228115500_help_sale_drafts",
+      "20261228133500_help_welcome_direction", "20261228160000_help_sale_review",
+      "20261228165000_help_welcome_tests", "20261228173000_help_welcome_spacing_review",
+    ]) await admin.query(migration(name));
+    const original = await count();
+    await admin.query("SAVEPOINT seeded");
+    await admin.query(candidate);
+    const latest = await admin.query(`SELECT DISTINCT ON (guide) guide,version,decision,actor,
+      copy ?& ARRAY['title','answer','start','finish','retry'] AS complete,
+      fingerprint ~ '^[a-f0-9]{64}$' AS evidence
+      FROM "HelpRevision" WHERE guide=ANY($1) ORDER BY guide,version DESC`, [ids]);
+    check("Help: fourteen complete private proposals on matching history",
+      (await count()) === original + ids.length && latest.rows.length === ids.length &&
+      latest.rows.every((r, i) => r.guide === ids[i] && r.version === [9, 9, 5, 5, 6, 2, 2, 3, 2, 3, 3, 2, 2, 1][i] &&
+        r.decision === "draft" && r.actor === null && r.complete && r.evidence));
+    await admin.query(candidate);
+    check("Help: replay adds no duplicates or releases", (await count()) === original + ids.length &&
+      (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
+
+    await admin.query("ROLLBACK TO SAVEPOINT seeded");
+    await admin.query(`
+      INSERT INTO "HelpRelease" (guide,version) VALUES ('help.w029',5);
+      UPDATE "HelpRevision" SET actor='owner' WHERE guide IN ('help.w016','help.w017','help.w025','help.w028','help.w031','help.w032','help.w039');
+      UPDATE "HelpRevision" SET fingerprint='different' WHERE guide='help.w030';
+      UPDATE "HelpRevision" SET actor='editor' WHERE guide='help.w062';
+      INSERT INTO "HelpRevision" (guide,version,decision,copy,reason,source,fingerprint)
+        SELECT guide,3,'draft',copy,'Later edit',source,fingerprint FROM "HelpRevision" WHERE guide='help.w063' AND version=2;
+      UPDATE "HelpRevision" SET copy=copy || '{"retry":"Edited."}'::jsonb WHERE guide='help.w064';
+      UPDATE "HelpRevision" SET decision='rejected' WHERE guide='help.w065';
+      INSERT INTO "HelpRevision" (guide,version,decision,copy,reason,source,fingerprint)
+        VALUES ('help.w114',1,'draft','{}','Existing draft','editor','different');
+    `);
+    const history = async () => (await admin.query(`SELECT
+      (SELECT jsonb_agg(r ORDER BY guide,version) FROM "HelpRevision" r WHERE guide=ANY($1)) AS revisions,
+      (SELECT jsonb_agg(l ORDER BY guide) FROM "HelpRelease" l) AS releases`, [ids])).rows[0];
+    const before = await history();
+    await admin.query(candidate);
+    check("Help: no changes to edited, released, rejected, stale or superseded guides",
+      JSON.stringify(before) === JSON.stringify(await history()));
+  } finally {
+    await admin.query("ROLLBACK");
+  }
+}
+
 async function main(): Promise<void> {
   let failures = 0;
   const check = (label: string, ok: boolean, detail = "") => { say(`  ${ok ? "PASS" : "FAIL"}  ${label}${detail ? ` -- ${detail}` : ""}`); if (!ok) failures++; };
@@ -207,6 +271,7 @@ async function main(): Promise<void> {
     const admin = new Client({ connectionString: pg.superuserUrl });
     await admin.connect();
     try {
+      await verifyPilotDrafts(admin, check);
       const { registerCanonicalSaleTools } = await import("@/lib/mcp/repo/canonical-sale");
       type H = (args: Record<string, unknown>) => Promise<{ content: Array<{ type: string; text: string }> }>;
       const saleHandlers = new Map<string, H>();
@@ -507,8 +572,14 @@ async function main(): Promise<void> {
 
     say(`\n${failures === 0 ? "LOCAL ACCEPTANCE ENVIRONMENT READY + new-sale create flow + MCP create_sale verified (isolated, external side-effects off)" : `${failures} CHECK(S) FAILED`}`);
   } finally {
-    await app.$disconnect();
-    await pg.stop();
+    try {
+      // App services also use the process-wide Prisma client. Close both pools
+      // before stopping the isolated cluster, including after a rejected draft.
+      const { prisma } = await import("@/lib/prisma");
+      await Promise.all([app.$disconnect(), prisma.$disconnect()]);
+    } finally {
+      await pg.stop();
+    }
   }
   process.exit(failures === 0 ? 0 : 1);
 }
