@@ -60,6 +60,16 @@ export async function resolveRecipient(mcp: McpPrisma, scope: AccessScope, saleI
   });
 }
 
+// Resolve the mail dependency graph before opening a restricted transaction.
+// Loading it on a cold worker can otherwise consume the whole transaction window.
+// Sender and recipient checks still run inside the same commit as the queue insert.
+export async function loadQueueServices() {
+  const [{ enqueueEmail }, { resolveAgencySenderForTransaction }] = await Promise.all([
+    import("@/lib/email/outboundQueue"), import("@/lib/email/agency-sender"),
+  ]);
+  return { enqueueEmail, resolveAgencySenderForTransaction };
+}
+
 /**
  * Enqueue ONE bespoke/notification row to the real OutboundEmailQueue INSIDE a given
  * restricted transaction (resolving the authorised sender first). Shared by the
@@ -70,6 +80,7 @@ export async function resolveRecipient(mcp: McpPrisma, scope: AccessScope, saleI
 export async function enqueueInTx(
   tx: Prisma.TransactionClient,
   scope: AccessScope,
+  { enqueueEmail, resolveAgencySenderForTransaction }: Awaited<ReturnType<typeof loadQueueServices>>,
   args: { emailType: string; sourceId: string; recipientEmail: string; recipientContactId: string; subject: string; body: string; saleId: string; actorUserId: string; chaseTaskId?: string | null; milestoneCode?: string | null },
 ): Promise<{ queueId: string | null; sender: string | null; fromEmail: string | null }> {
   const current = await tx.propertyTransaction.findFirst({
@@ -80,8 +91,7 @@ export async function enqueueInTx(
       unsubscribedAt: null, emailBouncedAt: null, ...liveContacts(current.activeBuyerRoundId) },
     select: { id: true },
   })) throw new Error("This recipient has changed or is unavailable. Check the current sale before sending.");
-  const { enqueueEmail } = await import("@/lib/email/outboundQueue");
-  const { resolveAgencySenderForTransaction } = await import("@/lib/email/agency-sender");
+
   const sender: import("@/lib/email/agency-sender").ResolvedSender = await resolveAgencySenderForTransaction(args.saleId, undefined, tx);
   // The REAL From header + reply-to the agency sends with. The generic drain
   // (lib/email/outboundQueue.ts) reads `payload.from` / `payload.replyTo` to set the
@@ -184,10 +194,11 @@ export async function canonicalSendEmail(mcp: McpPrisma, scope: AccessScope, act
 
   await recordPersistentAudit(mcp, { correlationId: idempotencyKey, actorUserId: actor.userId, agencyId, tool: "send_email", action: "send_email", saleId: args.saleId, outcome: "attempted" });
   try {
+    const services = await loadQueueServices();
     const { duplicate, result } = await executeIdempotentWrite(mcp, scope, actor.userId, { idempotencyKey, agencyId }, async (tx) =>
       // A milestone-triggered notification is not a chase (no chaseTaskId); the recorder still
       // records it as correspondence via the mcp* payload.
-      enqueueInTx(tx, scope, { emailType, sourceId, recipientEmail: args.recipientEmail, recipientContactId: args.recipientContactId, subject: args.subject, body: args.body, saleId: args.saleId, actorUserId: actor.userId, chaseTaskId: null }),
+      enqueueInTx(tx, scope, services, { emailType, sourceId, recipientEmail: args.recipientEmail, recipientContactId: args.recipientContactId, subject: args.subject, body: args.body, saleId: args.saleId, actorUserId: actor.userId, chaseTaskId: null }),
     );
 
     await recordPersistentAudit(mcp, { correlationId: idempotencyKey, actorUserId: actor.userId, agencyId, tool: "send_email", action: "send_email", saleId: args.saleId, outcome: "completed", resultSummary: duplicate ? "idempotent - not re-queued" : `queued ${result?.queueId}` });

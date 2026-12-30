@@ -57,7 +57,9 @@ afterAll(async () => { await app?.end(); await mcp?.end(); await prisma.$disconn
 // Drive the BESPOKE coverage for a code, then (optionally) stamp the queue row as the
 // SendGrid webhook would, so canonical coverage reflects a real delivery outcome.
 async function bespoke(contactId: string, email: string, code: string) {
-  return canonicalSendEmail(mcp, scopeA, actorA, { saleId: X1, recipientContactId: contactId, recipientEmail: email, subject: "s", body: "b", milestoneCode: code });
+  const result = await canonicalSendEmail(mcp, scopeA, actorA, { saleId: X1, recipientContactId: contactId, recipientEmail: email, subject: "s", body: "b", milestoneCode: code });
+  expect(result).toMatchObject({ ok: true, delivered: false });
+  return result;
 }
 async function webhookStamp(contactId: string, code: string, field: "deliveredAt" | "bouncedAt") {
   await app.query(`UPDATE "OutboundEmailQueue" SET "${field}"=now() WHERE "emailType"='MCP_MILESTONE_COMM' AND "sourceId"=$1 AND "recipientContactId"=$2`, [`${X1}:${code}`, contactId]);

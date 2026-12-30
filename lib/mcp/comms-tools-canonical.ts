@@ -19,7 +19,7 @@ import type { McpActor } from "@/lib/mcp/audit";
 import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
 import type { ResolvedSender } from "@/lib/email/agency-sender";
 import { consumeAndExecute, createPersistentApproval, hashPayload, recordPersistentAudit, listPendingApprovals } from "@/lib/mcp/actions/persistence";
-import { resolveRecipient, enqueueInTx, userCommSourceId, commEmailType } from "@/lib/mcp/comms/canonical-send";
+import { resolveRecipient, enqueueInTx, loadQueueServices, userCommSourceId, commEmailType } from "@/lib/mcp/comms/canonical-send";
 import { CanonicalSaleReader } from "@/lib/mcp/repo/sale-reader";
 import { extractFirstName } from "@/lib/contacts/displayName";
 
@@ -372,6 +372,7 @@ export function registerCanonicalCommsTools(server: McpServer, scope: AccessScop
       // Persistent integration audit (its own tx; survives even if the apply rolls back).
       await recordPersistentAudit(mcp, { correlationId, actorUserId: actor.userId, agencyId, tool: "send_email", action: chaseTaskId ? "send_chase" : "send_email", saleId, outcome: "attempted" }).catch(() => {});
       try {
+        const services = await loadQueueServices();
         const res = (await consumeAndExecute(
           mcp, scope, actor.userId,
           {
@@ -385,7 +386,7 @@ export function registerCanonicalCommsTools(server: McpServer, scope: AccessScop
           async (tx) => {
             // Durable delivery intent + the mcp* payload the privileged recorder needs — written
             // atomically with the approval consume under the restricted role.
-            const enq = await enqueueInTx(tx, scope, { emailType, sourceId, recipientEmail: r.email!, recipientContactId: String(a.recipientContactId), subject: String(a.subject), body: String(a.body), saleId, actorUserId: actor.userId, chaseTaskId, milestoneCode });
+            const enq = await enqueueInTx(tx, scope, services, { emailType, sourceId, recipientEmail: r.email!, recipientContactId: String(a.recipientContactId), subject: String(a.subject), body: String(a.body), saleId, actorUserId: actor.userId, chaseTaskId, milestoneCode });
             return { result: { queueId: enq.queueId, sender: enq.sender }, summary: `queued ${enq.queueId}` };
           },
         )) as { queueId: string | null; sender: string | null };
