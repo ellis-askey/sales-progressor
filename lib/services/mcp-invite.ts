@@ -21,6 +21,7 @@
 
 import crypto from "node:crypto";
 import { prisma } from "@/lib/prisma";
+import { isLiveContact } from "@/lib/mcp/repo/current-buyer";
 import type { PrismaClient } from "@prisma/client";
 import { scopeOwnershipWhere, type AccessScope } from "@/lib/security/access-scope";
 import { consumeApprovalOnTx, type ApprovalBinding } from "@/lib/mcp/actions/persistence";
@@ -93,6 +94,9 @@ export async function executePortalInviteWithApproval(params: PortalInviteExecPa
       tx,
       { ref: params.ref, expected: params.expected, idempotencyKey: params.idempotencyKey, actorUserId: params.actorUserId, executingGrantId: params.grantId },
       async (innerTx) => {
+        if (!await isLiveContact(innerTx, params.scope, params.saleId, rendered.contact.id)) {
+          throw new Error("This contact is no longer on the current sale.");
+        }
         // INTERCEPT: record the issuance bookkeeping now so read-back works, as HELD (status
         // 'queued', no sentAt) so the canonical delivery reader reports it HELD, never
         // "sent"/"accepted"/"delivered". LIVE: record nothing here — the canonical send path

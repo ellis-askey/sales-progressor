@@ -258,6 +258,35 @@ async function main(): Promise<void> {
       const retryA = await createSale({ ...joint, approvalRef: refA });
       check("create_sale: retry of the SAME consumed approval does NOT create a second file (idempotent)", (await fileCount(addrA)) === 1 && /already carried out/i.test(txt(retryA)));
 
+      if (saleAId) {
+        const scope = { kind: "agency" as const, agencyIds: [FIC.agencyA] };
+        const previous = await app.contact.findFirstOrThrow({ where: { propertyTransactionId: saleAId, roleType: "purchaser" } });
+        const until = new Date("2099-03-01T00:00:00Z");
+        await app.propertyTransaction.update({ where: { id: saleAId }, data: {
+          status: "on_hold", purchaserEmailsPaused: true, purchaserSolicitorEmailsPaused: true,
+          purchaserSolicitorEmailsPausedUntil: until, buyerBrokerEmailsPaused: true,
+          buyerBrokerEmailsPausedUntil: until, portalKeyDatesOverridePurchaser: false,
+          vendorEmailsPaused: true, portalKeyDatesOverrideVendor: true,
+        } });
+        const { relistTransactionImpl } = await import("@/app/actions/transactions");
+        const relisted = await relistTransactionImpl({
+          transactionId: saleAId, newBuyer: { name: "New Purchaser", email: "new-buyer@example.invalid" },
+        }, { userId: FIC.userADirector, userName: "Director", agencyId: FIC.agencyA, scope });
+        const fresh = await app.propertyTransaction.findUniqueOrThrow({ where: { id: saleAId } });
+        check("relist: active buyer replaced and seller choices preserved", fresh.activeBuyerRoundId === relisted.newRoundId &&
+          fresh.vendorEmailsPaused && fresh.portalKeyDatesOverrideVendor === true);
+        check("relist: six purchaser controls restored to defaults", !fresh.purchaserEmailsPaused &&
+          !fresh.purchaserSolicitorEmailsPaused && !fresh.purchaserSolicitorEmailsPausedUntil &&
+          !fresh.buyerBrokerEmailsPaused && !fresh.buyerBrokerEmailsPausedUntil && fresh.portalKeyDatesOverridePurchaser === null);
+        const { canonicalContacts } = await import("@/lib/mcp/repo/canonical-detail");
+        const { resolveRecipient } = await import("@/lib/mcp/comms/canonical-send");
+        const list = await canonicalContacts(mcpDb, scope, saleAId);
+        check("relist: MCP sees the new purchaser and both sellers only", list?.contacts.length === 3 &&
+          list.contacts.some(c => c.ref === relisted.newContactId) && !list.contacts.some(c => c.ref === previous.id));
+        check("relist: archived buyer unavailable as an email recipient", !(await resolveRecipient(mcpDb, scope, saleAId, previous.id)).ok);
+        check("relist: new buyer available as a recipient", (await resolveRecipient(mcpDb, scope, saleAId, relisted.newContactId)).ok);
+      }
+
       // PARTIAL SETUP: force the post-core seed (milestone init) to throw via a trigger, so the file is
       // created (approval consumed) but setup is INCOMPLETE ⇒ reported as such, needing MANUAL recovery.
       await admin.query(`CREATE OR REPLACE FUNCTION _acc_fail_mc() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected seed failure'; END $$;`);

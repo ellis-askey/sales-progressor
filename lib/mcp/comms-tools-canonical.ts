@@ -385,7 +385,7 @@ export function registerCanonicalCommsTools(server: McpServer, scope: AccessScop
           async (tx) => {
             // Durable delivery intent + the mcp* payload the privileged recorder needs — written
             // atomically with the approval consume under the restricted role.
-            const enq = await enqueueInTx(tx, { emailType, sourceId, recipientEmail: r.email!, recipientContactId: String(a.recipientContactId), subject: String(a.subject), body: String(a.body), saleId, actorUserId: actor.userId, chaseTaskId, milestoneCode });
+            const enq = await enqueueInTx(tx, scope, { emailType, sourceId, recipientEmail: r.email!, recipientContactId: String(a.recipientContactId), subject: String(a.subject), body: String(a.body), saleId, actorUserId: actor.userId, chaseTaskId, milestoneCode });
             return { result: { queueId: enq.queueId, sender: enq.sender }, summary: `queued ${enq.queueId}` };
           },
         )) as { queueId: string | null; sender: string | null };

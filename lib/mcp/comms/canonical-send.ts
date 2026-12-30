@@ -14,6 +14,8 @@
 
 import type { Prisma } from "@prisma/client";
 import type { AccessScope } from "@/lib/security/access-scope";
+import { scopeOwnershipWhere } from "@/lib/security/access-scope";
+import { liveContacts } from "@/lib/mcp/repo/current-buyer";
 import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
 import type { McpActor } from "@/lib/mcp/audit";
 import { executeIdempotentWrite, recordPersistentAudit } from "@/lib/mcp/actions/persistence";
@@ -47,8 +49,9 @@ export interface ResolvedRecipient {
  */
 export async function resolveRecipient(mcp: McpPrisma, scope: AccessScope, saleId: string, recipientContactId: string): Promise<ResolvedRecipient> {
   return mcp.withScope(scope, async (tx) => {
-    const c = await tx.contact.findFirst({
-      where: { id: recipientContactId, propertyTransactionId: saleId },
+    const sale = await tx.propertyTransaction.findFirst({ where: scopeOwnershipWhere(scope, saleId), select: { activeBuyerRoundId: true } });
+    const c = sale && await tx.contact.findFirst({
+      where: { id: recipientContactId, propertyTransactionId: saleId, ...liveContacts(sale.activeBuyerRoundId) },
       select: { name: true, roleType: true, email: true, unsubscribedAt: true, emailBouncedAt: true },
     });
     if (!c) return { ok: false, name: "", roleType: "", email: null, suppressed: false, reason: "no such recipient on this sale (or out of scope)" };
@@ -66,8 +69,17 @@ export async function resolveRecipient(mcp: McpPrisma, scope: AccessScope, saleI
  */
 export async function enqueueInTx(
   tx: Prisma.TransactionClient,
+  scope: AccessScope,
   args: { emailType: string; sourceId: string; recipientEmail: string; recipientContactId: string; subject: string; body: string; saleId: string; actorUserId: string; chaseTaskId?: string | null; milestoneCode?: string | null },
 ): Promise<{ queueId: string | null; sender: string | null; fromEmail: string | null }> {
+  const current = await tx.propertyTransaction.findFirst({
+    where: scopeOwnershipWhere(scope, args.saleId), select: { activeBuyerRoundId: true },
+  });
+  if (!current || !await tx.contact.findFirst({
+    where: { id: args.recipientContactId, propertyTransactionId: args.saleId, email: args.recipientEmail,
+      unsubscribedAt: null, emailBouncedAt: null, ...liveContacts(current.activeBuyerRoundId) },
+    select: { id: true },
+  })) throw new Error("This recipient has changed or is unavailable. Check the current sale before sending.");
   const { enqueueEmail } = await import("@/lib/email/outboundQueue");
   const { resolveAgencySenderForTransaction } = await import("@/lib/email/agency-sender");
   const sender: import("@/lib/email/agency-sender").ResolvedSender = await resolveAgencySenderForTransaction(args.saleId, undefined, tx);
@@ -175,7 +187,7 @@ export async function canonicalSendEmail(mcp: McpPrisma, scope: AccessScope, act
     const { duplicate, result } = await executeIdempotentWrite(mcp, scope, actor.userId, { idempotencyKey, agencyId }, async (tx) =>
       // A milestone-triggered notification is not a chase (no chaseTaskId); the recorder still
       // records it as correspondence via the mcp* payload.
-      enqueueInTx(tx, { emailType, sourceId, recipientEmail: args.recipientEmail, recipientContactId: args.recipientContactId, subject: args.subject, body: args.body, saleId: args.saleId, actorUserId: actor.userId, chaseTaskId: null }),
+      enqueueInTx(tx, scope, { emailType, sourceId, recipientEmail: args.recipientEmail, recipientContactId: args.recipientContactId, subject: args.subject, body: args.body, saleId: args.saleId, actorUserId: actor.userId, chaseTaskId: null }),
     );
 
     await recordPersistentAudit(mcp, { correlationId: idempotencyKey, actorUserId: actor.userId, agencyId, tool: "send_email", action: "send_email", saleId: args.saleId, outcome: "completed", resultSummary: duplicate ? "idempotent - not re-queued" : `queued ${result?.queueId}` });

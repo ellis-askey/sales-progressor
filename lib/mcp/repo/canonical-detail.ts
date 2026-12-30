@@ -15,6 +15,8 @@ import type { Prisma } from "@prisma/client";
 import type { AccessScope } from "@/lib/security/access-scope";
 import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
 import { computeAutoNrCodes } from "@/lib/milestone-auto-nr";
+import { forRound, milestoneScopeWhere } from "@/lib/services/milestone-scope";
+import { liveContacts } from "./current-buyer";
 import { mechanismOf } from "@/lib/services/milestone-transition";
 import { DIRECT_PREREQUISITES, RETIRED_ENQUIRY_CODES } from "@/lib/milestone-prerequisites";
 import { listAssignableAgentsForAgency } from "@/lib/services/agency-team";
@@ -30,8 +32,8 @@ import {
 
 // Resolve the sale under scope; null => not-found / out of scope (RLS-enforced).
 async function readTx(tx: Prisma.TransactionClient, ref: string) {
-  const rows = await tx.$queryRaw<Array<{ id: string; agencyId: string | null; tenure: string | null; purchaseType: string | null; hasManagementPack: boolean; isSharedOwnership: boolean; isShareOfFreehold: boolean; propertyAddress: string; status: string; purchasePrice: number | null; updatedAt: Date; agentUserId: string | null; assignedUserId: string | null; brokerFirmId: string | null; brokerContactId: string | null; onwardBrokerFirmId: string | null; onwardBrokerContactId: string | null }>>`
-    SELECT id, "agencyId", tenure, "purchaseType", "hasManagementPack", "isSharedOwnership", "isShareOfFreehold", "propertyAddress", status, "purchasePrice", "updatedAt", "agentUserId", "assignedUserId", "brokerFirmId", "brokerContactId", "onwardBrokerFirmId", "onwardBrokerContactId"
+  const rows = await tx.$queryRaw<Array<{ id: string; activeBuyerRoundId: string | null; agencyId: string | null; tenure: string | null; purchaseType: string | null; hasManagementPack: boolean; isSharedOwnership: boolean; isShareOfFreehold: boolean; propertyAddress: string; status: string; purchasePrice: number | null; updatedAt: Date; agentUserId: string | null; assignedUserId: string | null; brokerFirmId: string | null; brokerContactId: string | null; onwardBrokerFirmId: string | null; onwardBrokerContactId: string | null }>>`
+    SELECT id, "activeBuyerRoundId", "agencyId", tenure, "purchaseType", "hasManagementPack", "isSharedOwnership", "isShareOfFreehold", "propertyAddress", status, "purchasePrice", "updatedAt", "agentUserId", "assignedUserId", "brokerFirmId", "brokerContactId", "onwardBrokerFirmId", "onwardBrokerContactId"
     FROM "PropertyTransaction" WHERE id = ${ref}`;
   return rows[0] ?? null;
 }
@@ -143,7 +145,7 @@ export async function canonicalMilestones(mcp: McpPrisma, scope: AccessScope, re
       orderBy: { orderIndex: "asc" },
     })).filter((d) => !RETIRED_ENQUIRY_CODES.has(d.code));
     const completions = await tx.milestoneCompletion.findMany({
-      where: { transactionId: ref },
+      where: { transactionId: ref, ...milestoneScopeWhere(forRound(t.activeBuyerRoundId, ref)) },
       select: { milestoneDefinitionId: true, state: true, completedAt: true, eventDate: true, completedById: true, confirmedByPortal: true },
     });
     const byDef = new Map(completions.map((c) => [c.milestoneDefinitionId, c]));
@@ -280,12 +282,12 @@ export async function canonicalActivity(mcp: McpPrisma, scope: AccessScope, ref:
       // internal_note | outbound | inbound); reading it unfiltered + projecting the
       // direction gives complete authorised inbound AND outbound correspondence, not
       // only sent mail. internal_note rows are the logActivity mirror → surfaced as notes.
-      tx.outboundMessage.findMany({ where: { transactionId: ref, ...createdKeyset }, select: { id: true, subject: true, recipientName: true, content: true, createdAt: true, type: true, method: true, chaseTaskId: true, status: true, sentAt: true, deliveredAt: true, openedAt: true, failedAt: true, failureReason: true }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: take + 1 }),
+      tx.outboundMessage.findMany({ where: { transactionId: ref, AND: [createdKeyset, { OR: [{ buyerRoundId: null }, { buyerRoundId: t.activeBuyerRoundId }] }] }, select: { id: true, subject: true, recipientName: true, content: true, createdAt: true, type: true, method: true, chaseTaskId: true, status: true, sentAt: true, deliveredAt: true, openedAt: true, failedAt: true, failureReason: true }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: take + 1 }),
       // Milestone CONFIRMATIONS — the canonical completion rows, surfaced here (and in the
       // milestone read) so a confirmation appears on the activity timeline WITH its human name,
       // event date, confirmation timestamp and who confirmed it. No duplicate record is written;
       // this reads the same MilestoneCompletion the native timeline reads.
-      tx.milestoneCompletion.findMany({ where: { transactionId: ref, state: "complete", completedAt: { not: null }, ...completedKeyset }, select: { id: true, completedAt: true, eventDate: true, completedById: true, confirmedByPortal: true, milestoneDefinition: { select: { name: true, side: true } } }, orderBy: [{ completedAt: "desc" }, { id: "desc" }], take: take + 1 }),
+      tx.milestoneCompletion.findMany({ where: { transactionId: ref, state: "complete", completedAt: { not: null }, AND: [completedKeyset, milestoneScopeWhere(forRound(t.activeBuyerRoundId, ref))] }, select: { id: true, completedAt: true, eventDate: true, completedById: true, confirmedByPortal: true, milestoneDefinition: { select: { name: true, side: true } } }, orderBy: [{ completedAt: "desc" }, { id: "desc" }], take: take + 1 }),
     ]);
     const confirmerNames = await confirmerLabels(tx, confirmations);
     // Per-item delivery state for OUTBOUND correspondence (defect #4). Truthful,
@@ -443,7 +445,7 @@ export async function canonicalContacts(mcp: McpPrisma, scope: AccessScope, ref:
   return mcp.withScope(scope, async (tx) => {
     const t = await readTx(tx, ref);
     if (!t) return null;
-    const contacts = await tx.contact.findMany({ where: { propertyTransactionId: ref }, select: { id: true, name: true, roleType: true, email: true, phone: true, isPrincipal: true } });
+    const contacts = await tx.contact.findMany({ where: { propertyTransactionId: ref, ...liveContacts(t.activeBuyerRoundId) }, select: { id: true, name: true, roleType: true, email: true, phone: true, isPrincipal: true } });
     // Solicitor firms/handlers live on PropertyTransaction FKs (vendor/purchaser Firm + Contact),
     // NOT in Contact. Part 1 (authorised): read them through the new TRANSACTION-DERIVED RLS grants
     // (SolicitorFirm / SolicitorContact / SolicitorContactAgencyOverride — a row is only visible when
@@ -516,6 +518,7 @@ export async function canonicalAutomationState(mcp: McpPrisma, scope: AccessScop
       where: { id: ref },
       select: {
         clientEmailsPaused: true, pausedAt: true, pausedById: true, enquiryChasePaused: true,
+        activeBuyerRoundId: true,
         vendorEmailsPaused: true, purchaserEmailsPaused: true,
         vendorSolicitorEmailsPaused: true, vendorSolicitorEmailsPausedUntil: true,
         purchaserSolicitorEmailsPaused: true, purchaserSolicitorEmailsPausedUntil: true,
@@ -530,7 +533,7 @@ export async function canonicalAutomationState(mcp: McpPrisma, scope: AccessScop
     // (same class as the fixed F-4B-1). Folded into the batch below so it adds no serial latency.
     const [agencyRow, contacts, clientHolds, solHolds, enquiry, pausedBy] = await Promise.all([
       tx.agency.findFirst({ where: { id: t.agencyId }, select: { name: true, chaseEmailsEnabled: true } }),
-      tx.contact.findMany({ where: { propertyTransactionId: ref }, select: { id: true, name: true, roleType: true, emailsPausedAt: true, chasesPausedUntil: true } }),
+      tx.contact.findMany({ where: { propertyTransactionId: ref, ...liveContacts(t.activeBuyerRoundId) }, select: { id: true, name: true, roleType: true, emailsPausedAt: true, chasesPausedUntil: true } }),
       // Client lane holds — reminder logs snoozed into the future (a "set a date" hold).
       tx.reminderLog.findMany({ where: { transactionId: ref, snoozedUntil: { not: null } }, select: { snoozedUntil: true, reminderRule: { select: { targetMilestoneCode: true, name: true } } }, orderBy: { snoozedUntil: "asc" } }),
       // Solicitor lane holds — SolicitorChaseState.snoozeUntil (expected-date suppression).
@@ -678,7 +681,7 @@ export async function canonicalChain(mcp: McpPrisma, scope: AccessScope, ref: st
     // Exchange blockers = the blocksExchange milestones not yet complete / not-required
     // (reusing the SAME pure rules as the milestone read: auto-NR + the persisted state).
     const defs = await tx.milestoneDefinition.findMany({ where: { blocksExchange: true }, select: { id: true, code: true, name: true, side: true } });
-    const completions = await tx.milestoneCompletion.findMany({ where: { transactionId: ref }, select: { milestoneDefinitionId: true, state: true } });
+    const completions = await tx.milestoneCompletion.findMany({ where: { transactionId: ref, ...milestoneScopeWhere(forRound(t.activeBuyerRoundId, ref)) }, select: { milestoneDefinitionId: true, state: true } });
     const byDef = new Map(completions.map((c) => [c.milestoneDefinitionId, c.state]));
     const nr = computeAutoNrCodes(t.purchaseType as never, t.tenure as never, t.hasManagementPack, t.isSharedOwnership);
     const exchangeBlockers = defs
@@ -736,7 +739,7 @@ export async function canonicalOverview(mcp: McpPrisma, scope: AccessScope, ref:
       select: { id: true, code: true, name: true, side: true, blocksExchange: true, orderIndex: true },
       orderBy: { orderIndex: "asc" },
     })).filter((d) => !RETIRED_ENQUIRY_CODES.has(d.code));
-    const completions = await tx.milestoneCompletion.findMany({ where: { transactionId: ref }, select: { milestoneDefinitionId: true, state: true } });
+    const completions = await tx.milestoneCompletion.findMany({ where: { transactionId: ref, ...milestoneScopeWhere(forRound(t.activeBuyerRoundId, ref)) }, select: { milestoneDefinitionId: true, state: true } });
     const stateByDef = new Map(completions.map((c) => [c.milestoneDefinitionId, c.state]));
     const nr = computeAutoNrCodes(t.purchaseType as never, t.tenure as never, t.hasManagementPack, t.isSharedOwnership);
     const completeSet = new Set<string>();

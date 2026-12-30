@@ -12,6 +12,7 @@
 // canonical rules the engine uses, and tags each guaranteed / conditional / undetermined.
 
 import type { Prisma } from "@prisma/client";
+import { liveContacts } from "./current-buyer";
 import type { AccessScope } from "@/lib/security/access-scope";
 import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
 import type { McpActor } from "@/lib/mcp/audit";
@@ -203,9 +204,9 @@ async function buildConsequences(
   // Client-notification recipients — the SAME portal-eligible vendor/purchaser contacts the
   // notification planner uses, with the same suppression inputs. The exact FULL/SHORT/HELD shape is
   // settled at send (depends on delivery coverage), so it is marked as finalised-at-send.
-  const saleRow = await tx.propertyTransaction.findUnique({ where: { id: saleId }, select: { suppressPortalConfirmEmails: true } });
+  const saleRow = await tx.propertyTransaction.findUniqueOrThrow({ where: { id: saleId }, select: { activeBuyerRoundId: true, suppressPortalConfirmEmails: true } });
   const contacts = await tx.contact.findMany({
-    where: { propertyTransactionId: saleId, roleType: { in: ["vendor", "purchaser"] }, portalEligible: true },
+    where: { propertyTransactionId: saleId, roleType: { in: ["vendor", "purchaser"] }, portalEligible: true, ...liveContacts(saleRow.activeBuyerRoundId) },
     select: { name: true, roleType: true, email: true, unsubscribedAt: true, emailBouncedAt: true, stepConfirmPausedAt: true },
   });
   const fileSuppressed = !!saleRow?.suppressPortalConfirmEmails;

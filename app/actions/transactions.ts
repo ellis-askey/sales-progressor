@@ -4237,6 +4237,14 @@ export async function relistTransactionImpl(
         brokerContactId: input.newBrokerContactId ?? null,
         lastActivityAt: new Date(),
         clientEmailsPaused: false,
+        // The new buyer must never inherit the previous buyer's communication
+        // restrictions or key-date visibility. Preserve seller preferences.
+        purchaserEmailsPaused: false,
+        purchaserSolicitorEmailsPaused: false,
+        purchaserSolicitorEmailsPausedUntil: null,
+        buyerBrokerEmailsPaused: false,
+        buyerBrokerEmailsPausedUntil: null,
+        portalKeyDatesOverridePurchaser: null,
         // Reply-capture address reset (audit MAIL-001). The per-file reply token
         // backs reply+<token>@<domain>, which maps an inbound reply straight onto
         // this file. Kept across a relist, the OLD buyer's solicitor could send a

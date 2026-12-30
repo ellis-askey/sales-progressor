@@ -27,6 +27,7 @@ import { scopeTransactionWhere } from "@/lib/security/access-scope";
 import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
 import { recordAudit, type McpActor } from "@/lib/mcp/audit";
 import { sweepByChunks } from "@/lib/mcp/repo/sweep";
+import { liveContacts } from "./current-buyer";
 
 const DAY_MS = 86_400_000;
 const MAX_LIST = 200;
@@ -48,18 +49,18 @@ export async function canonicalPortalEngagement(mcp: McpPrisma, scope: AccessSco
   if (opts.saleRef) {
     const saleRef = opts.saleRef;
     return mcp.withScope(scope, async (tx) => {
-      const saleRows = await tx.$queryRaw<Array<{ id: string; propertyAddress: string }>>`
-        SELECT id, "propertyAddress" FROM "PropertyTransaction" WHERE id = ${saleRef}`;
+      const saleRows = await tx.$queryRaw<Array<{ id: string; propertyAddress: string; activeBuyerRoundId: string | null }>>`
+        SELECT id, "propertyAddress", "activeBuyerRoundId" FROM "PropertyTransaction" WHERE id = ${saleRef}`;
       const sale = saleRows[0];
       if (!sale) return null;
       const contacts = await tx.contact.findMany({
-        where: { propertyTransactionId: saleRef, roleType: { in: [...CLIENT_ROLES] } },
+        where: { propertyTransactionId: saleRef, roleType: { in: [...CLIENT_ROLES] }, ...liveContacts(sale.activeBuyerRoundId) },
         select: { id: true, name: true, roleType: true },
       });
       const contactIds = contacts.map((c) => c.id);
       const [visits, messages, moveInfo] = await Promise.all([
         contactIds.length ? tx.portalVisit.findMany({ where: { contactId: { in: contactIds } }, select: { contactId: true, day: true } }) : Promise.resolve([] as { contactId: string; day: string }[]),
-        tx.portalMessage.findMany({ where: { transactionId: saleRef }, select: { contactId: true, fromClient: true, createdAt: true, content: true }, orderBy: { createdAt: "desc" } }),
+        tx.portalMessage.findMany({ where: { transactionId: saleRef, contactId: { in: contactIds }, OR: [{ buyerRoundId: null }, { buyerRoundId: sale.activeBuyerRoundId }] }, select: { contactId: true, fromClient: true, createdAt: true, content: true }, orderBy: { createdAt: "desc" } }),
         tx.clientMoveInfo.findMany({ where: { transactionId: saleRef }, select: { side: true, preferredCompletionDate: true, noCompletionPreference: true, flexibility: true } }),
       ]);
       const visitsByContact = new Map<string, string[]>();
@@ -107,19 +108,19 @@ export async function canonicalPortalEngagement(mcp: McpPrisma, scope: AccessSco
     (tx, after, size) =>
       tx.propertyTransaction.findMany({
         where: { ...liveScopeWhere(scope), ...(after ? { id: { gt: after } } : {}) },
-        select: { id: true, propertyAddress: true },
+        select: { id: true, propertyAddress: true, activeBuyerRoundId: true },
         orderBy: { id: "asc" },
         take: size,
       }),
     async (tx, chunk) => {
       totalLive += chunk.length;
       const ids = chunk.map((r) => r.id);
-      const contacts = await tx.contact.findMany({ where: { propertyTransactionId: { in: ids }, roleType: { in: [...CLIENT_ROLES] } }, select: { id: true, propertyTransactionId: true } });
+      const contacts = await tx.contact.findMany({ where: { OR: chunk.map(sale => ({ propertyTransactionId: sale.id, ...liveContacts(sale.activeBuyerRoundId) })), roleType: { in: [...CLIENT_ROLES] } }, select: { id: true, propertyTransactionId: true } });
       const contactIds = contacts.map((c) => c.id);
       const contactToTx = new Map(contacts.map((c) => [c.id, c.propertyTransactionId!]));
       const [visits, messages] = await Promise.all([
         contactIds.length ? tx.portalVisit.findMany({ where: { contactId: { in: contactIds } }, select: { contactId: true, day: true } }) : Promise.resolve([] as { contactId: string; day: string }[]),
-        tx.portalMessage.findMany({ where: { transactionId: { in: ids } }, select: { transactionId: true } }),
+        tx.portalMessage.findMany({ where: { transactionId: { in: ids }, contactId: { in: contactIds }, OR: [{ buyerRoundId: null }, { buyerRoundId: { in: chunk.flatMap(sale => sale.activeBuyerRoundId ? [sale.activeBuyerRoundId] : []) } }] }, select: { transactionId: true } }),
       ]);
       const lastVisitByTx = new Map<string, string>();
       for (const v of visits) {
@@ -178,12 +179,12 @@ export async function canonicalDocuments(mcp: McpPrisma, scope: AccessScope, opt
   if (opts.saleRef) {
     const saleRef = opts.saleRef;
     return mcp.withScope(scope, async (tx) => {
-      const saleRows = await tx.$queryRaw<Array<{ id: string; propertyAddress: string }>>`
-        SELECT id, "propertyAddress" FROM "PropertyTransaction" WHERE id = ${saleRef}`;
+      const saleRows = await tx.$queryRaw<Array<{ id: string; propertyAddress: string; activeBuyerRoundId: string | null }>>`
+        SELECT id, "propertyAddress", "activeBuyerRoundId" FROM "PropertyTransaction" WHERE id = ${saleRef}`;
       const sale = saleRows[0];
       if (!sale) return null;
       const docs = await tx.transactionDocument.findMany({
-        where: { transactionId: saleRef },
+        where: { transactionId: saleRef, OR: [{ buyerRoundId: null }, { buyerRoundId: sale.activeBuyerRoundId }] },
         orderBy: { createdAt: "desc" },
         select: { id: true, filename: true, mimeType: true, fileSize: true, source: true, docType: true, sharedWithOtherSide: true, contactId: true, uploadedById: true, createdAt: true },
       });
@@ -208,7 +209,7 @@ export async function canonicalDocuments(mcp: McpPrisma, scope: AccessScope, opt
     (tx, after, size) =>
       tx.propertyTransaction.findMany({
         where: { ...liveScopeWhere(scope), ...(after ? { id: { gt: after } } : {}) },
-        select: { id: true, propertyAddress: true },
+        select: { id: true, propertyAddress: true, activeBuyerRoundId: true },
         orderBy: { id: "asc" },
         take: size,
       }),
@@ -216,7 +217,7 @@ export async function canonicalDocuments(mcp: McpPrisma, scope: AccessScope, opt
       const ids = chunk.map((r) => r.id);
       const addrByTx = new Map(chunk.map((r) => [r.id, r.propertyAddress]));
       const docs = await tx.transactionDocument.findMany({
-        where: { transactionId: { in: ids } },
+        where: { OR: chunk.map(sale => ({ transactionId: sale.id, OR: [{ buyerRoundId: null }, { buyerRoundId: sale.activeBuyerRoundId }] })) },
         select: { id: true, transactionId: true, filename: true, mimeType: true, fileSize: true, source: true, docType: true, sharedWithOtherSide: true, contactId: true, uploadedById: true, createdAt: true },
       });
       total += docs.length;

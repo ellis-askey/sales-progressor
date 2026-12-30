@@ -21,6 +21,7 @@ import type { AccessScope } from "@/lib/security/access-scope";
 import type { McpActor } from "@/lib/mcp/audit";
 import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
 import { scopeOwnershipWhere } from "@/lib/security/access-scope";
+import { liveContacts } from "./current-buyer";
 import { createPersistentApproval, hashPayload, recordPersistentAudit } from "@/lib/mcp/actions/persistence";
 import { extractFirstName } from "@/lib/contacts/displayName";
 import { emailPreviewPayload, portalInviteReuseNote } from "@/lib/mcp/preview-disclosure";
@@ -52,10 +53,10 @@ export function registerCanonicalInviteTools(server: McpServer, scope: AccessSco
   // the sale isn't in scope or the contact isn't on it.
   async function loadContact(saleRef: string, contactId: string): Promise<PortalContact | null> {
     return mcp.withScope(scope, async (tx) => {
-      const sale = await tx.propertyTransaction.findFirst({ where: scopeOwnershipWhere(scope, saleRef), select: { id: true, propertyAddress: true } });
+      const sale = await tx.propertyTransaction.findFirst({ where: scopeOwnershipWhere(scope, saleRef), select: { id: true, propertyAddress: true, activeBuyerRoundId: true } });
       if (!sale) return null;
       const c = await tx.contact.findFirst({
-        where: { id: contactId, propertyTransactionId: sale.id },
+        where: { id: contactId, propertyTransactionId: sale.id, ...liveContacts(sale.activeBuyerRoundId) },
         select: { id: true, name: true, email: true, roleType: true, portalToken: true, portalEligible: true, unsubscribedAt: true, emailBouncedAt: true },
       });
       if (!c) return null;

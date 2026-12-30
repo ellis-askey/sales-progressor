@@ -29,6 +29,7 @@ import type { AccessScope } from "@/lib/security/access-scope";
 import type { McpActor } from "@/lib/mcp/audit";
 import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
 import { scopeOwnershipWhere } from "@/lib/security/access-scope";
+import { isLiveContact } from "./current-buyer";
 import {
   createPersistentApproval,
   consumeAndExecute,
@@ -84,7 +85,7 @@ export function registerCanonicalContactTools(server: McpServer, scope: AccessSc
         where: { id: contactId },
         select: { id: true, name: true, email: true, phone: true, isPrincipal: true, portalEligible: true, propertyTransactionId: true },
       });
-      if (!c) return null;
+      if (!c?.propertyTransactionId || !await isLiveContact(tx, scope, c.propertyTransactionId, c.id)) return null;
       return { id: c.id, name: c.name, email: c.email, phone: c.phone, isPrincipal: c.isPrincipal, portalEligible: c.portalEligible, transactionId: c.propertyTransactionId };
     }).catch(() => null);
   }
@@ -219,6 +220,7 @@ export function registerCanonicalContactTools(server: McpServer, scope: AccessSc
           const payloadHash = hashPayload({ contactId: cp.id, name: name.trim(), phone: phone?.trim() || null, email: email?.trim() || null });
           const binding = { action: "contact_edit", agencyId, saleId: cp.transactionId, payloadHash, stateVersion: contactStateVersion(cp) };
           await consumeAndExecute(mcp, scope, actor.userId, { ref: approvalRef, expected: binding, idempotencyKey: `contact:edit:${approvalRef}`, executingGrantId: actor.grantId }, async (tx) => {
+            if (!await isLiveContact(tx, scope, cp.transactionId, cp.id)) throw new Error("This contact is no longer on the current sale.");
             const r = await updateContactForScope({ id: cp.id, transactionId: cp.transactionId, name, phone, email }, scope, tx);
             if (!r.ok) throw new ContactDuplicateError(r.duplicate.kind, r.duplicate.withName);
             await tx.outboundMessage.create({ data: { transactionId: cp.transactionId, type: "internal_note", contactIds: [], content: `${r.name}'s contact details updated.`, createdById: actor.userId, isAuditNote: true } });
@@ -233,6 +235,7 @@ export function registerCanonicalContactTools(server: McpServer, scope: AccessSc
         const payloadHash = hashPayload({ contactId: cp.id, op: "reissue" });
         const binding = { action: "contact_reissue_link", agencyId, saleId: cp.transactionId, payloadHash, stateVersion: contactStateVersion(cp) };
         await consumeAndExecute(mcp, scope, actor.userId, { ref: approvalRef, expected: binding, idempotencyKey: `contact:reissue:${approvalRef}`, executingGrantId: actor.grantId }, async (tx) => {
+          if (!await isLiveContact(tx, scope, cp.transactionId, cp.id)) throw new Error("This contact is no longer on the current sale.");
           const r = await reissuePortalTokenForScope(cp.id, cp.transactionId, scope, tx);
           await tx.outboundMessage.create({ data: { transactionId: cp.transactionId, type: "internal_note", contactIds: [], content: `Portal access link reset for ${r.name}.`, createdById: actor.userId, isAuditNote: true } });
           await touchLastActivity(cp.transactionId, tx);
