@@ -9,8 +9,7 @@ import { requireSession } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import { getAccessScope, scopeOwnershipWhere } from "@/lib/security/access-scope";
 
-const COLOURS = new Set(["butter", "coral", "sage", "sky", "lilac", "slate"]);
-const clampColour = (c: string) => (COLOURS.has(c) ? c : "butter");
+import { newSticky, stickyPatch } from "@/lib/services/sticky-notes";
 
 async function guard(transactionId: string) {
   const session = await requireSession();
@@ -29,17 +28,7 @@ export async function createStickyNote(input: {
   const session = await guard(input.transactionId);
   if (!session) return { ok: false };
   await prisma.stickyNote.create({
-    data: {
-      id: input.id,
-      transactionId: input.transactionId,
-      x: Math.round(input.x), y: Math.round(input.y),
-      width: Math.round(input.width), height: Math.round(input.height),
-      z: Math.round(input.z),
-      colour: clampColour(input.colour),
-      text: "",
-      createdById: session.user.id,
-      createdByName: session.user.name ?? null,
-    },
+    data: newSticky(input, session.user),
   });
   return { ok: true };
 }
@@ -51,15 +40,7 @@ export async function updateStickyNote(
 ): Promise<{ ok: boolean }> {
   const session = await guard(transactionId);
   if (!session) return { ok: false };
-  const data: Record<string, unknown> = {};
-  if (patch.x != null) data.x = Math.round(patch.x);
-  if (patch.y != null) data.y = Math.round(patch.y);
-  if (patch.width != null) data.width = Math.round(patch.width);
-  if (patch.height != null) data.height = Math.round(patch.height);
-  if (patch.z != null) data.z = Math.round(patch.z);
-  if (patch.colour != null) data.colour = clampColour(patch.colour);
-  if (patch.text != null) data.text = patch.text.slice(0, 4000);
-  if (patch.collapsed != null) data.collapsed = patch.collapsed;
+  const data = stickyPatch(patch);
   if (Object.keys(data).length === 0) return { ok: true };
   await prisma.stickyNote.updateMany({ where: { id, transactionId }, data });
   return { ok: true };

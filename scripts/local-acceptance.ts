@@ -187,6 +187,14 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     check("Help: five Client Care proposals and no publication", care.rows.length === 5 &&
       (await count()) === original + ids.length + 14 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
 
+    const stickyDrafts = migration("20261230145500_help_mcp_file_stickies");
+    await admin.query(stickyDrafts);
+    await admin.query(stickyDrafts);
+    const stickies = await admin.query(`SELECT guide FROM "HelpRevision" WHERE decision='draft' AND actor IS NULL
+      AND source='jan04-file-stickies' AND ((guide='help.w031' AND version=3) OR (guide='help.w114' AND version=6))`);
+    check("Help: two sticky note proposals and no publication", stickies.rows.length === 2 &&
+      (await count()) === original + ids.length + 16 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
+
     await admin.query("ROLLBACK TO SAVEPOINT seeded");
     await admin.query(`
       INSERT INTO "HelpRelease" (guide,version) VALUES ('help.w029',5);
@@ -212,6 +220,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     await admin.query(handoverDrafts);
     await admin.query(pendingDrafts);
     await admin.query(careDrafts);
+    await admin.query(stickyDrafts);
     check("Help: edited or released assistant guidance is protected", (await count()) === protectedCount);
     check("Help: no changes to edited, released, rejected, stale or superseded guides",
       JSON.stringify(before) === JSON.stringify(await history()));

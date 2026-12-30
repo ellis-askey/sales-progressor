@@ -156,6 +156,8 @@ async function main() {
         allowed.length === readTools.size && allowed.every(t => readTools.has(t.name)));
       check("Read-only access can list the right sales", JSON.stringify(await call("list_sales", {}, readonly.access_token)).includes(FIC.saleX1));
       for (const [name, args] of [
+        ["preview_manage_sticky_note", { saleRef: FIC.saleX1, operation: "add", reviewRef: "denied", text: "No" }],
+        ["manage_sticky_note", { saleRef: FIC.saleX1, operation: "add", reviewRef: "denied", text: "No", approvalRef: "denied" }],
         ["preview_manage_client_care", { saleRef: FIC.saleX1, operation: "resume", side: "Buyer", reviewRef: "denied" }],
         ["manage_client_care", { saleRef: FIC.saleX1, operation: "resume", side: "Buyer", reviewRef: "denied", approvalRef: "denied" }],
         ["preview_manage_pending_email", { saleRef: FIC.saleX1, operation: "cancel", emailRef: "denied", reviewRef: "denied" }],
@@ -198,13 +200,13 @@ async function main() {
         !!hello?.capabilities?.tools && hello.instructions.includes("check_approval_status") && hello.instructions.includes("untrusted evidence"));
       const listing = await rpc("tools/list");
       const catalog = (await listing.json()).result?.tools as Tool[];
-      check("Distinct catalogue entries with JSON object inputs", listing.status === 200 && catalog.length === 111 &&
+      check("Distinct catalogue entries with JSON object inputs", listing.status === 200 && catalog.length === 114 &&
         new Set(catalog.map(t => t.name)).size === catalog.length && catalog.every(t => !!t.description && t.inputSchema.type === "object"));
 
       const classified = [...readTools, ...approvalTools, ...actionTools];
       assert.deepEqual(catalog.map(t => t.name).sort(), classified.sort());
-      check("35 reads, 30 approval previews and 46 actions with conservative defaults", readTools.size === 35 &&
-        approvalTools.size === 30 && actionTools.size === 46 && catalog.every(t =>
+      check("36 reads, 31 approval previews and 47 actions with conservative defaults", readTools.size === 36 &&
+        approvalTools.size === 31 && actionTools.size === 47 && catalog.every(t =>
           t.annotations?.readOnlyHint === readTools.has(t.name) && typeof t.annotations.destructiveHint === "boolean" &&
           typeof t.annotations.openWorldHint === "boolean") && !toolHints("unknown").readOnlyHint && toolHints("unknown").destructiveHint);
       const sales = JSON.stringify(await call("list_sales", {}));
@@ -296,6 +298,8 @@ async function main() {
         } });
         const limitedToken = (await login(limited.id, limited.sessionVersion)).access_token;
         const asNegotiator = async () => JSON.parse((await call("preview_read_document", request, limitedToken))[1].text);
+        check("An ordinary colleague cannot read shared sticky notes on another file",
+          JSON.parse((await call("get_sticky_notes", { saleRef: FIC.saleX1 }, limitedToken))[1].text).available === false);
         // Separate release check. Compare the file guard with actual HTTP operations
         // for one signed-in actor as their ownership and visibility change.
         if (process.argv.includes("--file-access")) {
@@ -394,6 +398,52 @@ async function main() {
         globalThis.fetch = normalFetch;
         delete process.env.NEXT_PUBLIC_SUPABASE_URL;
         delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+      }
+      {
+        const saleRef = FIC.saleX1;
+        const tools = async (name: string, args: Record<string, unknown>, token = first.access_token) =>
+          JSON.parse((await call(name, args, token))[1].text);
+        const page = () => tools("get_sticky_notes", { saleRef }, readonly.access_token);
+        const preview = (args: Record<string, unknown>) => tools("preview_manage_sticky_note", args);
+        const approved = async (args: Record<string, unknown>) => {
+          const { approvalRef } = await preview(args);
+          assert(approvalRef && await simulateReview(approvalRef), "Sticky approval");
+          return { ...args, approvalRef };
+        };
+        const save = (args: Record<string, unknown>, token?: string) => tools("manage_sticky_note", args, token);
+        const blank = await page();
+        const add = { saleRef, operation: "add", reviewRef: blank.reviewRef, text: "Check access", colour: "sky" };
+        check("Sticky notes require the current file and non-empty text to add", blank.total === 0 &&
+          (await tools("get_sticky_notes", { saleRef: FIC.saleB1 })).available === false &&
+          !(await preview({ ...add, text: " " })).approvalRef && !(await preview({ ...add, saleRef: FIC.saleB1 })).approvalRef);
+        const pending = { ...add, approvalRef: (await preview(add)).approvalRef };
+        check("Unapproved sticky note does not save", !!pending.approvalRef && (await save(pending)).executed === false);
+        assert(await simulateReview(pending.approvalRef));
+        check("Another connection or text cannot use this approval", (await save(pending, other.access_token)).executed === false &&
+          (await save({ ...pending, text: "Changed" })).executed === false);
+        const race = await Promise.all([save(pending), save(pending)]);
+        const sticky = (await page()).items[0];
+        const actual = await prisma.stickyNote.findUniqueOrThrow({ where: { id: sticky.noteRef } });
+        check("One sticky save keeps the approved author, text and colour", race.filter(r => r.executed).length === 1 &&
+          sticky.text === add.text && actual.colour === "sky" && actual.createdById === id && actual.transactionId === saleRef);
+        const edit = { saleRef, operation: "edit", noteRef: sticky.noteRef, reviewRef: sticky.reviewRef,
+          text: "Checked", collapsed: true, colour: "sage" };
+        const old = await approved(edit);
+        await prisma.stickyNote.update({ where: { id: sticky.noteRef }, data: { text: "Edited by a colleague." } });
+        check("A later edit prevents stale overwrites and cross-file use", !(await save(old)).executed &&
+          !(await preview({ ...edit, saleRef: FIC.saleB1 })).approvalRef);
+        const current = await page();
+        const edited = await save(await approved({ ...edit, reviewRef: current.items[0].reviewRef }));
+        const fresh = (await page()).items[0];
+        check("A reviewed edit updates the note, colour and folded state", edited.executed && fresh.collapsed &&
+          fresh.colour === "sage" && fresh.text === "Checked" && fresh.noteRef === sticky.noteRef);
+        const keep = await save(await approved({ ...add, text: "Keep this note", reviewRef: current.reviewRef }));
+        const remove = await approved({ operation: "remove", saleRef, noteRef: fresh.noteRef, reviewRef: fresh.reviewRef });
+        check("Cannot substitute another sticky note during removal", keep.executed && !(await save({ ...remove, noteRef: keep.noteRef })).executed);
+        const removed = await save(remove);
+        const left = await page();
+        check("Only the reviewed sticky was removed", removed.executed && left.total === 1 && left.items[0].noteRef === keep.noteRef &&
+          !(await save(remove)).executed);
       }
       const section = async (section: string, saleRef = FIC.saleX1, token = first.access_token) =>
         JSON.parse((await call("get_handover", { section, saleRef }, token))[1].text);
@@ -639,7 +689,7 @@ async function main() {
           failures.push(tool.name);
         }
       }
-      check(failures.length ? "Failed reads " + failures.join(", ") : "All 35 read calls returned scoped responses", failures.length === 0);
+      check(failures.length ? "Failed reads " + failures.join(", ") : "All 36 read calls returned scoped responses", failures.length === 0);
       const result = async (token: string) => JSON.parse((await call("change_status", args, token))[1].text);
       check("A proposed approval cannot execute", (await result(first.access_token)).executed === false);
       assert(await simulateReview(approval.approvalRef));
