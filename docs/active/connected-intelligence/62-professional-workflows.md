@@ -13,6 +13,42 @@ Use the [pilot evidence](61-january-pilot.md) for the earlier local run. Every r
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
 
+## Local evidence and outstanding decisions
+
+**No staging or production deployment.** The implementation through `9a80a59c` offers 114 registered tools to a write-enabled account, including 36 reads, 31 previews and 47 actions. The number of tools and the number of guides happen to match. A tool can support several guides or just part of one.
+
+| Local run on 30 December | Verified result | Limit |
+| --- | --- | --- |
+| Jest | 2,895 passed in 260 suites on the file notes candidate. The expanded inventory and guard passed four focused tests. | The account checks below are separate. |
+| TypeScript | Passed after route-type regeneration. The subsequent commit hook passed too. | The first hook after the browser run reported malformed generated cache files. |
+| Database integration | 104 passed in 15 suites | On `9927db39` and the access comparison changes before sticky notes |
+| Canonical MCP | 281 passed | Existing tool families against the disposable database |
+| Local acceptance | 75 passed | Includes private draft migration replay and unchanged edited or released history |
+| [Authenticated pilot](../../../scripts/mcp-pilot-verify.ts) | 103 checks passed with all 36 reads exercised | Includes release SQL checks. Selected writes, refusals and saved outcomes. Simulated object storage. No real messages or payments. |
+| Separate file comparison | **4 of 8 scenarios failed** | Blocking result. See the matrix below. |
+| [Chromium with a local SDK client](../../../e2e/mcp-auth-roundtrip.spec.ts) | Passed sign-in and second factor, consent cancellation, separate 36 and 114 tool catalogues, review and held delivery | Neither native client has been verified. Real provider storage and file rendering remain open. |
+| Help and safeguards | Impact review gate passed. Local rule scan found no errors in 79 changed application files. | Private Help proposals require owner review on the matching build. Guidance was not published. |
+
+Run the [original local checks](61-january-pilot.md) plus the file comparison. Suites overlap. Recheck the integrated candidate. The browser left stale generated route types in the disposable Next cache. Regenerate the route types before checking TypeScript if this recurs.
+
+### Review branches in order
+
+Use these after the [earlier stack](61-january-pilot.md). The final documentation branch contains the cumulative work. Keep the permission comparison blocking through independent review.
+
+| Branch under `mcp/jan04-` | Commit | Scope and constraints |
+| --- | --- | --- |
+| professional-workflows | `1dc51f5e` | Live checklist, role and tool inventory |
+| document-approval | `3c3a4911` | Per-document approval tied to the file, current buyer, exact document version, account and connection. Trial limit 3 MB. An interrupted download needs fresh approval. |
+| file-handover | `1c79046e` | Introductions, move details and keys. Keep costs in TSP. |
+| pending-mail | `b8b32c15` | Move future pending emails or cancel a pending message. Held, claimed and assistant-controlled messages stay separate. |
+| client-care | `9927db39` | Due sides, individual intervals, pause, defer, resume and a recorded callback with a linked task |
+| access-verification | `19c1cbb1` | Repeatable file comparison, including removed access and drafts |
+| file-stickies | `9a80a59c` | Read, add, edit, fold and remove shared sticky notes after review. Moving and resizing remain in TSP. |
+| milestone-guard | `1f456c1d` | Limit direct metadata writes to the PM14 expected date and the provisional booking flag. Retain the authority check. |
+| workflow-evidence | Branch tip | Trace dynamic imports, page actions and API paths. Record remaining gaps. |
+
+**Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The access audit and test guard change no Help instructions.
+
 ## File access release check
 
 **Blocked on 30 December.** From the review checkout with a generated Prisma client run the following isolated check in addition to the normal pilot.
@@ -21,7 +57,7 @@ Guide counts cannot establish a percentage of professional functionality. Use th
 node --import tsx --import ./scripts/e2e-server-only-loader.mjs scripts/mcp-pilot-verify.ts --file-access
 ```
 
-The [pilot](../../../scripts/mcp-pilot-verify.ts) uses one synthetic negotiator and a disposable database. It compares the [file guard](../../../lib/security/agent-file-access.ts) and [live-file draft rule](../../../lib/services/file-page-context.ts) to the authenticated MCP. A difference exits with failure. It checks proposal availability without fetching any file. Initial result against the implementation at `9927db39` follows.
+The [pilot](../../../scripts/mcp-pilot-verify.ts) uses one synthetic negotiator and a disposable database. It compares the [file guard](../../../lib/security/agent-file-access.ts) and [live-file draft rule](../../../lib/services/file-page-context.ts) to the authenticated MCP. A difference exits with failure. It checks proposal availability without fetching any file. The initial result against `9927db39` was reproduced against the 114-tool implementation at `9a80a59c` after the metadata guard update.
 
 | Scenario | TSP file | MCP list, search, overview and document names | MCP document review |
 | --- | --- | --- | --- |
@@ -173,9 +209,25 @@ The professional surface includes route groups under account, billing and busine
 - [ ] Mailbox filing, signatures, automated mail export, missed messages, delivery receipts, WhatsApp, billing adjustments, TSP service migration and sales invoices. Trace server actions and API routes.
 - [ ] Test cross-workflow outcomes including start-of-day review, quiet clients, exchange readiness, weekly review and handover. Require exact supporting records and explicit uncertainty.
 
-## Source inventory
+## Implementation review
 
-The [drift check](../../../__tests__/mcp/professional-workflows.test.ts) walks 66 page files and two layouts, including account and business route groups. It found 92 action modules and 389 named imports plus 97 literal API paths or prefixes. An asterisk marks unresolved imports such as dynamic imports. These are review leads. Shared components, types, comments, parked and conditional pages can over-count. Calls created at runtime, indirect services, page-local actions and entry points outside these roots can be missed. Resolve each reference against its calling control, feature flag, role, record and business outcome before signing it off. Do not expose this list as a callable API.
+The guide list covers professional goals. This second view counts code references that need a decision or a test. Do not add the columns or use them as a percentage of completed work. A single action may offer many choices. A route and action may call the same service.
+
+| Status | Action names | API methods |
+| --- | ---: | ---: |
+| R | 92 | 25 |
+| G | 241 | 91 |
+| H | 60 | 36 |
+| X | 0 | 23 |
+
+- **R** has a related MCP operation to investigate. It can be a subset. For example, changing one side’s care interval does not cover the account default. A chain can be created through MCP. Starting a chain and connecting its first neighbour atomically from the Hub needs a separate check.
+- **G** needs investigation or implementation. No close operation has been mapped for this step. Include conditional actions, historical controls and preparatory reads in that investigation. Do not create capabilities for disabled features.
+- **H** currently uses the signed-in app, a device, a provider or a privileged approval. Keep credentials, payment details and changes of access in TSP. Check each allowed journey into the app and back. File contents require a specific approval for each document.
+- **X** is an implementation detail, timer, background job, other identity or administration. Check the effect in the initiating professional workflow. Do not make a consumer token or worker job callable by an assistant.
+
+The [drift test](../../../__tests__/mcp/professional-workflows.test.ts) checks 66 page files and two layouts including account and business route groups. Following imports identified 393 names across 93 modules. This includes the original 389 named references, `startHubChain` from a dynamic import and three Help page actions. The roster and agency namespace imports led to existing names. Type-only references were excluded. The API scan expands 97 literal paths or prefixes into 147 route files and 175 methods, including sibling routes reached through a shared prefix.
+
+These are source matches. Dynamic code, service calls directly from pages, conditional rendering and entry points outside these roots still need manual reconciliation. A reference can exist in a comment or a parked page. Check eligible and refused users, saved state and side effects before accepting any match. Do not expose this inventory as an API.
 
 The unmatched page review found redirects into billing, profile, business, chasing, Hub, new sale, partners and milestones. The list route uses a route group. Partner details and business email templates need their own checks. Agency Messages is parked, the progressor network checks the founder email and the admin redirect goes to Command. None should grant a new professional capability.
 
@@ -254,100 +306,101 @@ The unmatched page review found redirects into billing, profile, business, chasi
 
 <details><summary>Server action references by module</summary>
 
-| Module | Imported names to reconcile |
-| --- | --- |
-| [advisor-portal](../../../app/actions/advisor-portal.ts) | `getAdvisorPortalLinkAction` |
-| [agency](../../../app/actions/agency.ts) | `updateAgencyNameAction` |
-| [agency-sales-invoice](../../../app/actions/agency-sales-invoice.ts) | `* checkAgencyInvoice sendAgencySalesInvoice` |
-| [agent-demo](../../../app/actions/agent-demo.ts) | `getBusinessAgentDemoUrl` |
-| [agent-preferences](../../../app/actions/agent-preferences.ts) | `markAgentBellReadAction markWhatsNewSeenAction sendTestPushAction updateAgentMobileTheme updateAgentNightMode updateAgentNotificationPrefAction updateAgentPushPrefAction updateAgentTheme updateAppColour updateBrandColor updateFileViewMode updateGlassPicksAction updateGlassStylesAction updateRetentionEmailOptOutAction updateThemeMode` |
-| [archived-round](../../../app/actions/archived-round.ts) | `getArchivedDocumentUrl` |
-| [auto-chase-preview](../../../app/actions/auto-chase-preview.ts) | `getAutoChasePreview` |
-| [automated-emails](../../../app/actions/automated-emails.ts) | `cancelPendingEmail getMessageForPreview movePendingEmail sendPendingEmailNow` |
-| [automation](../../../app/actions/automation.ts) | `extendHoldAction getEmailForPreview loadEmailSettings pauseClientEmails putFileOnHold reactivateFile renderEmailPreview resumeClientEmails saveAgentChasePrefsAction setContactEmailsPaused setContactStepConfirmPaused setEmailAudiencePaused setEnquiryChasePaused updateAgencyChasePolicy updateBusinessChasePolicy updateEmailPayload updateHoldReasonAction` |
-| [billing-adjustments-agency](../../../app/actions/billing-adjustments-agency.ts) | `getMyBillingAdjustments respondToBillingAdjustmentAction` |
-| [booking-confirmation](../../../app/actions/booking-confirmation.ts) | `confirmProvisionalBookingAction` |
-| [brokers](../../../app/actions/brokers.ts) | `addBrokerForSaleAction addBrokerWithContactAction removePreferredBrokerAction upsertPreferredBrokerAction` |
-| [chain-agents](../../../app/actions/chain-agents.ts) | `getSavedChainAgents` |
-| [chain-email](../../../app/actions/chain-email.ts) | `buildChainEmailDraft composeChainQuestionsEmail` |
-| [chain-intel](../../../app/actions/chain-intel.ts) | `addChainEntryAction removeChainNodeSolicitorAction saveChainIntelAction setChainCompleteAction setChainExchangeReadyAction setChainNodeSolicitorAction setChainNodeTagsAction setPlaceholderSearchAction toggleChainStepAction` |
-| [chain-side-panel](../../../app/actions/chain-side-panel.ts) | `* getChainSidePanelData` |
-| [chains](../../../app/actions/chains.ts) | `confirmNoChainAction markChainLinkChasedAction setChainLinkExchangeReadyAction undoNoChainAction` |
-| [change-password](../../../app/actions/change-password.ts) | `changePasswordAction` |
-| [chase-timeline](../../../app/actions/chase-timeline.ts) | `clearChaseThreadAction editChaseThreadAction previewChaseEmailAction rescheduleChaseThreadAction skipChaseThreadAction` |
-| [chase-voice](../../../app/actions/chase-voice.ts) | `resetVoiceProfileAction` |
-| [checkpoints](../../../app/actions/checkpoints.ts) | `archiveCheckpointAction confirmCheckpointAction createCheckpointAction nudgeCheckpointAction` |
-| [client-care](../../../app/actions/client-care.ts) | `changeCare promiseCallback readHubCareSide updateCareContacts` |
-| [comms](../../../app/actions/comms.ts) | `deleteCommAction editCommAction getNoteContextAction importWhatsAppChatAction logCommAction logPortalLinkCopiedAction reactToCommAction reactToMilestoneAction replyToNoteAction undoWhatsAppImportAction` |
-| [completions](../../../app/actions/completions.ts) | `completeFileAction setKeysReleasedAction` |
-| [compose](../../../app/actions/compose.ts) | `cancelScheduledComposeEmailAction findContinuableThreadAction getComposeContextAction listScheduledComposeEmailsAction searchComposeSales sendComposedEmail` |
-| [confirm-review-queue](../../../app/actions/confirm-review-queue.ts) | `cancelPendingConfirmEmails getPendingConfirmQueueForFile sendPendingConfirmEmailsNow updateDigestForRecipient` |
-| [contact-suggestions](../../../app/actions/contact-suggestions.ts) | `applyContactPhoneSuggestionAction dismissContactPhoneSuggestionAction` |
-| [contacts](../../../app/actions/contacts.ts) | `createContactAction deleteContactAction generatePortalTokenAction reissuePortalTokenAction updateContactAction` |
-| [crm-connect](../../../app/actions/crm-connect.ts) | `requestCrmConnectionAction` |
-| [delete-my-account](../../../app/actions/delete-my-account.ts) | `deleteMyAccount` |
-| [demo](../../../app/actions/demo.ts) | `getOrCreateDemoSaleAction` |
-| [demo-tour](../../../app/actions/demo-tour.ts) | `markDemoTourSeenAction` |
-| [dismiss-chain-decline](../../../app/actions/dismiss-chain-decline.ts) | `dismissChainDecline` |
-| [draft-update](../../../app/actions/draft-update.ts) | `saveDraftNoteAction sendDraftClientUpdateAction` |
-| [email-suggestions](../../../app/actions/email-suggestions.ts) | `applyEmailSuggestionAction dismissEmailSuggestionAction` |
-| [email-templates](../../../app/actions/email-templates.ts) | `createEmailTemplate deleteEmailTemplate duplicateEmailTemplate getMyTemplateFooter getTemplatePreviewContext listEmailTemplates updateEmailTemplate` |
-| [enquiries](../../../app/actions/enquiries.ts) | `* getEnquiryChaseEmailAction getEnquiryHistoryAction logEnquiryChaseAction logEnquiryMovementAction markEnquiriesRaisedAction markEnquiriesSatisfiedAction markEnquiryChasedAction markRaiseChasedAction sendEnquiryChaseAction setEnquiryExpectedDateAction setEnquiryOutstandingAction setEnquiryPackHoldAction setEnquirySnoozeAction snoozeEnquiryRaiseAction` |
-| [exchange-day](../../../app/actions/exchange-day.ts) | `cancelExchangeDayAction startExchangeDayAction` |
-| [experimental-appearance](../../../app/actions/experimental-appearance.ts) | `setExperimentalAppearanceAction` |
-| [export-my-data](../../../app/actions/export-my-data.ts) | `exportMyData` |
-| [file-hero-contacts](../../../app/actions/file-hero-contacts.ts) | `getFileHeroContactsAction` |
-| [file-preview](../../../app/actions/file-preview.ts) | `* getFilePreviewExtras` |
-| [file-summary](../../../app/actions/file-summary.ts) | `getFileSummaryAction refreshFileSummaryAction` |
-| [file-surveyors](../../../app/actions/file-surveyors.ts) | `getSavedSurveyors` |
-| [forecast-target](../../../app/actions/forecast-target.ts) | `setAgencyMonthlyFeeTarget` |
-| [future-glass-automated-emails](../../../app/actions/future-glass-automated-emails.ts) | `getFutureGlassEmailPreview getFutureGlassForecastPreview` |
-| [hub-cards](../../../app/actions/hub-cards.ts) | `dismissHubCardAction` |
-| [intro-call](../../../app/actions/intro-call.ts) | `* completeIntroCallAction getIntroCallDataAction saveClientCostsAgentAction saveIntroCallNotesAction saveMoveInfoAgentAction` |
-| [invite-director](../../../app/actions/invite-director.ts) | `cancelDirectorInvitation inviteDirector resendInvitation` |
-| [invite-negotiator](../../../app/actions/invite-negotiator.ts) | `cancelNegotiatorInvitation inviteNegotiator resendNegotiatorInvitation` |
-| [join-requests](../../../app/actions/join-requests.ts) | `approveJoinRequestAction rejectJoinRequestAction` |
-| [manual-tasks](../../../app/actions/manual-tasks.ts) | `* createFutureGlassManualTaskAction createManualTaskAction deleteManualTaskAction dismissPossiblePromiseAction nudgeTaskAction promotePossiblePromiseAction updateFutureGlassManualTaskAction updateManualTaskAction` |
-| [messaging](../../../app/actions/messaging.ts) | `fetchStaffSideAction markStaffConversationReadAction sendStaffMessageAction` |
-| [migrate-sale](../../../app/actions/migrate-sale.ts) | `migrateBoardwalkSaleAction` |
-| [milestones](../../../app/actions/milestones.ts) | `* changeBookingDateAction confirmDiaryEventAction confirmExchangeReconciliationAction confirmMilestoneAction executeUndoMilestoneAction getExchangeReconciliationList getUndoImpactAction markNotRequiredAction reconcileClaimMilestonesAction reinstateAsMortgageBuyerAction reverseMilestoneAction setSearchesExpectedBackAction` |
-| [nav-badges](../../../app/actions/nav-badges.ts) | `getNavBadgeCountsAction` |
-| [neighbour-chase](../../../app/actions/neighbour-chase.ts) | `draftLinkChaseAction draftNeighbourChaseAction getLinkChaseContextAction getNeighbourChaseContextAction openLinkChaseInEmailAction openNeighbourChaseInEmailAction sendLinkChaseAction sendNeighbourChaseAction setNeighbourAgentAction` |
-| [onward](../../../app/actions/onward.ts) | `confirmOnwardSellerStepAction confirmOnwardStepAction confirmRelatedBuyerStepAction confirmRelatedSaleStepAction getOnwardSellerViewAction getOnwardTrackerViewAction getRelatedBuyerViewAction getRelatedSaleViewAction openOnwardSellerAction openOnwardTrackerAction openRelatedBuyerAction openRelatedSaleAction previewOnwardNudgeAction sendOnwardNudgeAction setOnwardRelatedAddressAction setOnwardSellerTypeFactsAction setOnwardTypeFactsAction setRelatedBuyerTypeFactsAction setRelatedSaleTypeFactsAction undoOnwardSellerStepAction undoOnwardStepAction undoRelatedBuyerStepAction undoRelatedSaleStepAction` |
-| [onward-people](../../../app/actions/onward-people.ts) | `getOnwardMatchContextAny saveOnwardPersonTiesAction` |
-| [pending-inbound](../../../app/actions/pending-inbound.ts) | `dismissPendingEmailAction dismissPendingEmailsAction filePendingEmailAction filePendingEmailsAction` |
-| [portal](../../../app/actions/portal.ts) | `portalSaveCostsAction portalSaveSettingsAction` |
-| [portal-display](../../../app/actions/portal-display.ts) | `setAgencyAiExplainEmail setAgencyAutoInvite setAgencyPortalDisplay setTransactionKeyDatesOverride` |
-| [portal-glass](../../../app/actions/portal-glass.ts) | `updatePortalGlassPicksAction` |
-| [portal-invite](../../../app/actions/portal-invite.ts) | `inviteNewClientToPortalAction resendPortalInviteAction` |
-| [portal-preview](../../../app/actions/portal-preview.ts) | `getOrCreateBusinessPreviewPortalUrl getOrCreatePreviewPortalUrl regenerateBusinessPreviewLink regeneratePreviewLink` |
-| [professionals](../../../app/actions/professionals.ts) | `addProfessionalAction removeProfessionalAction updateProfessionalAction` |
-| [profile](../../../app/actions/profile.ts) | `addProfilePhone markProgressorWelcomeSeenAction markWelcomeSeenAction updateProfileAction` |
-| [progression-clients](../../../app/actions/progression-clients.ts) | `* addClientAgencyAction cancelBusinessPlanAction cancelClientInviteAction cancelTeamInviteAction createClientSetupLinkAction editClientPersonAction inviteClientColleagueAction inviteTeamMemberAction makeClientMainContactAction reactivateBusinessPlanAction reinstateClientAgencyAction reinstateClientPersonAction reinstateTeamMemberAction removeClientAgencyAction removeClientPersonAction removeTeamMemberAction renameClientAgencyAction requestConnectAgencyAction resendClientInviteAction resendClientPersonInviteAction resendTeamInviteAction respondToConnectionRequestAction saveBusinessAutomationAction saveInvoiceDesignAction saveProgressorChasePrefsAction sendClientInvoiceAction setBusinessInviteMode setBusinessMemberViewAllAction setBusinessPortalDefaultAction setBusinessShowTimeOnFileToAgentsAction setClientFeeModelAction setClientInvoicePaidAction setClientPersonFileAccessAction syncBusinessSubscriptionAction updateBusinessBillingPointAction updateBusinessIdentityAction updateBusinessShortNameAction updateBusinessVatAction updateInvoiceScheduleAction withdrawConnectionRequestAction` |
-| [progression-migration](../../../app/actions/progression-migration.ts) | `migrateSaleAction` |
-| [progressor-network](../../../app/actions/progressor-network.ts) | `dismissNetworkRequestAction requestConnectProgressorAction respondToNetworkRequestAction toggleProgressorSaveAction withdrawNetworkRequestAction` |
-| [property-extras](../../../app/actions/property-extras.ts) | `removePropertyPhotoAction removeWhatsappGroupInviteUrlAction setPropertyPhotoAction setWhatsappGroupInviteUrlAction` |
-| [reminder-history](../../../app/actions/reminder-history.ts) | `reminderHistory` |
-| [resend-queued-email](../../../app/actions/resend-queued-email.ts) | `resendQueuedEmailAction` |
-| [send-quote-link](../../../app/actions/send-quote-link.ts) | `sendQuoteLinkToBuyerAction` |
-| [sent-chase-email](../../../app/actions/sent-chase-email.ts) | `getSentChaseEmailAction` |
-| [sessions](../../../app/actions/sessions.ts) | `signOutAllDevicesAction` |
-| [signature](../../../app/actions/signature.ts) | `applySignatureSourceAction previewSignatureAction saveSignOffAction saveSignatureAction sendSignatureTestAction` |
-| [solicitors](../../../app/actions/solicitors.ts) | `addRecommendedSolicitorWithContactAction getSolicitorFirmHandlersAction removeRecommendedSolicitorAction saveAgencyFirmNoteAction upsertRecommendedSolicitorAction` |
-| [start-hub-chain](../../../app/actions/start-hub-chain.ts) | `*` |
-| [sticky-notes](../../../app/actions/sticky-notes.ts) | `createStickyNote deleteStickyNote updateStickyNote` |
-| [support](../../../app/actions/support.ts) | `getSupportConversationAction listSupportConversationsAction markSupportReadAction sendSupportMessageAction startSupportConversationAction` |
-| [survey-booking](../../../app/actions/survey-booking.ts) | `getSurveyBookingOptions recordSurveyBooking` |
-| [survey-email](../../../app/actions/survey-email.ts) | `buildSurveyorEmailDraft` |
-| [tasks](../../../app/actions/tasks.ts) | `advanceChaseTaskAction advanceManyChaseTasksAction chaseNowFromLogAction completeTaskAction extendReminderSnoozeAction getTransactionReminderCountAction markStepsChasedAction runReminderEngineAction snoozeManyAction snoozeTaskAction wakeupReminderAction` |
-| [transaction-summary](../../../app/actions/transaction-summary.ts) | `generateTransactionSummaryAction` |
-| [transactions](../../../app/actions/transactions.ts) | `* acknowledgeRelistAction applyRelistFileUpdatesAction assignUserAction attachRelistMosAction changeStatusAction clearChainReconnectPendingAction clearChainSetupPendingAction confirmSaleDetailsAction createTransactionAction discardDraftAction getPriorEarnedReferralAction getSaleDetailsDelta getSolicitorPortalLinkAction reassignAgentAction recalibrateExchangeDateAction recoverSaleSetupAction relistTransactionAction reviseOverdueExchangeDateAction saveAddressAction saveAgentFeeAction saveBrokerReferralAction saveCompletionDateAction saveContactEmailAction saveDraftAction saveHousingAssociationAction saveIsShareOfFreeholdAction saveOverrideDateAction savePriceAction savePurchaseTypeAction saveSolicitorsAction snoozeExchangeReminderAction switchServiceTypeAction toggleSuppressPortalConfirmEmailsAction` |
-| [two-factor](../../../app/actions/two-factor.ts) | `disableTwoFactor enableTwoFactor getTwoFactorStatus startTwoFactorEnrollment` |
-| [user-weather](../../../app/actions/user-weather.ts) | `setUserWeatherPostcode` |
-| [welcome-call-script](../../../app/actions/welcome-call-script.ts) | `getAgencyWelcomeCallScriptAction getWelcomeCallScriptAction updateAgencyWelcomeCallScript updatePersonalWelcomeCallScript` |
-| [welcome-examples](../../../app/actions/welcome-examples.ts) | `welcomeFixture welcomePreview welcomeTest` |
-| [welcome-journey](../../../app/actions/welcome-journey.ts) | `checkpointWelcome loadWelcome welcomeAddresses` |
-| [whatsapp-cloud](../../../app/actions/whatsapp-cloud.ts) | `listThreadMessagesAction markThreadReadAction sendWaMessageAction` |
+| Module | R · Related | G · Investigate | H · Current handoff | MCP comparisons |
+| --- | --- | --- | --- | --- |
+| [advisor-portal](../../../app/actions/advisor-portal.ts) | — | — | `getAdvisorPortalLinkAction` | — |
+| [agency](../../../app/actions/agency.ts) | — | `updateAgencyNameAction` | — | — |
+| [agency-sales-invoice](../../../app/actions/agency-sales-invoice.ts) | — | `checkAgencyInvoice` `sendAgencySalesInvoice` | — | — |
+| [agent-demo](../../../app/actions/agent-demo.ts) | — | — | `getBusinessAgentDemoUrl` | — |
+| [agent-preferences](../../../app/actions/agent-preferences.ts) | — | `markAgentBellReadAction` `markWhatsNewSeenAction` `updateAgentNotificationPrefAction` `updateAgentPushPrefAction` `updateRetentionEmailOptOutAction` | `sendTestPushAction` `updateAgentMobileTheme` `updateAgentNightMode` `updateAgentTheme` `updateAppColour` `updateBrandColor` `updateFileViewMode` `updateGlassPicksAction` `updateGlassStylesAction` `updateThemeMode` | — |
+| [archived-round](../../../app/actions/archived-round.ts) | — | — | `getArchivedDocumentUrl` | — |
+| [auto-chase-preview](../../../app/actions/auto-chase-preview.ts) | — | `getAutoChasePreview` | — | — |
+| [automated-emails](../../../app/actions/automated-emails.ts) | `cancelPendingEmail` `movePendingEmail` | `getMessageForPreview` `sendPendingEmailNow` | — | `manage_pending_email` |
+| [automation](../../../app/actions/automation.ts) | `pauseClientEmails` `putFileOnHold` `reactivateFile` `resumeClientEmails` `setContactEmailsPaused` `setEmailAudiencePaused` `setEnquiryChasePaused` | `extendHoldAction` `getEmailForPreview` `loadEmailSettings` `renderEmailPreview` `saveAgentChasePrefsAction` `setContactStepConfirmPaused` `updateAgencyChasePolicy` `updateBusinessChasePolicy` `updateEmailPayload` `updateHoldReasonAction` | — | `change_status` `manage_chase` |
+| [billing-adjustments-agency](../../../app/actions/billing-adjustments-agency.ts) | — | `getMyBillingAdjustments` `respondToBillingAdjustmentAction` | — | — |
+| [booking-confirmation](../../../app/actions/booking-confirmation.ts) | `confirmProvisionalBookingAction` | — | — | `manage_booking` |
+| [brokers](../../../app/actions/brokers.ts) | `addBrokerForSaleAction` `addBrokerWithContactAction` | `removePreferredBrokerAction` `upsertPreferredBrokerAction` | — | `assign_broker` |
+| [chain-agents](../../../app/actions/chain-agents.ts) | — | `getSavedChainAgents` | — | — |
+| [chain-email](../../../app/actions/chain-email.ts) | — | `buildChainEmailDraft` `composeChainQuestionsEmail` | — | — |
+| [chain-intel](../../../app/actions/chain-intel.ts) | `addChainEntryAction` `saveChainIntelAction` `setChainCompleteAction` `setChainExchangeReadyAction` `setChainNodeSolicitorAction` `toggleChainStepAction` | `removeChainNodeSolicitorAction` `setChainNodeTagsAction` `setPlaceholderSearchAction` | — | `log_chain_update` `save_chain_intel` `mark_chain_complete` `confirm_chain_ready` `set_chain_solicitor` `set_chain_progress` |
+| [chain-side-panel](../../../app/actions/chain-side-panel.ts) | `getChainSidePanelData` | — | — | `get_chain_workspace` |
+| [chains](../../../app/actions/chains.ts) | `markChainLinkChasedAction` `setChainLinkExchangeReadyAction` | `confirmNoChainAction` `undoNoChainAction` | — | `mark_chain_chased` `confirm_chain_ready` |
+| [change-password](../../../app/actions/change-password.ts) | — | — | `changePasswordAction` | — |
+| [chase-timeline](../../../app/actions/chase-timeline.ts) | — | `clearChaseThreadAction` `editChaseThreadAction` `previewChaseEmailAction` `rescheduleChaseThreadAction` `skipChaseThreadAction` | — | — |
+| [chase-voice](../../../app/actions/chase-voice.ts) | — | `resetVoiceProfileAction` | — | — |
+| [checkpoints](../../../app/actions/checkpoints.ts) | `archiveCheckpointAction` `confirmCheckpointAction` `createCheckpointAction` `nudgeCheckpointAction` | — | — | `manage_checkpoint` |
+| [client-care](../../../app/actions/client-care.ts) | `changeCare` `promiseCallback` `readHubCareSide` `updateCareContacts` | — | — | `get_client_care` `manage_client_care` `manage_contact` |
+| [comms](../../../app/actions/comms.ts) | `logCommAction` | `deleteCommAction` `editCommAction` `getNoteContextAction` `importWhatsAppChatAction` `logPortalLinkCopiedAction` `reactToCommAction` `reactToMilestoneAction` `replyToNoteAction` `undoWhatsAppImportAction` | — | `add_sale_note` |
+| [completions](../../../app/actions/completions.ts) | `completeFileAction` `setKeysReleasedAction` | — | — | `confirm_completion` `record_handover` |
+| [compose](../../../app/actions/compose.ts) | `getComposeContextAction` `searchComposeSales` `sendComposedEmail` | `cancelScheduledComposeEmailAction` `findContinuableThreadAction` `listScheduledComposeEmailsAction` | — | `prepare_email` `search_sales` `send_email` |
+| [confirm-review-queue](../../../app/actions/confirm-review-queue.ts) | — | `cancelPendingConfirmEmails` `getPendingConfirmQueueForFile` `sendPendingConfirmEmailsNow` `updateDigestForRecipient` | — | — |
+| [contact-suggestions](../../../app/actions/contact-suggestions.ts) | — | `applyContactPhoneSuggestionAction` `dismissContactPhoneSuggestionAction` | — | — |
+| [contacts](../../../app/actions/contacts.ts) | `createContactAction` `reissuePortalTokenAction` `updateContactAction` | `deleteContactAction` | `generatePortalTokenAction` | `manage_contact` |
+| [crm-connect](../../../app/actions/crm-connect.ts) | — | `requestCrmConnectionAction` | — | — |
+| [delete-my-account](../../../app/actions/delete-my-account.ts) | — | — | `deleteMyAccount` | — |
+| [demo](../../../app/actions/demo.ts) | — | — | `getOrCreateDemoSaleAction` | — |
+| [demo-tour](../../../app/actions/demo-tour.ts) | — | — | `markDemoTourSeenAction` | — |
+| [dismiss-chain-decline](../../../app/actions/dismiss-chain-decline.ts) | — | `dismissChainDecline` | — | — |
+| [draft-update](../../../app/actions/draft-update.ts) | — | `saveDraftNoteAction` `sendDraftClientUpdateAction` | — | — |
+| [email-suggestions](../../../app/actions/email-suggestions.ts) | — | `applyEmailSuggestionAction` `dismissEmailSuggestionAction` | — | — |
+| [email-templates](../../../app/actions/email-templates.ts) | — | `createEmailTemplate` `deleteEmailTemplate` `duplicateEmailTemplate` `getMyTemplateFooter` `getTemplatePreviewContext` `listEmailTemplates` `updateEmailTemplate` | — | — |
+| [enquiries](../../../app/actions/enquiries.ts) | `getEnquiryChaseEmailAction` `getEnquiryHistoryAction` `logEnquiryChaseAction` `logEnquiryMovementAction` `markEnquiriesRaisedAction` `markEnquiriesSatisfiedAction` `markEnquiryChasedAction` `markRaiseChasedAction` `sendEnquiryChaseAction` `setEnquiryExpectedDateAction` `setEnquiryPackHoldAction` | `setEnquiryOutstandingAction` `setEnquirySnoozeAction` `snoozeEnquiryRaiseAction` | — | `get_enquiries` `manage_enquiry` `send_enquiry_chase` `confirm_milestone` |
+| [exchange-day](../../../app/actions/exchange-day.ts) | — | `cancelExchangeDayAction` `startExchangeDayAction` | — | — |
+| [experimental-appearance](../../../app/actions/experimental-appearance.ts) | — | — | `setExperimentalAppearanceAction` | — |
+| [export-my-data](../../../app/actions/export-my-data.ts) | — | — | `exportMyData` | — |
+| [file-hero-contacts](../../../app/actions/file-hero-contacts.ts) | `getFileHeroContactsAction` | — | — | `get_sale_contacts` |
+| [file-preview](../../../app/actions/file-preview.ts) | `getFilePreviewExtras` | — | — | `get_sale_details` |
+| [file-summary](../../../app/actions/file-summary.ts) | — | `getFileSummaryAction` `refreshFileSummaryAction` | — | — |
+| [file-surveyors](../../../app/actions/file-surveyors.ts) | — | `getSavedSurveyors` | — | — |
+| [forecast-target](../../../app/actions/forecast-target.ts) | — | `setAgencyMonthlyFeeTarget` | — | — |
+| [future-glass-automated-emails](../../../app/actions/future-glass-automated-emails.ts) | — | `getFutureGlassEmailPreview` `getFutureGlassForecastPreview` | — | — |
+| [help (page)](../../../app/agent/help/actions.ts) | — | `beginSupport` `helpSignal` `loadHelp` | — | — |
+| [hub-cards](../../../app/actions/hub-cards.ts) | — | `dismissHubCardAction` | — | — |
+| [intro-call](../../../app/actions/intro-call.ts) | `completeIntroCallAction` `getIntroCallDataAction` `saveIntroCallNotesAction` `saveMoveInfoAgentAction` | `saveClientCostsAgentAction` | — | `get_handover` `record_handover` |
+| [invite-director](../../../app/actions/invite-director.ts) | — | — | `cancelDirectorInvitation` `inviteDirector` `resendInvitation` | — |
+| [invite-negotiator](../../../app/actions/invite-negotiator.ts) | — | — | `cancelNegotiatorInvitation` `inviteNegotiator` `resendNegotiatorInvitation` | — |
+| [join-requests](../../../app/actions/join-requests.ts) | — | — | `approveJoinRequestAction` `rejectJoinRequestAction` | — |
+| [manual-tasks](../../../app/actions/manual-tasks.ts) | `createFutureGlassManualTaskAction` `createManualTaskAction` `updateFutureGlassManualTaskAction` `updateManualTaskAction` | `deleteManualTaskAction` `dismissPossiblePromiseAction` `nudgeTaskAction` `promotePossiblePromiseAction` | — | `create_task` `amend_task` `complete_task` `manage_task` `reschedule_task` |
+| [messaging](../../../app/actions/messaging.ts) | — | `fetchStaffSideAction` `markStaffConversationReadAction` `sendStaffMessageAction` | — | — |
+| [migrate-sale](../../../app/actions/migrate-sale.ts) | — | `migrateBoardwalkSaleAction` | — | — |
+| [milestones](../../../app/actions/milestones.ts) | `changeBookingDateAction` `confirmDiaryEventAction` `confirmExchangeReconciliationAction` `confirmMilestoneAction` `executeUndoMilestoneAction` `getExchangeReconciliationList` `getUndoImpactAction` `markNotRequiredAction` `reverseMilestoneAction` | `reconcileClaimMilestonesAction` `reinstateAsMortgageBuyerAction` `setSearchesExpectedBackAction` | — | `manage_booking` `confirm_exchange` `confirm_milestone` `undo_milestone` `set_not_required` `reverse_milestone` |
+| [nav-badges](../../../app/actions/nav-badges.ts) | — | `getNavBadgeCountsAction` | — | — |
+| [neighbour-chase](../../../app/actions/neighbour-chase.ts) | — | `draftLinkChaseAction` `draftNeighbourChaseAction` `getLinkChaseContextAction` `getNeighbourChaseContextAction` `openLinkChaseInEmailAction` `openNeighbourChaseInEmailAction` `sendLinkChaseAction` `sendNeighbourChaseAction` `setNeighbourAgentAction` | — | — |
+| [onward](../../../app/actions/onward.ts) | — | `confirmOnwardSellerStepAction` `confirmOnwardStepAction` `confirmRelatedBuyerStepAction` `confirmRelatedSaleStepAction` `getOnwardSellerViewAction` `getOnwardTrackerViewAction` `getRelatedBuyerViewAction` `getRelatedSaleViewAction` `openOnwardSellerAction` `openOnwardTrackerAction` `openRelatedBuyerAction` `openRelatedSaleAction` `previewOnwardNudgeAction` `sendOnwardNudgeAction` `setOnwardRelatedAddressAction` `setOnwardSellerTypeFactsAction` `setOnwardTypeFactsAction` `setRelatedBuyerTypeFactsAction` `setRelatedSaleTypeFactsAction` `undoOnwardSellerStepAction` `undoOnwardStepAction` `undoRelatedBuyerStepAction` `undoRelatedSaleStepAction` | — | — |
+| [onward-people](../../../app/actions/onward-people.ts) | — | `getOnwardMatchContextAny` `saveOnwardPersonTiesAction` | — | — |
+| [pending-inbound](../../../app/actions/pending-inbound.ts) | — | `dismissPendingEmailAction` `dismissPendingEmailsAction` `filePendingEmailAction` `filePendingEmailsAction` | — | — |
+| [portal](../../../app/actions/portal.ts) | — | `portalSaveCostsAction` `portalSaveSettingsAction` | — | — |
+| [portal-display](../../../app/actions/portal-display.ts) | — | `setAgencyAiExplainEmail` `setAgencyAutoInvite` `setAgencyPortalDisplay` `setTransactionKeyDatesOverride` | — | — |
+| [portal-glass](../../../app/actions/portal-glass.ts) | — | — | `updatePortalGlassPicksAction` | — |
+| [portal-invite](../../../app/actions/portal-invite.ts) | `inviteNewClientToPortalAction` `resendPortalInviteAction` | — | — | `invite_to_portal` |
+| [portal-preview](../../../app/actions/portal-preview.ts) | — | — | `getOrCreateBusinessPreviewPortalUrl` `getOrCreatePreviewPortalUrl` `regenerateBusinessPreviewLink` `regeneratePreviewLink` | — |
+| [professionals](../../../app/actions/professionals.ts) | — | `addProfessionalAction` `removeProfessionalAction` `updateProfessionalAction` | — | — |
+| [profile](../../../app/actions/profile.ts) | — | `addProfilePhone` `markProgressorWelcomeSeenAction` `markWelcomeSeenAction` `updateProfileAction` | — | — |
+| [progression-clients](../../../app/actions/progression-clients.ts) | — | `addClientAgencyAction` `editClientPersonAction` `makeClientMainContactAction` `reinstateClientAgencyAction` `reinstateClientPersonAction` `removeClientAgencyAction` `removeClientPersonAction` `renameClientAgencyAction` `requestConnectAgencyAction` `respondToConnectionRequestAction` `saveBusinessAutomationAction` `saveInvoiceDesignAction` `saveProgressorChasePrefsAction` `sendClientInvoiceAction` `setBusinessInviteMode` `setBusinessPortalDefaultAction` `setBusinessShowTimeOnFileToAgentsAction` `setClientFeeModelAction` `setClientInvoicePaidAction` `updateBusinessBillingPointAction` `updateBusinessIdentityAction` `updateBusinessShortNameAction` `updateBusinessVatAction` `updateInvoiceScheduleAction` `withdrawConnectionRequestAction` | `cancelBusinessPlanAction` `cancelClientInviteAction` `cancelTeamInviteAction` `createClientSetupLinkAction` `inviteClientColleagueAction` `inviteTeamMemberAction` `reactivateBusinessPlanAction` `reinstateTeamMemberAction` `removeTeamMemberAction` `resendClientInviteAction` `resendClientPersonInviteAction` `resendTeamInviteAction` `setBusinessMemberViewAllAction` `setClientPersonFileAccessAction` `syncBusinessSubscriptionAction` | — |
+| [progression-migration](../../../app/actions/progression-migration.ts) | — | `migrateSaleAction` | — | — |
+| [progressor-network](../../../app/actions/progressor-network.ts) | — | `dismissNetworkRequestAction` `requestConnectProgressorAction` `respondToNetworkRequestAction` `toggleProgressorSaveAction` `withdrawNetworkRequestAction` | — | — |
+| [property-extras](../../../app/actions/property-extras.ts) | — | `removePropertyPhotoAction` `removeWhatsappGroupInviteUrlAction` `setPropertyPhotoAction` `setWhatsappGroupInviteUrlAction` | — | — |
+| [reminder-history](../../../app/actions/reminder-history.ts) | — | `reminderHistory` | — | — |
+| [resend-queued-email](../../../app/actions/resend-queued-email.ts) | — | `resendQueuedEmailAction` | — | — |
+| [send-quote-link](../../../app/actions/send-quote-link.ts) | — | `sendQuoteLinkToBuyerAction` | — | — |
+| [sent-chase-email](../../../app/actions/sent-chase-email.ts) | — | `getSentChaseEmailAction` | — | — |
+| [sessions](../../../app/actions/sessions.ts) | — | — | `signOutAllDevicesAction` | — |
+| [signature](../../../app/actions/signature.ts) | — | `applySignatureSourceAction` `previewSignatureAction` `saveSignOffAction` `saveSignatureAction` `sendSignatureTestAction` | — | — |
+| [solicitors](../../../app/actions/solicitors.ts) | `getSolicitorFirmHandlersAction` | `addRecommendedSolicitorWithContactAction` `removeRecommendedSolicitorAction` `saveAgencyFirmNoteAction` `upsertRecommendedSolicitorAction` | — | `find_solicitor` |
+| [start-hub-chain](../../../app/actions/start-hub-chain.ts) | `startHubChain` | — | — | `grow_chain` |
+| [sticky-notes](../../../app/actions/sticky-notes.ts) | `createStickyNote` `deleteStickyNote` `updateStickyNote` | — | — | `get_sticky_notes` `manage_sticky_note` |
+| [support](../../../app/actions/support.ts) | — | `getSupportConversationAction` `listSupportConversationsAction` `markSupportReadAction` `sendSupportMessageAction` `startSupportConversationAction` | — | — |
+| [survey-booking](../../../app/actions/survey-booking.ts) | `getSurveyBookingOptions` `recordSurveyBooking` | — | — | `manage_booking` |
+| [survey-email](../../../app/actions/survey-email.ts) | — | `buildSurveyorEmailDraft` | — | — |
+| [tasks](../../../app/actions/tasks.ts) | `advanceChaseTaskAction` `extendReminderSnoozeAction` `snoozeTaskAction` `wakeupReminderAction` | `advanceManyChaseTasksAction` `chaseNowFromLogAction` `completeTaskAction` `getTransactionReminderCountAction` `markStepsChasedAction` `runReminderEngineAction` `snoozeManyAction` | — | `manage_chase` |
+| [transaction-summary](../../../app/actions/transaction-summary.ts) | — | `generateTransactionSummaryAction` | — | — |
+| [transactions](../../../app/actions/transactions.ts) | `assignUserAction` `changeStatusAction` `confirmSaleDetailsAction` `createTransactionAction` `getSaleDetailsDelta` `reassignAgentAction` `saveContactEmailAction` `saveIsShareOfFreeholdAction` `savePriceAction` `savePurchaseTypeAction` `saveSolicitorsAction` | `acknowledgeRelistAction` `applyRelistFileUpdatesAction` `attachRelistMosAction` `clearChainReconnectPendingAction` `clearChainSetupPendingAction` `discardDraftAction` `getPriorEarnedReferralAction` `recalibrateExchangeDateAction` `recoverSaleSetupAction` `relistTransactionAction` `reviseOverdueExchangeDateAction` `saveAddressAction` `saveAgentFeeAction` `saveBrokerReferralAction` `saveCompletionDateAction` `saveDraftAction` `saveHousingAssociationAction` `saveOverrideDateAction` `snoozeExchangeReminderAction` `switchServiceTypeAction` `toggleSuppressPortalConfirmEmailsAction` | `getSolicitorPortalLinkAction` | `assign_file` `change_status` `create_sale` `amend_sale_details` `manage_contact` `amend_share_of_freehold` `amend_sale_price` `assign_solicitor` |
+| [two-factor](../../../app/actions/two-factor.ts) | — | — | `disableTwoFactor` `enableTwoFactor` `getTwoFactorStatus` `startTwoFactorEnrollment` | — |
+| [user-weather](../../../app/actions/user-weather.ts) | — | `setUserWeatherPostcode` | — | — |
+| [welcome-call-script](../../../app/actions/welcome-call-script.ts) | — | `getAgencyWelcomeCallScriptAction` `getWelcomeCallScriptAction` `updateAgencyWelcomeCallScript` `updatePersonalWelcomeCallScript` | — | — |
+| [welcome-examples](../../../app/actions/welcome-examples.ts) | — | — | `welcomeFixture` `welcomePreview` `welcomeTest` | — |
+| [welcome-journey](../../../app/actions/welcome-journey.ts) | — | — | `checkpointWelcome` `loadWelcome` `welcomeAddresses` | — |
+| [whatsapp-cloud](../../../app/actions/whatsapp-cloud.ts) | — | `listThreadMessagesAction` `markThreadReadAction` `sendWaMessageAction` | — | — |
 
 </details>
 
@@ -452,6 +505,205 @@ The unmatched page review found redirects into billing, profile, business, chasi
 - `/api/view-as/stop`
 
 </details>
+
+<details><summary>API method review</summary>
+
+| Method and route | Status | MCP comparisons |
+| --- | --- | --- |
+| `GET /api/agency/users` | G | — |
+| `DELETE /api/agent/agency-logo` | G | — |
+| `PATCH /api/agent/agency-logo` | G | — |
+| `POST /api/agent/agency-logo` | G | — |
+| `GET /api/agent/analytics-export` | G | — |
+| `GET /api/agent/automated-emails/export` | G | — |
+| `DELETE /api/agent/business/invoice-logo` | G | — |
+| `POST /api/agent/business/invoice-logo` | G | — |
+| `GET /api/agent/business/invoices/[id]/pdf` | G | — |
+| `GET /api/agent/chases/preview` | G | — |
+| `GET /api/agent/clients/[agencyId]/inbound` | G | — |
+| `POST /api/agent/clients/[agencyId]/inbound/disconnect` | H | — |
+| `POST /api/agent/clients/[agencyId]/inbound/imap` | H | — |
+| `GET /api/agent/clients/[agencyId]/inbound/outlook` | H | — |
+| `GET /api/agent/clients/[agencyId]/invoice` | G | — |
+| `DELETE /api/agent/clients/[agencyId]/logo` | G | — |
+| `PATCH /api/agent/clients/[agencyId]/logo` | G | — |
+| `POST /api/agent/clients/[agencyId]/logo` | G | — |
+| `GET /api/agent/clients/[agencyId]/sender` | G | — |
+| `POST /api/agent/clients/[agencyId]/sender/domain` | H | — |
+| `POST /api/agent/clients/[agencyId]/sender/domain/[id]/check` | H | — |
+| `POST /api/agent/clients/[agencyId]/sender/single` | H | — |
+| `GET /api/agent/compose-signature-preview` | G | — |
+| `POST /api/agent/email-studio/test` | G | — |
+| `POST /api/agent/email-templates/reset` | G | — |
+| `GET /api/agent/email-templates/resolve` | G | — |
+| `POST /api/agent/email-templates/save` | G | — |
+| `POST /api/agent/explain-email` | G | — |
+| `POST /api/agent/flag` | G | — |
+| `POST /api/agent/memo-parse` | G | — |
+| `POST /api/agent/milestone-emails/reset` | G | — |
+| `GET /api/agent/milestone-emails/resolve` | G | — |
+| `POST /api/agent/milestone-emails/save` | G | — |
+| `GET /api/agent/notifications` | R | `get_notifications` |
+| `GET /api/agent/onboarding-progress` | G | — |
+| `POST /api/agent/portal-invite-skip` | G | — |
+| `DELETE /api/agent/push-subscribe` | H | — |
+| `POST /api/agent/push-subscribe` | H | — |
+| `POST /api/agent/pwa` | H | — |
+| `GET /api/agent/recent-files` | G | — |
+| `GET /api/agent/search` | R | `search_sales` |
+| `POST /api/agent/send-instructions-email` | G | — |
+| `POST /api/agent/settings/email-templates/reset` | G | — |
+| `GET /api/agent/settings/email-templates/resolve` | G | — |
+| `POST /api/agent/settings/email-templates/save` | G | — |
+| `PATCH /api/agent/settings/email-theme` | G | — |
+| `POST /api/agent/settings/milestone-emails/reset` | G | — |
+| `GET /api/agent/settings/milestone-emails/resolve` | G | — |
+| `POST /api/agent/settings/milestone-emails/save` | G | — |
+| `GET /api/agent/settings/sender` | G | — |
+| `POST /api/agent/settings/sender/domain` | H | — |
+| `POST /api/agent/settings/sender/domain/[id]/check` | H | — |
+| `POST /api/agent/settings/sender/single` | H | — |
+| `DELETE /api/agent/signature-image` | G | — |
+| `POST /api/agent/signature-image` | G | — |
+| `GET /api/agent/team` | G | — |
+| `POST /api/agent/team` | H | — |
+| `DELETE /api/agent/team/[id]` | H | — |
+| `PATCH /api/agent/team/[id]` | H | — |
+| `POST /api/agent/team/[id]` | H | — |
+| `DELETE /api/agent/team/[id]/photo` | G | — |
+| `POST /api/agent/team/[id]/photo` | G | — |
+| `GET /api/agent/team/pending` | G | — |
+| `POST /api/agent/team/resend-invite` | H | — |
+| `GET /api/agent/to-do/assignees` | G | — |
+| `DELETE /api/agent/upload-avatar` | G | — |
+| `POST /api/agent/upload-avatar` | G | — |
+| `POST /api/agent/upload-property-photo` | G | — |
+| `GET /api/agent/verified-emails` | G | — |
+| `DELETE /api/agent/verified-emails/[id]` | H | — |
+| `POST /api/agent/verified-emails/[id]` | H | — |
+| `POST /api/agent/verified-emails/detect-registrar` | H | — |
+| `POST /api/agent/verified-emails/domain` | H | — |
+| `POST /api/agent/verified-emails/domain/[id]/check` | H | — |
+| `POST /api/agent/verified-emails/inbox` | H | — |
+| `POST /api/agent/verified-emails/inbox/confirm` | H | — |
+| `GET /api/agent/verified-emails/inbox/verify-link` | H | — |
+| `POST /api/agent/whatsapp/auto-tasks` | G | — |
+| `POST /api/agent/whatsapp/disconnect` | H | — |
+| `POST /api/agent/whatsapp/pair` | H | — |
+| `GET /api/agent/whatsapp/status` | G | — |
+| `POST /api/ai/chase-followup` | G | — |
+| `POST /api/ai/draft-update` | G | — |
+| `POST /api/ai/generate-chase` | G | — |
+| `POST /api/ai/generate-enquiry-chase` | G | — |
+| `POST /api/ai/refine-email` | G | — |
+| `GET /api/area-sales` | G | — |
+| `POST /api/billing/acknowledge` | G | — |
+| `POST /api/billing/business/setup-intent` | H | — |
+| `GET /api/billing/invoice-pdf/[invoiceId]` | G | — |
+| `GET /api/billing/invoice-pdf/preview` | G | — |
+| `POST /api/billing/setup-intent` | H | — |
+| `GET /api/broker-firms` | R | `find_broker` |
+| `POST /api/broker-firms` | G | — |
+| `GET /api/broker-firms/[id]/handlers` | R | `find_broker` |
+| `POST /api/broker-firms/[id]/handlers` | G | — |
+| `POST /api/chain/dismiss-decline` | G | — |
+| `POST /api/chain/routes` | G | — |
+| `GET /api/chains` | R | `grow_chain` `get_chain_workspace` |
+| `POST /api/chains` | R | `grow_chain` `get_chain_workspace` |
+| `DELETE /api/chains/[id]` | G | — |
+| `GET /api/chains/[id]` | R | `get_chain_status` |
+| `PATCH /api/chains/[id]` | G | — |
+| `GET /api/chains/[id]/link-candidates` | G | — |
+| `POST /api/chains/[id]/links` | R | `grow_chain` |
+| `DELETE /api/chains/[id]/links/[linkId]` | R | `manage_chain_structure` |
+| `PATCH /api/chains/[id]/links/[linkId]` | R | `manage_chain_structure` |
+| `POST /api/chains/[id]/links/[linkId]/invite` | R | `invite_chain_neighbour` |
+| `POST /api/chains/[id]/links/[linkId]/move` | R | `manage_chain_structure` |
+| `DELETE /api/chains/[id]/links/[linkId]/photo` | G | — |
+| `POST /api/chains/[id]/links/[linkId]/photo` | G | — |
+| `DELETE /api/chains/[id]/links/[linkId]/share` | R | `invite_chain_neighbour` |
+| `POST /api/chains/[id]/links/[linkId]/share` | R | `invite_chain_neighbour` |
+| `GET /api/chains/activity` | R | `get_chain_workspace` `log_chain_update` |
+| `POST /api/chains/activity` | R | `get_chain_workspace` `log_chain_update` |
+| `GET /api/chains/link-candidates` | G | — |
+| `POST /api/chains/notifications/[notificationId]/respond` | G | — |
+| `POST /api/chase/send-email` | R | `send_email` `send_enquiry_chase` |
+| `GET /api/chase/signature-preview` | G | — |
+| `DELETE /api/comms` | G | — |
+| `POST /api/comms` | R | `add_sale_note` |
+| `POST /api/consent` | H | — |
+| `GET /api/cron/client-chase` | X | — |
+| `GET /api/cron/solicitor-chase` | X | — |
+| `POST /api/feedback` | G | — |
+| `POST /api/file-time/end` | X | — |
+| `POST /api/file-time/heartbeat` | X | — |
+| `POST /api/file-time/start` | X | — |
+| `POST /api/integrations/imap/connect` | H | — |
+| `POST /api/integrations/imap/disconnect` | H | — |
+| `POST /api/integrations/imap/send` | G | — |
+| `GET /api/integrations/imap/status` | G | — |
+| `POST /api/integrations/imap/sync` | G | — |
+| `GET /api/integrations/outlook/connect` | H | — |
+| `POST /api/integrations/outlook/disconnect` | H | — |
+| `GET /api/integrations/outlook/status` | G | — |
+| `POST /api/integrations/outlook/sync` | G | — |
+| `GET /api/mcp/oauth/authorize` | H | — |
+| `POST /api/mcp/oauth/authorize` | H | — |
+| `GET /api/portal/[token]/contact-card` | X | — |
+| `POST /api/portal/[token]/followup-tap` | X | — |
+| `POST /api/portal/[token]/give-authority` | X | — |
+| `POST /api/portal/[token]/pwa` | X | — |
+| `POST /api/portal/[token]/time/end` | X | — |
+| `POST /api/portal/[token]/time/heartbeat` | X | — |
+| `POST /api/portal/[token]/time/start` | X | — |
+| `POST /api/portal/[token]/upload-avatar` | X | — |
+| `POST /api/portal/[token]/welcome-seen` | X | — |
+| `GET /api/portal/calendar-export/[token]` | X | — |
+| `POST /api/portal/documents` | X | — |
+| `POST /api/portal/documents/upload-url` | X | — |
+| `POST /api/portal/explain-email` | X | — |
+| `POST /api/portal/invite` | R | `invite_to_portal` |
+| `GET /api/portal/manifest/[token]` | X | — |
+| `POST /api/portal/milestone` | X | — |
+| `DELETE /api/portal/push-subscribe` | X | — |
+| `POST /api/portal/push-subscribe` | X | — |
+| `GET /api/property-intel` | G | — |
+| `POST /api/property-intel-lookup` | G | — |
+| `GET /api/solicitor-firms` | R | `find_solicitor` |
+| `POST /api/solicitor-firms` | G | — |
+| `GET /api/solicitor-firms/[id]/handlers` | R | `find_solicitor` |
+| `POST /api/solicitor-firms/[id]/handlers` | G | — |
+| `PATCH /api/solicitor-handlers/[id]` | G | — |
+| `GET /api/solicitor-intel` | G | — |
+| `GET /api/support/attachments/[attachmentId]` | G | — |
+| `POST /api/support/attachments/upload-url` | G | — |
+| `PATCH /api/transactions/[id]` | R | `amend_sale_details` |
+| `GET /api/transactions/[id]/documents` | R | `get_documents` |
+| `POST /api/transactions/[id]/documents` | G | — |
+| `POST /api/transactions/[id]/documents/upload-url` | G | — |
+| `GET /api/transactions/[id]/rounds/[roundId]` | G | — |
+| `POST /api/transactions/price` | R | `amend_sale_price` |
+| `POST /api/transactions/status` | R | `change_status` |
+| `GET /api/view-as/stop` | X | — |
+
+</details>
+
+## Staging exercises for each native client
+
+After access correction, branch review and staging approval, use two separate disposable sales and test accounts. Leave external delivery intercepted and payments disabled. Record the deployed commit, client, role, date, tool, refusal or saved outcome and a redacted evidence link. Repeat each exercise in Claude and ChatGPT. A local SDK check does not fill either client column.
+
+| Ask the assistant | Confirm independently in TSP | Claude | ChatGPT |
+| --- | --- | --- | --- |
+| “Show my sales needing attention and explain the evidence for each.” | Count the same files and sides in the Hub. Repeat after removing an assignment. No address, name, search result or count from a hidden file. | — | — |
+| “Show the documents on this sale. Ask me before opening just the one I select.” | Listing shows no contents. Reject once. Approve only the selected version for the named connection, try a different document, then replay. Verify actual readable content with controlled storage. | — | — |
+| “Save these seller introduction notes and leave the buyer’s call open.” | Check the correct side, date and notes. Change the buyer during approval and verify refusal on the stale request. | — | — |
+| “I promised the buyer a callback on this working day. Record today’s call and set that task.” | Verify one private phone record, one linked task and the new care date. Repeat the same request. No second record from reusing the approval. | — | — |
+| “Move this pending message to Saturday. Do not send it now.” | Verify the next eligible working day and recipient. Try cancellation after a sender claims a different message. No second send or change to held mail. | — | — |
+| “Add a sticky note on this file. Show me what you’ll save.” | Edit the note in TSP before approving an assistant edit. Verify refusal, then refresh and approve. Check the client portal and activity log. | — | — |
+| “Record that keys were collected on this date.” | Check eligibility, saved date, correction history and a refusal for an ineligible sale. No change to legal completion. | — | — |
+| “Show what you can still do after I revoke this connection.” | Revoke one client in TSP. Confirm the revoked connection cannot read, write or spend an approval. Confirm the other still has only its own grant. | — | — |
+
+Never copy private contents into this checklist. Stop on a permission mismatch, unexpected recipient, fee, real delivery, stale approval or duplicate change. Use the [prior trial order](61-january-pilot.md#decisions-and-trial-order) for connection setup and business-account checks.
 
 ## Release checks
 

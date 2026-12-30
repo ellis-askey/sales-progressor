@@ -27,18 +27,30 @@ function traceProfessionalPages(pages: string[]) {
       if (!target) continue;
       if (!target.startsWith("app/actions/")) {
         visit(target);
-        continue;
+        if (target !== "app/agent/help/actions.ts") continue;
       }
-      const moduleName = target.slice("app/actions/".length, -3);
+      const moduleName = target === "app/agent/help/actions.ts" ? "help (page)" : target.slice("app/actions/".length, -3);
       if (!actions.has(moduleName)) actions.set(moduleName, new Set());
       const names = actions.get(moduleName)!;
-      const spec = source.slice(0, imp.pos).match(/(?:import|export)\s*\{([^}]+)\}\s*from\s*['"]?$/);
-      if (spec) {
-        for (const symbol of spec[1].split(",")) {
+      const before = source.slice(0, imp.pos);
+      if (/import\s+type\s*\{[^}]+\}\s*from\s*['"]?$/.test(before)) continue;
+      const named = before.match(/(?:import|export)\s*\{([^}]+)\}\s*from\s*['"]?$/)
+        ?? before.match(/const\s*\{([^}]+)\}\s*=\s*await\s+import\(\s*['"]?$/);
+      if (named) {
+        for (const symbol of named[1].split(",")) {
           const imported = symbol.trim().match(/^[\w$]+/)?.[0];
           if (imported && imported !== "type") names.add(imported);
         }
-      } else names.add("*");
+      } else {
+        const namespace = before.match(/import\s*\*\s*as\s+(\w+)\s*from\s*['"]?$/)?.[1];
+        if (namespace) {
+          for (const hit of source.matchAll(/\b(\w+)\.(\w+)/g)) {
+            if (hit[1] === namespace) names.add(hit[2]);
+          }
+        } else if (!/\bimport\s*\(\s*['"]?$/.test(before) || /await\s+import\(\s*['"]?$/.test(before)) {
+          names.add("*"); // Unknown reference must be reconciled.
+        }
+      }
     }
   }
   pages.forEach(visit);
@@ -78,6 +90,40 @@ it("flags new professional routes, action imports and API prefixes for review", 
   expect(pages).toEqual(paths.filter(p => p.startsWith("app/")).sort());
   const trace = traceProfessionalPages(pages);
   const modules = split(review.split("Server action references by module")[1].split("</details>")[0]);
-  expect(trace.actions).toEqual(modules.map(([link, symbols]) => [link.slice(1, link.indexOf("]")), symbols.slice(1, -1)]));
+  const names = (cell: string) => [...cell.matchAll(/\x60(\w+)\x60/g)].map(hit => hit[1]);
+  const tools = new Set([...readTools, ...approvalTools, ...actionTools]);
+  expect(trace.actions).toEqual(modules.map(([link, related, missing, handoff, counterparts]) => {
+    expect(names(counterparts).length > 0).toBe(names(related).length > 0);
+    for (const tool of names(counterparts)) expect(tools.has(tool)).toBe(true);
+    return [link.slice(1, link.indexOf("]")), [related, missing, handoff].flatMap(names).sort().join(" ")];
+  }));
   expect(trace.endpoints).toEqual(paths.filter(p => p.startsWith("/api/")));
+
+  // Literal prefixes also lead to nested or parameterised routes. Do not
+  // assume every sibling route is reachable or a distinct business outcome.
+  const handlers = (readdirSync("app/api", { recursive: true }) as string[])
+    .map(file => "/api/" + file.replace(/\\/g, "/")).filter(file => file.endsWith("/route.ts"))
+    .map(file => file.slice(0, -"/route.ts".length))
+    .filter(path => trace.endpoints.some(prefix => path === prefix || path.startsWith(prefix.endsWith("/") ? prefix : prefix + "/")))
+    .sort();
+  const actual = handlers.flatMap(path => {
+    const src = readFileSync("app" + path + "/route.ts", "utf8");
+    const methods = [...src.matchAll(/export\s+(?:async\s+function\s+|const\s+|\{[^}]*as\s+)(GET|POST|PATCH|DELETE|PUT|OPTIONS|HEAD)\b/g)]
+      .map(m => m[1]).sort();
+    expect(methods.length).toBeGreaterThan(0);
+    return methods.map(method => method + " " + path);
+  });
+  const routes = split(review.split("API method review")[1].split("</details>")[0]);
+  expect(routes.map(([route]) => route.slice(1, -1))).toEqual(actual);
+  for (const [, state, equivalent] of routes) {
+    expect(state).toMatch(/^[RGHX]$/);
+    expect(names(equivalent).length > 0).toBe(state === "R");
+    for (const tool of names(equivalent)) expect(tools.has(tool)).toBe(true);
+  }
+  const totals = split(review.split("## Implementation review")[1].split("<details>")[0]);
+  for (const [i, state] of [..."RGHX"].entries()) {
+    expect(totals[i]).toEqual([state,
+      String(i < 3 ? modules.flatMap(row => names(row[i + 1])).length : 0),
+      String(routes.filter(row => row[1] === state).length)]);
+  }
 });

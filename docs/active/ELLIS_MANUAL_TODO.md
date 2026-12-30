@@ -233,6 +233,15 @@ no £5 stamped. Laura/Ruby no longer see these 4 (by design).
 
 ---
 
+## Professional MCP review for 4 January 2027
+
+The [live workflow checklist](connected-intelligence/62-professional-workflows.md) includes the failed file comparison, implementation gaps, review branches and separate Claude and ChatGPT exercises. Staging remains on hold.
+
+- [ ] Decide whether to apply the professional file page’s ownership, assignment, firm and draft restrictions to every MCP operation and enforce business membership on assignments. The synthetic comparison returned inaccessible sale and document metadata in four scenarios.
+- [ ] Decide whether a replacement buyer should remain in TSP or use a separate, single-use approval after the previous buyer’s records have been isolated.
+- [ ] Review the stacked feature branches independently. Require a passing file comparison and an integrated permissions review before approving staging. Verify private Help evidence against the exact build. Only the owner publishes.
+- [ ] After deployment approval and staged checks, use synthetic professional accounts and intercepted delivery. Record the outcome for each native client in the checklist before considering a separate production decision.
+
 ## Prod schema drift from MCP work — agent demo + bell broken (2026-11-30)
 
 The agent-demo launcher showed "the demo is warming up" and the agent bell was
