@@ -65,6 +65,10 @@ export async function GET(req: NextRequest) {
     }, { grantId, csrf: csrf(user.id, `connect:${user.sessionVersion}:${grantId}`) });
     return new NextResponse(html, { headers: {
       ...noStore, "Content-Type": "text/html; charset=utf-8",
+      // A form under no-referrer posts Origin: null in Chromium. Send the
+      // origin alone on this page, never the OAuth request path or query.
+      // Keep no-referrer on the callback redirect and the strict POST check.
+      "Referrer-Policy": "strict-origin",
       "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'",
     } });
   } catch (err) {

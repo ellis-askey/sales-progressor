@@ -1,23 +1,30 @@
-// scripts/mcp-inapp-serve.ts
-//
-// Stands up the ISOLATED local database for genuine in-app browser verification: an
-// embedded Postgres (fixed port 5464, positively verified local before any write),
-// seeded with fictitious canonical data + the restricted tsp_mcp role/RLS, plus a
-// TOTP-enabled fictitious login. Writes a coord file the next-dev launcher + the
-// Playwright spec read, then stays alive until SIGINT. NEVER touches staging/prod.
-//   npx tsx scripts/mcp-inapp-serve.ts
-// SCRIPTS_REGISTRY: dev harness for the in-app MCP auth browser round-trip (ADR-025).
+// SCRIPTS_REGISTRY: local Next and Chromium MCP acceptance (ADR-025).
+// Run in a dedicated checkout with node --import tsx scripts/mcp-inapp-serve.ts.
+// Only the browser worker receives the temporary login, never a file or build log.
+import { randomBytes } from "node:crypto";
+import { spawn, execFileSync, type ChildProcess } from "node:child_process";
+import { createServer } from "node:net";
+import { createInterface } from "node:readline/promises";
+import { strict as assert } from "node:assert";
+import { setTimeout as wait } from "node:timers/promises";
 
-process.env.DATABASE_URL ??= "postgresql://synthetic:synthetic@localhost:5432/synthetic?schema=public";
-process.env.DIRECT_URL ??= process.env.DATABASE_URL;
-process.env.NEXTAUTH_SECRET ??= "inapp-verify-nextauth-secret-0123456789";
-process.env.NODE_ENV ??= "development";
+const secret = () => randomBytes(32).toString("hex");
+const host = "127.0.0.1";
+async function freePort() {
+  const server = createServer();
+  await new Promise<void>((ok, fail) => server.once("error", fail).listen(0, host, ok));
+  const address = server.address();
+  assert(address && typeof address !== "string");
+  await new Promise<void>(ok => server.close(() => ok()));
+  return address.port;
+}
 
-import { writeFileSync } from "node:fs";
-const PORT = 5464;
-const DIR = "C:/Users/ellis/AppData/Local/Temp/claude/c--Users-ellis-Downloads-Sales-Prog-App-full/2d38740a-a500-4aaf-aee9-142b2656c1f3/scratchpad/pgdata-inapp";
-const COORD = "C:/Users/ellis/AppData/Local/Temp/claude/c--Users-ellis-Downloads-Sales-Prog-App-full/2d38740a-a500-4aaf-aee9-142b2656c1f3/scratchpad/inapp-env.json";
-const say = (s: string) => process.stdout.write(s + "\n");
+function stop(child?: ChildProcess) {
+  if (!child?.pid || child.exitCode !== null || child.signalCode !== null) return;
+  if (process.platform === "win32") {
+    execFileSync("taskkill.exe", ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
+  } else child.kill("SIGTERM");
+}
 
 async function main() {
   const { startCanonicalPg } = await import("@/lib/mcp/db/canonical-harness");
@@ -25,37 +32,77 @@ async function main() {
   const { FIC } = await import("@/lib/mcp/db/seed-canonical");
   const { generateTotpSecret } = await import("@/lib/security/totp");
   const { hash } = await import("bcryptjs");
+  console.log("Starting disposable MCP browser database.");
+  const pg = await startCanonicalPg();
+  let dev: ChildProcess | undefined;
+  let browser: ChildProcess | undefined;
+  const input = process.argv.includes("--interactive") ? createInterface({ input: process.stdin, output: process.stdout }) : null;
+  let interrupted = false;
+  const shutdown = () => { interrupted = true; input?.close(); stop(browser); stop(dev); };
+  process.once("SIGINT", shutdown);
+  process.once("SIGTERM", shutdown);
+  try {
+    assert([pg.appUrl, pg.superuserUrl, pg.mcpUrl].every(x => new URL(x).hostname === host));
+    const port = await freePort();
+    const baseUrl = `http://${host}:${port}`;
+    const totpSecret = generateTotpSecret();
+    const password = secret();
+    const email = "pilot.totp@fic.example";
+    const app = new PrismaClient({ datasources: { db: { url: pg.appUrl } } });
+    try {
+      await app.systemSetting.upsert({ where: { id: "singleton" }, update: { mcpEnabled: true, mcpDeliveryMode: "intercept" },
+        create: { id: "singleton", mcpEnabled: true, mcpDeliveryMode: "intercept" } });
+      await app.agency.update({ where: { id: FIC.agencyA }, data: { mcpEnabled: true } });
+      await app.user.create({ data: { email, name: "TOTP Pilot", role: "director", agencyId: FIC.agencyA,
+        mcpEnabled: true, canViewAllFiles: true, password: await hash(password, 10), totpSecret,
+        totpActivatedAt: new Date(), totpBackupCodes: [] } });
+    } finally {
+      await app.$disconnect();
+    }
 
-  say("Bringing up the ISOLATED local DB (embedded postgres, 127.0.0.1:5464)...");
-  const pg = await startCanonicalPg({ port: PORT, dir: DIR, log: () => {} });
-  // Positive local-target safety check (NOT just env naming): refuse unless the URL is the
-  // loopback cluster we just created, and nothing that looks like Supabase/staging/prod.
-  const local = /@127\.0\.0\.1:5464\//.test(pg.appUrl) && !/supabase|pooler|\.co\b/.test(pg.appUrl);
-  if (!local) { say(`ABORT: target is not the isolated local DB (${pg.appUrl})`); await pg.stop(); process.exit(1); }
-  say("  isolation: embedded loopback cluster, verified ✓");
+    const env = { ...process.env, NODE_ENV: "development", NEXT_TELEMETRY_DISABLED: "1",
+      NEXTAUTH_URL: baseUrl, NEXTAUTH_URL_INTERNAL: baseUrl, NEXTAUTH_SECRET: secret(),
+      NEXT_PUBLIC_BASE_URL: baseUrl, MCP_PUBLIC_BASE_URL: baseUrl, MCP_TOKEN_SECRET: secret(),
+      ADMIN_TOTP_ENCRYPTION_KEY: secret(), ADMIN_AUDIT_HMAC_KEY: secret(),
+      DATABASE_URL: pg.appUrl, DIRECT_URL: pg.superuserUrl, MCP_DATABASE_URL: pg.mcpUrl,
+      MCP_DELIVERY_MODE: "intercept", MCP_GLOBAL_DISABLE: "false", PROGRESSION_BILLING_COLLECT: "false",
+      EMAIL_SANDBOX_MODE: "true", DEV_EMAIL_REDIRECT: "sink@example.invalid", SENDGRID_API_KEY: "",
+      STRIPE_SECRET_KEY: "", WHATSAPP_ACCESS_TOKEN: "", VAPID_PRIVATE_KEY: "", ANTHROPIC_API_KEY: "",
+      NEXT_PUBLIC_POSTHOG_KEY: "", SENTRY_DSN: "", NEXT_PUBLIC_SENTRY_DSN: "", SENTRY_AUTH_TOKEN: "",
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: "", SUPABASE_SERVICE_ROLE_KEY: "", NEXT_PUBLIC_SUPABASE_URL: "",
+    };
+    dev = spawn(process.execPath, [require.resolve("next/dist/bin/next"), "dev", "--turbopack", "--hostname", host,
+      "--port", String(port)], { env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+    // Do not forward requests, callback parameters or session details.
+    const report = (chunk: Buffer) => {
+      for (const line of chunk.toString().split("\n")) {
+        const progress = line.match(/(Ready in|Compiling|Compiled|Module not found|Failed to compile|Runtime Error|Error: |Error \[)[^?\r\n]*/);
+        if (progress && !/secret|token|credential|postgres|code=/i.test(line)) console.log(progress[0].slice(0, 140));
+      }
+    };
+    dev.stdout?.on("data", report);
+    dev.stderr?.on("data", report);
+    for (let i = 0; i < 180; i++) {
+      assert(dev.exitCode === null && !interrupted, "Local Next exited before startup");
+      if (await fetch(baseUrl + "/favicon.ico", { redirect: "manual", signal: AbortSignal.timeout(2000) }).then(() => true, () => false)) break;
+      await wait(500);
+    }
 
-  const app = new PrismaClient({ datasources: { db: { url: pg.appUrl } } });
-  // TOTP-enabled fictitious login (plaintext base32 secret; decryptIfEncrypted passes it
-  // through, so verifyTotp accepts codes generated from it). Password + 2FA both genuine.
-  const totpSecret = generateTotpSecret();
-  const password = "InApp-Verify-Pw-" + Math.abs(PORT).toString(36);
-  const EMAIL = "pilot.totp@fic.example";
-  await app.user.upsert({
-    where: { email: EMAIL },
-    update: { password: await hash(password, 10), totpSecret, totpActivatedAt: new Date(), totpBackupCodes: [], role: "director", agencyId: FIC.agencyA, deactivatedAt: null, sessionVersion: 0, canViewAllFiles: true },
-    create: { email: EMAIL, name: "TOTP Pilot", role: "director", agencyId: FIC.agencyA, canViewAllFiles: true, password: await hash(password, 10), totpSecret, totpActivatedAt: new Date(), totpBackupCodes: [] },
-  });
-  await app.$disconnect();
-
-  const coord = { appUrl: pg.appUrl, mcpUrl: pg.mcpUrl, email: EMAIL, password, totpSecret, baseUrl: "http://localhost:3002", saleRef: FIC.saleX1 };
-  writeFileSync(COORD, JSON.stringify(coord, null, 2));
-  say("\nISOLATED DB READY. Coord file written:\n  " + COORD);
-  say("  appUrl (next dev DATABASE_URL): " + pg.appUrl);
-  say("  mcpUrl (MCP_DATABASE_URL):      " + pg.mcpUrl);
-  say("  TOTP login: " + EMAIL + " / " + password + "  (secret " + totpSecret + ")");
-  say("  Leave this running; start next dev + Playwright against it. Ctrl-C to tear down.\n");
-
-  process.on("SIGINT", async () => { say("tearing down isolated DB..."); await pg.stop().catch(() => {}); process.exit(0); });
-  await new Promise<never>(() => {});
+    do {
+      console.log("Running the isolated browser connection and approval test.");
+      browser = spawn(process.execPath, [require.resolve("@playwright/test/cli"), "test",
+        "e2e/mcp-auth-roundtrip.spec.ts", "--project=chromium", "--reporter=line", "--workers=1"], {
+        windowsHide: true, stdio: ["ignore", "inherit", "inherit"],
+        env: { ...env, MCP_BROWSER_FIXTURE: JSON.stringify({ email, password, totpSecret, baseUrl, saleRef: FIC.saleX1 }) },
+      });
+      const code = await new Promise<number | null>((ok, fail) => browser!.once("exit", ok).once("error", fail));
+      if (code === 0 || interrupted || !input) { process.exitCode = code ?? 1; break; }
+      if ((await input.question("Press Enter to retry or type stop to close. ")).trim() === "stop") { process.exitCode = 1; break; }
+    } while (!interrupted);
+  } finally {
+    process.off("SIGINT", shutdown);
+    process.off("SIGTERM", shutdown);
+    try { shutdown(); } finally { await pg.stop(); }
+  }
 }
-main().catch((e) => { say("inapp-serve fatal: " + ((e as Error).stack ?? e)); process.exit(1); });
+main().catch(e => { console.error(e instanceof Error ? e.message.split("\n")[0] : "Local acceptance failed"); process.exitCode = 1; });

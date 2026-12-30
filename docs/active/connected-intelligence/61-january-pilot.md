@@ -15,10 +15,18 @@ Founder approved excluding viewers, reconnecting with separate read and write pe
 | Disposable Postgres acceptance | 69 passed, including three private Help migration checks |
 | Pilot verification | 34 authenticated pilot checks and four staging deployment checks passed |
 | Canonical MCP verification | 281 passed |
-| Chromium | 55 Canonical checks passed on a clean repeat, plus six consent cases |
+| Chromium | 55 Canonical checks passed on a clean repeat, six consent fixtures and one signed-in local round trip passed |
 | TypeScript and repository safeguards | Passed. The local safeguard rule scan covered 64 changed application files. |
 
 The suites overlap. The original browser run timed out on a Hub hover animation. That test passed separately and in the complete repeat without a Hub code change. The Windows database harness can log closed connections during shutdown after the acceptance assertions. Check the result and verify local cleanup. These trials used disposable fixtures and intercepted or disabled outbound services. Verify native clients, actual signed-in roles and the deployed revision separately.
+
+### Signed-in local browser evidence
+
+From a dedicated checkout with local dependencies, a generated Prisma client, Chromium and no live service credentials, run `node --import tsx scripts/mcp-inapp-serve.ts`. This starts a local Next development server, a disposable database and the Playwright test. The test uses a fictitious director. The browser requests a password and authenticator code. It submits the actual consent form, returns to a separate loopback client and uses the MCP SDK with the resulting authorisation.
+
+The first run reached sign-in but got a denial after submitting consent. With the previous page policy Chromium sent a null origin. The consent HTML now uses `strict-origin`. The form sends the exact site origin without the request path or query. The redirect still uses `no-referrer`. Null origins, other sites and invalid CSRF values remain refused. Keep the updated help.w114 fingerprint with this change when reviewing the unshipped private draft migration.
+
+The corrected run passed cancellation with no code, read-only discovery of 32 tools, read and write discovery of 100 tools, the buyer lookup, refusal before approval, anonymous review refusal, the signed-in approval screen and an executed action with held delivery. The results cover the local browser and SDK. Test each actual assistant on the approved staging build before enabling real use.
 
 ### Buyer introductions
 
@@ -256,7 +264,8 @@ Each branch includes the previous one. Review the difference from its immediate 
 | mcp/jan04-email-queue | 1442360f | Load mail services before opening either queue transaction |
 | mcp/jan04-buyer-archive | 3369dfeb and bcb841e2 | Private purchaser introduction archive, stale-save protection and Canonical checks |
 | mcp/jan04-staging-privacy | 24dfb412 | Staging and migration privacy SQL, deploy checks and disposable regression tests |
-| mcp/jan04-help-drafts | Branch tip | Private Help revisions, guarded migration tests and staging trial guide |
+| mcp/jan04-help-drafts | dd0fa93e | Private Help revisions, guarded migration tests and staging trial guide |
+| mcp/jan04-browser-pilot | Branch tip | Signed-in browser harness, consent header correction and matching private draft evidence |
 
 An in-memory Git comparison against the two unpublished commits through `a3373d76` found no textual conflicts. The primary workspace also contains uncommitted work. Reconcile the separate evidence lists for help.w017 and retain both decision histories. Check the first-sale handoff and invitation preferences against the latest Add Sale flow. The local changes were never included in these branches or test results.
 

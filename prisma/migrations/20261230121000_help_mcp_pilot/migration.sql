@@ -4,7 +4,7 @@
 INSERT INTO "HelpRevision" ("guide","version","decision","copy","reason","source","fingerprint")
 SELECT 'help.w114', 1, 'draft', '{"title":"How do I connect an assistant to my sales?","answer":"Each assistant connects separately. You can only use sales your account can access. Read-only access includes contacts and correspondence.","start":"Start the connection in the assistant and sign in to Sales Progressor. Check the account, destination and permissions. Choose Cancel if anything looks unfamiliar.","finish":"Choose Allow access to continue. With permission to make changes, the assistant can add notes and change tasks directly. Review significant actions such as sending an email separately in Sales Progressor.","retry":"If an old connection stops working, reconnect from the assistant. If you only see read access, check the permissions requested by the assistant. Check with your team if access is unavailable."}'::jsonb,
   'January MCP pilot for enabled agency directors, negotiators, progression owners and members. Check consent, cancellation, permissions and reconnection in both assistants before approval.',
-  'bcb841e2a505', ('01e80de8' || 'b52b6ba4' || '867b2535' || '96c84292' || '11c02eac' || '61edb3ac' || 'd629b0e9' || '56727215')
+  'bcb841e2a505', ('b305b158' || '0b958ea8' || 'ce93cc81' || '0d74c707' || '873c7b85' || '303386c2' || '426eab08' || 'b7cbdf35')
 WHERE NOT EXISTS (SELECT 1 FROM "HelpRevision" WHERE guide='help.w114')
 AND NOT EXISTS (SELECT 1 FROM "HelpRelease" WHERE guide='help.w114')
 ON CONFLICT ("guide","version") DO NOTHING;

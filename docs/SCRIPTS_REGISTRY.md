@@ -26,6 +26,14 @@ Grandfathered scripts do **NOT** need individual entries in this registry. They 
 
 ## New entries (post-Law-15)
 
+### scripts/mcp-inapp-serve.ts
+
+- **Purpose** Run the browser pilot with the real local Next app, a fictitious director, two-factor sign-in, scoped connection review and an intercepted message.
+- **Lifetime** Ongoing release verification. Use a dedicated checkout. Run `node --import tsx scripts/mcp-inapp-serve.ts`. Add `--interactive` to retry a failing browser check while keeping the same local app open.
+- **Author** Connected Intelligence. Updated by Codex on 30 December 2026.
+- **Deletion criteria** Retire when a successor covers the real sign-in, consent decisions, both permission levels, session-gated approval and intercepted queue together.
+- **Justification** A local supervisor gives Next and the browser temporary, loopback-only fixtures. No connection file or live provider callback is required. Use the in-process pilot checks for database and role coverage.
+
 ### scripts/mcp-pilot-verify.ts
 
 - **Purpose** Verify professional MCP discovery, tool metadata, tenant scope, approval, held delivery and connection revocation through the authenticated Next route against disposable Postgres.

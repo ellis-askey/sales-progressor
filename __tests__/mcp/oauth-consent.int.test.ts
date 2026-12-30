@@ -45,6 +45,7 @@ async function parked(scope?: string) {
   const response = await start(scope);
   expect(response.status).toBe(200);
   expect(response.headers.get("cache-control")).toBe("no-store");
+  expect(response.headers.get("referrer-policy")).toBe("strict-origin");
   const html = await response.text();
   expect(html).toContain(new URL(destination).origin);
   const grant = html.match(/name="grant" value="([^"]+)"/)![1];
@@ -72,6 +73,7 @@ it("cancellation returns no code and cannot be reversed by resubmission", async 
   const request = await parked();
   expect(request.html).toContain("read-only");
   const cancelled = await decide(request, "deny");
+  expect(cancelled.headers.get("referrer-policy")).toBe("no-referrer");
   const url = new URL(cancelled.headers.get("location")!);
   expect(url.searchParams.get("error")).toBe("access_denied");
   expect(url.searchParams.has("code")).toBe(false);
@@ -80,6 +82,7 @@ it("cancellation returns no code and cannot be reversed by resubmission", async 
 it("binds the decision to the origin, form, account and still enabled role", async () => {
   const request = await parked();
   expect((await decide(request, "allow", "https://other.example.invalid")).status).toBe(403);
+  expect((await decide(request, "allow", "null")).status).toBe(403);
   expect((await decide({ ...request, csrf: "bad" })).status).toBe(403);
   signIn(colleague);
   expect((await decide(request)).status).toBe(403);

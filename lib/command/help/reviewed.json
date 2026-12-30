@@ -534,7 +534,7 @@
   "app/api/integrations/whatsapp/ingest/route.ts": "f97bbd92:29fd679d:c217540e",
   "app/api/integrations/whatsapp/media/route.ts": "e59d3f90:602720c7:50eba466",
   "app/api/manual-tasks/route.ts": "e6af13e4:e8eafd3e:c0721c55",
-  "app/api/mcp/oauth/authorize/route.ts": "08f91b46:6259c28b:015e437e",
+  "app/api/mcp/oauth/authorize/route.ts": "5d55103b:c9124004:e75cae24",
   "app/api/mcp/oauth/register/route.ts": "b38ac2f0:6c3f2535:aa706120",
   "app/api/mcp/oauth/token/route.ts": "c2114e74:e458914c:4acafd97",
   "app/api/mcp/route.ts": "e39973b6:2cbcd01b:e1c2a329",
