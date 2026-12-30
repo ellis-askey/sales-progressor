@@ -4,12 +4,12 @@ import stagingVersions from "./staging-review.json";
 
 // Only the agreed review set on the staging branch. Never infer access from
 // the request host. A later edit or rejection removes the preview immediately.
-export function readerSource() {
+export function readerSource(allowPreview = true) {
   const published = Prisma.sql`
     SELECT r.guide, r.version, r.copy, r.fingerprint
     FROM "HelpRelease" l JOIN "HelpRevision" r USING (guide, version)
     WHERE r.decision = 'approved'`;
-  if (process.env.VERCEL_ENV !== "preview" || process.env.VERCEL_GIT_COMMIT_REF !== "staging") {
+  if (!allowPreview || process.env.VERCEL_ENV !== "preview" || process.env.VERCEL_GIT_COMMIT_REF !== "staging") {
     return published;
   }
   return Prisma.sql`${published}

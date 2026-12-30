@@ -10,6 +10,8 @@ Last updated: 2026-12-30
 
 - [x] ~~Choose the file access rule.~~ Apply TSP’s stricter file permissions across the MCP. Only release contents following approval for the specific document. Keep credentials and payment details in TSP.
 - [x] ~~Decide whether a replacement buyer can be proposed.~~ Require a fresh approval for each replacement.
+- [ ] Decide how to offer separate access for personal settings, business administration and support. Existing sales-only grants retain their boundaries.
+- [ ] Check the suppressed mail history issue under [open decisions](connected-intelligence/62-professional-workflows.md#open-decisions-and-remaining-work). A row can have a sent timestamp even when delivery was suppressed.
 - [ ] After independent review and staging approval, test both connections against the [live workflow checklist](connected-intelligence/62-professional-workflows.md). Check the private Help proposals in Command before publication.
 
 ---

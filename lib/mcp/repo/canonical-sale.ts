@@ -199,13 +199,15 @@ export function registerCanonicalSaleTools(server: McpServer, scope: AccessScope
       let agencyName: string | null = null, businessName: string | null = null;
       if (mode === "outsourced") {
         const ownBusinessId = scope.kind === "business" ? scope.businessId : "";
-        const { prisma } = await import("@/lib/prisma");
-        const [ag, biz] = await Promise.all([
-          prisma.agency.findUnique({ where: { id: effAgencyId }, select: { name: true } }).catch(() => null),
-          ownBusinessId ? prisma.progressionBusiness.findUnique({ where: { id: ownBusinessId }, select: { name: true } }).catch(() => null) : Promise.resolve(null),
-        ]);
-        agencyName = ag?.name ?? null;
-        businessName = biz?.name ?? null;
+        const { getClientAgenciesForBusiness } = await import("@/lib/services/progression-clients");
+        const clients = await getClientAgenciesForBusiness(ownBusinessId);
+        const eligible = clients.find(c => c.id === effAgencyId && c.feeSet);
+        if (!eligible) return out("Check this client agency and its rate card in TSP.");
+        agencyName = eligible.name;
+        businessName = await mcp.withScope(scope, async tx => {
+          const rows = await tx.$queryRaw<Array<{ name: string }>>`SELECT name FROM "ProgressionBusiness" WHERE id = ${ownBusinessId}`;
+          return rows[0]?.name ?? null;
+        });
       }
       const ownerDisc = mode === "outsourced" ? "the client agency's director (file owned by the client agency)" : "you (the creating agent)";
       const progressorDisc = mode === "outsourced" ? (businessName ?? "your progression business") : "none (self-managed)";

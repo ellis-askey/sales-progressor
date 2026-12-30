@@ -67,7 +67,7 @@ export type FeedUpdate = {
 // The full feed for the What's New page: published + viewer-visible, newest
 // first, with short-lived signed image URLs (private bucket). Only ever returns
 // the viewer's own audiences.
-export async function getVisibleUpdates(ctx: ViewerContext): Promise<FeedUpdate[]> {
+export async function getVisibleUpdates(ctx: ViewerContext, includePrivateImages = true): Promise<FeedUpdate[]> {
   const rows = await prisma.platformUpdate.findMany({
     where: { status: "published", audience: { in: visibleAudiencesFor(ctx) } },
     orderBy: [{ publishedAt: "desc" }, { createdAt: "desc" }],
@@ -91,7 +91,7 @@ export async function getVisibleUpdates(ctx: ViewerContext): Promise<FeedUpdate[
       category: r.category,
       publishedAt: (r.publishedAt ?? r.createdAt).toISOString(),
       linkUrl: r.linkUrl,
-      imageUrl: r.screenshotPath ? await getPlatformUpdateSignedUrl(r.screenshotPath) : null,
+      imageUrl: includePrivateImages && r.screenshotPath ? await getPlatformUpdateSignedUrl(r.screenshotPath) : null,
     })),
   );
 }

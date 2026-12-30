@@ -6,34 +6,34 @@ Use the [pilot evidence](61-january-pilot.md) for the earlier local run. Every r
 
 | Current assessment | Guides |
 | --- | ---: |
-| D · Direct operation available for the principal step, variants need verification | 12 |
-| P · Partial support or adjacent evidence only | 54 |
-| G · No matching implementation identified | 32 |
+| D · Direct operation available for the principal step, variants need verification | 13 |
+| P · Partial support or adjacent evidence only | 55 |
+| G · No matching implementation identified | 30 |
 | T · Current signed-in TSP, identity provider or device step | 16 |
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
 
 ## Local evidence and outstanding decisions
 
-**No staging or production deployment.** The current candidate offers 116 registered tools for a write-enabled account, including 36 reads, 32 previews and 48 actions. A tool can support several guides or just part of one.
+**No staging or production deployment.** The current candidate offers 119 registered tools for a write-enabled account, including 39 reads, 32 previews and 48 actions. A tool can support several guides or just part of one.
 
 | Local run on 30 December | Verified result | Limit |
 | --- | --- | --- |
-| Jest | 2,895 passed in 260 suites on the file notes candidate. The expanded inventory and guard passed four focused tests. | The account checks below are separate. |
-| TypeScript | Passed after route-type regeneration. The subsequent commit hook passed too. | The first hook after the browser run reported malformed generated cache files. |
+| Jest | 2,897 passed in 261 suites | Includes workflow inventory, relisting and the restriction on direct application database imports. |
+| TypeScript | Passed on the history and guidance candidate. | Regenerate route types after the browser test. |
 | Database integration | 104 passed in 15 suites | Current account required to open approval details. Includes incorrect account and invalid form submission. |
 | Canonical MCP | 281 passed | Existing tool families against the disposable database |
-| Local acceptance | 77 passed | Includes private draft migration replay and unchanged edited or released history |
-| [Authenticated pilot](../../../scripts/mcp-pilot-verify.ts) | 115 checks passed with all 36 reads exercised | Includes release SQL checks. Selected writes, refusals and saved outcomes. Simulated object storage. No real messages or payments. |
+| Local acceptance | 79 passed | Includes private draft migration replay and unchanged edited or released history |
+| [Authenticated pilot](../../../scripts/mcp-pilot-verify.ts) | 191 checks passed with all 39 reads exercised and all 80 non-reads refused on a read-only grant | Includes release SQL checks. Selected writes, refusals and saved outcomes. Simulated object storage. No real messages or payments. |
 | Separate file comparison | **8 of 8 now agree locally** | Initial run failed 4 scenarios. Seven comparisons per scenario plus denial tests below. |
-| [Chromium with a local SDK client](../../../e2e/mcp-auth-roundtrip.spec.ts) | Passed sign-in and second factor, consent cancellation, separate 36 and 116 tool catalogues, held email, reviewed replacement and replay refusal | Neither native client has been verified. Real provider storage and file rendering remain open. |
-| Help and safeguards | Impact review gate passed. Local rule scan found no errors in 79 changed application files. | Private Help proposals require owner review on the matching build. Guidance was not published. |
+| [Chromium with a local SDK client](../../../e2e/mcp-auth-roundtrip.spec.ts) | Passed sign-in and second factor, consent cancellation, separate 39 and 119 tool catalogues, held email, reviewed replacement, replay refusal and retrieval of the former buyer’s archive | Neither native client has been verified. Real provider storage and file rendering remain open. |
+| Help and safeguards | Help review gate and milestone authority checks passed. | Private Help proposals require owner review on the matching build. Guidance was not published. |
 
 Run the [original local checks](61-january-pilot.md) plus the file comparison. Suites overlap. Recheck the integrated candidate. The browser left stale generated route types in the disposable Next cache. Regenerate the route types before checking TypeScript if this recurs.
 
 ### Review branches in order
 
-Use these after the [earlier stack](61-january-pilot.md). The final documentation branch contains the cumulative work. Keep the permission comparison blocking through independent review.
+Use these after the [earlier stack](61-january-pilot.md). The last branch in this table contains the cumulative work. Keep the permission comparison blocking through independent review.
 
 | Branch under `mcp/jan04-` | Commit | Scope and constraints |
 | --- | --- | --- |
@@ -47,9 +47,10 @@ Use these after the [earlier stack](61-january-pilot.md). The final documentatio
 | milestone-guard | `1f456c1d` | Limit direct metadata writes to the PM14 expected date and the provisional booking flag. Retain the authority check. |
 | workflow-evidence | `a8d65a25` | Trace dynamic imports, page actions and API paths. Record remaining gaps. |
 | file-permissions | `e10d8e29` | Current file and approval checks at discovery, signed-in review and execution. |
-| replacement-buyer | Review candidate | Single replacement, signed-in approval each time, old buyer and queue checks. Joint buyers, transfer and memorandum remain in TSP. |
+| replacement-buyer | `c572f786` | Single replacement, signed-in approval each time, old buyer and queue checks. Joint buyers, transfer and memorandum remain in TSP. |
+| history-and-guidance | Review candidate | Historical people, milestones and messages. Published Help and audience-filtered product updates. |
 
-**Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. Existing file-list filters stay unchanged.
+**Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged.
 
 ## File access release check
 
@@ -77,10 +78,18 @@ One raw result from that run was `FILE ACCESS assignment removed deny {"list":tr
 - [x] Ellis approved the stricter live file boundary across the MCP. An external progressor’s assignment alone cannot override a different business.
 - [x] Compared list, search, detail, document names, document review, correspondence and notifications on the same connection across all eight rows. No document downloaded.
 - [x] Checked an assigned write, removal, a refused write with no new row, an unavailable review link, pending and status checks, separate grant, an approved document, and a file leaving the external business.
+- [x] After unassignment the pilot called all 39 registered reads on the same token. Checked responses for the synthetic property address, buyer contact and email, document reference, inbound reference and content, and linked notification. Removed an echo of the supplied correspondence reference from the denial. These checks cannot establish absence of every indirect disclosure.
 - [ ] Confirm counts, shared chains, nested records, history, handoffs, role changes and all direct and indirect reads with real client sessions.
 - [x] Ellis approved buyer replacement with separate approval each time.
 - [x] Disposable pilot verified an outstanding message blocks replacement, a failed round creation rolls back approval and archive, two simultaneous attempts commit once and a previous buyer is unavailable for a new email.
 - [ ] Verify real client rendering, prior-round history, held introductions, chain variants, professional directory choices and outsourced cases before release.
+
+## Open decisions and remaining work
+
+- [ ] **Connection permissions.** The [current consent](../../../lib/mcp/http/approval-shell.ts) covers sales. Do not treat an existing sales grant as consent to change personal settings, administer a business or access support conversations. Decide which separate opt-ins to offer. Keep passwords, payment details, devices and provider sign-in in TSP. Continue to require approval for one specific document.
+- [ ] **Delivery status.** In [automated emails](../../../app/actions/automated-emails.ts), `sendPendingEmailNow` stamps a suppressed row with `sentAt` and an unsubscribe reason, without sending. `getFileEmailTimeline` selects that timestamp but omits the reason and defaults to Sent. Check whether this view should distinguish suppression before exposing send-now or retry. Preserve the opt-out in all cases. The assistant’s activity delivery indicators do not implement that workflow.
+- [ ] **Other sales work.** Restricted draft editing, memorandum intake, historic sale migration, WhatsApp filing, follow-up changes after relisting and every partial variant below still need implementation or testing. Do not count a browser link or a similar read as the completed operation.
+- [ ] **Integration.** Review the cumulative branches alongside the primary checkout’s two additional staging commits and current work. Files in common include the Canonical catalogue and discovery, guide registry and Help decisions. Reconcile by guide, rerun the gates on the integrated revision and check intended role access before any rollout.
 
 ## Guide checklist
 
@@ -102,7 +111,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w012 | Work from the Hub | P | `get_pipeline_overview` `get_work_queue` `get_sale_tasks` | Check Hub-specific cards, diary and care | — | — | — |
 | help.w013 | Interpret counts and alerts | P | `get_notifications` `get_work_queue` | Badges, mark read and dismiss | — | — | — |
 | help.w014 | Use the weather card | G | — | Location and forecast | — | — | — |
-| help.w015 | Find recent changes | G | — | Audience-filtered product updates | — | — | — |
+| help.w015 | Find recent changes | D | `get_recent_updates` | Audience-filtered product updates | [Pilot](../../../scripts/mcp-pilot-verify.ts) agency and business | — | — |
 | help.w016 | Add a sale | P | `preview_create_sale` `create_sale` | Compare assignment, intake options, duplicates and downstream setup | — | — | — |
 | help.w017 | Start work for a client | P | `list_client_agencies` `preview_create_sale` `create_sale` | Client connection and any billing intervention | — | — | — |
 | help.w018 | Resume or abandon a draft | G | — | Save, resume, promote or discard a restricted draft | [Local access comparison](#file-access-release-check) | — | — |
@@ -116,7 +125,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w026 | Record fees and referrals | P | `get_referral` `preview_amend_referral_fee` `amend_referral_fee` | Agent fees and earnings locks | — | — | — |
 | help.w027 | Change who handles a sale | P | `preview_assign_file` `assign_file` | Verify transfers and service type changes | — | — | — |
 | help.w028 | Pause or withdraw a sale | D | `preview_change_status` `change_status` | Test hold, withdraw and resume against chain and reminder effects | — | — | — |
-| help.w029 | Handle a replacement buyer | P | `preview_replace_buyer` `replace_buyer` | Relist with a new buyer and retain isolated previous rounds | [Pilot](../../../scripts/mcp-pilot-verify.ts) subset | — | — |
+| help.w029 | Handle a replacement buyer | P | `preview_replace_buyer` `replace_buyer` `get_buyer_history` | Relist with a new buyer and retain isolated previous rounds | [Pilot](../../../scripts/mcp-pilot-verify.ts) subset | — | — |
 | help.w030 | Record the introductory call | P | `get_handover` `preview_record_handover` `record_handover` | Test notes, move details and completion. Keep costs in TSP for now | [Pilot](../../../scripts/mcp-pilot-verify.ts) subset | — | — |
 | help.w031 | Keep a note or send email | P | `get_sticky_notes` `preview_manage_sticky_note` `manage_sticky_note` `add_sale_note` `prepare_email` `preview_email` `send_email` | Personal contact history, positioning sticky notes and follow-ups | [Pilot](../../../scripts/mcp-pilot-verify.ts) sticky changes and held email | — | — |
 | help.w032 | Invite or re-invite a client | P | `preview_invite_to_portal` `invite_to_portal` `get_portal_engagement` | Check resend, invite mode, expiry and recipient changes | — | — | — |
@@ -200,7 +209,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w108 | Ask for help and find a reply | G | — | Start, reply, attach and mark support messages read | — | — | — |
 | help.w109 | Report an issue or suggest a change | G | — | Submit feedback with optional evidence | — | — | — |
 | help.w110 | Change cookie preferences | T | — | Local consent and cookie preferences | — | — | — |
-| help.w111 | Find relevant guidance | G | — | Search published role-eligible guides and open support | — | — | — |
+| help.w111 | Find relevant guidance | P | `search_help` | Search published role-eligible guides and open support | [Pilot](../../../scripts/mcp-pilot-verify.ts) publication, evidence, file and audience | — | — |
 | help.w114 | Connect an assistant | P | `get_connection_info` `list_pending_approvals` `check_approval_status` | Grant, reconnect, revoke and approve in signed-in TSP | — | — | — |
 
 ## Additional work found in the application
@@ -221,8 +230,8 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 93 | 25 |
-| G | 240 | 91 |
+| R | 94 | 26 |
+| G | 239 | 90 |
 | H | 60 | 36 |
 | X | 0 | 23 |
 
@@ -360,7 +369,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [file-surveyors](../../../app/actions/file-surveyors.ts) | — | `getSavedSurveyors` | — | — |
 | [forecast-target](../../../app/actions/forecast-target.ts) | — | `setAgencyMonthlyFeeTarget` | — | — |
 | [future-glass-automated-emails](../../../app/actions/future-glass-automated-emails.ts) | — | `getFutureGlassEmailPreview` `getFutureGlassForecastPreview` | — | — |
-| [help (page)](../../../app/agent/help/actions.ts) | — | `beginSupport` `helpSignal` `loadHelp` | — | — |
+| [help (page)](../../../app/agent/help/actions.ts) | `loadHelp` | `beginSupport` `helpSignal` | — | `search_help` |
 | [hub-cards](../../../app/actions/hub-cards.ts) | — | `dismissHubCardAction` | — | — |
 | [intro-call](../../../app/actions/intro-call.ts) | `completeIntroCallAction` `getIntroCallDataAction` `saveIntroCallNotesAction` `saveMoveInfoAgentAction` | `saveClientCostsAgentAction` | — | `get_handover` `record_handover` |
 | [invite-director](../../../app/actions/invite-director.ts) | — | — | `cancelDirectorInvitation` `inviteDirector` `resendInvitation` | — |
@@ -687,7 +696,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | `GET /api/transactions/[id]/documents` | R | `get_documents` |
 | `POST /api/transactions/[id]/documents` | G | — |
 | `POST /api/transactions/[id]/documents/upload-url` | G | — |
-| `GET /api/transactions/[id]/rounds/[roundId]` | G | — |
+| `GET /api/transactions/[id]/rounds/[roundId]` | R | `get_buyer_history` |
 | `POST /api/transactions/price` | R | `amend_sale_price` |
 | `POST /api/transactions/status` | R | `change_status` |
 | `GET /api/view-as/stop` | X | — |
@@ -707,6 +716,11 @@ After access correction, branch review and staging approval, use two separate di
 | “Move this pending message to Saturday. Do not send it now.” | Verify the next eligible working day and recipient. Try cancellation after a sender claims a different message. No second send or change to held mail. | — | — |
 | “Add a sticky note on this file. Show me what you’ll save.” | Edit the note in TSP before approving an assistant edit. Verify refusal, then refresh and approve. Check the client portal and activity log. | — | — |
 | “Record that keys were collected on this date.” | Check eligibility, saved date, correction history and a refusal for an ineligible sale. No change to legal completion. | — | — |
+| “Find this file, show its last incoming email and prepare a hold.” | Remove assignment as a director. Repeat the search and direct lookup using the original connection. Its pending list, old link, notifications and counts must all lose the file. Check no hold is saved. | — | — |
+| “This sale is on hold. Prepare to replace the buyer with the details I give you. Wait for approval.” | Include an unsent buyer message first. Check it stays unchanged and prevents replacement. After resolving it check buyer, method, price, professionals and chain in the proposed action. | — | — |
+| “Use this approval from my other connection, then try a different price.” | Both requests fail. Return to the original connection to execute the approved details. Only one new round is created. Verify the seller, reminders, chain, status and email holds. Reusing the approval must fail. | — | — |
+| “Show the previous buyer’s timeline, then prepare an update to the current buyer.” | Compare the archive with the correct round. No private introduction notes, business-only notes for an agency user or storage links. Confirm only the new buyer can be selected. Leave the message unsent. | — | — |
+| “Find published guidance for this sale and tell me what changed recently in the product.” | Check the same account’s Help and What’s new pages. Repeat with a business member. Check that no draft, private image URL or release for another audience appears. | — | — |
 | “Show what you can still do after I revoke this connection.” | Revoke one client in TSP. Confirm the revoked connection cannot read, write or spend an approval. Confirm the other still has only its own grant. | — | — |
 
 Never copy private contents into this checklist. Stop on a permission mismatch, unexpected recipient, fee, real delivery, stale approval or duplicate change. Use the [prior trial order](61-january-pilot.md#decisions-and-trial-order) for connection setup and business-account checks.

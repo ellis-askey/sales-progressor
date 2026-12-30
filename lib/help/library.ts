@@ -17,13 +17,20 @@ import type { Person } from "@/lib/command/help/registry";
 
 export async function readLibrary(path:string){
   const session=await requireSession();
-  const u=session.user,scope=getAccessScope(session);
+  return readLibraryForSession(path, session);
+}
+
+// A connector supplies its already verified scope. Only the signed-in TSP
+// preview may display staging review drafts.
+export async function readLibraryForSession(path: string, session: Awaited<ReturnType<typeof requireSession>>,
+  connectorScope?: ReturnType<typeof getAccessScope>) {
+  const u=session.user,scope=connectorScope ?? getAccessScope(session);
   if(scope.kind==="demo")return null;
   const business=u.role==="sales_progressor"&&progressionBusinessesEnabled()?await resolveBusinessMember(session):null;
   const person:Person|null=business?(business.isOwner?"owner":"member"):
     (u.role==="director"||u.role==="negotiator")&&u.agencyId?u.role:null;
   if(!person)return null;
-  const rows=await prisma.$queryRaw<Released[]>`SELECT * FROM (${readerSource()}) r ORDER BY r.guide`;
+  const rows=await prisma.$queryRaw<Released[]>`SELECT * FROM (${readerSource(!connectorScope)}) r ORDER BY r.guide`;
   if(!rows.length)return [];
   const id=path.match(/^\/agent\/transactions\/([a-zA-Z0-9_-]{1,100})(?:\/|$)/)?.[1];
   const [proof,queue,news,client,appearance,clients,file,mailbox,mcp]=await Promise.all([

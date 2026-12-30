@@ -48,7 +48,7 @@ export function registerCanonicalCorrespondenceTools(server: McpServer, scope: A
     },
     async (a) => {
       const res = await getCorrespondence(mcp, scope, String(a.correspondenceRef));
-      if (res === null) return out(`No correspondence found for "${a.correspondenceRef}" within your permitted scope.`);
+      if (res === null) return out("No correspondence found within your permitted scope.");
       return out(res.note, res);
     },
   );

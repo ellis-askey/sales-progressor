@@ -34,8 +34,8 @@ const APPROVED_APP_CLIENT_BOUNDARY = [
   join(MCP_DIR, "repo", "canonical-correspondence-action.ts"),
   join(MCP_DIR, "repo", "canonical-pipeline.ts"),
 ];
-const importsAppClient = (src: string) => /from\s+["']@\/lib\/prisma["']/.test(src);
-const importsCommandDb = (src: string) => /from\s+["']@\/lib\/command\/prisma["']/.test(src);
+const importsAppClient = (src: string) => /(?:from\s+|(?:import|require)\s*\(\s*)["']@\/lib\/prisma["']/.test(src);
+const importsCommandDb = (src: string) => /(?:from\s+|(?:import|require)\s*\(\s*)["']@\/lib\/command\/prisma["']/.test(src);
 
 describe("MCP layer cannot reach a privileged DB connection", () => {
   it("no lib/mcp file imports a privileged client, except the approved chain-boundary files (app client only)", () => {

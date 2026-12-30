@@ -229,12 +229,9 @@ export async function canonicalChainWorkspace(mcp: McpPrisma, scope: AccessScope
             SELECT id, "chainId", status FROM mcp_chain_shared WHERE "chainId" = ANY(${chainIds})`
         : [];
       // Own-side check-in freshness — privileged bridge, own ids only, fail-soft.
-      const { prisma } = await import("@/lib/prisma");
-      // null (NOT []) signals the freshness source was UNAVAILABLE → report "unknown" rather
-      // than misreporting a missing check-in as a stale one.
-      const freshness = await prisma.chainLink
-        .findMany({ where: { transactionId: { in: ids } }, select: { transactionId: true, lastChainCheckAt: true, lastAgentChasedAt: true } })
-        .catch(() => null as { transactionId: string; lastChainCheckAt: Date | null; lastAgentChasedAt: Date | null }[] | null);
+      const { chainFreshness } = await import("@/lib/services/mcp-file-supplements");
+      // A failed query is unknown, never a stale check-in.
+      const freshness = await chainFreshness(scope, ids);
       const freshnessAvailable = freshness !== null;
 
       const bySizeChain = new Map<string, number>();
@@ -271,8 +268,8 @@ export async function canonicalChainWorkspace(mcp: McpPrisma, scope: AccessScope
   // bridge, keyed strictly to chains the viewer owns a node in (kept came from `ours`). Fail-soft.
   const keptChainIds = [...new Set(kept.map((k) => k.chainId))];
   if (keptChainIds.length) {
-    const { prisma } = await import("@/lib/prisma");
-    const stubs = await prisma.chainLink.findMany({ where: { chainId: { in: keptChainIds }, transactionId: null }, select: { chainId: true } }).catch(() => []);
+    const { sharedPlaceholders } = await import("@/lib/services/mcp-file-supplements");
+    const stubs = await sharedPlaceholders(scope, keptChainIds, kept.map(k => k.saleRef));
     const stubByChain = new Map<string, number>();
     for (const s of stubs) stubByChain.set(s.chainId, (stubByChain.get(s.chainId) ?? 0) + 1);
     for (const k of kept) k.chainSize += stubByChain.get(k.chainId) ?? 0;

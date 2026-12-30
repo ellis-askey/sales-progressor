@@ -34,9 +34,9 @@ export interface McpIdentityRow {
 
 export class McpIdentityError extends Error {}
 
-/** Derive the NON-PRIVILEGED scope for a live identity, or throw (privilege floor). */
-export function scopeFromIdentity(row: McpIdentityRow): AccessScope {
-  const session = {
+/** Minimal professional identity, assembled from the live restricted query. */
+export function sessionForIdentity(row: McpIdentityRow): Session {
+  return {
     user: {
       id: row.id,
       name: row.name ?? "",
@@ -51,6 +51,11 @@ export function scopeFromIdentity(row: McpIdentityRow): AccessScope {
     },
     expires: "2999-01-01T00:00:00.000Z",
   } as Session;
+}
+
+/** Derive the NON-PRIVILEGED scope for a live identity, or throw (privilege floor). */
+export function scopeFromIdentity(row: McpIdentityRow): AccessScope {
+  const session = sessionForIdentity(row);
   const scope = getAccessScope(session); // the REAL resolver (incl. hybrid/founder detection)
   if (scope.kind === "all" || scope.kind === "platform" || scope.kind === "demo") {
     throw new McpIdentityError("founder / admin / superadmin / platform access is not reachable via MCP");

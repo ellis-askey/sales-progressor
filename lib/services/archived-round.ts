@@ -14,7 +14,18 @@
 
 import { prisma } from "@/lib/prisma";
 import { allRoundsForAudit, milestoneScopeWhere } from "@/lib/services/milestone-scope";
+import { scopeOwnershipWhere, type AccessScope } from "@/lib/security/access-scope";
 import { getSignedUrl } from "@/lib/supabase-storage";
+
+export async function listArchivedRounds(scope: AccessScope, transactionId: string,
+  current: string | null, roundRef: string | undefined, offset: number) {
+  return prisma.buyerRound.findMany({
+    where: { transactionId, transaction: scopeOwnershipWhere(scope, transactionId), archivedAt: { not: null },
+      id: { ...(current ? { not: current } : {}), ...(roundRef ? { equals: roundRef } : {}) } },
+    select: { id: true, roundNumber: true, archivedAt: true, status: true },
+    orderBy: { roundNumber: "desc" }, take: roundRef ? 1 : 21, skip: roundRef ? 0 : offset,
+  });
+}
 
 export type ArchivedRoundData = {
   round: {
@@ -128,6 +139,7 @@ export async function getArchivedRoundData(
   // Hide progression-business private notes from an owning-agency viewer
   // (scope.kind === "agency"). Default false = internal/business members see all.
   hideBusinessOnly: boolean = false,
+  includePrivateImages = true,
 ): Promise<ArchivedRoundData | null> {
   // BuyerRound only stores FK ids for its solicitor / broker; the
   // referenced rows are fetched separately. Two-step is needed because
@@ -377,7 +389,7 @@ export async function getArchivedRoundData(
   // not frozen — a property doesn't change appearance, so this reads correctly.)
   let chainSnapshotOut: unknown = round.chainSnapshot;
   const snap = round.chainSnapshot as { neighbours?: Array<{ claimedTransactionId?: string | null }> } | null;
-  if (snap?.neighbours?.length) {
+  if (includePrivateImages && snap?.neighbours?.length) {
     const claimedIds = snap.neighbours.map((n) => n.claimedTransactionId).filter((v): v is string => Boolean(v));
     if (claimedIds.length > 0) {
       const txs = await prisma.propertyTransaction.findMany({

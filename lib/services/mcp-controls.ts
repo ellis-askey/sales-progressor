@@ -103,3 +103,14 @@ export async function isMcpEnabledForUser(userId: string): Promise<boolean> {
 export function invalidateMcpControlsCache(): void {
   cache = null;
 }
+
+// Browser review must verify the live grant, never a session version supplied
+// by the assistant. The restricted role separately verifies current file access.
+export async function reviewGrantSessionVersion(userId: string, id: string): Promise<number | null> {
+  if (!(await isMcpEnabledForUser(userId))) return null;
+  const grant = await prisma.mcpOAuthGrant.findFirst({
+    where: { id, userId, status: "consumed", realm: "tsp", revokedAt: null },
+    select: { sessionVersion: true, scopes: true },
+  });
+  return grant?.scopes.includes("sales:write") ? grant.sessionVersion : null;
+}

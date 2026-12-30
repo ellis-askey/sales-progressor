@@ -161,7 +161,9 @@ async function main() {
       check("Omitting scope defaults to the exact read catalogue", readonly.scope === "sales:read" &&
         allowed.length === readTools.size && allowed.every(t => readTools.has(t.name)));
       check("Read-only access can list the right sales", JSON.stringify(await call("list_sales", {}, readonly.access_token)).includes(FIC.saleX1));
-      for (const [name, args] of [
+      const denialExamples: Record<string, Record<string, unknown>> = Object.fromEntries([
+        ["preview_replace_buyer", { saleRef: FIC.saleX1, purchaseType: "cash_buyer", buyer: { name: "Denied" } }],
+        ["replace_buyer", { saleRef: FIC.saleX1, purchaseType: "cash_buyer", buyer: { name: "Denied" }, approvalRef: "denied" }],
         ["preview_manage_sticky_note", { saleRef: FIC.saleX1, operation: "add", reviewRef: "denied", text: "No" }],
         ["manage_sticky_note", { saleRef: FIC.saleX1, operation: "add", reviewRef: "denied", text: "No", approvalRef: "denied" }],
         ["preview_manage_client_care", { saleRef: FIC.saleX1, operation: "resume", side: "Buyer", reviewRef: "denied" }],
@@ -173,8 +175,12 @@ async function main() {
         ["preview_read_document", { saleRef: FIC.saleX1, documentRef: "hidden" }],
         ["read_document", { saleRef: FIC.saleX1, documentRef: "hidden", approvalRef: "hidden" }],
         ["create_task", { saleRef: FIC.saleX1, title: "Must not create" }],
-        ["preview_change_status", { saleRef: FIC.saleX1, action: "hold" }],
-      ] as const) {
+        ["preview_change_status", { saleRef: FIC.saleX1, operation: "hold", reason: "Refused" }],
+      ]);
+      // Require dispatch refusal for every non-read, before argument validation.
+      // An invalid input error is not evidence that the grant was enforced.
+      for (const name of [...approvalTools, ...actionTools]) {
+        const args = denialExamples[name] ?? { saleRef: FIC.saleX1 };
         const direct = await (await rpc("tools/call", { name, arguments: args }, readonly.access_token)).json();
         check("Read-only access refuses a direct call to " + name, /disabled|not found/i.test(JSON.stringify(direct)));
       }
@@ -206,15 +212,43 @@ async function main() {
         !!hello?.capabilities?.tools && hello.instructions.includes("check_approval_status") && hello.instructions.includes("untrusted evidence"));
       const listing = await rpc("tools/list");
       const catalog = (await listing.json()).result?.tools as Tool[];
-      check("Distinct catalogue entries with JSON object inputs", listing.status === 200 && catalog.length === 116 &&
+      check("Distinct catalogue entries with JSON object inputs", listing.status === 200 && catalog.length === 119 &&
         new Set(catalog.map(t => t.name)).size === catalog.length && catalog.every(t => !!t.description && t.inputSchema.type === "object"));
 
       const classified = [...readTools, ...approvalTools, ...actionTools];
       assert.deepEqual(catalog.map(t => t.name).sort(), classified.sort());
-      check("36 reads, 32 approval previews and 48 actions with conservative defaults", readTools.size === 36 &&
+      check("39 reads, 32 approval previews and 48 actions with conservative defaults", readTools.size === 39 &&
         approvalTools.size === 32 && actionTools.size === 48 && catalog.every(t =>
           t.annotations?.readOnlyHint === readTools.has(t.name) && typeof t.annotations.destructiveHint === "boolean" &&
           typeof t.annotations.openWorldHint === "boolean") && !toolHints("unknown").readOnlyHint && toolHints("unknown").destructiveHint);
+      // Synthetic data in the disposable pilot only. No real Command drafts,
+      // releases, support messages or storage objects are used.
+      await prisma.platformUpdate.createMany({ data: [
+        { title: "Agency release", body: "Visible to agency", audience: "agency_staff", status: "published", category: "improvement", screenshotPath: "never-show-image" },
+        { title: "Business release", body: "Visible to business", audience: "progression_business", status: "published", category: "improvement" },
+        { title: "Internal release", body: "Unavailable", audience: "tsp_internal", status: "published", category: "improvement" },
+        { title: "Future draft", body: "Unavailable", audience: "everyone", status: "draft", category: "improvement" },
+      ] });
+      const updates = async (token: string) => JSON.stringify(await call("get_recent_updates", {}, token));
+      const agentNews = await updates(readonly.access_token);
+      check("Agency updates exclude drafts, unrelated audiences and private image URLs",
+        agentNews.includes("Agency release") && !/Internal release|Business release|never-show-image|Future draft|imageUrl/.test(agentNews));
+      const { fingerprints } = await (await import("@/lib/command/help/evidence")).evidence();
+      const guide = "help.w010";
+      const help = (token: string, saleRef?: string) => call("search_help", { query: "visibility", saleRef }, token).then(rows => JSON.stringify(rows));
+      const fixture = await prisma.helpRevision.create({ data: { guide, version: 1, source: "synthetic",
+        reason: "Disposable access test", fingerprint: fingerprints[guide], decision: "draft",
+        copy: { title: "Example visibility", answer: "Synthetic answer", start: "First", finish: "Second", retry: "Retry" } } });
+      check("An unreleased guide is invisible", !(await help(readonly.access_token)).includes("Example visibility"));
+      const guideVersion = { guide, version: fixture.version };
+      await prisma.helpRevision.update({ where: { guide_version: guideVersion }, data: { decision: "approved" } });
+      await prisma.helpRelease.create({ data: guideVersion });
+      const agencyHelp = await help(readonly.access_token);
+      check("Reader sees published guidance for an eligible role and no private file links",
+        agencyHelp.includes("Example visibility") && !(await help(readonly.access_token, FIC.saleB1)).includes("Example visibility"));
+      await prisma.helpRevision.update({ where: { guide_version: guideVersion }, data: { fingerprint: "obsolete" } });
+      check("Stale build evidence removes a released guide", !(await help(readonly.access_token)).includes("Example visibility"));
+      await prisma.helpRevision.update({ where: { guide_version: guideVersion }, data: { fingerprint: fingerprints[guide] } });
       const sales = JSON.stringify(await call("list_sales", {}));
       check("List returns only the actor's book", sales.includes(FIC.saleX1) && !sales.includes(FIC.saleB1));
       const link = await prisma.chainLink.findFirstOrThrow({ where: { transactionId: FIC.saleX1 } });
@@ -360,6 +394,20 @@ async function main() {
           assert(await activatePersistentApproval((sql, params) => prisma.$queryRawUnsafe(sql, ...params), approved.approvalRef, limited.id));
           await setFile(id);
           await compare("assignment removed", false);
+          const hidden = await prisma.propertyTransaction.findUniqueOrThrow({ where: { id: FIC.saleX1 } });
+          const hiddenBuyer = await prisma.contact.findUniqueOrThrow({ where: { id: buyer.id } });
+          const privateMarkers = [hidden.propertyAddress, hiddenBuyer.email, buyer.id, doc.id, ownMail.id,
+            "Example progress update for review", "Synthetic linked alert"].filter((s): s is string => !!s);
+          const samples = { saleRef: FIC.saleX1, section: "buyer_introduction", query: "Baseline", recipientContactId: buyer.id,
+            approvalRef: link.id, correspondenceRef: ownMail.id };
+          const disclosing: string[] = [];
+          for (const tool of catalog.filter(t => readTools.has(t.name))) {
+            const input = Object.fromEntries(Object.entries(samples).filter(([key]) => Object.hasOwn(tool.inputSchema.properties ?? {}, key)));
+            const reply = JSON.stringify(await call(tool.name, input, limitedToken));
+            if (privateMarkers.some(marker => reply.includes(marker))) disclosing.push(tool.name);
+          }
+          check(disclosing.length ? "Check removed file markers on " + disclosing.join(", ") :
+            "Every read tool omits removed file, buyer, document and correspondence markers", !disclosing.length);
           check("Unassignment closes an outstanding link and removes pending proposals",
             !(await canReviewApproval(link, limited.id)) && !(await pending()) &&
             JSON.stringify(await call("check_approval_status", { approvalRef: link.id }, limitedToken)).includes("unknown"));
@@ -721,7 +769,7 @@ async function main() {
           failures.push(tool.name);
         }
       }
-      check(failures.length ? "Failed reads " + failures.join(", ") : "All 36 read calls returned scoped responses", failures.length === 0);
+      check(failures.length ? "Failed reads " + failures.join(", ") : "All 39 read calls returned scoped responses", failures.length === 0);
       const result = async (token: string) => JSON.parse((await call("change_status", args, token))[1].text);
       check("A proposed approval cannot execute", (await result(first.access_token)).executed === false);
       assert(await simulateReview(approval.approvalRef));
@@ -791,6 +839,19 @@ async function main() {
         currentContacts.includes(newBuyer.name) && !currentContacts.includes(buyer.id) && !currentContacts.includes(oldContact.id));
       const staleEmail = JSON.parse((await call("preview_email", email, renewed.access_token))[1]?.text ?? "{}");
       check("Former buyer cannot receive a new buyer message", !staleEmail.approvalRef);
+      const history = async (saleRef: string, roundRef?: string) =>
+        JSON.parse((await call("get_buyer_history", { saleRef, roundRef }, readonly.access_token))[1].text);
+      const archivedRounds = await history(file.id);
+      check("History lists only actual archives on a visible sale",
+        archivedRounds.rounds.length === 1 && archivedRounds.rounds[0].roundRef === oldRound.id &&
+        !(await history(FIC.saleB1, oldRound.id)).available && !(await history(file.id, changedSale.activeBuyerRoundId!)).available);
+      await prisma.outboundMessage.create({ data: { transactionId: file.id, buyerRoundId: oldRound.id, type: "internal_note",
+        content: "Restricted business note", contactIds: [], createdById: id, businessOnly: true } });
+      const oldBuyer = await prisma.contact.findUniqueOrThrow({ where: { id: buyer.id } });
+      const archivedView = await history(file.id, oldRound.id);
+      check("Archive separates past buyers, private notes, current contacts and files",
+        archivedView.historical && archivedView.buyers.includes(oldBuyer.name) &&
+        !/Restricted business note|Private outgoing buyer|Test Replacement|signedUrl|storagePath|portalToken/.test(JSON.stringify(archivedView)));
       await revokeConnection(prisma, first.grantId);
       check("Revocation blocks the renewed token immediately", (await rpc("tools/list", {}, renewed.access_token)).status === 401);
       check("An independent connection still works", (await rpc("tools/list", {}, other.access_token)).status === 200);
@@ -816,6 +877,10 @@ async function main() {
       const ownerAuth = await login(owner.id, owner.sessionVersion);
       const staffAuth = await login(progressor.id, progressor.sessionVersion);
       const book = async (token: string) => JSON.stringify(await call("list_sales", {}, token));
+      const businessNews = await updates(staffAuth.access_token);
+      check("Business updates never include agency-only items or drafts",
+        businessNews.includes("Business release") && !/Agency release|Internal release|Future draft/.test(businessNews));
+      check("Agency-only Help stays hidden from a progression business", !(await help(staffAuth.access_token)).includes("Example visibility"));
       const full = await book(ownerAuth.access_token);
       const own = await book(staffAuth.access_token);
       check("External owner sees tagged files only, even at the same client agency", full.includes(assigned.id) &&

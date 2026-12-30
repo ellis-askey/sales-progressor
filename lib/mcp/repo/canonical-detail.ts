@@ -662,10 +662,8 @@ export async function canonicalChain(mcp: McpPrisma, scope: AccessScope, ref: st
     // node in (ref passed the view's scope EXISTS), so this reads no chain the viewer
     // isn't a participant of. Fail-soft: a bridge error just omits placeholders.
     const chainId = rows[0]?.chainId ?? null;
-    const { prisma } = await import("@/lib/prisma");
-    const stubs = chainId
-      ? await prisma.chainLink.findMany({ where: { chainId, transactionId: null }, select: { position: true, stubPropertyAddress: true } }).catch(() => [])
-      : [];
+    const { sharedPlaceholders } = await import("@/lib/services/mcp-file-supplements");
+    const stubs = chainId ? await sharedPlaceholders(scope, [chainId], [ref]) : [];
     const placeholderPositions = stubs.map((s) => ({ position: s.position, positionFromTop: s.position + 1, address: s.stubPropertyAddress ?? "Unclaimed link (no address yet)", status: "unclaimed", thisSale: false, connected: false }));
     const positions = [...connectedPositions, ...placeholderPositions].sort((a, b) => a.position - b.position);
 
@@ -805,8 +803,8 @@ export async function canonicalOverview(mcp: McpPrisma, scope: AccessScope, ref:
       const cidRow = await tx.$queryRaw<Array<{ chainId: string }>>`SELECT "chainId" FROM mcp_chain_shared WHERE id = ${ref} LIMIT 1`;
       const cid = cidRow[0]?.chainId ?? null;
       if (cid) {
-        const { prisma } = await import("@/lib/prisma");
-        chainLength += await prisma.chainLink.count({ where: { chainId: cid, transactionId: null } }).catch(() => 0);
+        const { sharedPlaceholders } = await import("@/lib/services/mcp-file-supplements");
+        chainLength += (await sharedPlaceholders(scope, [cid], [ref])).length;
       }
     }
 
@@ -845,11 +843,8 @@ export async function canonicalOverview(mcp: McpPrisma, scope: AccessScope, ref:
   // to this already-in-scope file (readTx proved it is in scope). PriceHistory isn't granted to the
   // restricted role, and a business-scoped viewer can't read the client Agency row under restricted
   // RLS — hence the bridge. Fail-soft. clientAgency is set only on an OUTSOURCED file.
-  const { prisma: bridge } = await import("@/lib/prisma");
-  const [phRows, saleMeta] = await Promise.all([
-    bridge.priceHistory.findMany({ where: { transactionId: ref }, select: { oldPrice: true, newPrice: true, createdAt: true }, orderBy: { createdAt: "asc" } }).catch(() => [] as Array<{ oldPrice: number | null; newPrice: number | null; createdAt: Date }>),
-    bridge.propertyTransaction.findUnique({ where: { id: ref }, select: { progressionBusinessId: true, agency: { select: { name: true } } } }).catch(() => null),
-  ]);
+  const { fileSupplement } = await import("@/lib/services/mcp-file-supplements");
+  const [phRows, saleMeta] = await fileSupplement(scope, ref);
   const priceHistory = phRows.map((p) => ({ from: p.oldPrice != null ? fmtCurrencyPence(p.oldPrice) : "not set", to: p.newPrice != null ? fmtCurrencyPence(p.newPrice) : "not set", at: p.createdAt.toISOString() }));
   const clientAgency = saleMeta?.progressionBusinessId && saleMeta.agency ? { name: saleMeta.agency.name } : null;
   return { ...core, priceHistory, clientAgency };

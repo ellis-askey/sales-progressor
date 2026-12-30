@@ -129,7 +129,9 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     for (const name of [
       "20261226101500_command_help_library", "20261226110000_command_help_signed_checks",
       "20261226110500_command_help_key_collection", "20261226114500_help_centre_guidance",
-      "20261227140000_help_welcome_journey", "20261228112000_help_sale_intake", "20261228115500_help_sale_drafts",
+      "20261226131500_help_entry_review", "20261226132000_help_topic_review", "20261226150500_help_support_review",
+      "20261226154700_help_trigger_review", "20261226165500_help_staging_review", "20261227140000_help_welcome_journey",
+      "20261227153500_help_welcome_polish", "20261228112000_help_sale_intake", "20261228115500_help_sale_drafts",
       "20261228133500_help_welcome_direction", "20261228160000_help_sale_review",
       "20261228165000_help_welcome_tests", "20261228173000_help_welcome_spacing_review",
     ]) await admin.query(migration(name));
@@ -211,9 +213,27 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     check("Help: replacement approval and mail checks stay private", replacements.rows.length === 2 &&
       (await count()) === original + ids.length + 20 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
 
+    const guidanceDrafts = migration("20261230162000_help_mcp_guidance");
+    await admin.query(guidanceDrafts);
+    await admin.query(guidanceDrafts);
+    const guidance = await admin.query(`SELECT guide FROM "HelpRevision" WHERE decision='draft' AND actor IS NULL
+      AND source='jan04-guidance' AND ((guide='help.w029' AND version=8) OR (guide='help.w114' AND version=9)
+        OR (guide='help.w015' AND version=3) OR (guide='help.w111' AND version=13))`);
+    check("Help: historical rounds, guidance and updates remain private", guidance.rows.length === 4 &&
+      (await count()) === original + ids.length + 24 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
+
+    const checkDrafts = migration("20261230162500_help_mcp_file_checks");
+    await admin.query(checkDrafts);
+    await admin.query(checkDrafts);
+    const guarded = await admin.query(`SELECT guide FROM "HelpRevision" WHERE decision='draft' AND actor IS NULL
+      AND source='jan04-file-checks' AND ((guide IN ('help.w010','help.w065') AND version=3)
+        OR (guide IN ('help.w016','help.w017') AND version=10))`);
+    check("Help: current file checks and outsourced client checks remain private", guarded.rows.length === 4 &&
+      (await count()) === original + ids.length + 28 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
+
     await admin.query("ROLLBACK TO SAVEPOINT seeded");
     await admin.query(`
-      UPDATE "HelpRevision" SET actor='owner' WHERE guide='help.w010';
+      UPDATE "HelpRevision" SET actor='owner' WHERE guide IN ('help.w010','help.w015','help.w111');
       INSERT INTO "HelpRelease" (guide,version) VALUES ('help.w029',5);
       UPDATE "HelpRevision" SET actor='owner' WHERE guide IN ('help.w016','help.w017','help.w025','help.w028','help.w031','help.w032','help.w039');
       UPDATE "HelpRevision" SET fingerprint='different' WHERE guide='help.w030';
@@ -229,7 +249,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       ('help.w057',1), ('help.w058',1), ('help.w059',1), ('help.w060',1)`);
     const history = async () => (await admin.query(`SELECT
       (SELECT jsonb_agg(r ORDER BY guide,version) FROM "HelpRevision" r WHERE guide=ANY($1)) AS revisions,
-      (SELECT jsonb_agg(l ORDER BY guide) FROM "HelpRelease" l) AS releases`, [[...ids, "help.w010", "help.w033", "help.w112", "help.w068", "mail.pending.move", "help.w113", "help.w057", "help.w058", "help.w059", "help.w060"]])).rows[0];
+      (SELECT jsonb_agg(l ORDER BY guide) FROM "HelpRelease" l) AS releases`, [[...ids, "help.w010", "help.w015", "help.w111", "help.w033", "help.w112", "help.w068", "mail.pending.move", "help.w113", "help.w057", "help.w058", "help.w059", "help.w060"]])).rows[0];
     const before = await history();
     await admin.query(candidate);
     const protectedCount = await count();
@@ -240,6 +260,8 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     await admin.query(stickyDrafts);
     await admin.query(accessDrafts);
     await admin.query(replacementDrafts);
+    await admin.query(guidanceDrafts);
+    await admin.query(checkDrafts);
     check("Help: edited or released assistant guidance is protected", (await count()) === protectedCount);
     check("Help: no changes to edited, released, rejected, stale or superseded guides",
       JSON.stringify(before) === JSON.stringify(await history()));

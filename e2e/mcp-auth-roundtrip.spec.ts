@@ -116,17 +116,17 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
   const reader = await mcpClient(read.access_token);
   try {
     const listed = await reader.listTools();
-    expect(listed.tools).toHaveLength(36);
+    expect(listed.tools).toHaveLength(39);
     expect(listed.tools.some(tool => tool.name === "preview_email")).toBe(false);
   } finally { await reader.close(); }
-  console.log("Read-only client listed 36 tools");
+  console.log("Read-only client listed 39 tools");
   const tok = await consent("sales:read sales:write");
 
   // ── Bearer MCP call via the SDK (genuine resource request) ──
   const client = await mcpClient(tok.access_token);
   try {
-    expect((await client.listTools()).tools).toHaveLength(116);
-    console.log("Write client listed 116 tools");
+    expect((await client.listTools()).tools).toHaveLength(119);
+    console.log("Write client listed 119 tools");
     const sales = js<{ sales: Array<{ ref: string }> }>(await client.callTool({ name: "list_sales", arguments: {} }));
     expect(Array.isArray(sales.sales)).toBeTruthy();
     const contacts = js<{ contacts: Array<{ ref: string; kind: string }> }>(await client.callTool({ name: "get_sale_contacts", arguments: { saleRef: env.saleRef } }));
@@ -182,7 +182,15 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     const fresh = txt(await client.callTool({ name: "get_sale_contacts", arguments: { saleRef: env.replacementRef } }));
     expect(fresh).toContain("Incoming Example");
     expect(fresh).not.toContain("Former Example");
-    console.log("Replacement reviewed and executed once");
+    const history = js<{ rounds: { roundRef: string }[] }>(await client.callTool({
+      name: "get_buyer_history", arguments: { saleRef: env.replacementRef },
+    }));
+    expect(history.rounds).toHaveLength(1);
+    const archived = txt(await client.callTool({ name: "get_buyer_history",
+      arguments: { saleRef: env.replacementRef, roundRef: history.rounds[0].roundRef } }));
+    expect(archived).toContain("Former Example");
+    expect(archived).not.toContain("Incoming Example");
+    console.log("Replacement reviewed and executed once. Previous buyer is separate.");
   } finally {
     await client.close();
   }
