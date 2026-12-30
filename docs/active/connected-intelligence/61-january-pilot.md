@@ -34,3 +34,13 @@ The two operations `preview_change_status` and `change_status` take the professi
 Stop for app review on branched or non-contiguous chains, missing buyer round, confirmed exchange or ambiguous historic chases. Closing a sale uses the existing exchange and completion workflow. Relisting remains separate.
 
 Private copy proposal for eligible pilot file editors, help.w028 keys `finish` and `retry`. Retrieve the current wording in Command. Proposed addition for the January pilot. “Check which chain positions and reminders will be affected before you approve. A hold date is a reminder to review the sale. Resume only if the same buyer is returning. If the details change, ask for a new preview.” Review the linked status service, approval card and signed-in workflow against the release build. No guide approved or published here.
+
+## Connections and integration verification
+
+OAuth renewal replaces the refresh handle in one conditional database write. The resource stays fixed from authorisation through renewal. The existing replay policy revokes the connection and expires its outstanding approvals. No grant, role, schema, delivery or feature setting was changed on a shared environment.
+
+All 25 store checks passed on disposable Postgres, including concurrent renewal, binding to the original resource, revocation and restricted-role separation. Run `node --import tsx --import ./scripts/e2e-server-only-loader.mjs scripts/mcp-oauthstore-verify.ts`. The harness uses its own temporary directory. The separate Jest suites require port 5460 to 5469 on loopback. Set MCP_TEST_PORT if the default is in use.
+
+The first integration run passed 82 of 97 tests. The test buyer now references the active round. Web approval tests assert the rendered different-account refusal. Email tests check the absence of the actual recipient address, allow the authorised sender and assert the structured delivery fields. No customer data is used. A rerun passed 92 of 97 in 13 of 14 suites. All five remaining cases fail creating a task. The service asks for the creator's profile image using a restricted database account. Do not expand the database grant. First resolve the difference between agency and internal tasks in the app and MCP, including who can read internal notes on an outsourced file.
+
+Help impact: investigate — the existing reconnection path remains. No dedicated guide for professional connectors was found. Verify the intended audience, consent text and reconnect instructions after the scope decision. The disposable harness and synthetic buyer fixture have no customer steps.

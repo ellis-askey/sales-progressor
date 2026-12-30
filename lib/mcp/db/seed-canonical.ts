@@ -113,7 +113,7 @@ export async function seedCanonical(db: PrismaClient): Promise<void> {
   await db.contact.createMany({
     data: [
       { propertyTransactionId: FIC.saleX1, name: "Mr Vendor-X", roleType: "vendor", email: "vendor-x1@fic.example", isPrincipal: true },
-      { propertyTransactionId: FIC.saleX1, name: "Ms Buyer-X", roleType: "purchaser", email: "buyer-x1@fic.example", isPrincipal: true },
+      { propertyTransactionId: FIC.saleX1, buyerRoundId: FIC.roundX1, name: "Ms Buyer-X", roleType: "purchaser", email: "buyer-x1@fic.example", isPrincipal: true },
     ],
     skipDuplicates: true,
   });

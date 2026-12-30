@@ -15,7 +15,10 @@ process.env.NODE_ENV ??= "development";
 import { createHash } from "node:crypto";
 import { Client } from "pg";
 const say = (s: string) => process.stdout.write(s + "\n");
-const DIR = "C:/Users/ellis/AppData/Local/Temp/claude/c--Users-ellis-Downloads-Sales-Prog-App-full/2d38740a-a500-4aaf-aee9-142b2656c1f3/scratchpad/pgdata-oauthstore";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { randomUUID } from "node:crypto";
+const DIR = join(tmpdir(), "tsp-oauthstore-" + randomUUID());
 const s256 = (v: string) => createHash("sha256").update(v).digest("base64url");
 
 async function main() {
@@ -24,7 +27,7 @@ async function main() {
   const store = await import("@/lib/mcp/oauth/db-store");
 
   say("\nBringing up the isolated dev DB (real schema incl. OAuth control-plane)...");
-  const pg = await startCanonicalPg({ port: 5462, dir: DIR, log: () => {} });
+  const pg = await startCanonicalPg({ port: 0, dir: DIR, log: () => {} });
   const db = new PrismaClient({ datasources: { db: { url: pg.appUrl } } });
   const mcpConn = new Client({ connectionString: pg.mcpUrl });
   await mcpConn.connect();
@@ -69,13 +72,29 @@ async function main() {
     // ── refresh rotation + replay detection + revocation ──
     const rt1 = "refresh-token-gen1";
     await store.setRefresh(db, grantId, rt1, 1);
-    const rot = await store.rotateRefresh(db, { grantId, presentedGen: 1, presentedToken: rt1 });
-    check("rotateRefresh advances the generation", rot.nextGen === 2);
     const rt2 = "refresh-token-gen2";
-    await store.setRefresh(db, grantId, rt2, 2);
-    check("replaying the OLD refresh token is detected + revokes the connection", await threw(() => store.rotateRefresh(db, { grantId, presentedGen: 1, presentedToken: rt1 }), /replay/));
+    const rotate = () => store.rotateRefresh(db, { grantId, presentedGen: 1, presentedToken: rt1, nextToken: rt2 });
+    const rot = await rotate();
+    check("rotateRefresh advances the generation", rot.nextGen === 2);
+    check("replaying the OLD refresh token is detected + revokes the connection", await threw(rotate, /replay/));
     check("after replay-revoke, the connection is inactive", !(await store.isConnectionActive(db, grantId)));
-    check("rotate on a revoked connection is refused", await threw(() => store.rotateRefresh(db, { grantId, presentedGen: 2, presentedToken: rt2 }), /revoked/));
+    check("rotate on a revoked connection is refused", await threw(() => store.rotateRefresh(db, { grantId, presentedGen: 2, presentedToken: rt2, nextToken: "unused" }), /revoked/));
+
+    const flow = await import("@/lib/mcp/oauth/flow");
+    process.env.MCP_TOKEN_SECRET = randomUUID();
+    const resource = "https://app/api/mcp";
+    const redirectUri = "https://claude.ai/cb";
+    const verifier = randomUUID() + randomUUID();
+    const pending = await flow.startAuthorization(db, { clientId, redirectUri, resource, codeChallenge: s256(verifier), codeChallengeMethod: "S256" });
+    const auth = await flow.completeAuthorization(db, pending.grantId, { userId: "fic-user-a-director", sessionVersion: 0 });
+    const initial = await flow.exchangeToken(db, { grant_type: "authorization_code", client_id: clientId, code: auth.code, resource, redirect_uri: redirectUri, code_verifier: verifier });
+    const refresh = (token: string, target = resource) => flow.exchangeToken(db, { grant_type: "refresh_token", refresh_token: token, client_id: clientId, resource: target });
+    check("a refresh cannot change resource", await threw(() => refresh(initial.refresh_token!, resource + "/other"), /resource mismatch/));
+    const rotated = await refresh(initial.refresh_token!);
+    check("rotation preserves the connection", !!rotated.refresh_token && await store.isConnectionActive(db, pending.grantId));
+    const race = await Promise.allSettled([refresh(rotated.refresh_token!), refresh(rotated.refresh_token!)]);
+    check("concurrent refresh issues one successor and replay revokes the connection",
+      race.filter(r => r.status === "fulfilled").length === 1 && !await store.isConnectionActive(db, pending.grantId));
 
     // ── explicit + bulk revocation ──
     const g3 = await store.createPendingAuthorization(db, { clientId, realm: "tsp", codeChallenge: "c", redirectUri: "https://claude.ai/cb", scopes: [] });
@@ -108,4 +127,4 @@ async function main() {
   }
   if (fail > 0) process.exit(1);
 }
-main().catch((e) => { say(`oauthstore-verify fatal: ${(e as Error).stack ?? e}`); process.exit(1); });
+main().catch((e) => { say(`oauthstore-verify fatal: ${e instanceof Error ? e.message : "setup failed"}`); process.exit(1); });

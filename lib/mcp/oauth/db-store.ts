@@ -143,13 +143,22 @@ export async function setRefresh(db: Db, grantId: string, refreshToken: string, 
 // rotated-out token: revoke the whole connection and refuse.
 export async function rotateRefresh(
   db: Db,
-  input: { grantId: string; presentedGen: number; presentedToken: string },
+  input: { grantId: string; presentedGen: number; presentedToken: string; nextToken: string },
 ): Promise<{ nextGen: number }> {
-  const g = await db.mcpOAuthGrant.findUnique({ where: { id: input.grantId } });
-  if (!g) throw new OAuthStoreError("unknown connection");
-  if (g.revokedAt) throw new OAuthStoreError("connection revoked");
-  const replay = g.refreshGen !== input.presentedGen || g.refreshHash !== sha256(input.presentedToken);
-  if (replay) {
+  // Compare and replace in the same statement. A second redemption cannot
+  // pass a check while the first request is still signing its new token.
+  const nextGen = input.presentedGen + 1;
+  const result = await db.mcpOAuthGrant.updateMany({
+    where: {
+      id: input.grantId, status: "consumed", revokedAt: null,
+      refreshGen: input.presentedGen, refreshHash: sha256(input.presentedToken),
+    },
+    data: { refreshGen: nextGen, refreshHash: sha256(input.nextToken) },
+  });
+  if (!result.count) {
+    const g = await db.mcpOAuthGrant.findUnique({ where: { id: input.grantId }, select: { revokedAt: true } });
+    if (!g) throw new OAuthStoreError("unknown connection");
+    if (g.revokedAt) throw new OAuthStoreError("connection revoked");
     // Replay-detection revocation: kill the chain AND expire the connection's outstanding approvals.
     await runAtomic(db, async (tx) => {
       await tx.mcpOAuthGrant.update({ where: { id: input.grantId }, data: { revokedAt: new Date() } });
@@ -157,7 +166,7 @@ export async function rotateRefresh(
     });
     throw new OAuthStoreError("refresh token replay detected; connection revoked");
   }
-  return { nextGen: g.refreshGen + 1 };
+  return { nextGen };
 }
 
 // ── Connection state / revocation ──

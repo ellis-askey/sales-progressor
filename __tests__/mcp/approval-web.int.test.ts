@@ -106,7 +106,7 @@ it("a different user cannot approve another user's action (bound-actor), state u
   const { ref } = await newEmailApproval("Wrong user", "Body");
   const { decide } = await webDecide(ref, FIC.emailBDirector, "approve"); // Bruno (agency B) signs in
   expect(decide.statusCode).toBe(403);
-  expect(decide.body).toMatch(/different user/i);
+  expect(decide.body).toContain("This request was made for a different account.");
   expect(await statusOf(ref)).toBe("proposed");
 });
 

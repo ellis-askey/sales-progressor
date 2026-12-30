@@ -91,7 +91,8 @@ async function exchangeAuthorizationCode(db: Db, body: Record<string, string>): 
   // ATOMIC single-use consume (also binds client + redirect + realm).
   const g = await store.consumeCode(db, { code, clientId: client_id, redirectUri: redirect_uri, realm });
   if (!store.verifyPkce(code_verifier ?? "", g.codeChallenge)) throw new OAuthFlowError("invalid_grant", "PKCE verification failed");
-  const audience = resource || g.resource || "";
+  if (resource && g.resource && resource !== g.resource) throw new OAuthFlowError("invalid_target", "resource mismatch");
+  const audience = g.resource || resource || "";
   if (!audience) throw new OAuthFlowError("invalid_request", "resource (audience) required");
   const claims = { userId: g.userId, realm, scopes: g.scopes, audience, clientId: client_id, grantId: g.grantId };
   const { accessToken, expiresInS } = await issueAccessToken({ ...claims, sessionVersion: g.sessionVersion });
@@ -106,17 +107,25 @@ async function exchangeRefreshToken(db: Db, body: Record<string, string>): Promi
   if (!refresh_token) throw new OAuthFlowError("invalid_request", "refresh_token required");
   const r = await verifyRefreshToken(refresh_token); // signature/typ/exp/secret-bound
   if (client_id && client_id !== r.clientId) throw new OAuthFlowError("invalid_grant", "client mismatch");
-  // Rotation + replay detection: throws + revokes the connection on a replayed/old token.
-  const { nextGen } = await store.rotateRefresh(db, { grantId: r.grantId, presentedGen: r.gen, presentedToken: refresh_token });
-  const audience = resource || r.audience;
+  if (resource && resource !== r.audience) throw new OAuthFlowError("invalid_target", "resource mismatch");
+  const audience = r.audience;
   // sessionVersion for the fresh access token is re-read from the grant's bound snapshot;
   // the per-request identity re-resolve still enforces live revocation.
-  const g = await db.mcpOAuthGrant.findUnique({ where: { id: r.grantId }, select: { sessionVersion: true, scopes: true } });
-  const sv = g?.sessionVersion ?? 0;
-  const scopes = g?.scopes ?? r.scopes;
+  const g = await db.mcpOAuthGrant.findUnique({
+    where: { id: r.grantId },
+    select: { sessionVersion: true, scopes: true, revokedAt: true, clientId: true, userId: true, realm: true, resource: true },
+  });
+  if (!g || g.revokedAt || g.sessionVersion === null || g.clientId !== r.clientId || g.userId !== r.userId ||
+      g.realm !== r.realm || (g.resource && g.resource !== audience)) {
+    throw new OAuthFlowError("invalid_grant", "connection unavailable");
+  }
+  const sv = g.sessionVersion;
+  const scopes = g.scopes;
   const claims = { userId: r.userId, realm: r.realm, scopes, audience, clientId: r.clientId, grantId: r.grantId };
   const { accessToken, expiresInS } = await issueAccessToken({ ...claims, sessionVersion: sv });
-  const newRefresh = await issueRefreshToken({ ...claims, gen: nextGen });
-  await store.setRefresh(db, r.grantId, newRefresh, nextGen);
+  const newRefresh = await issueRefreshToken({ ...claims, gen: r.gen + 1 });
+  await store.rotateRefresh(db, {
+    grantId: r.grantId, presentedGen: r.gen, presentedToken: refresh_token, nextToken: newRefresh,
+  });
   return { access_token: accessToken, token_type: "Bearer", expires_in: expiresInS, scope: scopes.join(" "), refresh_token: newRefresh };
 }

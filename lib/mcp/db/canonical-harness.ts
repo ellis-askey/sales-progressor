@@ -8,7 +8,11 @@
 // staging/prod and never sees real client data.
 
 import { spawnSync } from "node:child_process";
+import { createServer } from "node:net";
 import { rmSync } from "node:fs";
+import { rmdir } from "node:fs/promises";
+import { resolve } from "node:path";
+import { setTimeout as wait } from "node:timers/promises";
 import EmbeddedPostgres from "embedded-postgres";
 import { Client } from "pg";
 import { PrismaClient } from "@prisma/client";
@@ -26,8 +30,22 @@ export interface CanonicalPg {
 
 const DEFAULT_DIR = "C:/Users/ellis/AppData/Local/Temp/claude/c--Users-ellis-Downloads-Sales-Prog-App-full/2d38740a-a500-4aaf-aee9-142b2656c1f3/scratchpad/pgdata-canonical";
 
+async function freeLocalPort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const listener = createServer();
+    listener.once("error", reject);
+    listener.listen(0, "127.0.0.1", () => {
+      const address = listener.address();
+      listener.close(() => {
+        if (!address || typeof address === "string") reject(new Error("No test port available"));
+        else resolve(address.port);
+      });
+    });
+  });
+}
+
 export async function startCanonicalPg(opts?: { port?: number; dir?: string; log?: (s: string) => void }): Promise<CanonicalPg> {
-  const port = opts?.port ?? 5457;
+  const port = opts?.port === 0 ? await freeLocalPort() : opts?.port ?? 5457;
   const dir = opts?.dir ?? DEFAULT_DIR;
   const log = opts?.log ?? (() => {});
   // Disposable: start from a clean cluster dir every run (a prior crash can leave it
@@ -77,7 +95,25 @@ export async function startCanonicalPg(opts?: { port?: number; dir?: string; log
     appUrl: url(APP_DB_ROLE, APP_DB_PASSWORD),
     mcpUrl: url(MCP_DB_ROLE, MCP_DB_PASSWORD),
     stop: async () => {
-      await pg.stop();
+      try {
+        await pg.stop();
+      } catch (error) {
+        // The Windows process tree can hold the empty directory briefly after
+        // the parent exits. Only retry the final, non-recursive rmdir.
+        const e = error as NodeJS.ErrnoException;
+        if (process.platform !== "win32" || e.code !== "EBUSY" || e.syscall !== "rmdir" ||
+            !e.path || resolve(e.path) !== resolve(dir)) throw error;
+        for (let attempt = 1; attempt <= 10; attempt++) {
+          await wait(100 * attempt);
+          try {
+            await rmdir(dir);
+            return;
+          } catch (retry) {
+            if ((retry as NodeJS.ErrnoException).code === "ENOENT") return;
+            if ((retry as NodeJS.ErrnoException).code !== "EBUSY" || attempt === 10) throw retry;
+          }
+        }
+      }
     },
   };
 }

@@ -51,12 +51,18 @@ afterAll(async () => { await app?.end(); await mcp?.end(); await prisma.$disconn
 const bespokeCount = async (contactId: string) =>
   (await app.query(`SELECT count(*)::int AS n FROM "OutboundEmailQueue" WHERE "emailType"='MCP_BESPOKE_COMM' AND "recipientContactId"=$1`, [contactId])).rows[0].n;
 
-it("prepare_email returns drafting context with NO raw address, and confirms sendability", async () => {
+it("prepare_email discloses the authorised sender only and confirms sendability", async () => {
   const r = await tools.get("prepare_email")!({ saleRef: X1, recipientContactId: buyerX });
   const body = parse<{ recipient: { hasEmail: boolean; suppressed: boolean }; facts: { address: string } }>(r);
   expect(body.recipient.hasEmail).toBe(true);
   expect(body.recipient.suppressed).toBe(false);
-  expect(noteOf(r)).not.toMatch(/@/); // no raw address leaked in the note
+  const { sender, ...draft } = parse<{ sender: { from: string; replyTo: string } }>(r);
+  expect(sender.from).toContain("updates@thesalesprogressor.co.uk");
+  expect(r.content[0].text).not.toMatch(/@/);
+  expect(JSON.stringify(draft)).not.toMatch(/@/);
+  const recipient = (await app.query('SELECT email FROM "Contact" WHERE id=$1', [buyerX])).rows[0];
+  expect(recipient.email).toBeTruthy();
+  expect(noteOf(r)).not.toContain(recipient.email);
 }, 60000);
 
 it("regression: preview resolves the sender on an OUTSOURCED file (assigned progressor) — reads the progressor's User row via the scoped sender policy, not a blanket grant", async () => {
@@ -95,11 +101,13 @@ it("full path: preview mints a bound approval, Claude cannot self-send, and a hu
 
   // The user confirms independently (NOT via an MCP tool), then send_email executes.
   expect(await activatePersistentApproval(appExec, prev.approvalRef, FIC.userADirector)).toBe(true);
-  const sent = parse<{ queueId: string; sender: string | null; confirmedDelivery: boolean }>(
+  const sent = parse<{ queueId: string; sender: string | null; delivered: boolean; sentExternally: boolean; delivery: string }>(
     await tools.get("send_email")!({ saleRef: X1, recipientContactId: buyerX, subject: "A quick update", body: "Hello, there is progress on your purchase.", approvalRef: prev.approvalRef }),
   );
   expect(sent.queueId).toBeTruthy();
-  expect(sent.confirmedDelivery).toBe(false); // acceptance is never delivery
+  expect(sent.delivered).toBe(false);
+  expect(sent.sentExternally).toBe(false);
+  expect(sent.delivery).toBe("queued");
   expect(await bespokeCount(buyerX)).toBe(before + 1);
 
   // Defect #8: the enqueued row must carry payload.text (the generic drain renders

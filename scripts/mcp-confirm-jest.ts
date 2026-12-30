@@ -19,7 +19,10 @@ process.env.DATABASE_URL ??= "postgresql://synthetic:synthetic@localhost:5432/sy
 process.env.DIRECT_URL ??= process.env.DATABASE_URL;
 
 import { spawnSync } from "node:child_process";
-const DIR = "C:/Users/ellis/AppData/Local/Temp/claude/c--Users-ellis-Downloads-Sales-Prog-App-full/2d38740a-a500-4aaf-aee9-142b2656c1f3/scratchpad/pgdata-jest-confirm";
+import { randomUUID } from "node:crypto";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+const DIR = join(tmpdir(), "tsp-confirm-jest-" + randomUUID());
 const say = (s: string) => process.stdout.write(s + "\n");
 
 async function main(): Promise<void> {
@@ -27,7 +30,10 @@ async function main(): Promise<void> {
   const filter = process.argv[2] ?? "__tests__/mcp/.*\\.int\\.test\\.ts";
 
   say("Booting the isolated dev DB (real schema + seed) for the I-5b jest integration tests...");
-  const pg = await startCanonicalPg({ port: 5462, dir: DIR, log: (s) => say("  " + s) });
+  // Suites independently require a loopback 546x dev cluster before mutating any data.
+  const port = Number(process.env.MCP_TEST_PORT ?? 5462);
+  if (!Number.isInteger(port) || port < 5460 || port > 5469) throw new Error("Expected a local test port in 5460 to 5469");
+  const pg = await startCanonicalPg({ port, dir: DIR, log: (s) => say("  " + s) });
   // These integration tests verify the LIVE execution path (effects reach 'done', client
   // notifications dispatch). The fail-closed default is "intercept" (ADR-021), which HOLDS
   // external effects — so enable MCP + set delivery live on this isolated test DB. The
