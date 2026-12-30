@@ -61,10 +61,15 @@ async function main() {
         roleType: "purchaser", name: "Former Example" } });
       const pilot = await app.user.create({ data: { email, name: "TOTP Pilot", role: "director", agencyId: FIC.agencyA,
         mcpEnabled: true, canViewAllFiles: true, password: await hash(password, 10), totpSecret,
-        agentPreferences: { notifications: { morningDigest: false, clientConfirmationEmails: true,
+        agentPreferences: { agentBellClearedAt: new Date().toISOString(), notifications: { morningDigest: false, clientConfirmationEmails: true,
           push: { clientConfirmation: true, fileAssigned: false } } },
         totpActivatedAt: new Date(), totpBackupCodes: [] } });
       fixtureId = pilot.id;
+      // Ensure the fixture notice is newer than the saved baseline even if
+      // the machine clock did not advance during the user insert.
+      await wait(30);
+      await app.notification.create({ data: { userId: fixtureId, type: "solicitor_update", transactionId: FIC.saleA1,
+        payload: { message: "Synthetic solicitor confirmation for the bell" } } });
     } finally {
       await app.$disconnect();
     }

@@ -1,0 +1,54 @@
+import "server-only";
+import { isDeepStrictEqual } from "node:util";
+import type { AccessScope } from "@/lib/security/access-scope";
+import { scopeTransactionWhere } from "@/lib/security/access-scope";
+import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
+import { sessionForIdentity, scopeFromIdentity } from "@/lib/mcp/oauth/identity";
+import { prisma } from "@/lib/prisma";
+import { resolveAgentVisibility, resolveInternalVisibility } from "./agent";
+import { BELL_MENU_LIMIT, readBellRows, readBellNotices } from "./agent-bell";
+
+// Never promote a read into a bell clear. Use the current TSP baseline and
+// the same bounded event sources as the menu. Every file is checked again
+// under the restricted role before any typed result or count is returned.
+export async function readMcpBell(mcp: McpPrisma, scope: AccessScope, userId: string,
+  options: { limit?: number; unreadOnly?: boolean }) {
+  if (scope.mcpFile?.id !== userId) throw new Error();
+  const live = await mcp.readIdentity(userId);
+  if (!live || live.deactivatedAt || (live.role === "negotiator" && live.fileOwners === undefined)) throw new Error();
+  const current = scopeFromIdentity(live);
+  const { mcpFile, ...bound } = scope;
+  if (!mcpFile || !isDeepStrictEqual(bound, current)) throw new Error();
+  current.mcpFile = { id: userId, owners: live.role === "negotiator" ? live.fileOwners ?? null : null };
+  const files = { AND: [scopeTransactionWhere(scope), scopeTransactionWhere(current)] };
+  const session = sessionForIdentity(live);
+  const now = new Date();
+  const vis = live.role === "sales_progressor"
+    ? resolveInternalVisibility(userId, live.role, false, live.progressionBusinessId, live.progressionBusinessRole, live.canViewAllFiles)
+    : await resolveAgentVisibility(userId, session.user.agencyId);
+  const { agentPreferences } = await prisma.user.findFirstOrThrow({
+    where: { id: userId, sessionVersion: live.sessionVersion, role: live.role, agencyId: live.agencyId,
+      progressionBusinessId: live.progressionBusinessId, deactivatedAt: null },
+    select: { agentPreferences: true },
+  });
+  const saved = (agentPreferences as { agentBellClearedAt?: unknown } | null)?.agentBellClearedAt;
+  // The first TSP mount starts at now. Chat mirrors that initial view
+  // without persisting a baseline for someone who has never opened it.
+  const since = typeof saved === "string" && Number.isFinite(Date.parse(saved)) ? new Date(saved) : now;
+  const notices = await mcp.withScopeAndActor(scope, userId, db => readBellNotices(db, userId));
+  const rows = await readBellRows(session, vis, now, { files, notices });
+  const ids = [...new Set(rows.map(row => row.item.txId).filter(Boolean))];
+  const allowed = new Set((await mcp.withScopeAndActor(scope, userId, db =>
+    db.propertyTransaction.findMany({ where: { id: { in: ids }, ...files }, select: { id: true } }))).map(sale => sale.id));
+  const records = rows.filter(row => !row.item.txId || allowed.has(row.item.txId)).map(({ type, at, item, countable }) => ({
+    type, at: item.at, read: !countable || at <= since, address: item.address, saleRef: item.txId || null,
+    sentence: item.sentence, updateLabel: item.updateLabel,
+  }));
+  const unseen = records.filter(item => !item.read);
+  const limit = Math.min(200, Math.max(1, options.limit ?? BELL_MENU_LIMIT));
+  const notifications = (options.unreadOnly ? unseen : records).slice(0, limit);
+  return {
+    unread: unseen.length, total: records.length, returned: notifications.length, notifications,
+    note: "Your TSP bell for permitted files and visible tasks. Counts cover the bell window. Your own confirmations do not add to unread. Reading here leaves TSP unchanged.",
+  };
+}

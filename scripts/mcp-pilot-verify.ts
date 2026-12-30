@@ -329,6 +329,98 @@ async function main() {
       check("The queue drain leaves one unsent email on hold with a correspondence record", drained.sent === 0 &&
         drained.skipped === 1 && row.sentAt === null && row.errorAt === null && !!row.outboundMessageId);
       const other = await login();
+      if (process.argv.includes("--bell")) {
+        const agency = await prisma.agency.create({ data: { name: "Synthetic bell office", mcpEnabled: true } });
+        const add = (name: string) => prisma.user.create({ data: {
+          agencyId: agency.id, role: "negotiator", name, email: name.toLowerCase() + "@bell.example.invalid",
+          mcpEnabled: true, canViewAllFiles: false,
+        } });
+        const person = await add("Listener");
+        const colleague = await add("Colleague");
+        const file = await prisma.propertyTransaction.create({ data: {
+          agencyId: agency.id, agentUserId: person.id, propertyAddress: "1 Bell Street", serviceType: "self_managed",
+          status: "active", tenure: "freehold", purchaseType: "mortgage",
+        } });
+        const round = async (roundNumber: number) => prisma.buyerRound.create({ data: { transactionId: file.id, roundNumber } });
+        const archived = await round(1);
+        const active = await round(2);
+        await prisma.propertyTransaction.update({ where: { id: file.id }, data: { activeBuyerRoundId: active.id } });
+        const now = Date.now();
+        const ago = (seconds: number) => new Date(now - seconds * 1000);
+        const firm = await prisma.solicitorFirm.create({ data: { name: "Bell conveyancers" } });
+        const complete = async (code: string, seconds: number, data: { completedById?: string; confirmedBySolicitorFirmId?: string;
+          buyerRoundId?: string; confirmedByPortal?: boolean; createdAt?: Date } = {}) => {
+          const def = await prisma.milestoneDefinition.findFirstOrThrow({ where: { code } });
+          await prisma.milestoneCompletion.create({ data: { transactionId: file.id, milestoneDefinitionId: def.id,
+            state: "complete", completedAt: ago(seconds), ...data } });
+        };
+        await complete("VM1", 22, { completedById: person.id });
+        await complete("VM3", 15, { completedById: colleague.id });
+        await complete("PM6", -86400, { createdAt: ago(90), confirmedByPortal: true, buyerRoundId: active.id });
+        await complete("PM9", 10, { confirmedBySolicitorFirmId: firm.id, buyerRoundId: active.id });
+        await complete("PM9", 12, { completedById: colleague.id, buyerRoundId: archived.id });
+        await complete("VM21", 9);
+        const notice = async (type: string, seconds: number, payload: Record<string,string>, userId = person.id, readAt: Date | null = null) =>
+          prisma.notification.create({ data: { userId, transactionId: file.id, createdAt: ago(seconds), type, payload, readAt } });
+        await notice("solicitor_update", 6, { message: "Our update", privateField: "omit payload marker" }, person.id, ago(5));
+        await notice("task_created", 5, { message: "Hidden type" });
+        await notice("solicitor_update", 4, { message: "Foreign alert" }, colleague.id);
+        const baseline = (time: Date) => prisma.user.update({ where: { id: person.id },
+          data: { agentPreferences: { agentBellClearedAt: time.toISOString() } } });
+        const date = ago(45);
+        const token = (await login(person.id, person.sessionVersion, "sales:read")).access_token;
+        type Bell = { total: number; unread: number; returned: number;
+          notifications: { at: string; sentence: string; type: string; read: boolean }[] };
+        const bell = async (args: Record<string,unknown> = {}) =>
+          JSON.parse((await call("get_notifications", args, token))[1].text) as Bell;
+        const initial = await bell();
+        check("First use follows the bell baseline without creating a saved read time", initial.total === 5 &&
+          initial.unread === 0 && !JSON.stringify((await prisma.user.findUniqueOrThrow({ where: { id: person.id } }))
+            .agentPreferences).includes("agentBellClearedAt"));
+        await baseline(date);
+        const { sessionForIdentity } = await import("@/lib/mcp/oauth/identity");
+        const { readBellRows } = await import("@/lib/services/agent-bell");
+        const { resolveAgentVisibility } = await import("@/lib/services/agent");
+        const compare = async () => {
+          const rows = await readBellRows(sessionForIdentity(person), await resolveAgentVisibility(person.id, agency.id), new Date());
+          const result = await bell();
+          assert.equal(result.total, rows.length);
+          assert.equal(result.unread, rows.filter(row => row.countable && row.at > date).length);
+          assert.deepEqual(result.notifications.map(r => r.sentence), rows.slice(0, 12).map(r => r.item.sentence));
+          return result;
+        };
+        const feed = await compare();
+        const unread = await bell({ unreadOnly: true, limit: 2 });
+        const text = JSON.stringify(feed);
+        check("Bell matches TSP. Future visits, own actions and retired or prior buyer steps do not inflate the badge",
+          feed.total === 5 && feed.unread === 3 && feed.notifications.at(-1)?.at === ago(90).toISOString() &&
+          feed.notifications[0].sentence === "Our update" && !feed.notifications[0].read && !/Hidden type|Foreign alert|omit payload|image|payload/.test(text));
+        check("Unread filter and shorter menu leave the badge and last opened time unchanged",
+          unread.returned === 2 && unread.unread === 3 && unread.total === 5 && unread.notifications.every(r => !r.read) &&
+          JSON.stringify((await prisma.user.findUniqueOrThrow({ where: { id: person.id } })).agentPreferences).includes(date.toISOString()));
+        const task = await prisma.manualTask.create({ data: { transactionId: file.id, agencyId: agency.id,
+          assignedToId: person.id, createdById: colleague.id, title: "Check this title" } });
+        const payload = { actorId: colleague.id, taskId: task.id };
+        await notice("task_assigned", 3, payload);
+        await notice("task_nudge", 2, payload);
+        await notice("task_nudge", 1, { actorId: colleague.id, taskId: "gone" });
+        const tasks = await compare();
+        check("Only the latest live task alert appears", tasks.unread === 4 && tasks.total === 6 &&
+          tasks.notifications[0].sentence.includes(task.title) && tasks.notifications[0].type === "task_nudge");
+        await prisma.manualTask.update({ where: { id: task.id }, data: { status: "done", completedAt: new Date() } });
+        check("An old assignment disappears when the task is completed", (await compare()).total === 5);
+        for (let i = 0; i < 12; i++) await notice("solicitor_update", 25 + i, { message: "Update " + i });
+        const menu = await compare();
+        check("The badge covers more than twelve visible rows", menu.returned === 12 && menu.total === 17 && menu.unread === 15);
+        await baseline(new Date());
+        check("Opening TSP clears the badge without removing the history", !(await bell()).unread &&
+          !(await bell({ unreadOnly: true })).returned && (await bell()).returned === 12);
+        await prisma.propertyTransaction.update({ where: { id: file.id }, data: { agentUserId: colleague.id } });
+        check("Lost access removes both the bell history and totals on the original connection", !(await bell()).total &&
+          !JSON.stringify(await bell()).includes(file.propertyAddress));
+        console.log("BELL CHECKS PASSED", passed);
+        return;
+      }
       if (process.argv.includes("--sale-outcomes")) {
         const invoke = async (tool: string, args: object, token = first.access_token) => {
           const response = await call(tool, { ...args }, token);
@@ -643,7 +735,7 @@ async function main() {
         if (process.argv.includes("--file-access")) {
           const { canAgentAccessFile } = await import("@/lib/security/agent-file-access");
           const failures: string[] = [];
-          await prisma.notification.create({ data: { userId: limited.id, type: "task_created",
+          await prisma.notification.create({ data: { userId: limited.id, type: "solicitor_update",
             transactionId: FIC.saleX1, payload: { message: "Synthetic linked alert" } } });
           const compare = async (label: string, expected: boolean, draft = false) => {
             const file = await prisma.propertyTransaction.findUniqueOrThrow({ where: { id: FIC.saleX1 } });

@@ -605,8 +605,10 @@ export async function getAgentCompletedFiles(vis: AgentVisibility, limit = 25, s
 export async function getAgentMilestoneActivity(
   vis: AgentVisibility,
   portalOnly = false,
+  restriction?: Prisma.PropertyTransactionWhereInput,
 ) {
-  const txFilter = { ...txWhere(vis), status: { not: DRAFT } };
+  const base = { ...txWhere(vis), status: { not: DRAFT } };
+  const txFilter = restriction ? { AND: [base, restriction] } : base;
   const activeRoundIds = await loadActiveRoundIds(txFilter);
   return prisma.milestoneCompletion.findMany({
     where: {

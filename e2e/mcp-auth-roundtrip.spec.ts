@@ -180,6 +180,28 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     const listed = await reader.listTools();
     expect(listed.tools).toHaveLength(41);
     expect(listed.tools.some(tool => tool.name === "preview_email")).toBe(false);
+    const notices = async () => js<{ unread: number; notifications: { sentence: string }[] }>(
+      await reader.callTool({ name: "get_notifications", arguments: {} }));
+    const message = "Synthetic solicitor confirmation for the bell";
+    const before = await notices();
+    expect(before.notifications[0]?.sentence).toBe(message);
+    expect(before.unread).toBe(1);
+    await page.setViewportSize({ width: 1280, height: 960 });
+    const initialBell = page.waitForResponse(r => r.url().includes("/api/agent/notifications?after=") && r.status() === 200,
+      { timeout: 180000 });
+    await page.goto(BASE + "/agent/partners", { timeout: 180000 });
+    const menu = await (await initialBell).json();
+    expect(menu.count).toBe(before.unread);
+    expect(menu.items.map((i: { sentence: string }) => i.sentence)).toEqual(before.notifications.map(i => i.sentence));
+    const trigger = page.locator('button[aria-label="Updates"]:visible').first();
+    await expect(trigger).toHaveAttribute("title", "1 update", { timeout: 30000 });
+    expect(await notices()).toEqual(before);
+    await expect(trigger).toHaveAttribute("title", "1 update");
+    await trigger.click();
+    await expect(page.getByText(message, { exact: false }).first()).toBeVisible();
+    await expect.poll(async () => (await notices()).unread, { timeout: 30000 }).toBe(0);
+    expect((await notices()).notifications[0]?.sentence).toBe(message);
+    console.log("Bell matched TSP. Two chat reads kept the badge. Opening the bell cleared it and retained history.");
   } finally { await reader.close(); }
   console.log("Read-only client listed 41 tools");
   const options = " personal:settings business:admin support:messages";

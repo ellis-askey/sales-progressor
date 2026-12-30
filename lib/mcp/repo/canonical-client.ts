@@ -10,8 +10,8 @@
 //     date) for a sale, OR the most-recent documents across the live book. NEVER the
 //     file bytes or the storage path.
 //   • get_notifications — the CALLER'S OWN notification-bell feed (user-owned; a director
-//     never sees another user's private notifications). Unread first, bounded, exact
-//     unread count.
+//     never sees another user's private notifications). Newest first, with the TSP bell's
+//     bounded sources, active tasks and unread rules.
 //
 // Same discipline as Batch 1: agency-wide reads default to the LIVE book and are swept in
 // per-chunk scoped transactions (sweepByChunks); counts are exact, lists bounded top-K with
@@ -239,40 +239,8 @@ export async function canonicalDocuments(mcp: McpPrisma, scope: AccessScope, opt
 // ── get_notifications (the caller's own bell feed) ───────────────────────────────
 
 export async function canonicalNotifications(mcp: McpPrisma, scope: AccessScope, actorUserId: string, opts: { limit?: number; unreadOnly?: boolean }) {
-  const take = Math.min(Math.max(Math.trunc(opts.limit ?? 50) || 1, 1), MAX_LIST);
-  // withScopeAndActor sets app.user_id = actorUserId, which the Notification RLS policy
-  // reads — so this returns ONLY the caller's own notifications, never another user's.
-  return mcp.withScopeAndActor(scope, actorUserId, async (tx) => {
-    const where: Prisma.NotificationWhereInput = { userId: actorUserId, ...(opts.unreadOnly ? { readAt: null } : {}) };
-    const [rows, unreadCount, total] = await Promise.all([
-      tx.notification.findMany({ where, orderBy: { createdAt: "desc" }, take, select: { id: true, type: true, transactionId: true, payload: true, createdAt: true, readAt: true } }),
-      tx.notification.count({ where: { userId: actorUserId, readAt: null } }),
-      tx.notification.count({ where: { userId: actorUserId } }),
-    ]);
-    // Resolve the property address for notifications that carry a transactionId AND whose
-    // transaction is in the caller's data scope (RLS filters it; out-of-scope -> no address).
-    const txIds = [...new Set(rows.map((r) => r.transactionId).filter((x): x is string => !!x))];
-    const addrByTx = new Map<string, string>();
-    if (txIds.length) {
-      const txRows = await tx.$queryRaw<Array<{ id: string; propertyAddress: string }>>`
-        SELECT id, "propertyAddress" FROM "PropertyTransaction" WHERE id = ANY(${txIds})`;
-      for (const t of txRows) addrByTx.set(t.id, t.propertyAddress);
-    }
-    const notifications = rows.map((n) => ({
-      type: n.type,
-      at: n.createdAt.toISOString(),
-      read: n.readAt != null,
-      address: n.transactionId ? (addrByTx.get(n.transactionId) ?? null) : null,
-      payload: n.payload,
-    }));
-    return {
-      unread: unreadCount,
-      total,
-      returned: notifications.length,
-      notifications,
-      note: `Your own notification feed (the bell), newest first. unread/total count notifications you can still access; the list returns the latest ${take}${opts.unreadOnly ? " unread" : ""}. These are YOUR notifications only — never another user's. 'address' is shown only when the related sale is in your data scope.`,
-    };
-  });
+  const { readMcpBell } = await import("@/lib/services/mcp-bell");
+  return readMcpBell(mcp, scope, actorUserId, opts);
 }
 
 // ── Registration ────────────────────────────────────────────────────────────────
@@ -329,8 +297,8 @@ export function registerCanonicalClientTools(server: McpServer, scope: AccessSco
     {
       title: "Your notification feed (the bell)",
       description:
-        "YOUR OWN notification feed (the bell), newest first — never another user's. Each item has its type, timestamp, read/unread state, the related sale's address (when that sale is in your scope), and the notification payload. unread/total count notifications you can still access; the list returns the latest N. Pass unreadOnly to list only unread.",
-      inputSchema: { limit: z.number().int().min(1).max(200).optional().describe("Max notifications returned (default 50, cap 200); unread/total counts are exact regardless"), unreadOnly: z.boolean().optional().describe("List only unread notifications") },
+        "Your TSP bell, newest first. Includes visible completed steps and current task alerts. The unread count uses the last bell opening and excludes your own confirmations. Counts cover the same bounded activity window as the bell, within your file permissions. Reading here never clears alerts.",
+      inputSchema: { limit: z.number().int().min(1).max(200).optional().describe("Bell entries returned (default 12, cap 200). Counts cover the bell window"), unreadOnly: z.boolean().optional().describe("List only unread notifications") },
     },
     async (a: Record<string, unknown>) => {
       const limit = typeof a.limit === "number" ? a.limit : undefined;

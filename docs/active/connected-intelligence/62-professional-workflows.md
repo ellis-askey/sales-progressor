@@ -11,7 +11,7 @@ Use the [pilot evidence](61-january-pilot.md) for the earlier local run. Every r
 | G · No matching implementation identified | 3 |
 | T · Current signed-in TSP, identity provider or device step | 16 |
 
-The table records some local evidence on 68 of 114 rows, including failed comparisons. Verified in hosted Claude on 0 rows and in ChatGPT on 0 rows. A link can describe only one step and does not certify the guide.
+The table records some local evidence on 69 of 114 rows, including failed comparisons. Verified in hosted Claude on 0 rows and in ChatGPT on 0 rows. A link can describe only one step and does not certify the guide.
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
 
@@ -21,18 +21,18 @@ Guide counts cannot establish a percentage of professional functionality. Use th
 
 | Local run on 30 December | Verified result | Limit |
 | --- | --- | --- |
-| Jest | 2,919 passed in 266 suites on preferred partners. Two inventory checks passed on agency requests | Includes workflow inventory, relisting and the restriction on direct application database imports. |
-| TypeScript | Passed on the agency requests candidate. | Regenerated route types after the browser test. |
-| Database integration | 110 passed in 15 suites on preferred partners | Current account required to open approval details. Includes incorrect account and invalid form submission. |
-| Canonical MCP | 281 passed on the preferred partners candidate. The 10,504-file sweep took 2,579 ms. Two earlier runs passed on the portfolio branch. | The two earlier timeouts are described in the [portfolio investigation](#portfolio-read-investigation). |
-| Local acceptance | 92 passed on agency requests | Includes private draft migration replay and unchanged edited or released history |
-| [Authenticated pilot](../../../scripts/mcp-pilot-verify.ts) | 386 checks passed on agency requests with all 41 sales reads exercised and 80 sales changes or proposals refused on a read-only grant | Includes release SQL checks. Selected writes, refusals and saved outcomes. Simulated object storage. No real messages or payments. |
-| Separate file comparison | **8 of 8 now agree locally** | Initial run failed 4 scenarios. Nine comparisons per scenario plus denial tests below. |
+| Jest | 2,919 passed in 266 suites on notification bell, including the two inventory checks | Includes workflow inventory, relisting and the restriction on direct application database imports. |
+| TypeScript | Passed on the notification bell candidate. | Regenerated route types after the browser test. |
+| Database integration | 110 passed in 15 suites on notification bell | Current account required to open approval details. Includes incorrect account and invalid form submission. |
+| Canonical MCP | 281 passed on the notification bell candidate. The 10,504-file sweep took 3,019 ms. Two earlier runs passed on the portfolio branch. | The two earlier timeouts are described in the [portfolio investigation](#portfolio-read-investigation). |
+| Local acceptance | 93 passed on notification bell | Includes private draft migration replay and unchanged edited or released history |
+| [Authenticated pilot](../../../scripts/mcp-pilot-verify.ts) | 386 checks passed on notification bell with all 41 sales reads exercised and 80 sales changes or proposals refused on a read-only grant | Includes release SQL checks. Selected writes, refusals and saved outcomes. Simulated object storage. No real messages or payments. |
+| Separate file comparison | **8 of 8 agree on notification bell** | Initial run failed 4 scenarios. Nine comparisons per scenario plus denial tests below. |
 | Claude Code | The installed CLI connected to the local server with the temporary grant. | Connection health only. No hosted chat, prompt or model action. |
-| [Chromium with a local SDK client](../../../e2e/mcp-auth-roundtrip.spec.ts) | Passed sign-in and second factor, consent cancellation, sales catalogues of 41 and 121 tools, optional catalogues of 43 and 133, own sending address, reviewed CRM request and profile change, independent email and phone saves, agency script approval and reset, saved preferred broker and fee review, approved personal email template, reopened draft, held email, reviewed replacement, replay refusal and retrieval of the former buyer’s archive | Neither native client has been verified. Real provider storage and file rendering remain open. |
+| [Chromium with a local SDK client](../../../e2e/mcp-auth-roundtrip.spec.ts) | Passed sign-in and second factor, consent cancellation, sales catalogues of 41 and 121 tools, optional catalogues of 43 and 133, bell menu and badge, own sending address, reviewed CRM request and profile change, independent email and phone saves, agency script approval and reset, saved preferred broker and fee review, approved personal email template, reopened draft, held email, reviewed replacement, replay refusal and retrieval of the former buyer’s archive | Neither native client has been verified. Real provider storage and file rendering remain open. |
 | Help and safeguards | Help review gate and milestone authority checks passed. | Private Help proposals require owner review on the matching build. Guidance was not published. |
 
-Run the [original local checks](61-january-pilot.md) plus the file comparison. Suites overlap. Recheck the integrated candidate. The browser left stale generated route types in the disposable Next cache. Regenerate the route types before checking TypeScript if this recurs.
+Run the [original local checks](61-january-pilot.md) plus the file comparison, sale outcomes and bell checks. Suites overlap. Recheck the integrated candidate. The browser left stale generated route types in the disposable Next cache. Regenerate the route types before checking TypeScript if this recurs.
 
 ### Consent screen review
 
@@ -72,7 +72,8 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | preferred-partners | `3a63dff0`, `0c625fb6` | Director-only settings, linked cases, referral terms and private solicitor notes. |
 | sale-outcomes | `1d652cb4` | Saved outcomes for status, survey, valuation, exchange, completion and partner checks. Directory selection blocked. |
 | sender-status | `27e271f1` | Personal address checks and owner checks for default and active client senders. Setup stays in TSP. |
-| agency-requests | This candidate | Agency CRM interest and director responses to incoming business requests. |
+| agency-requests | `58b456bd`, `385f6e88` | Agency CRM interest and director responses to incoming business requests. |
+| notification-bell | This candidate | Align the assistant with TSP’s notification bell. Retain stricter file restrictions and leave read state alone. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -236,6 +237,18 @@ Chromium checked the options with the keyboard and captured the [360 × 780 phon
 
 **Help impact** covers W081 start, W086 finish and W114 finish. The [private proposals](../../../prisma/migrations/20261230220500_help_mcp_agency_requests/migration.sql) require owner review.
 
+### Bell checks
+
+The [bell](../../../components/layout/AgentBell.tsx) and assistant use the [same rows](../../../lib/services/agent-bell.ts). The feed merges up to 150 milestone records with 50 recent notices and checks live task visibility, duplicate task alerts and the current buyer. Opening the bell in TSP changes the saved read time. Chat leaves it alone, even on the first read. The default menu shows 12. The count also includes qualifying older rows in the same window. A person’s own staff confirmations remain in the list without adding to the badge. Future visit dates use the recording time.
+
+The [connector](../../../lib/services/mcp-bell.ts) intersects current app visibility with TSP’s stricter file checks. Only the caller’s permitted notifications are read under the restricted database role. File access is checked again before returning the list or counts. It does not send the raw payload, avatars or storage references.
+
+Run `node --import tsx --import ./scripts/e2e-server-only-loader.mjs scripts/mcp-pilot-verify.ts --bell` on the disposable fixture. The 116 passing checks include eight bell comparisons. The agency user saw the current buyer’s solicitor confirmation and the colleague’s update. Personal confirmations, an archived buyer, a retired step, a booking dated tomorrow and a notification for someone else did not inflate the count. The latest task nudge replaced the assignment and disappeared after completion. The menu showed 12 of 17 items with 15 unread. Two reads preserved the saved time. Losing file access removed all 17 from the original connection.
+
+The [Chromium check](../../../e2e/mcp-auth-roundtrip.spec.ts) signed in as a synthetic agency director. A sales read connection listed the solicitor notice first. The actual TSP menu returned the same sentences in the same order. The badge showed one before and after another assistant read. Opening the bell in the browser cleared the badge to zero on the same connection and kept the notice in history.
+
+**Help impact** covers the W013 answer. The [private proposal](../../../prisma/migrations/20261230222500_help_mcp_bell/migration.sql) requires owner review.
+
 ## File access release check
 
 **Stricter file access approved 30 December.** The first local retest passed all eight comparisons. From the review checkout with a generated Prisma client run the following isolated check in addition to the normal pilot.
@@ -273,11 +286,13 @@ One raw result from that run was `FILE ACCESS assignment removed deny {"list":tr
 - [x] **Connection permissions agreed.** Separate opt-ins for personal settings, business administration and support. Reconnect to add access, require fresh approval for sensitive changes and keep credentials, payment details and provider sign-in in TSP. Local checks passed for the scenarios above. Both hosted client checks remain open.
 - [x] **Independent notifications approved.** Keep phone alert choices when saving email settings. Use the same rule in TSP and each connected assistant. A local in-memory test of the actual TSP actions turned off only the client confirmation email. The confirmation phone alert also changed from on to off and the file assignment phone alert from off to on. The morning digest remained off. The [browser regression check](#independent-email-and-phone-choices) now passes locally.
 - [x] **Delivery correction approved.** Distinguish withheld messages from sends. Preserve queue retirement and recipient preferences. Verify paused and opted-out records against actual sent totals, history and the MCP. Send now and retry remain separate work.
-- [x] **Bell decision approved.** Use TSP’s bell with current file access. Reading in chat leaves the bell untouched. The old notification list uses a different rule. Implementation and retest are pending.
+- [x] **Bell decision approved.** Use TSP’s bell with current file access. Reading in chat leaves the bell untouched. See [local checks](#bell-checks).
 - [x] **CRM decision approved.** Use Support for agency directors and negotiators. One signed-in approval per request. Recording interest does not start an integration. See [agency requests](#agency-requests) for local results.
 - [x] **Director response approved.** Use the Hub in the W081 draft. Allow directors with Business administration to review the named company and confirm each decision separately in TSP. Access stays per assigned file. See [agency requests](#agency-requests) for local results.
 - [x] **Sending status approved.** Check individual status with Personal settings. Complete setup on Connections. The W087 correction is private pending owner review.
 - [ ] **Directory decision.** A [separate comparison](#sale-outcome-checks) found demo people and selections saved with the wrong firm. Decide how to enforce real matching pairs in TSP and the MCP. Leave existing records untouched for review.
+- [ ] **Completion reminder decision.** The [scheduled client email](../../../lib/progression/client-invoice-cron.ts) promises this month's invoice. The [invoice service](../../../lib/progression/business-client-invoice.ts) may use last month's exchange or a later completion. Recommendation is to remove the promise, keeping recipients, timing and billing rules.
+- [ ] **Void invoice decision.** The [ledger](../../../components/progression/BusinessInvoicesLedger.tsx) offers Mark as paid for a void invoice. The [server action](../../../app/actions/progression-clients.ts) accepts the change. Recommendation is to retain void invoices as history and limit payment status changes to outstanding or paid invoices, with fresh approval in chat. No live invoice was changed.
 - [ ] **Other sales work.** Legacy drafts, live submission of saved drafts, memorandum intake, historic sale migration, WhatsApp filing, follow-up changes after relisting and every partial variant below still need implementation or testing. Do not count a browser link or a similar read as the completed operation.
 - [ ] **Integration.** Review the cumulative branches alongside the primary checkout’s two additional staging commits and current work. Files in common include the Canonical catalogue and discovery, guide registry and Help decisions. Reconcile by guide, rerun the gates on the integrated revision and check intended role access before any rollout.
 
@@ -299,7 +314,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w010 | See a colleague’s file | P | `search_sales` `get_sale_details` | Exercise own, assigned, wider and refused access | [Local access comparison](#file-access-release-check) | — | — |
 | help.w011 | Understand the business book | D | `list_sales` `list_client_agencies` | Compare member, wider, owner and disconnected books | [Pilot](../../../scripts/mcp-pilot-verify.ts) subset | — | — |
 | help.w012 | Work from the Hub | P | `get_pipeline_overview` `get_work_queue` `get_sale_tasks` | Check Hub-specific cards, diary and care | [Queue signals, counts and assigned scope](../../../scripts/mcp-canonical-verify.ts) | — | — |
-| help.w013 | Interpret counts and alerts | P | `get_notifications` `get_work_queue` | Badges, mark read and dismiss | — | — | — |
+| help.w013 | Interpret counts and alerts | P | `get_notifications` `get_work_queue` | Other navigation badges. Open the bell in TSP to clear it. | [Bell menu and count](#bell-checks) | — | — |
 | help.w014 | Use the weather card | D | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Personal location, clear and forecast. Real provider check open | [Simulated forecast](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w015 | Find recent changes | D | `get_recent_updates` `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Audience-filtered updates and separate mark seen | [Pilot](../../../scripts/mcp-pilot-verify.ts) agency and business | — | — |
 | help.w016 | Add a sale | P | `preview_create_sale` `create_sale` | Compare assignment, intake options, duplicates and downstream setup | [Joint parties, duplicate checks, price, replay and incomplete setup](../../../scripts/mcp-canonical-verify.ts) | — | — |
@@ -900,6 +915,7 @@ After access correction, branch review and staging approval, use two separate di
 | Ask the assistant | Confirm independently in TSP | Claude | ChatGPT |
 | --- | --- | --- | --- |
 | “Show my sales needing attention and explain the evidence for each.” | Count the same files and sides in the Hub. Repeat after removing an assignment. No address, name, search result or count from a hidden file. | — | — |
+| “What’s new since I last opened the bell?” | Compare the badge before asking and after. Check one confirmation by a colleague, one of your own, a pending appointment, a completed task and a sale you can no longer open. Read in TSP and compare again. | — | — |
 | “We’d like TSP to support Reapit.” | As a negotiator, check the Support permission and approve once. As a director, repeat the request. Check the original person and date. No integration or import. | — | — |
 | “Which progression companies want to work with us? Accept the first request.” | Confirm the named request on the Hub and compare the rate before accepting. Ensure no sale moves. Repeat with a cancelled request, a changed rate, a decline and a non-director. | — | — |
 | “Can I send from my own address yet?” | Compare personal address and domain status on Connections. Try a pending inbox, a revoked address and another team member. Verification must stay in TSP. | — | — |

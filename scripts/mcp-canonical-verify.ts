@@ -430,8 +430,8 @@ async function main(): Promise<void> {
     await admin.query(`INSERT INTO "TransactionDocument" (id, "transactionId", "contactId", filename, "storagePath", "fileSize", "mimeType", source) VALUES ('fic-doc-a1', $1, $2, 'searches.pdf', 'secret/storage/path/a1.pdf', 12345, 'application/pdf', 'portal')`, [FIC.saleA1, cA1 ?? null]);
     await admin.query(`INSERT INTO "TransactionDocument" (id, "transactionId", filename, "storagePath", "fileSize", "mimeType", source) VALUES ('fic-doc-b1', $1, 'b-searches.pdf', 'secret/storage/path/b1.pdf', 999, 'application/pdf', 'agent')`, [FIC.saleB1]);
     await admin.query(`INSERT INTO "ClientMoveInfo" (id, "transactionId", side, "preferredCompletionDate", "updatedAt") VALUES ('fic-move-a1', $1, 'purchaser'::"ContactRole", now() + interval '60 days', now())`, [FIC.saleA1]);
-    await admin.query(`INSERT INTO "Notification" (id, "userId", type, "transactionId", payload) VALUES ('fic-notif-a', $1, 'fic_a_notif', $2, '{}'::jsonb)`, [FIC.userADirector, FIC.saleA1]);
-    await admin.query(`INSERT INTO "Notification" (id, "userId", type, payload) VALUES ('fic-notif-b', $1, 'fic_b_notif', '{}'::jsonb)`, [FIC.userBDirector]);
+    await admin.query(`INSERT INTO "Notification" (id, "userId", type, "transactionId", payload) VALUES ('fic-notif-a', $1, 'solicitor_update', $2, '{"message":"fic_a_notif"}'::jsonb)`, [FIC.userADirector, FIC.saleA1]);
+    await admin.query(`INSERT INTO "Notification" (id, "userId", type, payload) VALUES ('fic-notif-b', $1, 'solicitor_update', '{"message":"fic_b_notif"}'::jsonb)`, [FIC.userBDirector]);
 
     // get_portal_engagement — per sale + agency-wide.
     const peA1 = (await canonicalPortalEngagement(mcp, scopeAgencyA, { saleRef: FIC.saleA1, nowMs })) as { clients: Array<{ portalVisits: number }>; messages: { total: number }; expected: { purchaser: { date: string | null } | null } } | null;
