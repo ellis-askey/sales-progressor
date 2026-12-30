@@ -125,6 +125,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     `);
     for (const name of [
       "20261226101500_command_help_library", "20261226110000_command_help_signed_checks",
+      "20261226110500_command_help_key_collection", "20261226114500_help_centre_guidance",
       "20261227140000_help_welcome_journey", "20261228112000_help_sale_intake", "20261228115500_help_sale_drafts",
       "20261228133500_help_welcome_direction", "20261228160000_help_sale_review",
       "20261228165000_help_welcome_tests", "20261228173000_help_welcome_spacing_review",
@@ -156,6 +157,15 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       updated.rows[0].wording.includes("3 MB") && updated.rows[1].wording.includes("approval works once") &&
       (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
 
+    const handoverDrafts = migration("20261230142500_help_mcp_handover");
+    await admin.query(handoverDrafts);
+    await admin.query(handoverDrafts);
+    const handovers = await admin.query(`SELECT guide FROM "HelpRevision" WHERE decision='draft' AND actor IS NULL
+      AND source='jan04-file-handover' AND ((guide='help.w030' AND version=3) OR
+        (guide='help.w112' AND version=4) OR (guide='help.w114' AND version=3))`);
+    check("Help: three private handover proposals and no publication", handovers.rows.length === 3 &&
+      (await count()) === original + ids.length + 5 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
+
     await admin.query("ROLLBACK TO SAVEPOINT seeded");
     await admin.query(`
       INSERT INTO "HelpRelease" (guide,version) VALUES ('help.w029',5);
@@ -169,15 +179,16 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       INSERT INTO "HelpRevision" (guide,version,decision,copy,reason,source,fingerprint)
         VALUES ('help.w114',1,'draft','{}','Existing draft','editor','different');
     `);
-    await admin.query(`INSERT INTO "HelpRelease" (guide,version) VALUES ('help.w033',2)`);
+    await admin.query(`INSERT INTO "HelpRelease" (guide,version) VALUES ('help.w033',2), ('help.w112',3)`);
     const history = async () => (await admin.query(`SELECT
       (SELECT jsonb_agg(r ORDER BY guide,version) FROM "HelpRevision" r WHERE guide=ANY($1)) AS revisions,
-      (SELECT jsonb_agg(l ORDER BY guide) FROM "HelpRelease" l) AS releases`, [[...ids, "help.w033"]])).rows[0];
+      (SELECT jsonb_agg(l ORDER BY guide) FROM "HelpRelease" l) AS releases`, [[...ids, "help.w033", "help.w112"]])).rows[0];
     const before = await history();
     await admin.query(candidate);
     const protectedCount = await count();
     await admin.query(documentDrafts);
-    check("Help: edited or released document guidance is protected", (await count()) === protectedCount);
+    await admin.query(handoverDrafts);
+    check("Help: edited or released document and handover guidance is protected", (await count()) === protectedCount);
     check("Help: no changes to edited, released, rejected, stale or superseded guides",
       JSON.stringify(before) === JSON.stringify(await history()));
   } finally {

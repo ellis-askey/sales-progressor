@@ -156,6 +156,8 @@ async function main() {
         allowed.length === readTools.size && allowed.every(t => readTools.has(t.name)));
       check("Read-only access can list the right sales", JSON.stringify(await call("list_sales", {}, readonly.access_token)).includes(FIC.saleX1));
       for (const [name, args] of [
+        ["preview_record_handover", { saleRef: FIC.saleX1, operation: "complete_call", section: "buyer_introduction", reviewRef: "hidden" }],
+        ["record_handover", { saleRef: FIC.saleX1, operation: "complete_call", section: "buyer_introduction", reviewRef: "hidden", approvalRef: "hidden" }],
         ["preview_read_document", { saleRef: FIC.saleX1, documentRef: "hidden" }],
         ["read_document", { saleRef: FIC.saleX1, documentRef: "hidden", approvalRef: "hidden" }],
         ["create_task", { saleRef: FIC.saleX1, title: "Must not create" }],
@@ -192,13 +194,13 @@ async function main() {
         !!hello?.capabilities?.tools && hello.instructions.includes("check_approval_status") && hello.instructions.includes("untrusted evidence"));
       const listing = await rpc("tools/list");
       const catalog = (await listing.json()).result?.tools as Tool[];
-      check("Distinct catalogue entries with JSON object inputs", listing.status === 200 && catalog.length === 102 &&
+      check("Distinct catalogue entries with JSON object inputs", listing.status === 200 && catalog.length === 105 &&
         new Set(catalog.map(t => t.name)).size === catalog.length && catalog.every(t => !!t.description && t.inputSchema.type === "object"));
 
       const classified = [...readTools, ...approvalTools, ...actionTools];
       assert.deepEqual(catalog.map(t => t.name).sort(), classified.sort());
-      check("32 reads, 27 approval previews and 43 actions with conservative defaults", readTools.size === 32 &&
-        approvalTools.size === 27 && actionTools.size === 43 && catalog.every(t =>
+      check("33 reads, 28 approval previews and 44 actions with conservative defaults", readTools.size === 33 &&
+        approvalTools.size === 28 && actionTools.size === 44 && catalog.every(t =>
           t.annotations?.readOnlyHint === readTools.has(t.name) && typeof t.annotations.destructiveHint === "boolean" &&
           typeof t.annotations.openWorldHint === "boolean") && !toolHints("unknown").readOnlyHint && toolHints("unknown").destructiveHint);
       const sales = JSON.stringify(await call("list_sales", {}));
@@ -339,13 +341,110 @@ async function main() {
         delete process.env.NEXT_PUBLIC_SUPABASE_URL;
         delete process.env.SUPABASE_SERVICE_ROLE_KEY;
       }
+      const section = async (section: string, saleRef = FIC.saleX1, token = first.access_token) =>
+        JSON.parse((await call("get_handover", { section, saleRef }, token))[1].text);
+      const proposeChange = async (request: Record<string, unknown>) =>
+        JSON.parse((await call("preview_record_handover", request))[1].text);
+      const applyChange = async (request: Record<string, unknown>, token = first.access_token) =>
+        JSON.parse((await call("record_handover", request, token))[1].text);
+      const prepared = async (sectionName: string, operation: string, extra: Record<string, unknown> = {}) => {
+        const { reviewRef } = await section(sectionName);
+        const request = { saleRef: FIC.saleX1, section: sectionName, operation, reviewRef, ...extra };
+        const { approvalRef } = await proposeChange(request);
+        assert(approvalRef && await simulateReview(approvalRef), "No review for " + operation);
+        return { ...request, approvalRef };
+      };
+      const buyerIntro = "buyer_introduction";
+      const sellerIntro = "seller_introduction";
+      check("Foreign introductions and keys are not visible", !(await section(buyerIntro, FIC.saleB1)).reviewRef &&
+        !(await section("keys", FIC.saleB1)).reviewRef);
+      const original = await section(buyerIntro, FIC.saleX1, readonly.access_token);
+      const note = await prepared(buyerIntro, "replace_notes", { notes: "Isolated introduction note." });
+      check("Changed notes, side and connection cannot spend a handover approval",
+        (await applyChange({ ...note, notes: "Other." })).executed === false &&
+        (await applyChange({ ...note, section: sellerIntro })).executed === false &&
+        (await applyChange(note, other.access_token)).executed === false);
+      check("Approved internal notes remain on the correct side without completing the call",
+        (await applyChange(note)).executed && (await section(buyerIntro)).notes === "Isolated introduction note." &&
+        !(await section(buyerIntro)).completedAt && !(await section(sellerIntro)).notes &&
+        (await applyChange(note)).executed === false);
+      check("Old read cannot overwrite newer notes", !(await proposeChange({
+        section: buyerIntro, saleRef: FIC.saleX1, reviewRef: original.reviewRef, operation: "replace_notes", notes: "Outdated.",
+      })).approvalRef);
+      const move = await prepared(buyerIntro, "update_move", { move: {
+        mortgageOfferExpiry: "2027-05-01", sellingRelated: true, removalStatus: "getting_quotes",
+      } });
+      check("Move changes remain on the chosen side and actual mortgage expiry clears approximate", (await applyChange(move)).executed &&
+        (await section(buyerIntro)).move.mortgageOfferExpiryApprox === false &&
+        (await section(buyerIntro)).move.sellingRelated === true && !(await section(sellerIntro)).move?.sellingRelated);
+      const oldMove = await prepared(buyerIntro, "update_move", { move: { removalStatus: "confirmed" } });
+      await prisma.clientMoveInfo.update({ where: { transactionId_side: { transactionId: FIC.saleX1, side: "purchaser" } },
+        data: { removalStatus: "provisional" } });
+      check("An intervening portal edit blocks a stale move approval", (await applyChange(oldMove)).executed === false &&
+        (await section(buyerIntro)).move.removalStatus === "provisional");
+      const beforeSwap = await prepared(buyerIntro, "replace_notes", { notes: "Never save for another buyer." });
+      const alternateBuyer = await prisma.buyerRound.findFirstOrThrow({ where: { transactionId: FIC.saleX1, roundNumber: 2 } });
+      const switchRound = async (activeBuyerRoundId: string) => {
+        await prisma.propertyTransaction.update({ where: { id: FIC.saleX1 }, data: { activeBuyerRoundId } });
+      };
+      await switchRound(alternateBuyer.id);
+      check("A different buyer invalidates an approved introduction", (await applyChange(beforeSwap)).executed === false);
+      await switchRound(FIC.roundX1);
+      const done = await prepared(buyerIntro, "complete_call");
+      const twice = await Promise.all([applyChange(done), applyChange(done)]);
+      const buyerDone = await section(buyerIntro);
+      check("Two executions record one buyer call and one audit note", twice.filter(x => x.executed).length === 1 &&
+        !!buyerDone.completedAt && !(await section(sellerIntro)).completedAt &&
+        await prisma.outboundMessage.count({ where: { transactionId: FIC.saleX1, isAuditNote: true,
+          createdById: id, content: "Buyer introduction call completed." } }) === 1);
+      const vendorDone = await prepared(sellerIntro, "complete_call");
+      assert((await applyChange(vendorDone)).executed);
+      const afterBoth = await prisma.propertyTransaction.findUniqueOrThrow({ where: { id: FIC.saleX1 } });
+      check("Second side keeps the original aggregate call timestamp and actor", afterBoth.introCallCompletedAt?.toISOString() === buyerDone.completedAt &&
+        afterBoth.introCallCompletedById === id && afterBoth.introCallVendorCompletedById === id);
+      const keys = "keys";
+      const schedule = async (status: "completed" | "active", completionDate: Date | null) => {
+        await prisma.propertyTransaction.update({ where: { id: FIC.saleX1 }, data: { status, completionDate } });
+      };
+      await schedule("active", new Date());
+      const beforeExchange = await section(keys);
+      check("A date alone cannot release keys", !beforeExchange.eligible && !(await proposeChange({
+        section: keys, saleRef: FIC.saleX1, reviewRef: beforeExchange.reviewRef, operation: "release_keys",
+      })).approvalRef);
+      const exchangeDef = await prisma.milestoneDefinition.findFirstOrThrow({ where: { code: "PM26" } });
+      const pastBuyer = await prisma.buyerRound.findFirstOrThrow({ where: { transactionId: FIC.saleX1, roundNumber: 2 } });
+      const exchangeEvent = await prisma.milestoneCompletion.create({
+        data: { transactionId: FIC.saleX1, buyerRoundId: pastBuyer.id, milestoneDefinitionId: exchangeDef.id,
+          state: "complete", completedAt: new Date() },
+      });
+      check("A former buyer's exchange cannot authorise key collection", !(await section(keys)).eligible);
+      await prisma.milestoneCompletion.update({ where: { id: exchangeEvent.id }, data: { buyerRoundId: FIC.roundX1 } });
+      const sameDay = await prepared(keys, "release_keys");
+      check("Current exchange due today permits collection without completing the sale",
+        (await applyChange(sameDay)).executed && (await section(keys)).status === "active");
+      assert((await applyChange(await prepared(keys, "correct_key_release"))).executed);
+      await schedule("active", new Date(Date.now() + 3 * 86400000));
+      check("An exchanged sale due later cannot record key collection", !(await section(keys)).eligible);
+      await prisma.milestoneCompletion.delete({ where: { id: exchangeEvent.id } });
+      await schedule("completed", new Date());
+      const staleKeys = await prepared(keys, "release_keys");
+      await schedule("active", null);
+      check("A corrected schedule invalidates an old release", (await applyChange(staleKeys)).executed === false);
+      await schedule("completed", new Date());
+      const release = await prepared(keys, "release_keys");
+      check("A completed sale can record key collection once", (await applyChange(release)).executed &&
+        !!(await section(keys)).releasedAt && (await applyChange(release)).executed === false);
+      const correction = await prepared(keys, "correct_key_release");
+      check("A separate approval can correct collection without reopening the sale", (await applyChange(correction)).executed &&
+        !(await section(keys)).releasedAt && (await section(keys)).status === "completed");
+      await schedule("active", afterBoth.completionDate);
       const hold = { saleRef: FIC.saleX1, operation: "hold", reason: "Pilot review" };
       const preview = await call("preview_change_status", hold);
       const approval = JSON.parse(preview[1].text);
       check("Independent link for the authenticated origin", !!approval.approvalRef &&
         approval.approvalUrl === origin + "/confirm-action?ref=" + approval.approvalRef);
       const args = { ...hold, approvalRef: approval.approvalRef };
-      const samples = { saleRef: FIC.saleX1, query: "Baseline", recipientContactId: buyer.id,
+      const samples = { saleRef: FIC.saleX1, section: "buyer_introduction", query: "Baseline", recipientContactId: buyer.id,
         approvalRef: approval.approvalRef, correspondenceRef: ownMail.id };
       const failures = [];
       for (const tool of catalog.filter(t => readTools.has(t.name))) {
@@ -361,7 +460,7 @@ async function main() {
           failures.push(tool.name);
         }
       }
-      check(failures.length ? "Failed reads " + failures.join(", ") : "All 32 read calls returned scoped responses", failures.length === 0);
+      check(failures.length ? "Failed reads " + failures.join(", ") : "All 33 read calls returned scoped responses", failures.length === 0);
       const result = async (token: string) => JSON.parse((await call("change_status", args, token))[1].text);
       check("A proposed approval cannot execute", (await result(first.access_token)).executed === false);
       assert(await simulateReview(approval.approvalRef));

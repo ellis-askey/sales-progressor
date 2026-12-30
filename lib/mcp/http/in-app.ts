@@ -14,6 +14,7 @@ import { getRealmAdapter } from "@/lib/mcp/oauth/realm";
 import { registerReadTools } from "@/lib/mcp/tools";
 import { registerCanonicalPipelineTool } from "@/lib/mcp/repo/canonical-pipeline";
 import { registerCanonicalAttentionTools } from "@/lib/mcp/repo/canonical-attention";
+import { registerHandoverTools } from "@/lib/mcp/handover-tools-canonical";
 import { registerDocumentTools } from "@/lib/mcp/document-tools-canonical";
 import { registerCanonicalClientTools } from "@/lib/mcp/repo/canonical-client";
 import { registerCanonicalBusinessTools } from "@/lib/mcp/repo/canonical-business";
@@ -69,9 +70,9 @@ export async function handleMcpRequest(
   // (Connection-specific revocation is checked by the route layer before we get here.)
 
   const mcpDb = getMcpDb();
-  let scope, actor;
+  let scope, actor, identity;
   try {
-    ({ scope, actor } = await getRealmAdapter(extra.realm ?? "tsp").resolve(mcpDb, extra.userId, extra.sessionVersion));
+    ({ scope, actor, identity } = await getRealmAdapter(extra.realm ?? "tsp").resolve(mcpDb, extra.userId, extra.sessionVersion));
   } catch (err) {
     return jsonRpcError(403, -32003, err instanceof Error ? err.message : "forbidden");
   }
@@ -84,6 +85,9 @@ export async function handleMcpRequest(
   registerCanonicalPipelineTool(server, scope, actor, mcpDb);
   registerCanonicalAttentionTools(server, scope, actor, mcpDb);
   registerCanonicalClientTools(server, scope, actor, mcpDb);
+  registerHandoverTools(server, {
+    mcp: mcpDb, scope, actor, baseUrl, canOpen: async file => !!(await canRelease(identity, file)),
+  });
   // Document release requires an active OAuth grant, including after downloading.
   registerDocumentTools(server, scope, actor, mcpDb, baseUrl, async file => {
     if (!extra.userId) throw new Error("Connection unavailable.");

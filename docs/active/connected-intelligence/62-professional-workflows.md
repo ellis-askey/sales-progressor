@@ -6,9 +6,9 @@ Use the [pilot evidence](61-january-pilot.md) for the earlier local run. Every r
 
 | Current assessment | Guides |
 | --- | ---: |
-| D · Direct operation available for the principal step, variants need verification | 8 |
-| P · Partial support or adjacent evidence only | 51 |
-| G · No matching implementation identified | 39 |
+| D · Direct operation available for the principal step, variants need verification | 9 |
+| P · Partial support or adjacent evidence only | 52 |
+| G · No matching implementation identified | 37 |
 | T · Current signed-in TSP, identity provider or device step | 16 |
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
@@ -48,7 +48,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w027 | Change who handles a sale | P | `preview_assign_file` `assign_file` | Verify transfers and service type changes | — | — | — |
 | help.w028 | Pause or withdraw a sale | D | `preview_change_status` `change_status` | Test hold, withdraw and resume against chain and reminder effects | — | — | — |
 | help.w029 | Handle a replacement buyer | G | — | Relist with a new buyer and retain isolated previous rounds | — | — | — |
-| help.w030 | Record the introductory call | G | — | Introductory notes, move information, costs and completion | — | — | — |
+| help.w030 | Record the introductory call | P | `get_handover` `preview_record_handover` `record_handover` | Test notes, move details and completion. Keep costs in TSP for now | [Pilot](../../../scripts/mcp-pilot-verify.ts) subset | — | — |
 | help.w031 | Keep a note or send email | P | `add_sale_note` `prepare_email` `preview_email` `send_email` | Personal contact history, sticky notes and follow-ups | — | — | — |
 | help.w032 | Invite or re-invite a client | P | `preview_invite_to_portal` `invite_to_portal` `get_portal_engagement` | Check resend, invite mode, expiry and recipient changes | — | — | — |
 | help.w033 | Add and find documents | P | `get_documents` `preview_read_document` `read_document` | Upload, large files and native rendering after per-document consent | [Sharing subset](../../../scripts/mcp-pilot-verify.ts), simulated storage | — | — |
@@ -61,7 +61,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w040 | Get ready to exchange | P | `preview_confirm_exchange` `confirm_exchange` | Full multi-step reconciliation and exceptions | — | — | — |
 | help.w041 | Correct a planned date | P | `get_sale_details` | Correct planned date with conflict detection | — | — | — |
 | completion.confirm | Confirm actual completion | D | `preview_confirm_completion` `confirm_completion` | Check actual date, prior exchange, changed plans and duplicates | — | — | — |
-| help.w112 | Record key collection | G | — | Record key collection with eligibility checks | — | — | — |
+| help.w112 | Record key collection | D | `get_handover` `preview_record_handover` `record_handover` | Check collection and correction on exchanged and completed sales | [Pilot](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w043 | Read the diary and performance | P | `get_reporting` `get_pipeline_overview` | Exact diary and performance filters | — | — | — |
 | help.w044 | Start or locate a chain | P | `get_chain_workspace` `get_chain_status` `preview_grow_chain` `grow_chain` | Start an unlinked chain, first-use permissions | — | — | — |
 | help.w045 | Connect or rearrange a link | P | `preview_manage_chain_structure` `manage_chain_structure` `set_chain_solicitor` | Test every move and no-chain state | — | — | — |
