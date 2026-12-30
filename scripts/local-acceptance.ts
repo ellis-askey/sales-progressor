@@ -195,8 +195,17 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     check("Help: two sticky note proposals and no publication", stickies.rows.length === 2 &&
       (await count()) === original + ids.length + 16 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
 
+    const accessDrafts = migration("20261230155200_help_mcp_file_access");
+    await admin.query(accessDrafts);
+    await admin.query(accessDrafts);
+    const access = await admin.query(`SELECT guide FROM "HelpRevision" WHERE decision='draft' AND actor IS NULL
+      AND source='jan04-file-access' AND ((guide='help.w010' AND version=2) OR (guide='help.w114' AND version=7))`);
+    check("Help: current file and approval permissions stay in private drafts", access.rows.length === 2 &&
+      (await count()) === original + ids.length + 18 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
+
     await admin.query("ROLLBACK TO SAVEPOINT seeded");
     await admin.query(`
+      UPDATE "HelpRevision" SET actor='owner' WHERE guide='help.w010';
       INSERT INTO "HelpRelease" (guide,version) VALUES ('help.w029',5);
       UPDATE "HelpRevision" SET actor='owner' WHERE guide IN ('help.w016','help.w017','help.w025','help.w028','help.w031','help.w032','help.w039');
       UPDATE "HelpRevision" SET fingerprint='different' WHERE guide='help.w030';
@@ -212,7 +221,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       ('help.w057',1), ('help.w058',1), ('help.w059',1), ('help.w060',1)`);
     const history = async () => (await admin.query(`SELECT
       (SELECT jsonb_agg(r ORDER BY guide,version) FROM "HelpRevision" r WHERE guide=ANY($1)) AS revisions,
-      (SELECT jsonb_agg(l ORDER BY guide) FROM "HelpRelease" l) AS releases`, [[...ids, "help.w033", "help.w112", "help.w068", "mail.pending.move", "help.w113", "help.w057", "help.w058", "help.w059", "help.w060"]])).rows[0];
+      (SELECT jsonb_agg(l ORDER BY guide) FROM "HelpRelease" l) AS releases`, [[...ids, "help.w010", "help.w033", "help.w112", "help.w068", "mail.pending.move", "help.w113", "help.w057", "help.w058", "help.w059", "help.w060"]])).rows[0];
     const before = await history();
     await admin.query(candidate);
     const protectedCount = await count();
@@ -221,6 +230,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     await admin.query(pendingDrafts);
     await admin.query(careDrafts);
     await admin.query(stickyDrafts);
+    await admin.query(accessDrafts);
     check("Help: edited or released assistant guidance is protected", (await count()) === protectedCount);
     check("Help: no changes to edited, released, rejected, stale or superseded guides",
       JSON.stringify(before) === JSON.stringify(await history()));
@@ -335,7 +345,7 @@ async function main(): Promise<void> {
       const { registerCanonicalSaleTools } = await import("@/lib/mcp/repo/canonical-sale");
       type H = (args: Record<string, unknown>) => Promise<{ content: Array<{ type: string; text: string }> }>;
       const saleHandlers = new Map<string, H>();
-      registerCanonicalSaleTools({ registerTool: (n: string, _c: unknown, h: H) => saleHandlers.set(n, h) } as never, { kind: "agency", agencyIds: [FIC.agencyA] }, { userId: FIC.userADirector, agency: FIC.agencyA, scopeKind: "agency" } as never, mcpDb, "https://local.example");
+      registerCanonicalSaleTools({ registerTool: (n: string, _c: unknown, h: H) => saleHandlers.set(n, h) } as never, { kind: "agency", agencyIds: [FIC.agencyA], mcpFile: { id: FIC.userADirector, owners: null } }, { userId: FIC.userADirector, agency: FIC.agencyA, scopeKind: "agency" } as never, mcpDb, "https://local.example");
       const previewCreate = saleHandlers.get("preview_create_sale")!;
       const createSale = saleHandlers.get("create_sale")!;
       const txt = (r: { content: Array<{ type: string; text: string }> }) => r.content.map((c) => c.text).join("\n");
@@ -387,7 +397,7 @@ async function main(): Promise<void> {
       check("create_sale: retry of the SAME consumed approval does NOT create a second file (idempotent)", (await fileCount(addrA)) === 1 && /already carried out/i.test(txt(retryA)));
 
       if (saleAId) {
-        const scope = { kind: "agency" as const, agencyIds: [FIC.agencyA] };
+        const scope = { kind: "agency" as const, agencyIds: [FIC.agencyA], mcpFile: { id: FIC.userADirector, owners: null } };
         const { registerCanonicalStatusTools } = await import("@/lib/mcp/status-tools-canonical");
         const statusHandlers = new Map<string, H>();
         registerCanonicalStatusTools({ registerTool: (name: string, _: unknown, h: H) => statusHandlers.set(name, h) } as never,
@@ -577,7 +587,7 @@ async function main(): Promise<void> {
 
       // Register the sale tools under the BUSINESS scope + the owner identity.
       const bizHandlers = new Map<string, H>();
-      registerCanonicalSaleTools({ registerTool: (n: string, _c: unknown, h: H) => bizHandlers.set(n, h) } as never, { kind: "business", businessId: extBizId } as never, { userId: ownerU, agency: null, scopeKind: "business" } as never, mcpDb, "https://local.example");
+      registerCanonicalSaleTools({ registerTool: (n: string, _c: unknown, h: H) => bizHandlers.set(n, h) } as never, { kind: "business", businessId: extBizId, mcpFile: { id: ownerU, owners: null } } as never, { userId: ownerU, agency: null, scopeKind: "business" } as never, mcpDb, "https://local.example");
       const previewBiz = bizHandlers.get("preview_create_sale")!;
       const createBiz = bizHandlers.get("create_sale")!;
       const chargedCount = async (address: string): Promise<number> => {

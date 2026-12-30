@@ -37,12 +37,14 @@ async function verifyStagingPrivacy(superuserUrl: string) {
   const { Client } = await import("pg");
   const db = new Client({ connectionString: superuserUrl });
   const migration = readFileSync("prisma/migrations/20261230122000_mcp_pilot_privacy/migration.sql", "utf8");
+  const boundaryPath = "prisma/migrations/20261230153500_mcp_file_scope/migration.sql";
+  const boundary = readFileSync(boundaryPath, "utf8");
   const verify = readFileSync("prisma/sql/verify-staging-schema.sql", "utf8");
   const deploy = readFileSync("scripts/vercel-db-deploy.mjs", "utf8");
   const schemaPush = deploy.indexOf("npx prisma db push --skip-generate");
   const guard = deploy.indexOf("prisma/migrations/20261230122000_mcp_pilot_privacy/migration.sql");
   check("Preview applies privacy SQL between schema push and verification",
-    schemaPush >= 0 && schemaPush < guard && guard < deploy.indexOf("prisma/sql/verify-staging-schema.sql"));
+    schemaPush >= 0 && schemaPush < guard && guard < deploy.indexOf(boundaryPath) && deploy.indexOf(boundaryPath) < deploy.indexOf("prisma/sql/verify-staging-schema.sql"));
   await db.connect();
   try {
     await db.query(readFileSync("prisma/sql/staging-raw-constraints.sql", "utf8"));
@@ -52,6 +54,8 @@ async function verifyStagingPrivacy(superuserUrl: string) {
     const canonical = await audience();
     await db.query(migration);
     await db.query(migration);
+    await db.query(boundary);
+    await db.query(boundary);
     await db.query(verify);
     check("Two deployment passes preserve the canonical restricted task audience",
       !!canonical && await audience() === canonical);
@@ -64,6 +68,8 @@ async function verifyStagingPrivacy(superuserUrl: string) {
       ['ALTER TABLE "BuyerRoundIntroArchive" DISABLE ROW LEVEL SECURITY', /archive is not private/],
       ['GRANT SELECT ON "BuyerRoundIntroArchive" TO tsp_mcp', /archive is not private/],
       ['DROP POLICY mcp_manualtask_audience ON "ManualTask"', /missing MCP task audience/],
+      ['DROP POLICY mcp_live_file ON "PropertyTransaction"', /missing MCP live file boundary/],
+      ['DROP POLICY mcp_live_notification ON "Notification"', /missing MCP live file boundary/],
     ] as const) {
       await db.query("BEGIN");
       try {
@@ -75,7 +81,7 @@ async function verifyStagingPrivacy(superuserUrl: string) {
       }
     }
     await db.query(verify);
-    check("Staging rejects missing archive row security, a read grant or a missing task policy", rejected === 3);
+    check("Staging rejects missing archive, task, sale and notification guards", rejected === 5);
   } finally {
     await db.end();
   }
@@ -305,6 +311,8 @@ async function main() {
         if (process.argv.includes("--file-access")) {
           const { canAgentAccessFile } = await import("@/lib/security/agent-file-access");
           const failures: string[] = [];
+          await prisma.notification.create({ data: { userId: limited.id, type: "task_created",
+            transactionId: FIC.saleX1, payload: { message: "Synthetic linked alert" } } });
           const compare = async (label: string, expected: boolean, draft = false) => {
             const file = await prisma.propertyTransaction.findUniqueOrThrow({ where: { id: FIC.saleX1 } });
             assert.equal(file.status === "draft", draft);
@@ -320,6 +328,8 @@ async function main() {
               overview: await has("get_sale_details", ref, file.propertyAddress),
               documents: await has("get_documents", ref, doc.id),
               documentReview: !!(await asNegotiator()).approvalRef,
+              correspondence: await has("get_correspondence", { correspondenceRef: ownMail.id }, "Example progress update"),
+              notifications: await has("get_notifications", {}, "Synthetic linked alert"),
             };
             const mismatches = Object.entries(result).filter(([, value]) => value !== allowed).map(([op]) => op);
             console.log("FILE ACCESS", label, allowed ? "allow" : "deny", JSON.stringify(result));
@@ -333,8 +343,30 @@ async function main() {
           await compare("own", true);
           await setFile(id, limited.id);
           await compare("assigned", true);
+          const tasks = (title: string) => call("create_task", { saleRef: FIC.saleX1, title }, limitedToken);
+          check("Assigned user can log a task", JSON.stringify(await tasks("Assigned example")).includes("taskId"));
+          const hold = { saleRef: FIC.saleX1, operation: "hold", reason: "File review" };
+          const proposed = JSON.parse((await call("preview_change_status", hold, limitedToken))[1].text);
+          const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+          const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+          const link = await loadApproval(prisma, proposed.approvalRef);
+          assert(link);
+          const pending = async (token = limitedToken) => JSON.stringify(await call("list_pending_approvals", {}, token)).includes(link.id);
+          const otherToken = (await login(limited.id, limited.sessionVersion)).access_token;
+          check("Pending approval appears only to the connected user and original grant",
+            await canReviewApproval(link, limited.id) && !(await canReviewApproval(link, id)) &&
+            await pending() && !(await pending(otherToken)));
+          const approved = await asNegotiator();
+          assert(await activatePersistentApproval((sql, params) => prisma.$queryRawUnsafe(sql, ...params), approved.approvalRef, limited.id));
           await setFile(id);
           await compare("assignment removed", false);
+          check("Unassignment closes an outstanding link and removes pending proposals",
+            !(await canReviewApproval(link, limited.id)) && !(await pending()) &&
+            JSON.stringify(await call("check_approval_status", { approvalRef: link.id }, limitedToken)).includes("unknown"));
+          check("Unassignment prevents a previously approved read", !(await open(approved.approvalRef, doc.id, limitedToken)).includes(encoded));
+          await tasks("Removed example");
+          check("Unassignment prevents writes and leaves no task",
+            !(await prisma.manualTask.count({ where: { transactionId: FIC.saleX1, title: "Removed example" } })));
           await prisma.user.update({ where: { id: limited.id }, data: { canViewAllFiles: true } });
           await compare("wider agency", true);
           await prisma.user.update({ where: { id: limited.id }, data: { firmName: "Example A" } });
@@ -730,7 +762,9 @@ async function main() {
         full.includes(unassigned.id) && !full.includes(FIC.saleB1) && !full.includes(FIC.saleX1));
       check("See-own team member sees just the assigned file", own.includes(assigned.id) &&
         !own.includes(unassigned.id) && !own.includes(FIC.saleB1) && !own.includes(FIC.saleX1));
-      await prisma.propertyTransaction.update({ where: { id: assigned.id }, data: { assignedUserId: null } });
+      await prisma.propertyTransaction.update({ where: { id: assigned.id }, data: { progressionBusinessId: null } });
+      check("An assignment does not cross a business boundary", !(await book(staffAuth.access_token)).includes(assigned.id));
+      await prisma.propertyTransaction.update({ where: { id: assigned.id }, data: { progressionBusinessId: assigned.progressionBusinessId, assignedUserId: null } });
       check("Removal from a file takes effect without reconnecting", !(await book(staffAuth.access_token)).includes(assigned.id));
       await prisma.user.update({ where: { id: progressor.id }, data: { sessionVersion: { increment: 1 } } });
       check("Session revocation rejects the existing token", (await rpc("tools/list", {}, staffAuth.access_token)).status === 403);

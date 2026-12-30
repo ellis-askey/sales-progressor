@@ -16,13 +16,16 @@ import { hasAdminPowers, hasSuperAdminPowers } from "@/lib/agent-session";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
-export type AccessScope =
+// MCP access is recomputed from the authenticated identity for each request.
+// A null owner ceiling is unrestricted within the agency. [] is own or assigned.
+type FileBoundary = { mcpFile?: { id: string; owners: string[] | null } };
+export type AccessScope = FileBoundary & (
   | { kind: "agency";   agencyIds: string[] }  // director, negotiator, viewer
   | { kind: "business"; businessId: string }    // external progression-business member — own business's book
   | { kind: "assigned"; userId: string; businessId?: string } // own assigned files within the applicable book
   | { kind: "all"; userId?: string }            // admin — TSP's book, no external business
   | { kind: "platform"; userId?: string }       // superadmin (founder) — EVERY file (single-file reach)
-  | { kind: "demo"; transactionIds: string[] }; // agent-demo sandbox — ONLY its own files, nothing else
+  | { kind: "demo"; transactionIds: string[] }); // agent-demo sandbox — ONLY its own files, nothing else
 // userId on all/platform identifies the internal user, so their everyday LISTS can
 // be limited to files they actually work (outsourced-to-TSP, or assigned to them).
 // Optional: internal see-all lookups construct { kind:"all" } without it (broad).
@@ -159,6 +162,21 @@ export function assignedTransactionWhere(
   };
 }
 
+// Plain app sessions retain their existing controls. Connector bridges that
+// execute on the app connection must apply the same live-file limit as RLS.
+function liveFileWhere(scope: AccessScope): Prisma.PropertyTransactionWhereInput {
+  const actor = scope.mcpFile;
+  if (!actor) return {};
+  const conditions: Prisma.PropertyTransactionWhereInput[] = [{ status: { not: "draft" }, isDemo: false }];
+  if (scope.kind === "agency" && actor.owners !== null) {
+    conditions.push({ OR: [
+      { agentUserId: actor.id }, { assignedUserId: actor.id },
+      ...(actor.owners.length ? [{ agentUserId: { in: actor.owners } }] : []),
+    ] });
+  }
+  return { AND: conditions };
+}
+
 export function scopeTransactionWhere(
   scope: AccessScope
 ): Prisma.PropertyTransactionWhereInput {
@@ -189,6 +207,10 @@ export function scopeTransactionWhere(
       ],
     };
   }
+  if (scope.mcpFile) {
+    const { mcpFile: _actor, ...plain } = scope;
+    return { AND: [scopeTransactionWhere(plain), liveFileWhere(scope)] };
+  }
   if (scope.kind === "assigned") return assignedTransactionWhere(scope);
   // External progression business — its own book only, keyed on the transaction
   // tag. Demo files are excluded like the other non-agency scopes.
@@ -215,6 +237,7 @@ export function scopeOwnershipWhere(
   if (scope.kind === "all")      return { id: transactionId, ...TSP_ONLY_TX_WHERE };
   // Founder: open ANY file, no business wall.
   if (scope.kind === "platform") return { id: transactionId };
+  if (scope.mcpFile) return { id: transactionId, ...scopeTransactionWhere(scope) };
   if (scope.kind === "assigned") return { id: transactionId, ...assignedTransactionWhere(scope) };
   if (scope.kind === "business") return { id: transactionId, progressionBusinessId: scope.businessId };
   // agency — agencyIds always has exactly one entry for a non-internal user
@@ -232,6 +255,7 @@ export function scopeChaseTaskWhere(
   if (scope.kind === "demo")     return { id: taskId, transaction: { id: { in: scope.transactionIds }, isDemo: true } };
   if (scope.kind === "all")      return { id: taskId, transaction: TSP_ONLY_TX_WHERE };
   if (scope.kind === "platform") return { id: taskId };
+  if (scope.mcpFile) return { id: taskId, transaction: scopeTransactionWhere(scope) };
   if (scope.kind === "assigned") return { id: taskId, transaction: assignedTransactionWhere(scope) };
   if (scope.kind === "business") return { id: taskId, transaction: { progressionBusinessId: scope.businessId } };
   return { id: taskId, transaction: { agencyId: scope.agencyIds[0] } };
@@ -247,6 +271,7 @@ export function scopeReminderLogWhere(
   if (scope.kind === "demo")     return { id: logId, transaction: { id: { in: scope.transactionIds }, isDemo: true } };
   if (scope.kind === "all")      return { id: logId, transaction: TSP_ONLY_TX_WHERE };
   if (scope.kind === "platform") return { id: logId };
+  if (scope.mcpFile) return { id: logId, transaction: scopeTransactionWhere(scope) };
   if (scope.kind === "assigned") return { id: logId, transaction: assignedTransactionWhere(scope) };
   if (scope.kind === "business") return { id: logId, transaction: { progressionBusinessId: scope.businessId } };
   return { id: logId, transaction: { agencyId: scope.agencyIds[0] } };
@@ -269,8 +294,16 @@ export function canReadTransaction(
     progressionBusinessId?: string | null;
     progressionBusiness?: { isTsp: boolean } | null;
     isDemo?: boolean;
+    status?: string;
+    agentUserId?: string | null;
   }
 ): boolean {
+  if (scope.mcpFile) {
+    const { id, owners } = scope.mcpFile;
+    if (tx.isDemo !== false || !tx.status || tx.status === "draft") return false;
+    if (scope.kind === "agency" && owners !== null && tx.agentUserId !== id && tx.assignedUserId !== id &&
+        (!tx.agentUserId || !owners.includes(tx.agentUserId))) return false;
+  }
   // Agent-demo sandbox: readable ONLY if this exact tx is one of the sandbox's
   // files. Fails closed when id was not selected.
   if (scope.kind === "demo") return tx.id !== undefined && scope.transactionIds.includes(tx.id);

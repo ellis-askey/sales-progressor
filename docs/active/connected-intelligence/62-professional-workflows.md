@@ -21,11 +21,11 @@ Guide counts cannot establish a percentage of professional functionality. Use th
 | --- | --- | --- |
 | Jest | 2,895 passed in 260 suites on the file notes candidate. The expanded inventory and guard passed four focused tests. | The account checks below are separate. |
 | TypeScript | Passed after route-type regeneration. The subsequent commit hook passed too. | The first hook after the browser run reported malformed generated cache files. |
-| Database integration | 104 passed in 15 suites | On `9927db39` and the access comparison changes before sticky notes |
+| Database integration | 104 passed in 15 suites | Current account required to open approval details. Includes incorrect account and invalid form submission. |
 | Canonical MCP | 281 passed | Existing tool families against the disposable database |
-| Local acceptance | 75 passed | Includes private draft migration replay and unchanged edited or released history |
-| [Authenticated pilot](../../../scripts/mcp-pilot-verify.ts) | 103 checks passed with all 36 reads exercised | Includes release SQL checks. Selected writes, refusals and saved outcomes. Simulated object storage. No real messages or payments. |
-| Separate file comparison | **4 of 8 scenarios failed** | Blocking result. See the matrix below. |
+| Local acceptance | 76 passed | Includes private draft migration replay and unchanged edited or released history |
+| [Authenticated pilot](../../../scripts/mcp-pilot-verify.ts) | 104 checks passed with all 36 reads exercised | Includes release SQL checks. Selected writes, refusals and saved outcomes. Simulated object storage. No real messages or payments. |
+| Separate file comparison | **8 of 8 now agree locally** | Initial run failed 4 scenarios. Seven comparisons per scenario plus denial tests below. |
 | [Chromium with a local SDK client](../../../e2e/mcp-auth-roundtrip.spec.ts) | Passed sign-in and second factor, consent cancellation, separate 36 and 114 tool catalogues, review and held delivery | Neither native client has been verified. Real provider storage and file rendering remain open. |
 | Help and safeguards | Impact review gate passed. Local rule scan found no errors in 79 changed application files. | Private Help proposals require owner review on the matching build. Guidance was not published. |
 
@@ -45,13 +45,14 @@ Use these after the [earlier stack](61-january-pilot.md). The final documentatio
 | access-verification | `19c1cbb1` | Repeatable file comparison, including removed access and drafts |
 | file-stickies | `9a80a59c` | Read, add, edit, fold and remove shared sticky notes after review. Moving and resizing remain in TSP. |
 | milestone-guard | `1f456c1d` | Limit direct metadata writes to the PM14 expected date and the provisional booking flag. Retain the authority check. |
-| workflow-evidence | Branch tip | Trace dynamic imports, page actions and API paths. Record remaining gaps. |
+| workflow-evidence | `a8d65a25` | Trace dynamic imports, page actions and API paths. Record remaining gaps. |
+| file-permissions | Review candidate | Current file and approval checks at discovery, signed-in review and execution. |
 
-**Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The access audit and test guard change no Help instructions.
+**Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. Existing file-list filters stay unchanged.
 
 ## File access release check
 
-**Blocked on 30 December.** From the review checkout with a generated Prisma client run the following isolated check in addition to the normal pilot.
+**Stricter file access approved 30 December.** The first local retest passed all eight comparisons. From the review checkout with a generated Prisma client run the following isolated check in addition to the normal pilot.
 
 ```
 node --import tsx --import ./scripts/e2e-server-only-loader.mjs scripts/mcp-pilot-verify.ts --file-access
@@ -61,20 +62,23 @@ The [pilot](../../../scripts/mcp-pilot-verify.ts) uses one synthetic negotiator 
 
 | Scenario | TSP file | MCP list, search, overview and document names | MCP document review |
 | --- | --- | --- | --- |
-| Ordinary colleague | Denied | **Returned** | Denied |
+| Ordinary colleague | Denied | Denied | Denied |
 | File owner | Allowed | Returned | Allowed |
 | Assigned | Allowed | Returned | Allowed |
-| Assignment removed | Denied | **Returned** | Denied |
+| Assignment removed | Denied | Denied | Denied |
 | Agency-wide access | Allowed | Returned | Allowed |
 | Wider access within the same firm | Allowed | Returned | Allowed |
-| Wider access outside the firm | Denied | **Returned** | Denied |
-| Another person's draft | Denied | **Returned** | Denied |
+| Wider access outside the firm | Denied | Denied | Denied |
+| Another person's draft | Denied | Denied | Denied |
 
-One raw result from that run was `FILE ACCESS assignment removed deny {"list":true,"search":true,"overview":true,"documents":true,"documentReview":false}`. The app's authorisation helper checks ownership, assignment and the director-granted ceiling. The current MCP agency scope can include other files. This affects release even when the normal pilot passes. It is a synthetic finding. No inference about access to live records has been made.
+One raw result from that run was `FILE ACCESS assignment removed deny {"list":true,"search":true,"overview":true,"documents":true,"documentReview":false}`. The app's authorisation helper checks ownership, assignment and the director-granted ceiling. The old MCP agency scope could include other files. The table now shows the rerun with the restricted database role and current user scope. It is a synthetic finding. No inference about access to live records has been made.
 
-- [ ] Founder decision on enforcing the live file boundary across all connector operations and on assignments outside a progressor’s business. Keep the MCP off staging until resolved and verified.
-- [ ] After any change rerun this check and the complete pilot. Extend the comparison to counts, nested records, history, approvals, changes, file reassignment, business transfers and all direct and indirect reads. Check new and existing connections.
-- [ ] Separate decision on a reviewed replacement-buyer operation. Verify isolation of prior buyers and pending communications before enabling it.
+- [x] Ellis approved the stricter live file boundary across the MCP. An external progressor’s assignment alone cannot override a different business.
+- [x] Compared list, search, detail, document names, document review, correspondence and notifications on the same connection across all eight rows. No document downloaded.
+- [x] Checked an assigned write, removal, a refused write with no new row, an unavailable review link, pending and status checks, separate grant, an approved document, and a file leaving the external business.
+- [ ] Confirm counts, shared chains, nested records, history, handoffs, role changes and all direct and indirect reads with real client sessions.
+- [x] Ellis approved buyer replacement with separate approval each time.
+- [ ] Verify isolation of prior buyers and pending communications before enabling buyer replacement.
 
 ## Guide checklist
 
@@ -91,7 +95,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w007 | Handle an invitation to move | T | — | Accept move and verify identity | — | — | — |
 | help.w008 | Start without sales | P | `list_sales` `list_client_agencies` | First-use Hub, sample and membership setup | — | — | — |
 | help.w009 | Find a page or file | P | `search_sales` | Page and shortcut search | — | — | — |
-| help.w010 | See a colleague’s file | P | `search_sales` `get_sale_details` | Exercise own, assigned, wider and refused access | [Failed access check](#file-access-release-check) | — | — |
+| help.w010 | See a colleague’s file | P | `search_sales` `get_sale_details` | Exercise own, assigned, wider and refused access | [Local access comparison](#file-access-release-check) | — | — |
 | help.w011 | Understand the business book | D | `list_sales` `list_client_agencies` | Compare member, wider, owner and disconnected books | [Pilot](../../../scripts/mcp-pilot-verify.ts) subset | — | — |
 | help.w012 | Work from the Hub | P | `get_pipeline_overview` `get_work_queue` `get_sale_tasks` | Check Hub-specific cards, diary and care | — | — | — |
 | help.w013 | Interpret counts and alerts | P | `get_notifications` `get_work_queue` | Badges, mark read and dismiss | — | — | — |
@@ -99,10 +103,10 @@ Record a test reference in the relevant column only after checking the business 
 | help.w015 | Find recent changes | G | — | Audience-filtered product updates | — | — | — |
 | help.w016 | Add a sale | P | `preview_create_sale` `create_sale` | Compare assignment, intake options, duplicates and downstream setup | — | — | — |
 | help.w017 | Start work for a client | P | `list_client_agencies` `preview_create_sale` `create_sale` | Client connection and any billing intervention | — | — | — |
-| help.w018 | Resume or abandon a draft | G | — | Save, resume, promote or discard a restricted draft | [Failed access check](#file-access-release-check) | — | — |
+| help.w018 | Resume or abandon a draft | G | — | Save, resume, promote or discard a restricted draft | [Local access comparison](#file-access-release-check) | — | — |
 | help.w019 | Use a memorandum of sale | G | — | Import and attach a memorandum, including on relist | — | — | — |
 | help.w020 | Bring in an existing sale | G | — | Migrate an existing sale with historic progress | — | — | — |
-| files.find | Find and open a file | P | `list_sales` `search_sales` `get_sale_details` | Check visibility and pagination independently | [Failed access check](#file-access-release-check) | — | — |
+| files.find | Find and open a file | P | `list_sales` `search_sales` `get_sale_details` | Check visibility and pagination independently | [Local access comparison](#file-access-release-check) | — | — |
 | help.w022 | Understand the property file | P | `get_sale_details` `get_sale_activity` `get_sale_milestones` `get_evidence_log` | Compare all conditional panels and file history | — | — | — |
 | help.w023 | Finish setup | P | `amend_sale_details` | Finish setup checklist and recovery | — | — | — |
 | help.w024 | Correct property details | P | `preview_amend_sale_details` `amend_sale_details` `preview_amend_sale_price` `amend_sale_price` `preview_amend_share_of_freehold` `amend_share_of_freehold` | Verify each address, tenure, management and purchase variant | — | — | — |

@@ -18,6 +18,8 @@
 // migrated read. ASCII only (embedded-postgres cluster locale has no WIN1252 for
 // box-drawing / arrows).
 
+import { readFileSync } from "node:fs";
+
 export const APP_DB_ROLE = "tsp_app";
 export const MCP_DB_ROLE = "tsp_mcp";
 export const APP_DB_PASSWORD = "tsp_app_pw";
@@ -701,4 +703,4 @@ USING (
 -- Full-table SELECT: this table holds ONLY an agency's own handler-override fields (no
 -- credentials); the RLS above already restricts it to the caller's own agency rows.
 GRANT SELECT ON "SolicitorContactAgencyOverride" TO ${MCP_DB_ROLE};
-`;
+` + readFileSync("prisma/migrations/20261230153500_mcp_file_scope/migration.sql", "utf8");

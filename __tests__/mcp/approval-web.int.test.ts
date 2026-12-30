@@ -13,7 +13,7 @@
 import { prisma } from "@/lib/prisma"; // dev DB superuser — stands in for authDb (a non-tsp_mcp role)
 import { McpPrisma } from "@/lib/mcp/db/canonical-client";
 import { initializeMilestoneCompletions } from "@/lib/services/milestones";
-import { handleConfirmGet, handleConfirmLogin, handleConfirmDecide } from "@/lib/mcp/http/confirm-page";
+import { csrf, handleConfirmGet, handleConfirmLogin, handleConfirmDecide } from "@/lib/mcp/http/confirm-page";
 import { registerCanonicalCommsTools } from "@/lib/mcp/comms-tools-canonical";
 import { registerCanonicalWriteTools } from "@/lib/mcp/write-tools-canonical";
 import { FIC, DEV_PASSWORD } from "@/lib/mcp/db/seed-canonical";
@@ -22,7 +22,7 @@ import type { AccessScope } from "@/lib/security/access-scope";
 const SALE = "fic-sale-appr";
 const ROUND = "fic-round-appr";
 const BASE = "http://approval.test";
-const scopeA: AccessScope = { kind: "agency", agencyIds: [FIC.agencyA] };
+const scopeA: AccessScope = { kind: "agency", agencyIds: [FIC.agencyA], mcpFile: { id: FIC.userADirector, owners: null } };
 const actorA = { userId: FIC.userADirector, agency: FIC.agencyA, scopeKind: "agency" };
 
 let mcp: McpPrisma;
@@ -104,7 +104,13 @@ it("approval requires an authenticated session + CSRF: a POST with neither is re
 
 it("a different user cannot approve another user's action (bound-actor), state unchanged", async () => {
   const { ref } = await newEmailApproval("Wrong user", "Body");
-  const { decide } = await webDecide(ref, FIC.emailBDirector, "approve"); // Bruno (agency B) signs in
+  const { review, login } = await webDecide(ref, FIC.emailBDirector, "approve");
+  expect(review.body).not.toContain("Wrong user");
+  expect(csrfFrom(review)).toBeFalsy();
+  // Even with a valid token for the wrong session the account check must refuse.
+  const decide = res();
+  await confirmDecide(req({ body: { ref, csrf: csrf(FIC.userBDirector, ref), decision: "approve" },
+    cookie: cookieFrom(login) }), decide as never);
   expect(decide.statusCode).toBe(403);
   expect(decide.body).toContain("This request was made for a different account.");
   expect(await statusOf(ref)).toBe("proposed");

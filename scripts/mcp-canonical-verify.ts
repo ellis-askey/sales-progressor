@@ -41,7 +41,7 @@ async function main(): Promise<void> {
   const type = await import("@/lib/security/access-scope");
 
   type AccessScope = import("@/lib/security/access-scope").AccessScope;
-  const scopeAgencyA: AccessScope = { kind: "agency", agencyIds: [FIC.agencyA] };
+  const scopeAgencyA: AccessScope = { kind: "agency", agencyIds: [FIC.agencyA], mcpFile: { id: FIC.userADirector, owners: null } };
   const scopeAssigned: AccessScope = { kind: "assigned", userId: FIC.userTspProgressor };
   void type;
 
@@ -391,7 +391,7 @@ async function main(): Promise<void> {
     // for a loaded CI box; the real guard is that it terminates + stays bounded.
     check(`scale: whole-book sweep completed in bounded time (${elapsedMs}ms < 60s)`, elapsedMs < 60_000);
     // Tenant isolation holds at scale: agency B never sees agency A's 10k scale rows.
-    const scopeAgencyB = { kind: "agency" as const, agencyIds: [FIC.agencyB] };
+    const scopeAgencyB = { kind: "agency" as const, agencyIds: [FIC.agencyB], mcpFile: { id: FIC.userBDirector, owners: null } };
     const wqB = (await canonicalWorkQueue(mcp, scopeAgencyB, { nowMs })) as { totalLive: number };
     const wqBJson = JSON.stringify(wqB);
     check("scale: agency B's queue excludes A's 10k scale rows (isolation holds at scale)", wqB.totalLive < SCALE_N && !wqBJson.includes("fic-scale-"));

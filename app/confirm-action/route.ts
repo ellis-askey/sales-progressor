@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { canReviewApproval } from "@/lib/mcp/http/review-access";
 import { loadApproval, lifecycle, reviewPage, terminalOutcomePage, invalidLinkPage } from "@/lib/mcp/http/confirm-page";
 
 export const runtime = "nodejs";
@@ -25,5 +26,6 @@ export async function GET(req: NextRequest) {
     login.searchParams.set("callbackUrl", req.url);
     return NextResponse.redirect(login, { status: 302 });
   }
+  if (!(await canReviewApproval(a, session.user.id))) return html(invalidLinkPage(), 404);
   return html(reviewPage(a, { uid: session.user.id, name: session.user.name ?? "your account" }));
 }

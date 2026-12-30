@@ -30,7 +30,7 @@ import type { AccessScope } from "@/lib/security/access-scope";
 
 const SALE = "fic-sale-sfx";
 const ROUND = "fic-round-sfx";
-const scopeA: AccessScope = { kind: "agency", agencyIds: [FIC.agencyA] };
+const scopeA: AccessScope = { kind: "agency", agencyIds: [FIC.agencyA], mcpFile: { id: FIC.userADirector, owners: null } };
 let mcp: McpPrisma;
 let vendorC: string;
 let buyerC: string;

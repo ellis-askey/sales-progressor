@@ -19,7 +19,7 @@ import { FIC } from "@/lib/mcp/db/seed-canonical";
 import type { AccessScope } from "@/lib/security/access-scope";
 
 const X1 = FIC.saleX1;
-const scopeA: AccessScope = { kind: "agency", agencyIds: [FIC.agencyA] };
+const scopeA: AccessScope = { kind: "agency", agencyIds: [FIC.agencyA], mcpFile: { id: FIC.userADirector, owners: null } };
 const actorA = { userId: FIC.userADirector, agency: FIC.agencyA, scopeKind: "agency" };
 
 let mcp: McpPrisma;

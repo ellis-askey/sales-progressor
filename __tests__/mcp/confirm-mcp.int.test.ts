@@ -21,8 +21,8 @@ import { FIC } from "@/lib/mcp/db/seed-canonical";
 import type { AccessScope } from "@/lib/security/access-scope";
 
 const X2 = FIC.saleX2;
-const scopeA: AccessScope = { kind: "agency", agencyIds: [FIC.agencyA] };
-const scopeB: AccessScope = { kind: "agency", agencyIds: [FIC.agencyB] };
+const scopeA: AccessScope = { kind: "agency", agencyIds: [FIC.agencyA], mcpFile: { id: FIC.userADirector, owners: null } };
+const scopeB: AccessScope = { kind: "agency", agencyIds: [FIC.agencyB], mcpFile: { id: FIC.userBDirector, owners: null } };
 const confirmerA = { kind: "user" as const, id: FIC.userADirector, name: "Dana Alderney" };
 
 let mcp: McpPrisma;

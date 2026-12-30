@@ -44,7 +44,7 @@ describe("scopeFromIdentity — privilege floor", () => {
 describe("resolveMcpIdentity — per-request enforcement", () => {
   it("resolves a live, matching identity", async () => {
     const { scope } = await resolveMcpIdentity(fakeMcp(async () => row()), "u1", 3);
-    expect(scope).toEqual({ kind: "agency", agencyIds: ["ag-a"] });
+    expect(scope).toEqual({ kind: "agency", agencyIds: ["ag-a"], mcpFile: { id: "u1", owners: null } });
   });
   it("refuses a suspended account", async () => {
     await expect(resolveMcpIdentity(fakeMcp(async () => row({ deactivatedAt: new Date() })), "u1", 3)).rejects.toThrow(/suspended/i);

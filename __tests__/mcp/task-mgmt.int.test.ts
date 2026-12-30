@@ -24,8 +24,8 @@ import { FIC } from "@/lib/mcp/db/seed-canonical";
 import type { AccessScope } from "@/lib/security/access-scope";
 
 const X1 = FIC.saleX1;
-const scopeA: AccessScope = { kind: "agency", agencyIds: [FIC.agencyA] };
-const scopeB: AccessScope = { kind: "agency", agencyIds: [FIC.agencyB] };
+const scopeA: AccessScope = { kind: "agency", agencyIds: [FIC.agencyA], mcpFile: { id: FIC.userADirector, owners: null } };
+const scopeB: AccessScope = { kind: "agency", agencyIds: [FIC.agencyB], mcpFile: { id: FIC.userBDirector, owners: null } };
 const actorA = { userId: FIC.userADirector, agency: FIC.agencyA, scopeKind: "agency" };
 const actorB = { userId: FIC.userBDirector, agency: FIC.agencyB, scopeKind: "agency" };
 
@@ -111,12 +111,13 @@ it("a shared sale does not share private progressor tasks with the agency", asyn
 it("distinguishes team visibility, responsibility and authorship", async () => {
   const taskId = await makeTask("Team task");
   const peer = { ...actorA, userId: FIC.user2fa };
+  const peerScope = { ...scopeA, mcpFile: { id: peer.userId, owners: null } };
   const finish = { taskId, patch: { status: "done" as const }, opLabel: "complete_task" };
-  expect((await canonicalUpdateTask(mcp, scopeA, peer, finish)).ok).toBe(false);
+  expect((await canonicalUpdateTask(mcp, peerScope, peer, finish)).ok).toBe(false);
   await app.query('UPDATE "ManualTask" SET "assignedToId"=$1 WHERE id=$2', [peer.userId, taskId]);
   expect((await canonicalUpdateTask(mcp, scopeA, actorA, finish)).ok).toBe(false);
-  expect((await canonicalUpdateTask(mcp, scopeA, peer, { taskId, patch: { title: "No" }, opLabel: "amend_task" })).ok).toBe(false);
-  expect((await canonicalUpdateTask(mcp, scopeA, peer, finish)).ok).toBe(true);
+  expect((await canonicalUpdateTask(mcp, peerScope, peer, { taskId, patch: { title: "No" }, opLabel: "amend_task" })).ok).toBe(false);
+  expect((await canonicalUpdateTask(mcp, peerScope, peer, finish)).ok).toBe(true);
   expect(await taskRow(taskId)).toMatchObject({ status: "done", title: "Team task" });
   expect(await prisma.notification.count({ where: { userId: actorA.userId, type: "task_completed",
     payload: { path: ["taskId"], equals: taskId } } })).toBe(1);

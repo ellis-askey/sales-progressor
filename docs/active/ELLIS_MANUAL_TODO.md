@@ -4,7 +4,13 @@
 
 **Maintenance rule:** When CC ships a PR that requires founder action, CC must add the action to this file. When Ellis completes a task, strike it through with `~~` markdown but leave it visible.
 
-Last updated: 2026-12-14
+Last updated: 2026-12-30
+
+## 30 December 2026 • Claude and ChatGPT
+
+- [x] ~~Choose the file access rule.~~ Apply TSP’s stricter file permissions across the MCP. Only release contents following approval for the specific document. Keep credentials and payment details in TSP.
+- [x] ~~Decide whether a replacement buyer can be proposed.~~ Require a fresh approval for each replacement.
+- [ ] After independent review and staging approval, test both connections against the [live workflow checklist](connected-intelligence/62-professional-workflows.md). Check the private Help proposals in Command before publication.
 
 ---
 

@@ -11,7 +11,8 @@
 // real/canonical store.
 
 import { randomUUID } from "node:crypto";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
+import type { AccessScope } from "@/lib/security/access-scope";
 import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
 import { hashPayload } from "@/lib/mcp/actions/approval";
 
@@ -91,6 +92,30 @@ export async function rejectPersistentApproval(
   return rows.length > 0;
 }
 
+interface ApprovalAccess {
+  scope: AccessScope;
+  grantId?: string | null;
+}
+
+// Application-facing reads must prove both the originating connection and
+// continuing access to the file. Apply the filter before the discovery limit.
+// New-sale approvals are issued before the property exists.
+function approvalAccess(access?: ApprovalAccess) {
+  if (!access) return Prisma.empty;
+  const { scope, grantId } = access;
+  const creation = scope.kind === "agency"
+    ? Prisma.sql`agency_id = ANY(${scope.agencyIds}::text[])`
+    : Prisma.sql`${scope.kind === "business"}`;
+  return Prisma.sql` AND grant_id IS NOT DISTINCT FROM ${grantId ?? null}::text
+    AND ((action = 'create_sale' AND sale_id LIKE 'create:%' AND ${creation})
+      OR EXISTS (SELECT 1 FROM "PropertyTransaction" file WHERE file.id = "McpApproval".sale_id))`;
+}
+
+function approvalRead<T>(mcp: McpPrisma, uid: string, access: ApprovalAccess | undefined,
+  fn: (tx: Prisma.TransactionClient) => Promise<T>) {
+  return access ? mcp.withScopeAndActor(access.scope, uid, fn) : mcp.withActor(uid, fn);
+}
+
 export type ApprovalLifecycle = "pending" | "approved" | "rejected" | "expired" | "executed" | "unknown";
 
 /**
@@ -100,10 +125,10 @@ export type ApprovalLifecycle = "pending" | "approved" | "rejected" | "expired" 
  * confirmed_at + execution TTL). Read through the restricted role on the caller's OWN
  * approval (RLS), so Claude can only ever see its own.
  */
-export async function readPersistentApprovalStatus(mcp: McpPrisma, actorUserId: string, ref: string): Promise<{ status: ApprovalLifecycle; action?: string; saleId?: string }> {
-  return mcp.withActor(actorUserId, async (tx) => {
+export async function readPersistentApprovalStatus(mcp: McpPrisma, actorUserId: string, ref: string, access?: ApprovalAccess): Promise<{ status: ApprovalLifecycle; action?: string; saleId?: string }> {
+  return approvalRead(mcp, actorUserId, access, async (tx) => {
     const rows = await tx.$queryRaw<Array<{ status: string; action: string; sale_id: string; expires_at: Date; confirmed_at: Date | null }>>`
-      SELECT status, action, sale_id, expires_at, confirmed_at FROM "McpApproval" WHERE id = ${ref}`;
+      SELECT status, action, sale_id, expires_at, confirmed_at FROM "McpApproval" WHERE id = ${ref} ${approvalAccess(access)}`;
     const a = rows[0];
     if (!a) return { status: "unknown" };
     const now = Date.now();
@@ -127,12 +152,12 @@ export interface PendingApproval {
   heading: string | null; propertyAddress: string | null; summary: string | null;
   createdAt: string; approvalExpiresAt: string; executionDeadline: string | null;
 }
-export async function listPendingApprovals(mcp: McpPrisma, actorUserId: string, limit = 25): Promise<PendingApproval[]> {
-  return mcp.withActor(actorUserId, async (tx) => {
+export async function listPendingApprovals(mcp: McpPrisma, actorUserId: string, limit = 25, access?: ApprovalAccess): Promise<PendingApproval[]> {
+  return approvalRead(mcp, actorUserId, access, async (tx) => {
     const rows = await tx.$queryRaw<Array<{ id: string; action: string; sale_id: string; status: string; display: { heading?: string; propertyAddress?: string; body?: string } | null; created_at: Date; expires_at: Date; confirmed_at: Date | null }>>`
       SELECT id, action, sale_id, status, display, created_at, expires_at, confirmed_at
       FROM "McpApproval" WHERE actor_user_id = ${actorUserId} AND status IN ('proposed','approved')
-      ORDER BY created_at DESC LIMIT ${limit}`;
+      ${approvalAccess(access)} ORDER BY created_at DESC LIMIT ${limit}`;
     const now = Date.now();
     const out: PendingApproval[] = [];
     for (const r of rows) {

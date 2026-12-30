@@ -38,6 +38,22 @@ BEGIN
 
   IF EXISTS (
     SELECT 1 FROM pg_roles r WHERE r.rolname = 'tsp_mcp'
+      AND has_table_privilege(r.oid, 'public."PropertyTransaction"', 'SELECT')
+      AND (NOT EXISTS (
+        SELECT 1 FROM pg_policy p JOIN pg_class c ON c.oid=p.polrelid
+        WHERE p.polrelid='public."PropertyTransaction"'::regclass AND p.polname='mcp_live_file'
+          AND c.relrowsecurity AND NOT p.polpermissive AND r.oid=ANY(p.polroles)
+          AND pg_get_expr(p.polqual,p.polrelid) LIKE '%mcp_file_permitted%'
+      ) OR NOT EXISTS (
+        SELECT 1 FROM pg_policy p WHERE p.polrelid='public."Notification"'::regclass
+          AND p.polname='mcp_live_notification' AND NOT p.polpermissive AND r.oid=ANY(p.polroles)
+      ))
+  ) THEN
+    RAISE EXCEPTION 'Schema verification FAILED: missing MCP live file boundary';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM pg_roles r WHERE r.rolname = 'tsp_mcp'
       AND has_table_privilege(r.oid, 'public."ManualTask"', 'SELECT,INSERT,UPDATE')
       AND NOT EXISTS (
         SELECT 1 FROM pg_policy p JOIN pg_class t ON t.oid = p.polrelid

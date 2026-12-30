@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { canReviewApproval } from "@/lib/mcp/http/review-access";
 import { loadApproval, lifecycle, outcomePage, terminalOutcomePage, csrf, eq } from "@/lib/mcp/http/confirm-page";
 import { activatePersistentApproval, rejectPersistentApproval } from "@/lib/mcp/actions/persistence";
 
@@ -36,6 +37,9 @@ export async function POST(req: NextRequest) {
     return html(outcomePage("This request was made for a different account. Sign in as that person to review it.", false, { heading: "Different account", tone: "negative" }), 403);
   }
 
+  if (!(await canReviewApproval(a, session.user.id))) {
+    return html(outcomePage("This approval is no longer available.", false, { heading: "Can't continue", tone: "neutral" }), 403);
+  }
   const exec = async (sql: string, params: unknown[]) => (await prisma.$queryRawUnsafe(sql, ...params)) as Array<Record<string, unknown>>;
   if (decision === "approve") {
     const ok = await activatePersistentApproval(exec, ref, session.user.id);

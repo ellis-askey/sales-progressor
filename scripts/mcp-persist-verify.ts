@@ -34,8 +34,8 @@ async function main(): Promise<void> {
   const USER = FIC.userADirector;
   const OTHER = FIC.userBDirector;
   const binding = { action: "confirm_milestone", agencyId: FIC.agencyA, saleId: FIC.saleA1, payloadHash: hashPayload({ code: "VM1" }), stateVersion: "v1" };
-  const scopeA = { kind: "agency" as const, agencyIds: [FIC.agencyA] };
-  const scopeOther = { kind: "agency" as const, agencyIds: [FIC.agencyB] };
+  const scopeA = { kind: "agency" as const, agencyIds: [FIC.agencyA], mcpFile: { id: FIC.userADirector, owners: null } };
+  const scopeOther = { kind: "agency" as const, agencyIds: [FIC.agencyB], mcpFile: { id: FIC.userBDirector, owners: null } };
   const okApply = async () => ({ result: { ok: true }, summary: "applied" });
 
   let failures = 0;

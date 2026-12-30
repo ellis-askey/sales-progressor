@@ -270,7 +270,7 @@ export async function canonicalNotifications(mcp: McpPrisma, scope: AccessScope,
       total,
       returned: notifications.length,
       notifications,
-      note: `Your own notification feed (the bell), newest first. unread/total are EXACT for your account; the list returns the latest ${take}${opts.unreadOnly ? " unread" : ""}. These are YOUR notifications only — never another user's. 'address' is shown only when the related sale is in your data scope.`,
+      note: `Your own notification feed (the bell), newest first. unread/total count notifications you can still access; the list returns the latest ${take}${opts.unreadOnly ? " unread" : ""}. These are YOUR notifications only — never another user's. 'address' is shown only when the related sale is in your data scope.`,
     };
   });
 }
@@ -329,7 +329,7 @@ export function registerCanonicalClientTools(server: McpServer, scope: AccessSco
     {
       title: "Your notification feed (the bell)",
       description:
-        "YOUR OWN notification feed (the bell), newest first — never another user's. Each item has its type, timestamp, read/unread state, the related sale's address (when that sale is in your scope), and the notification payload. unread/total are exact for your account; the list returns the latest N. Pass unreadOnly to list only unread.",
+        "YOUR OWN notification feed (the bell), newest first — never another user's. Each item has its type, timestamp, read/unread state, the related sale's address (when that sale is in your scope), and the notification payload. unread/total count notifications you can still access; the list returns the latest N. Pass unreadOnly to list only unread.",
       inputSchema: { limit: z.number().int().min(1).max(200).optional().describe("Max notifications returned (default 50, cap 200); unread/total counts are exact regardless"), unreadOnly: z.boolean().optional().describe("List only unread notifications") },
     },
     async (a: Record<string, unknown>) => {

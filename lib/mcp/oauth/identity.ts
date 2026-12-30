@@ -27,6 +27,7 @@ export interface McpIdentityRow {
   progressionBusinessId: string | null;
   progressionBusinessRole: "owner" | "progressor" | null;
   canViewAllFiles: boolean;
+  fileOwners?: string[] | null;
   deactivatedAt: Date | null;
   sessionVersion: number;
 }
@@ -81,6 +82,8 @@ export async function resolveMcpIdentity(
     throw new McpIdentityError("this authorisation has been revoked (please reconnect)");
   }
   const scope = scopeFromIdentity(row); // current role/agency → fresh scope; privilege floor
+  if (row.role === "negotiator" && row.fileOwners === undefined) throw new McpIdentityError("File access unavailable");
+  scope.mcpFile = { id: row.id, owners: row.role === "negotiator" ? row.fileOwners ?? null : null };
   const actor: McpActor = { userId: row.id, agency: row.agencyId || "(TSP internal)", scopeKind: scope.kind };
   return { scope, actor, identity: row };
 }

@@ -11,9 +11,8 @@ import { spawnSync } from "node:child_process";
 import { createServer } from "node:net";
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
-import { rmdir } from "node:fs/promises";
-import { resolve } from "node:path";
-import { setTimeout as wait } from "node:timers/promises";
+import { realpath, rm } from "node:fs/promises";
+import { basename, dirname, resolve } from "node:path";
 import EmbeddedPostgres from "embedded-postgres";
 import { Client } from "pg";
 import { PrismaClient } from "@prisma/client";
@@ -46,7 +45,8 @@ async function freeLocalPort(): Promise<number> {
 export async function startCanonicalPg(opts?: { port?: number; dir?: string; log?: (s: string) => void }): Promise<CanonicalPg> {
   const port = opts?.port || await freeLocalPort();
   // A test run never reuses or removes another process's database directory.
-  const dir = (opts?.dir ?? resolve(tmpdir(), "tsp-canonical")) + "-" + randomUUID();
+  const runId = randomUUID();
+  const dir = (opts?.dir ?? resolve(tmpdir(), "tsp-canonical")) + "-" + runId;
   const log = opts?.log ?? (() => {});
   const pg = new EmbeddedPostgres({ databaseDir: dir, user: "postgres", password: "postgres", port, persistent: false });
   await pg.initialise();
@@ -95,21 +95,16 @@ export async function startCanonicalPg(opts?: { port?: number; dir?: string; log
       try {
         await pg.stop();
       } catch (error) {
-        // The Windows process tree can hold the empty directory briefly after
-        // the parent exits. Only retry the final, non-recursive rmdir.
+        // Windows may still hold files after the embedded server exits.
+        // Retry only its own failed cleanup of this run's disposable cluster.
         const e = error as NodeJS.ErrnoException;
-        if (process.platform !== "win32" || e.code !== "EBUSY" || e.syscall !== "rmdir" ||
-            !e.path || resolve(e.path) !== resolve(dir)) throw error;
-        for (let attempt = 1; attempt <= 10; attempt++) {
-          await wait(100 * attempt);
-          try {
-            await rmdir(dir);
-            return;
-          } catch (retry) {
-            if ((retry as NodeJS.ErrnoException).code === "ENOENT") return;
-            if ((retry as NodeJS.ErrnoException).code !== "EBUSY" || attempt === 10) throw retry;
-          }
-        }
+        if (process.platform !== "win32" || !["EBUSY", "ENOTEMPTY"].includes(e.code ?? "") ||
+            e.syscall !== "rmdir" || !e.path || resolve(e.path) !== resolve(dir)) throw error;
+        const root = await realpath(tmpdir());
+        const target = await realpath(dir);
+        if (dirname(target) !== root || basename(target) !== basename(dir) ||
+            !basename(target).endsWith("-" + runId)) throw error;
+        await rm(target, { recursive: true, force: true, maxRetries: 10, retryDelay: 150 });
       }
     },
   };

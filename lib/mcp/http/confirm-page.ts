@@ -60,9 +60,9 @@ interface ApprovalDisplayRow { label: string; value: string }
 // received date. `role` distinguishes them ("Original" / "Correction" / "Evidence").
 interface ApprovalEvidenceItem { role: string; from: string | null; subject: string | null; receivedAt: string | null }
 export interface ApprovalDisplay { kind: "email" | "milestone" | "chain_resolution"; propertyAddress: string; heading: string; rows: ApprovalDisplayRow[]; body?: string; bodyLabel?: string; evidence?: ApprovalEvidenceItem[] }
-export interface ApprovalRecord { id: string; actor_user_id: string; status: string; display: ApprovalDisplay | null; expires_at: Date; confirmed_at: Date | null }
+export interface ApprovalRecord { id: string; grant_id?: string | null; actor_user_id: string; status: string; display: ApprovalDisplay | null; expires_at: Date; confirmed_at: Date | null }
 export async function loadApproval(authDb: PrismaClient, ref: string): Promise<ApprovalRecord | null> {
-  const rows = await authDb.$queryRaw<ApprovalRecord[]>`SELECT id, actor_user_id, status, display, expires_at, confirmed_at FROM "McpApproval" WHERE id = ${ref}`;
+  const rows = await authDb.$queryRaw<ApprovalRecord[]>`SELECT id, grant_id, actor_user_id, status, display, expires_at, confirmed_at FROM "McpApproval" WHERE id = ${ref}`;
   return rows[0] ?? null;
 }
 // Effective lifecycle for display (does NOT mutate).
@@ -115,6 +115,7 @@ function bodyBlock(d: ApprovalDisplay): string {
 }
 
 export function reviewPage(a: ApprovalRecord, sess: Session): string {
+  if (a.actor_user_id !== sess.uid) return invalidLinkPage();
   const d = a.display;
   // Defensive: a display missing or lacking a well-formed rows array must NEVER throw (which SSRs as a
   // raw HTTP 500). Render a graceful notice instead. Every action type must supply { heading,

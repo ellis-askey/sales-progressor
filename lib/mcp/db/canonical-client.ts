@@ -31,12 +31,14 @@ export class McpPrisma {
     const agencyIds = scope.kind === "agency" ? scope.agencyIds.join(",") : "";
     const userId = scope.kind === "assigned" ? scope.userId : "";
     const businessId = scope.kind === "business" ? scope.businessId : "";
+    const fileActor = scope.mcpFile?.id ?? (scope.kind === "assigned" ? scope.userId : "");
     return this.client.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT set_config('app.mcp', '1', true)`;
       await tx.$queryRaw`SELECT set_config('app.scope_kind', ${kind}, true)`;
       await tx.$queryRaw`SELECT set_config('app.agency_ids', ${agencyIds}, true)`;
       await tx.$queryRaw`SELECT set_config('app.user_id', ${userId}, true)`;
       await tx.$queryRaw`SELECT set_config('app.business_id', ${businessId}, true)`;
+      await tx.$queryRaw`SELECT set_config('app.file_actor', ${fileActor}, true)`;
       return fn(tx);
     });
   }
@@ -54,12 +56,15 @@ export class McpPrisma {
     const kind = scope.kind;
     const agencyIds = scope.kind === "agency" ? scope.agencyIds.join(",") : "";
     const businessId = scope.kind === "business" ? scope.businessId : "";
+    const fileActor = scope.mcpFile?.id ?? (scope.kind === "assigned" ? scope.userId : "");
+    if (fileActor && fileActor !== actorUserId) throw new Error("File identity mismatch");
     return this.client.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT set_config('app.mcp', '1', true)`;
       await tx.$queryRaw`SELECT set_config('app.scope_kind', ${kind}, true)`;
       await tx.$queryRaw`SELECT set_config('app.agency_ids', ${agencyIds}, true)`;
       await tx.$queryRaw`SELECT set_config('app.business_id', ${businessId}, true)`;
       await tx.$queryRaw`SELECT set_config('app.user_id', ${actorUserId}, true)`;
+      await tx.$queryRaw`SELECT set_config('app.file_actor', ${fileActor}, true)`;
       return fn(tx);
     });
   }
@@ -97,7 +102,7 @@ export class McpPrisma {
       await tx.$queryRaw`SELECT set_config('app.mcp', '1', true)`;
       await tx.$queryRaw`SELECT set_config('app.user_id', ${userId}, true)`;
       const rows = await tx.$queryRaw<McpIdentityRow[]>`
-        SELECT id, name, email, role, "agencyId", "progressionBusinessId",
+        SELECT id, name, email, role, "agencyId", "progressionBusinessId", public.mcp_visible_owners() AS "fileOwners",
                "progressionBusinessRole", "canViewAllFiles", "deactivatedAt", "sessionVersion"
         FROM "User" WHERE id = ${userId}`;
       return rows[0] ?? null;

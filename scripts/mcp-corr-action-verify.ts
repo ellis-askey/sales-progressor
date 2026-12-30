@@ -49,8 +49,8 @@ async function main(): Promise<void> {
   const { Client } = await import("pg");
 
   type AccessScope = import("@/lib/security/access-scope").AccessScope;
-  const scopeA: AccessScope = { kind: "agency", agencyIds: [FIC.agencyA] };
-  const scopeB: AccessScope = { kind: "agency", agencyIds: [FIC.agencyB] };
+  const scopeA: AccessScope = { kind: "agency", agencyIds: [FIC.agencyA], mcpFile: { id: FIC.userADirector, owners: null } };
+  const scopeB: AccessScope = { kind: "agency", agencyIds: [FIC.agencyB], mcpFile: { id: FIC.userBDirector, owners: null } };
   const actorA = { userId: FIC.userADirector, userName: "Dana Alderney", role: "director", agency: FIC.agencyA, business: null } as never;
   const actorB = { userId: FIC.userBDirector, userName: "Bruno Brightwater", role: "director", agency: FIC.agencyB, business: null } as never;
 
