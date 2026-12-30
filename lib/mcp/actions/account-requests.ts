@@ -11,8 +11,23 @@ const welcomeCall = z.object({
     .min(1).max(MAX_WELCOME_CALL_POINTS).nullable().describe("Ordered talking points. Use empty strings for unused fields and null for the whole list to reset."),
 }).strict();
 
+const saveTemplate = z.object({
+  operation: z.literal("saveTemplate"), templateRef: id.optional(), name,
+  description: z.string().trim().max(2000).nullable().optional(),
+  subject: z.string().trim().max(500).regex(/^[^\r\n]*$/).nullable().optional(),
+  message: z.string().trim().min(1).max(20000).optional().describe("Required for a new template. Plain text with optional {{buyer_name}} or other supported variables. Omit on edit to preserve formatting."),
+}).strict();
+const duplicateTemplate = z.object({ operation: z.literal("duplicateTemplate"), templateRef: id }).strict();
+const removeTemplate = z.object({ operation: z.literal("removeTemplate"), templateRef: id }).strict();
+const templateVisibility = z.object({ operation: z.literal("templateVisibility"), templateRef: id,
+  visibility: z.enum(["personal", "company"]) }).strict();
+export type TemplateChange = z.infer<typeof saveTemplate | typeof removeTemplate | typeof duplicateTemplate | typeof templateVisibility>;
+export function isTemplateChange(change: PersonalChange | BusinessChange): change is TemplateChange {
+  return ["saveTemplate", "duplicateTemplate", "removeTemplate", "templateVisibility"].includes(change.operation);
+}
+
 export const personalChange = z.discriminatedUnion("operation", [
-  welcomeCall,
+  welcomeCall, saveTemplate, duplicateTemplate, removeTemplate,
   z.object({ operation: z.literal("weatherPostcode"), postcode: z.string().trim().max(32).nullable()
     .describe("Your UK postcode. Use null to clear this Hub setting.") }).strict(),
   z.object({ operation: z.literal("markUpdatesSeen") }).strict(),
@@ -27,7 +42,7 @@ export const personalChange = z.discriminatedUnion("operation", [
   z.object({ operation: z.literal("retentionEmails"), enabled: z.boolean() }).strict(),
 ]);
 export const businessChange = z.discriminatedUnion("operation", [
-  welcomeCall,
+  welcomeCall, saveTemplate, removeTemplate, templateVisibility,
   z.object({ operation: z.literal("rename"), name, shortName: z.string().trim().max(40).optional() }).strict(),
   z.object({ operation: z.literal("memberAccess"), memberRef: id, seeAllFiles: z.boolean() }).strict(),
   z.object({ operation: z.literal("portal"), field: z.enum(["showPortalKeyDates", "showPortalCosts",
@@ -65,7 +80,9 @@ export type AccountPlan = {
   state: unknown;
   rows: { label: string; value: string }[];
   body?: string;
+  bodyLabel?: string;
   apply: (ref: string) => Promise<{
+    templateRef?: string;
     conversationRef?: string;
     messageId?: string;
     paths?: [string, ("layout" | "page")?][];

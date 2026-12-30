@@ -2,7 +2,7 @@ import "server-only";
 import type { Prisma } from "@prisma/client";
 import { progressionBusinessesEnabled } from "@/lib/progression/flags";
 import { titleCase } from "@/lib/utils";
-import type { AccountPlan, BusinessChange } from "@/lib/mcp/actions/account-requests";
+import type { AccountPlan, BusinessChange, TemplateChange } from "@/lib/mcp/actions/account-requests";
 import type { Membership } from "@/lib/mcp/oauth/permissions";
 import { chaseDefaults, chasePlan } from "./mcp-chase-settings";
 
@@ -59,7 +59,7 @@ export async function businessSnapshot(db: Prisma.TransactionClient, user: Opera
   return { organisation: director ? "agency" : "progression business", settings, team, automation };
 }
 
-export async function businessPlan(db: Prisma.TransactionClient, user: Operator, change: Exclude<BusinessChange, { operation: "welcomeCall" }>): Promise<AccountPlan> {
+export async function businessPlan(db: Prisma.TransactionClient, user: Operator, change: Exclude<BusinessChange, TemplateChange | { operation: "welcomeCall" }>): Promise<AccountPlan> {
   const agencyId = user.agencyId;
   const businessId = user.progressionBusinessId;
   const { settings, team, automation } = await businessSnapshot(db, user);

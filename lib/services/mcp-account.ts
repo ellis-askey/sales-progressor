@@ -14,7 +14,11 @@ import { getWeatherForLocation } from "@/lib/weather/resolve";
 import { getConversation, listMyConversations, markRead, sendMessage, startConversation, recordSuggestionFeedback,
   type SupportActor } from "./support/service";
 import { consumeApprovalOnTx, hashPayload } from "@/lib/mcp/actions/persistence";
-import { accountPermission, membershipKey, offeredOptions, samePermissions, WRITE } from "@/lib/mcp/oauth/permissions";
+import { readTemplates, templatePlan } from "./mcp-email-templates";
+import { isTemplateChange, type TemplateChange } from "@/lib/mcp/actions/account-requests";
+import { sessionForIdentity } from "@/lib/mcp/oauth/identity";
+import type { TemplateVarValues } from "@/lib/email/templates/variables";
+import { accountPermission, membershipKey, offeredOptions, PERSONAL, samePermissions, WRITE } from "@/lib/mcp/oauth/permissions";
 import type { McpIdentityRow } from "@/lib/mcp/oauth/identity";
 import type { AccountChange, AccountPlan, PersonalChange, SupportChange } from "@/lib/mcp/actions/account-requests";
 
@@ -58,8 +62,19 @@ async function personal(db: Tx, id: string) {
     careWorkingDays: settings(row.agentPreferences).interval ?? 5 };
 }
 
+export type AccountRead = {
+  conversationRef?: string;
+  section?: "welcomeCall" | "weather" | "productUpdates" | "emailTemplates";
+  templateRef?: string;
+  saleRef?: string;
+  offset?: number;
+  query?: string;
+};
+
 export async function readAccount(subject: Subject, tool: "get_personal_settings" | "get_business_settings" | "get_support",
-  options: { conversationRef?: string; section?: "welcomeCall" | "weather" | "productUpdates" } = {}): Promise<Record<string, unknown>> {
+  options: AccountRead = {}, values?: TemplateVarValues): Promise<Record<string, unknown>> {
+  if (options.section !== "emailTemplates" && (options.templateRef || options.saleRef || options.query ||
+      options.offset !== undefined || values)) throw new Error();
   if (!await isMcpEnabledForUser(subject.identity.id)) throw new Error();
   if (options.section === "weather") {
     if (tool !== "get_personal_settings") throw new Error();
@@ -77,6 +92,11 @@ export async function readAccount(subject: Subject, tool: "get_personal_settings
   return prisma.$transaction(async db => {
     const { me, actor } = await account(db, subject, tool, false);
     const { section, conversationRef } = options;
+    if (section === "emailTemplates") {
+      if (tool === "get_support" || (!!options.saleRef !== !!values)) throw new Error();
+      return readTemplates(db, sessionForIdentity(subject.identity),
+        tool === "get_personal_settings" ? "personal" : "company", options, values);
+    }
     if (section === "productUpdates") {
       if (tool !== "get_personal_settings") throw new Error();
       return { productUpdates: (await productUpdates(db, me.id, !!me.progressionBusinessId)).view };
@@ -107,7 +127,7 @@ export async function readAccount(subject: Subject, tool: "get_personal_settings
   }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
 }
 
-async function personalPlan(db: Tx, id: string, role: string, change: Exclude<PersonalChange, { operation: "welcomeCall" }>): Promise<AccountPlan> {
+async function personalPlan(db: Tx, id: string, role: string, change: Exclude<PersonalChange, TemplateChange | { operation: "welcomeCall" }>): Promise<AccountPlan> {
   if (change.operation === "weatherPostcode" || change.operation === "markUpdatesSeen") {
     return hubPlan(db, id, role === "sales_progressor", change);
   }
@@ -234,13 +254,16 @@ export async function reviewAccountChange(subject: Subject, request: AccountChan
   const result = await prisma.$transaction(async db => {
     const { me, org, actor, grantId, binding } = await account(db, subject, request.action, true);
     const plan = request.action === "manage_support" ? await supportPlan(db, actor, request.change)
+      : isTemplateChange(request.change)
+        ? await templatePlan(db, sessionForIdentity(subject.identity),
+          request.action === "change_personal_settings" ? "personal" : "company", request.change, subject.permissions.includes(PERSONAL))
       : request.change.operation === "welcomeCall"
         ? await welcomeCallPlan(db, me, request.action === "change_personal_settings" ? "personal" : "agency", request.change)
         : request.action === "change_personal_settings" ? await personalPlan(db, me.id, me.role, request.change)
         : await businessPlan(db, me, request.change);
     const display = {
       heading: plan.heading, kind: "account" as const, propertyAddress: org.name, rows: plan.rows,
-      ...(plan.body ? { body: plan.body, bodyLabel: "Message to support" } : {}),
+      ...(plan.body ? { body: plan.body, bodyLabel: plan.bodyLabel ?? "Message to support" } : {}),
     };
     const expected = {
       action: request.action, agencyId: org.id, saleId: "account:" + request.action,
@@ -255,12 +278,12 @@ export async function reviewAccountChange(subject: Subject, request: AccountChan
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
   if (!result.saved) return { binding: result.binding, display: result.display };
-  const { paths, conversationRef, messageId } = result.saved;
+  const { paths, conversationRef, messageId, templateRef } = result.saved;
   for (const [path, type] of paths ?? []) {
     try { revalidatePath(path, type); } catch { /* Outside Next in the isolated acceptance runner. */ }
   }
   if (request.action === "manage_support" && conversationRef && messageId) {
     await afterSupport(subject, result.actor, request.change, conversationRef, messageId).catch(() => {});
   }
-  return { executed: true as const, ...(conversationRef ? { conversationRef } : {}) };
+  return { executed: true as const, ...(conversationRef ? { conversationRef } : {}), ...(templateRef ? { templateRef } : {}) };
 }

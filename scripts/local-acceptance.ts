@@ -127,6 +127,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     const initial = migration("20261226093000_command_help_pilot");
     await admin.query(initial.slice(initial.indexOf('INSERT INTO "HelpRevision"')));
     for (const name of [
+      "20261226095000_help_template_first_use",
       "20261226101500_command_help_library", "20261226110000_command_help_signed_checks",
       "20261226110500_command_help_key_collection", "20261226114500_help_centre_guidance",
       "20261226131500_help_entry_review", "20261226132000_help_topic_review", "20261226150500_help_support_review",
@@ -282,8 +283,17 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     check("Help: postcode access and product updates change just the three private drafts", hub.rows.length === 3 &&
       (await count()) === original + ids.length + 53 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
 
+    const templateDrafts = migration("20261230200500_help_mcp_composer_templates");
+    await admin.query(templateDrafts);
+    await admin.query(templateDrafts);
+    const templateHelp = await admin.query(`SELECT guide FROM "HelpRevision" WHERE decision='draft' AND actor IS NULL
+      AND source='jan04-composer-templates' AND ((guide='help.w088' AND version=2) OR
+        (guide='templates.share' AND version=3) OR (guide='help.w114' AND version=13))`);
+    check("Help: reusable email template actions leave three private proposals", templateHelp.rows.length === 3 &&
+      (await count()) === original + ids.length + 56 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
+
     await admin.query("ROLLBACK TO SAVEPOINT seeded");
-    newGuides.push("help.w089", "help.w091", "help.w014");
+    newGuides.push("help.w089", "help.w091", "help.w014", "help.w088", "templates.share");
     await admin.query('UPDATE "HelpRevision" SET actor=$1 WHERE guide=ANY($2)', ["owner", newGuides]);
     await admin.query(`
       UPDATE "HelpRevision" SET actor='owner' WHERE guide IN ('help.w010','help.w015','help.w070','help.w111');
@@ -321,6 +331,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     await admin.query(alertDrafts);
     await admin.query(scriptDrafts);
     await admin.query(hubDrafts);
+    await admin.query(templateDrafts);
     check("Help: edited or released assistant guidance is protected", (await count()) === protectedCount);
     check("Help: no changes to edited, released, rejected, stale or superseded guides",
       JSON.stringify(before) === JSON.stringify(await history()));

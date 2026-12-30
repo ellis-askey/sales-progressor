@@ -41,6 +41,19 @@ export async function resolveTemplateValuesForFile(
     },
   });
   if (!tx) return null;
+  return formatTemplateContext(tx, session.user.name);
+}
+
+// Reuse TSP's greeting, principal names, fallback agent and date formatting
+// after each caller has checked file access and selected eligible contacts.
+export function formatTemplateContext(tx: {
+  propertyAddress: string | null;
+  expectedExchangeDate: Date | null;
+  completionDate: Date | null;
+  agentUser: { name: string | null } | null;
+  assignedUser: { name: string | null } | null;
+  contacts: { name: string; roleType: string }[];
+}, ownName: string | null | undefined): ResolvedTemplateContext {
 
   // Use the greeting-safe short name per person (first name, or "Mr Surname"
   // when there's no first name on file — never the full legal name or a bare
@@ -50,7 +63,7 @@ export async function resolveTemplateValuesForFile(
   const sellers = tx.contacts.filter((c) => c.roleType === "vendor").map((c) => extractFirstName(c.name));
   // Who looks after the file (assigned progressor wins, else the agent), falling
   // back to the current user's name for the agent-name variable.
-  const agent = (tx.assignedUser?.name || tx.agentUser?.name || session.user.name || "").trim();
+  const agent = (tx.assignedUser?.name || tx.agentUser?.name || ownName || "").trim();
 
   const values: TemplateVarValues = {
     property_address: tx.propertyAddress?.trim() || null,

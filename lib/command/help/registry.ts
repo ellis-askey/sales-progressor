@@ -47,7 +47,8 @@ const pilot: Guide[] = [
   {
     id:"templates.share",area:"Email templates",path:"/agent/account/email-templates",
     aliases:["templates","whole company","only me","saved email","team","duplicate"],
-    evidence:["components/account/templates/EmailTemplatesManager.tsx","lib/email/templates/access.ts","app/actions/email-templates.ts","app/(business-settings)/agent/settings/email-templates/page.tsx"],
+    evidence:["components/account/templates/EmailTemplatesManager.tsx","lib/email/templates/access.ts","app/actions/email-templates.ts","app/(business-settings)/agent/settings/email-templates/page.tsx",
+      "lib/email/templates/variables.ts","lib/email/templates/resolve.ts","lib/chase/rich-text.ts","lib/mcp/account-tools-canonical.ts","lib/mcp/actions/account-requests.ts","lib/services/mcp-account.ts","lib/services/mcp-email-templates.ts"],
     reason:"Personal templates and shared templates have different editing permissions. This is the reusable template manager, not automated email settings.",
     access:"Only directors and business owners manage shared templates. Personal copies belong to their creator.",
     parts:[...steps,{key:"agency",label:"Agency location",for:["director","negotiator"]},{key:"business",label:"Business location",for:["owner","member"]},

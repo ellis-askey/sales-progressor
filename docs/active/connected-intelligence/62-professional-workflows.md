@@ -6,9 +6,9 @@ Use the [pilot evidence](61-january-pilot.md) for the earlier local run. Every r
 
 | Current assessment | Guides |
 | --- | ---: |
-| D · Direct operation available for the principal step, variants need verification | 19 |
+| D · Direct operation available for the principal step, variants need verification | 21 |
 | P · Partial support or adjacent evidence only | 64 |
-| G · No matching implementation identified | 15 |
+| G · No matching implementation identified | 13 |
 | T · Current signed-in TSP, identity provider or device step | 16 |
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
@@ -19,15 +19,15 @@ Guide counts cannot establish a percentage of professional functionality. Use th
 
 | Local run on 30 December | Verified result | Limit |
 | --- | --- | --- |
-| Jest | 2,902 passed in 262 suites | Includes workflow inventory, relisting and the restriction on direct application database imports. |
-| TypeScript | Passed on the Hub preferences candidate. | Regenerated route types after the browser test. |
+| Jest | 2,906 passed in 263 suites | Includes workflow inventory, relisting and the restriction on direct application database imports. |
+| TypeScript | Passed on the reusable templates candidate. | Regenerated route types after the browser test. |
 | Database integration | 110 passed in 15 suites | Current account required to open approval details. Includes incorrect account and invalid form submission. |
-| Canonical MCP | 281 passed twice on the portfolio candidate. 10,504 files in 1,105 ms then 2,686 ms under load. | The two earlier timeouts are described in the [portfolio investigation](#portfolio-read-investigation). |
-| Local acceptance | 85 passed | Includes private draft migration replay and unchanged edited or released history |
-| [Authenticated pilot](../../../scripts/mcp-pilot-verify.ts) | 289 checks passed with all 40 sales reads exercised and 80 sales changes or proposals refused on a read-only grant | Includes release SQL checks. Selected writes, refusals and saved outcomes. Simulated object storage. No real messages or payments. |
+| Canonical MCP | 281 passed on the reusable templates candidate. The 10,504-file sweep took 807 ms. Two earlier runs passed on the portfolio branch. | The two earlier timeouts are described in the [portfolio investigation](#portfolio-read-investigation). |
+| Local acceptance | 86 passed | Includes private draft migration replay and unchanged edited or released history |
+| [Authenticated pilot](../../../scripts/mcp-pilot-verify.ts) | 307 checks passed with all 40 sales reads exercised and 80 sales changes or proposals refused on a read-only grant | Includes release SQL checks. Selected writes, refusals and saved outcomes. Simulated object storage. No real messages or payments. |
 | Separate file comparison | **8 of 8 now agree locally** | Initial run failed 4 scenarios. Seven comparisons per scenario plus denial tests below. |
 | Claude Code | The installed CLI connected to the local server with the temporary grant. | Connection health only. No hosted chat, prompt or model action. |
-| [Chromium with a local SDK client](../../../e2e/mcp-auth-roundtrip.spec.ts) | Passed sign-in and second factor, consent cancellation, sales catalogues of 40 and 120 tools, optional catalogues of 41 and 129, reviewed profile change, independent email and phone saves, agency script approval and reset, held email, reviewed replacement, replay refusal and retrieval of the former buyer’s archive | Neither native client has been verified. Real provider storage and file rendering remain open. |
+| [Chromium with a local SDK client](../../../e2e/mcp-auth-roundtrip.spec.ts) | Passed sign-in and second factor, consent cancellation, sales catalogues of 40 and 120 tools, optional catalogues of 41 and 129, reviewed profile change, independent email and phone saves, agency script approval and reset, approved personal email template, held email, reviewed replacement, replay refusal and retrieval of the former buyer’s archive | Neither native client has been verified. Real provider storage and file rendering remain open. |
 | Help and safeguards | Help review gate and milestone authority checks passed. | Private Help proposals require owner review on the matching build. Guidance was not published. |
 
 Run the [original local checks](61-january-pilot.md) plus the file comparison. Suites overlap. Recheck the integrated candidate. The browser left stale generated route types in the disposable Next cache. Regenerate the route types before checking TypeScript if this recurs.
@@ -62,7 +62,8 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | chase-settings | `2da13016` | Agency switches, enquiry streams, client timings, individual reset, hand-back limits and three presets. The existing schedule on each sale stays in place. |
 | notification-choices | `b242113f` | Independent email and phone alert choices in TSP and through personal access. |
 | welcome-call | `92be3bd3` | Review, set and reset personal and agency welcome call scripts. Reconnect to share talking points. |
-| hub-preferences | This candidate | Personal weather location, forecast, What’s new status and a separate review to clear the dot. |
+| hub-preferences | `2b73d55b` | Personal weather location, forecast, What’s new status and a separate review to clear the dot. |
+| composer-templates | This candidate | Private and company reusable email templates, current-buyer preview and visibility reviews. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -72,8 +73,8 @@ Leave individual boxes empty to decline them. An existing sales connection has n
 
 | Choice | Implemented in this candidate | Still open |
 | --- | --- | --- |
-| Personal settings | Read your own profile and current notification choices. Change one profile field, one email or phone alert, retention emails or the Client Care reminder default after approval. Ask specifically for your welcome call script, weather location or What’s new status. Each change needs a separate review. | Sign-in, photos, device registration and test pushes stay in TSP. |
-| Business administration | Agency directors and enabled progression owners can inspect their own team, change file visibility for an eligible colleague and change portal defaults. Agency directors can set or reset the agency welcome call script. Both can review six automation switches, client reminder schedules and changes to their organisation’s name. Owners can also set invitation mode and time visibility. | Invitations, removal, billing, client management and file exceptions need independent work. |
+| Personal settings | Read your own profile and current notification choices. Change one profile field, one email or phone alert, retention emails or the Client Care reminder default after approval. Ask specifically for your welcome call script, weather location, What’s new status or personal and shared template library. You can create and change personal templates and duplicate a shared one. Each change needs a separate review. | Sign-in, photos, device registration and test pushes stay in TSP. |
+| Business administration | Agency directors and enabled progression owners can inspect their own team, change file visibility for an eligible colleague and change portal defaults. Agency directors can set or reset the agency welcome call script. Both can manage company email templates. Switching template visibility needs both personal and business access. Both can review six automation switches, client reminder schedules and changes to their organisation’s name. Owners can also set invitation mode and time visibility. | Invitations, removal, billing, client management and file exceptions need independent work. |
 | Support | Shared organisational conversations, new text requests and replies. Marking read affects the team. TSP-only notes and file contents are excluded. | File attachments, production push and both hosted clients remain open. |
 
 The [authenticated pilot](../../../scripts/mcp-pilot-verify.ts) checks the three single grants, the combined reads and writes, direct-call refusals, refresh and role changes. It also checks a stale profile, grant mismatch, concurrent support replies, file access on a live connection, a second organisation, business settings and the progression flag. These observations do not certify every variant.
@@ -121,6 +122,18 @@ The [Hub settings service](../../../lib/services/mcp-hub-settings.ts) checks the
 Reading published product updates leaves the What’s new dot alone. With Personal settings access the assistant can check the dot or propose clearing it. The approval is tied to the most recent visible announcement and the user’s previous read time. Clearing the dot leaves the notification bell and outstanding tasks alone.
 
 **Help impact** covers W014, W015 and W114 finish in [three private proposals](../../../prisma/migrations/20261230195000_help_mcp_hub_settings/migration.sql). Owner review and separate publication remain open.
+
+### Reusable email templates
+
+The local browser checked the [360 × 780 phone view](evidence/composer-templates/light.png), [1280 × 960 desktop view](evidence/composer-templates/dark.png) and [inert Canonical specimen](evidence/composer-templates/canonical.png). Both live permission forms fit horizontally and keyboard selection worked. Earlier optional connections must reconnect. One local run timed out during sign-in. The repeat waited for six labelled boxes and filled each one. It passed both factors, reviewed the exact personal template and audience and found it in TSP with the buyer placeholder preserved.
+
+The pilot checked the personal and company libraries as a director, negotiator, business owner and member. It verified that changing a private copy leaves the company original intact. The preview used the replacement buyer, identified missing exchange and completion dates, and refused an inaccessible file, another agency and a draft. The tests checked approval wording, visibility, changed templates, hidden feature settings, removal and the outbound message count. No email was sent.
+
+Use the [template library](../../../lib/services/mcp-email-templates.ts) through the emailTemplates section. The personal list includes your own and your company’s shared templates. The business list contains only shared templates. Request the message by reference. Ask for a preview on a file you can open to resolve the current principal clients, agent, address and dates. Missing values remain marked. This does not send email or change the sale.
+
+A duplicate is always your own copy. You can change the name without replacing the message. The assistant accepts plain wording and TSP’s six placeholders. Replacing the message resets its formatting. Use TSP for rich formatting, the signature preview and automated email copy. Only a director or external business owner can manage shared templates. Moving between personal and shared visibility requires both permissions. A change to personal visibility returns access to the original creator. Each write requires a separate approval. Changes since review invalidate the decision.
+
+**Help impact** covers W088 finish, templates.share answer and W114 finish. The [private proposals](../../../prisma/migrations/20261230200500_help_mcp_composer_templates/migration.sql) require review and owner publication.
 
 ## File access release check
 
@@ -259,7 +272,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w085 | Connect or repair a mailbox | T | — | Connect or repair mailbox and provider credentials | — | — | — |
 | help.w086 | Request a CRM connection | G | — | Record CRM integration request | — | — | — |
 | help.w087 | Set who sends emails | G | — | Sender configuration and address verification | — | — | — |
-| help.w088 | Edit or reset a template | G | — | Personal and company template edits and reset | — | — | — |
+| help.w088 | Edit or reset a template | D | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` `get_business_settings` `preview_change_business_settings` `change_business_settings` | Private copy, edit, remove and switch visibility. Rich formatting and automated copy remain open | [Template checks](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w089 | Set automatic chase rules | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Six agency switches and client timings. Preview delivery and welcome variants remain open | [Switches, isolation and saved schedules](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w090 | Configure the client experience | P | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Agency defaults. Verify file overrides and client rendering | [Key dates](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w091 | Prepare the welcome call | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Check personal and agency scripts and resets separately | [Director and negotiator](../../../scripts/mcp-pilot-verify.ts) | — | — |
@@ -274,7 +287,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w100 | Set business automation | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Verify all six switches with downstream automation and the feature gate | [Weekly updates, timings and presets](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w101 | Set portal defaults | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Verify portal fields and invitations across business and client-managed files | [Costs and invitations](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w102 | Verify a business sender | G | — | Business sender and domain verification | — | — | — |
-| templates.share | Share templates | G | — | Share, edit and reset personal and shared templates | — | — | — |
+| templates.share | Share templates | D | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` `get_business_settings` `preview_change_business_settings` `change_business_settings` | Test all owner and director variations. Sending an email is separate | [Private and shared copies](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w104 | Check personal integrations | T | — | Member mailbox credentials and provider connections | — | — | — |
 | help.w105 | Change personal details | P | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Profile fields. Sign-in address and photos stay in TSP | — | — | — |
 | help.w106 | Manage account security | T | — | Business account password, two-factor and sessions | — | — | — |
@@ -303,8 +316,8 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 125 | 28 |
-| G | 209 | 89 |
+| R | 131 | 28 |
+| G | 203 | 89 |
 | H | 59 | 35 |
 | X | 0 | 23 |
 
@@ -431,7 +444,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [dismiss-chain-decline](../../../app/actions/dismiss-chain-decline.ts) | — | `dismissChainDecline` | — | — |
 | [draft-update](../../../app/actions/draft-update.ts) | — | `saveDraftNoteAction` `sendDraftClientUpdateAction` | — | — |
 | [email-suggestions](../../../app/actions/email-suggestions.ts) | — | `applyEmailSuggestionAction` `dismissEmailSuggestionAction` | — | — |
-| [email-templates](../../../app/actions/email-templates.ts) | — | `createEmailTemplate` `deleteEmailTemplate` `duplicateEmailTemplate` `getMyTemplateFooter` `getTemplatePreviewContext` `listEmailTemplates` `updateEmailTemplate` | — | — |
+| [email-templates](../../../app/actions/email-templates.ts) | `createEmailTemplate` `deleteEmailTemplate` `duplicateEmailTemplate` `getTemplatePreviewContext` `listEmailTemplates` `updateEmailTemplate` | `getMyTemplateFooter` | — | `get_personal_settings` `get_business_settings` `change_personal_settings` `change_business_settings` |
 | [enquiries](../../../app/actions/enquiries.ts) | `getEnquiryChaseEmailAction` `getEnquiryHistoryAction` `logEnquiryChaseAction` `logEnquiryMovementAction` `markEnquiriesRaisedAction` `markEnquiriesSatisfiedAction` `markEnquiryChasedAction` `markRaiseChasedAction` `sendEnquiryChaseAction` `setEnquiryExpectedDateAction` `setEnquiryPackHoldAction` | `setEnquiryOutstandingAction` `setEnquirySnoozeAction` `snoozeEnquiryRaiseAction` | — | `get_enquiries` `manage_enquiry` `send_enquiry_chase` `confirm_milestone` |
 | [exchange-day](../../../app/actions/exchange-day.ts) | — | `cancelExchangeDayAction` `startExchangeDayAction` | — | — |
 | [experimental-appearance](../../../app/actions/experimental-appearance.ts) | — | — | `setExperimentalAppearanceAction` | — |
@@ -803,6 +816,7 @@ After access correction, branch review and staging approval, use two separate di
 | “Show my welcome call script. Put the second point first in my own copy.” | Check the order and notes before approving. Check that the team copy stays the same. Reset the agency default as a director. Check the personal copy in the file drawer, then review resetting it separately. No call should be recorded. | — | — |
 | “What’s the weather at my saved Hub location?” | Confirm that an unset location stays empty. Approve a postcode separately, compare the forecast with the Hub and clear the location. No property address is substituted. | — | — |
 | “Read the latest TSP announcements, then mark What’s new as seen.” | Check that the read leaves the dot alone. Add a newer announcement before approval and require a fresh proposal. The final save leaves bell alerts alone. | — | — |
+| “Make me a private copy of the welcome template and show it with this sale’s details.” | Check the current buyer and any missing variables. Confirm that the shared original stays unchanged. Try a different agency. Change company visibility as a director or owner, with both permissions and a fresh approval. No email should be sent. | — | — |
 | “Show our support conversation and draft a reply.” | Use test data only. Check audience, status, readable messages, absence of staff notes and attachments, fresh approval and a single saved reply. | — | — |
 | “Was this scheduled email delivered?” | Compare an opt-out, a pause, a handoff awaiting delivery and a confirmed delivery. Check the sent count and never retry the withheld entries. | — | — |
 | “Show what you can still do after I revoke this connection.” | Revoke one client in TSP. Confirm the revoked connection cannot read, write or spend an approval. Confirm the other still has only its own grant. | — | — |

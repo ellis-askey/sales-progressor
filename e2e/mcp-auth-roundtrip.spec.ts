@@ -104,9 +104,13 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
   await page.fill('input[name="email"]', env.email);
   await page.fill('input[name="password"]', env.password);
   await page.getByRole("button", { name: /^Sign in$/ }).click();
-  // TOTP stage: the 6-box OtpInput autofocuses + auto-submits on the 6th digit.
-  await expect(page.getByText(/Authenticator code/i)).toBeVisible({ timeout: 120000 });
-  await page.keyboard.type(generateTotp(env.totpSecret));
+  // The heading can appear before the inputs are ready. Target each labelled
+  // box instead of assuming which control has focus during the transition.
+  const digits = page.getByRole("group", { name: "Authenticator code" }).getByRole("textbox");
+  await expect(digits).toHaveCount(6, { timeout: 120000 });
+  await expect(digits.first()).toBeEditable();
+  const otp = generateTotp(env.totpSecret);
+  for (let i = 0; i < 6; i++) await digits.nth(i).fill(otp[i]);
   // On success the form does window.location.assign("/") — wait until we leave /login.
   await page.waitForURL((u) => !u.toString().includes("/login"), { timeout: 180000 });
 
@@ -122,7 +126,7 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     const boxes = page.getByRole("checkbox");
     if (scope.includes("personal:settings")) {
       await expect(boxes).toHaveCount(3);
-      await expect(page.getByText(/Client Care reminders, welcome call script and Hub weather postcode/)).toBeVisible();
+      await expect(page.getByText(/reminders, welcome call script, Hub weather postcode, personal and shared email templates/)).toBeVisible();
       for (const box of await boxes.all()) await expect(box).not.toBeChecked();
       for (const choice of choices) {
         const box = page.getByRole("checkbox", { name: new RegExp(choice, "i") });
@@ -279,6 +283,29 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     await expect.poll(async () => (await script()).hasOverride, { timeout: 30000 }).toBe(false);
     await expect(page.getByText(point.title, { exact: true })).toHaveCount(0);
     console.log("Signed-in team script approval, TSP settings and reset in the browser.");
+
+    const template = { operation: "saveTemplate", name: "Local welcome", subject: "Next steps",
+      message: "Hello {{buyer_name}},\n\nPlease call when you have a moment." };
+    const templateReview = js<{ approvalRef: string; approvalUrl: string }>(await account.callTool({
+      name: "preview_change_personal_settings", arguments: { change: template },
+    }));
+    await page.goto(templateReview.approvalUrl);
+    await expect(page.getByRole("heading", { name: "Save an email template" })).toBeVisible();
+    await expect(page.getByText("Only you", { exact: true })).toBeVisible();
+    await expect(page.getByText(/Hello \{\{buyer_name\}\}/)).toBeVisible();
+    await page.getByRole("button", { name: "Approve", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Action approved" })).toBeVisible();
+    const created = js<{ executed: boolean; templateRef: string }>(await account.callTool({
+      name: "change_personal_settings", arguments: { change: template, approvalRef: templateReview.approvalRef },
+    }));
+    expect(created.executed).toBe(true);
+    await page.goto(BASE + "/agent/account/email-templates", { timeout: 180000 });
+    await expect(page.getByRole("button", { name: /Local welcome.*Personal/ })).toBeVisible({ timeout: 60000 });
+    const stored = js<{ template: { scope: string; message: string } }>(await account.callTool({
+      name: "get_personal_settings", arguments: { section: "emailTemplates", templateRef: created.templateRef },
+    }));
+    expect(stored.template).toMatchObject({ scope: "personal", message: template.message });
+    console.log("Approved personal template visible in TSP and the connector with variable preserved.");
   } finally { await account.close(); }
   await page.emulateMedia({ colorScheme: "light" });
   const tok = await consent("sales:read sales:write");

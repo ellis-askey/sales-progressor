@@ -944,6 +944,11 @@ async function main() {
         data: { accountBinding: JSON.stringify(["agency", FIC.agencyA, "director", 2]) } });
       check("A script-only settings grant must reconnect before accessing a weather postcode",
         (await rpc("tools/list", {}, scriptOnly.access_token)).status === 401);
+      const beforeTemplates = await login(id, user.sessionVersion, extraScope, ["personal:settings"]);
+      await prisma.mcpOAuthGrant.update({ where: { id: beforeTemplates.grantId },
+        data: { accountBinding: JSON.stringify(["agency", FIC.agencyA, "director", 3]) } });
+      check("Settings access before template consent does not silently gain access",
+        (await rpc("tools/list", {}, beforeTemplates.access_token)).status === 401);
       const optionalCatalogue = await available(extras.access_token);
       check("All three explicit opt-ins expose exactly nine additional tools",
         optionalCatalogue.length === 129 && extraNames.every(n => optionalCatalogue.includes(n)));
@@ -1051,6 +1056,111 @@ async function main() {
       }
       check("Empty, oversized and foreign script requests are refused without changing the team script",
         !(await teamScript()).hasOverride);
+      const templateRead = (token: string, options: object = {}, business = false) =>
+        invoke(token, business ? "get_business_settings" : "get_personal_settings", { section: "emailTemplates", ...options });
+      const personalTool = "change_personal_settings";
+      const businessTool = "change_business_settings";
+      const saveText = { operation: "saveTemplate", name: "Welcome template", description: "Basic greeting",
+        subject: "Keeping in touch", message: "Hello {{buyer_name}},\n\nA note about {{property_address}}." };
+      const sentBeforeTemplates = await prisma.outboundMessage.count();
+      const teamTemplate = await previewAccount(businessTool, saveText);
+      check("The shared template review shows the audience and does not create a template",
+        JSON.stringify(teamTemplate.details).includes("Whole company") && !(await teamTemplate.apply()).executed &&
+        !(await templateRead(colleague)).templates.length);
+      await approve(teamTemplate.approvalRef);
+      assert(!(await teamTemplate.apply({ ...saveText, message: "Different" })).executed);
+      const publishedTemplate = await teamTemplate.apply();
+      const templateRef = publishedTemplate.templateRef;
+      const originalTemplate = await prisma.emailTemplate.findUniqueOrThrow({ where: { id: templateRef } });
+      const showTemplate = await templateRead(colleague, { templateRef });
+      check("The team template saves native placeholders once and a negotiator can read it but cannot edit it",
+        publishedTemplate.executed && !(await teamTemplate.apply()).executed && originalTemplate.scope === "company" &&
+        originalTemplate.body.includes('data-token="buyer_name"') && !showTemplate.template.canEdit &&
+        showTemplate.template.message === saveText.message && !(await invoke(colleague, "preview_" + personalTool,
+          { change: { ...saveText, templateRef, message: "Personal overwrite" } })).approvalRef);
+      const filePreview = await templateRead(extras.access_token, { templateRef, saleRef: file.id });
+      check("File preview uses only the current buyer, and never exposes another agency or a file without access",
+        filePreview.template?.filePreview && filePreview.template.message.startsWith("Hello Test,") &&
+        filePreview.template.message.includes(file.propertyAddress) &&
+        !(await templateRead(colleague, { templateRef, saleRef: file.id })).template &&
+        !(await templateRead(extras.access_token, { templateRef, saleRef: FIC.saleB1 })).template);
+      const copyPlan = await previewAccount(personalTool, { operation: "duplicateTemplate", templateRef }, colleague);
+      await approve(copyPlan.approvalRef, negotiator.id);
+      const cloned = await copyPlan.apply();
+      const copyRef = cloned.templateRef;
+      const privateCopy = await templateRead(colleague, { templateRef: copyRef });
+      check("A team member gets a personal copy. Their director cannot read it even with both permissions",
+        privateCopy.template.scope === "personal" && privateCopy.template.mine && privateCopy.template.name === "Copy of Welcome template" &&
+        !(await templateRead(extras.access_token, { templateRef: copyRef })).template &&
+        !(await templateRead(extras.access_token, { templateRef: copyRef }, true)).template);
+      const renamed = await previewAccount(personalTool, { operation: "saveTemplate", templateRef: copyRef, name: "Private version" }, colleague);
+      await approve(renamed.approvalRef, negotiator.id);
+      assert((await renamed.apply()).executed);
+      const afterRename = await prisma.emailTemplate.findUniqueOrThrow({ where: { id: copyRef } });
+      assert.deepEqual(await prisma.emailTemplate.findUniqueOrThrow({ where: { id: templateRef } }), originalTemplate);
+      check("Changing only a template name retains formatting, subject and original",
+        afterRename.body === originalTemplate.body && afterRename.subject === originalTemplate.subject &&
+        (await templateRead(colleague, { query: "private" })).templates.length === 1);
+      const removeCopy = { operation: "removeTemplate", templateRef: copyRef };
+      const oldRemoval = await previewAccount(personalTool, removeCopy, colleague);
+      await approve(oldRemoval.approvalRef, negotiator.id);
+      const reviseCopy = await previewAccount(personalTool,
+        { ...saveText, templateRef: copyRef, message: "<b>Plain text</b> {{agent_name}}" }, colleague);
+      await approve(reviseCopy.approvalRef, negotiator.id);
+      assert((await reviseCopy.apply()).executed);
+      const revisedCopy = await prisma.emailTemplate.findUniqueOrThrow({ where: { id: copyRef } });
+      check("A changed message supersedes removal, and assistant text cannot insert HTML",
+        revisedCopy.body.includes("&lt;b&gt;Plain text&lt;/b&gt;") && !(await oldRemoval.apply()).executed);
+      const removeAgain = await previewAccount(personalTool, removeCopy, colleague);
+      await approve(removeAgain.approvalRef, negotiator.id);
+      check("Approved personal removal leaves the company template alone",
+        (await removeAgain.apply()).executed && !(await removeAgain.apply()).executed &&
+        !(await templateRead(colleague, { templateRef: copyRef })).template && !!(await templateRead(colleague, { templateRef })).template);
+      const directorPrivate = await previewAccount(personalTool, saveText);
+      await approve(directorPrivate.approvalRef);
+      const ownRef = (await directorPrivate.apply()).templateRef;
+      const shareCopy = { operation: "templateVisibility", templateRef: ownRef, visibility: "company" };
+      check("Changing visibility requires both personal and company access",
+        !(await invoke(grants.get("business:admin")!, "preview_" + businessTool, { change: shareCopy })).approvalRef &&
+        !(await templateRead(colleague, { templateRef: ownRef })).template);
+      for (const visibility of ["company", "personal"]) {
+        const next = await previewAccount(businessTool, { ...shareCopy, visibility });
+        await approve(next.approvalRef);
+        assert((await next.apply()).executed);
+        check("Approved visibility is reflected immediately for colleagues: " + visibility,
+          !!(await templateRead(colleague, { templateRef: ownRef })).template === (visibility === "company"));
+      }
+      const foreign = await prisma.emailTemplate.create({ data: { agencyId: FIC.agencyB, scope: "company",
+        createdByUserId: FIC.userBDirector, name: "Foreign", body: "Never shown" } });
+      const companyDelete = { operation: "removeTemplate", templateRef };
+      check("A foreign template cannot be read, copied or removed",
+        !(await templateRead(extras.access_token, { templateRef: foreign.id })).template &&
+        !(await invoke(extras.access_token, "preview_" + personalTool,
+          { change: { operation: "duplicateTemplate", templateRef: foreign.id } })).approvalRef &&
+        !(await invoke(extras.access_token, "preview_" + businessTool, { change: { ...companyDelete, templateRef: foreign.id } })).approvalRef);
+      check("A new message needs a body and valid native variables",
+        !(await invoke(extras.access_token, "preview_" + personalTool, { change: { operation: "saveTemplate", name: "Empty" } })).approvalRef &&
+        !(await invoke(extras.access_token, "preview_" + personalTool, { change: { ...saveText, message: "{{unknown}}" } })).approvalRef);
+      const updateShared = await previewAccount(businessTool,
+        { operation: "saveTemplate", name: "Shared date check", templateRef, subject: null,
+          message: "Dates {{target_exchange_date}} {{target_completion_date}}. Ask {{agent_name}}." });
+      await approve(updateShared.approvalRef);
+      assert((await updateShared.apply()).executed);
+      const noDates = await prisma.propertyTransaction.create({ data: { agencyId: FIC.agencyA, agentUserId: id,
+        status: "active", propertyAddress: "No planned dates", serviceType: "self_managed", tenure: "freehold", purchaseType: "mortgage" } });
+      const noDatesPreview = await templateRead(extras.access_token, { templateRef, saleRef: noDates.id }, true);
+      assert.deepEqual(noDatesPreview.template.missing, ["target_exchange_date", "target_completion_date"]);
+      check("A shared edit reaches the team and missing dates remain explicit in previews",
+        (await templateRead(colleague, { templateRef })).template.name === "Shared date check" &&
+        noDatesPreview.template.message.includes("{{target_exchange_date}}") && noDatesPreview.template.subject === null);
+      await prisma.propertyTransaction.update({ where: { id: noDates.id }, data: { status: "draft" } });
+      check("An accessible sale converted to a draft cannot supply a template preview",
+        !(await templateRead(extras.access_token, { templateRef, saleRef: noDates.id })).template);
+      const deleteTeam = await previewAccount(businessTool, companyDelete);
+      await approve(deleteTeam.approvalRef);
+      check("Reviewed company removal hides the original and no template action sends email",
+        (await deleteTeam.apply()).executed && !(await templateRead(colleague, { templateRef })).template &&
+        (await prisma.outboundMessage.count()) === sentBeforeTemplates);
       const profile = { operation: "profile", field: "jobTitle", value: "Test job" };
       const changeTitle = await previewAccount("change_personal_settings", profile);
       check("Unapproved profile change has no effect and is scoped to the original connection", !(await changeTitle.apply()).executed &&
@@ -1444,6 +1554,16 @@ async function main() {
       }
       assert(!await prisma.businessChaseRuleOverride.count({ where: { progressionBusinessId: business.id, milestoneCode: "PM5" } }));
       const memberPersonal = (await login(progressor.id, progressor.sessionVersion + 1, extraScope, ["personal:settings"])).access_token;
+      const businessTemplate = await previewAccount(businessTool, saveText, ownerToken);
+      await approve(businessTemplate.approvalRef, owner.id);
+      const businessRef = (await businessTemplate.apply()).templateRef;
+      check("Owner templates stay in the progression business and members can copy them",
+        (await templateRead(memberPersonal, { templateRef: businessRef })).template.scope === "company" &&
+        !(await templateRead(memberPersonal, { templateRef: ownRef })).template &&
+        !!(await invoke(memberPersonal, "preview_" + personalTool,
+          { change: { operation: "duplicateTemplate", templateRef: businessRef } })).approvalRef);
+      const removeBusinessTemplate = await previewAccount(businessTool, { ...companyDelete, templateRef: businessRef }, ownerToken);
+      await approve(removeBusinessTemplate.approvalRef, owner.id);
       const beforeMember = await myAlerts(memberPersonal);
       const beforeOwner = await myAlerts(ownerToken);
       const memberPhone = await alertPlan({ ...phoneOff, enabled: !beforeMember.push.clientConfirmation }, memberPersonal);
@@ -1457,6 +1577,8 @@ async function main() {
       const memberPending = await alertPlan(memberEmail, memberPersonal);
       await approve(memberPending.approvalRef, progressor.id);
       process.env.PROGRESSION_BUSINESSES_ENABLED = "false";
+      check("Disabling business settings hides templates and prevents pending changes",
+        !(await templateRead(memberPersonal)).templates && !(await removeBusinessTemplate.apply()).executed);
       check("The business feature gate hides alerts, denies new reviews and prevents a pending approval",
         !(await myAlerts(memberPersonal)) && !(await memberPending.apply()).executed &&
         !(await invoke(memberPersonal, "preview_change_personal_settings", { change: memberEmail })).approvalRef);
