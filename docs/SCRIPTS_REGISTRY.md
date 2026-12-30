@@ -1,5 +1,7 @@
 # Scripts Registry
 
+- `scripts/phase4-4c-verify.ts` • Connected Intelligence, 2026-12-23. Exercise survey and valuation approval transactions against disposable Postgres, including replay, isolation and stale state. Retain through Phase 4 acceptance, then retire when equivalent integration coverage runs in CI.
+
 Every file in `scripts/` is registered here per [Law 15 (scripts must justify)](../CLAUDE.md#law-15--scripts-must-justify). New entries are added in the same PR that adds the script. Pre-commit hook checks this (warn-only in Phase 5).
 
 ## Format

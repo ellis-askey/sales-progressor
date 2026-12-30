@@ -1514,11 +1514,11 @@ function applyPm6Desktop<T extends { opening?: string; whatHappened?: string; he
 // Is the mortgage offer (PM11) already confirmed on this file? Used to suppress a
 // valuation email that would otherwise land AFTER the offer email and contradict
 // it. State-based (not time-based), so it's correct however the two were clicked.
-async function isMortgageOfferConfirmed(transactionId: string): Promise<boolean> {
+async function isMortgageOfferConfirmed(transactionId: string, buyerRoundId?: string | null): Promise<boolean> {
   const offerDef = await prisma.milestoneDefinition.findFirst({ where: { code: "PM11" }, select: { id: true } });
   if (!offerDef) return false;
   const done = await prisma.milestoneCompletion.findFirst({
-    where: { transactionId, milestoneDefinitionId: offerDef.id, state: "complete" },
+    where: { transactionId, buyerRoundId, milestoneDefinitionId: offerDef.id, state: "complete" },
     select: { id: true },
   });
   return !!done;
@@ -1538,7 +1538,19 @@ export async function releaseProvisionalBooking(input: {
   outcome?: "confirm" | "desktop" | "silent";
   actingUserId?: string | null;
   actingUserName?: string | null;
-}): Promise<{ ok: boolean }> {
+},
+// Phase 4 Batch 4C (MCP bridge): when `approvalHook` is supplied, the authoritative
+// flip (awaitingBookingConfirmation:false + keyCollectionRequired/eventDate) co-commits
+// with the bound-approval consume in ONE transaction, so an approval is never spent
+// without the release landing (and vice-versa). The ordinary app passes no opts and is
+// completely unchanged (same single update, same comms). On an already-executed approval
+// the hook returns {replay:true}; we then skip the mutation AND the comms (idempotent
+// no-op) and report replay. No new decision is appended either way — release flips a hold,
+// it does not change authority state (the decision was written when the buyer logged it).
+opts?: {
+  approvalHook?: (tx: import("@prisma/client").Prisma.TransactionClient, completionId: string) => Promise<{ replay: boolean }>;
+  holdNotifications?: boolean;
+}): Promise<{ ok: boolean; replay?: boolean }> {
   const outcome = input.outcome ?? "confirm";
   const def = await prisma.milestoneDefinition.findUnique({
     where: { id: input.milestoneDefinitionId },
@@ -1546,11 +1558,15 @@ export async function releaseProvisionalBooking(input: {
   });
   if (!def) throw new Error("Milestone definition not found");
 
+  const bookingFile = opts?.approvalHook ? await prisma.propertyTransaction.findUniqueOrThrow({
+    where: { id: input.transactionId }, select: { activeBuyerRoundId: true },
+  }) : undefined;
   const row = await prisma.milestoneCompletion.findFirst({
     where: {
       transactionId: input.transactionId,
       milestoneDefinitionId: input.milestoneDefinitionId,
       awaitingBookingConfirmation: true,
+      buyerRoundId: bookingFile?.activeBuyerRoundId,
     },
     select: { id: true, eventDate: true, confirmedByContactId: true },
   });
@@ -1562,14 +1578,24 @@ export async function releaseProvisionalBooking(input: {
   const desktop = outcome === "desktop";
   const effectiveEventDate = desktop ? null : input.eventDate ? new Date(input.eventDate) : row.eventDate;
 
-  await prisma.milestoneCompletion.update({
-    where: { id: row.id },
-    data: {
-      awaitingBookingConfirmation: false,
-      keyCollectionRequired: desktop ? false : input.keyCollectionRequired,
-      ...(desktop ? { eventDate: null } : input.eventDate ? { eventDate: new Date(input.eventDate) } : {}),
-    },
-  });
+  const releaseData = {
+    awaitingBookingConfirmation: false,
+    keyCollectionRequired: desktop ? false : input.keyCollectionRequired,
+    ...(desktop ? { eventDate: null } : input.eventDate ? { eventDate: new Date(input.eventDate) } : {}),
+  };
+  if (opts?.approvalHook) {
+    const hookResult = await prisma.$transaction(async (tx) => {
+      const r = await opts.approvalHook!(tx, row.id);
+      if (r.replay) return { replay: true as const };
+      await tx.milestoneCompletion.update({ where: { id: row.id }, data: releaseData });
+      return { replay: false as const };
+    });
+    // Replay of an already-executed approval: the flip already happened on the first run and
+    // its comms already fired. Do nothing again (no duplicate client emails).
+    if (hookResult.replay) return { ok: true, replay: true };
+  } else {
+    await prisma.milestoneCompletion.update({ where: { id: row.id }, data: releaseData });
+  }
 
   // "Log it, don't email": the step is now confirmed for the record, but no
   // client comms go out. Leave a single internal note so the file shows why.
@@ -1593,7 +1619,7 @@ export async function releaseProvisionalBooking(input: {
   // record the step but send nothing to clients — one internal note explains why.
   // State-based, not time-based: correct for any gap between the two.
   if (def.code === "PM6") {
-    const offerDone = await isMortgageOfferConfirmed(input.transactionId);
+    const offerDone = await isMortgageOfferConfirmed(input.transactionId, bookingFile?.activeBuyerRoundId);
     if (offerDone) {
       await prisma.outboundMessage.create({
         data: {
@@ -1631,6 +1657,7 @@ export async function releaseProvisionalBooking(input: {
 
   // Attribution for the released client emails — the client who logged it.
   let contactName = "your client";
+  if (opts?.holdNotifications) return { ok: true };
   if (row.confirmedByContactId) {
     const c = await prisma.contact.findUnique({
       where: { id: row.confirmedByContactId },

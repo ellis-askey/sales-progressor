@@ -233,7 +233,8 @@ export async function consumeApprovalOnTx<T>(
   args: { ref: string; expected: ApprovalBinding; idempotencyKey: string; actorUserId: string; executingGrantId?: string | null },
   applyFn: (tx: Prisma.TransactionClient) => Promise<T>,
 ): Promise<{ ok: true; result: T } | { replay: true }> {
-  const rows = await tx.$queryRaw<ApprovalRow[]>`SELECT id, action, agency_id, sale_id, payload_hash, state_version, status, expires_at, confirmed_at, grant_id FROM "McpApproval" WHERE id = ${args.ref} FOR UPDATE`;
+  // Bridges also run on the application role, where own-row RLS is not a fallback.
+  const rows = await tx.$queryRaw<ApprovalRow[]>`SELECT id, action, agency_id, sale_id, payload_hash, state_version, status, expires_at, confirmed_at, grant_id FROM "McpApproval" WHERE id = ${args.ref} AND actor_user_id = ${args.actorUserId} FOR UPDATE`;
   const a = rows[0];
   if (!a) throw new PersistApprovalError("unknown approval");
   if (a.status === "executed") return { replay: true }; // graceful no-op: already resolved
