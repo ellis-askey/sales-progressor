@@ -49,6 +49,16 @@ const ALLOW = new Map([
   ["prisma/seed-help-library.ts", "seed script fixture"],
 ]);
 
+// These two adapters have one metadata update each. Permit only their actual
+// updateMany payloads, including their field names and values. Keep the
+// authority scan active and require a fresh review for another write site.
+const METADATA_ONLY = new Map([
+  // Rescheduling the initial enquiry sets the PM14 expected date.
+  ["lib/services/chase-reschedule.ts", /\bdata\s*:\s*\{\s*expectedDate\s*:\s*hold\s*,?\s*\}\s*,?\s*\}\s*\)$/],
+  // Booking release uses the canonical not-required transition before clearing the hold.
+  ["lib/services/mcp-booking.ts", /\bdata\s*:\s*\{\s*awaitingBookingConfirmation\s*:\s*false\s*,?\s*\}\s*,?\s*\}\s*\)$/],
+]);
+
 // Files EXEMPT from the Layer-A authority-state check because they are NOT production operational paths:
 // one-off migrations, dev/test seeding, and the hard-scoped demo sandbox. They may legitimately set an
 // authority state directly (fixture/backfill), but they cannot be reached as a production mutation path.
@@ -99,10 +109,16 @@ for (const abs of files) {
   const rel = abs.slice(ROOT.length + 1).replace(/\\/g, "/");
   const src = readFileSync(abs, "utf8");
 
+  const metadata = METADATA_ONLY.get(rel);
+  let writes = 0;
   // LAYER A — authority state inside a DIRECT milestoneCompletion write.
   for (const m of src.matchAll(WRITE_RE)) {
     writeFiles.add(rel);
     const block = argBlock(src, m.index + m[0].length - 1);
+    if (metadata && (++writes > 1 || m[1] !== "updateMany" || !metadata.test(block) ||
+      (block.match(/\bdata\b/g) ?? []).length !== 1)) {
+      violations.push(`UNREVIEWED-METADATA-WRITE  ${rel}  only the documented metadata update is allowed`);
+    }
     if (AUTHORITY_STATE_RE.test(block) && rel !== MECHANISM && !AUTHORITY_EXEMPT.has(rel)) {
       const line = src.slice(0, m.index).split("\n").length;
       violations.push(`AUTHORITY-WRITE  ${rel}:${line}  milestoneCompletion.${m[1]}(...) sets an authority state directly — route it through applyMilestoneTransition`);
@@ -116,7 +132,7 @@ for (const abs of files) {
 
 // LAYER B — any milestoneCompletion write in a non-allow-listed file.
 for (const rel of writeFiles) {
-  if (!ALLOW.has(rel)) {
+  if (!ALLOW.has(rel) && !METADATA_ONLY.has(rel)) {
     violations.push(`UNDOCUMENTED-WRITE-SITE  ${rel}  writes MilestoneCompletion but is not on the documented allow-list — classify it (authority→mechanism; else add an exception with a reason)`);
   }
 }
