@@ -28,6 +28,7 @@ import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
 import { scopeTransactionWhere } from "@/lib/security/access-scope";
 import { createPersistentApproval, hashPayload, recordPersistentAudit } from "@/lib/mcp/actions/persistence";
 import { progressionBusinessesEnabled } from "@/lib/progression/flags";
+import { IntakeError, mapSale, submission } from "@/lib/sale-intake/input";
 
 type ToolOutput = { content: Array<{ type: "text"; text: string }> };
 function out(note: string, payload?: unknown): ToolOutput {
@@ -35,7 +36,7 @@ function out(note: string, payload?: unknown): ToolOutput {
     ? { content: [{ type: "text", text: note }] }
     : { content: [{ type: "text", text: note }, { type: "text", text: JSON.stringify(payload, null, 2) }] };
 }
-const CREATE_STATE = "create-sale-v1";
+const CREATE_STATE = "create-sale-v2";
 const dnorm = (a: string) => a.toLowerCase().replace(/\s+/g, " ").trim();
 
 const tenureEnum = z.enum(["freehold", "leasehold"]);
@@ -82,36 +83,54 @@ export function registerCanonicalSaleTools(server: McpServer, scope: AccessScope
 
   // The mandatory duplicate scan (restricted role, scoped to the EFFECTIVE agency, normalised compare)
   // — the same active/on_hold/withdrawn semantics the canonical new-sale flow uses. Returns the match.
-  async function duplicateScan(effAgencyId: string, normAddress: string): Promise<{ duplicateId: string | null }> {
-    const rows = await mcp.withScope(scope, (tx) => tx.propertyTransaction.findMany({ where: { AND: [scopeTransactionWhere(scope), { agencyId: effAgencyId }, { status: { in: ["active", "on_hold", "withdrawn"] } }] }, select: { id: true, propertyAddress: true } })).catch(() => []);
+  async function duplicateScan(effAgencyId: string, normAddress: string): Promise<{ duplicateId: string | null } | null> {
+    const rows = await mcp.withScope(scope, (tx) => tx.propertyTransaction.findMany({ where: { AND: [scopeTransactionWhere(scope), { agencyId: effAgencyId }, { status: { in: ["active", "on_hold", "withdrawn"] } }] }, select: { id: true, propertyAddress: true } })).catch(() => null);
+    if (!rows) return null;
     const hit = rows.find((r) => dnorm(r.propertyAddress) === normAddress);
     return { duplicateId: hit?.id ?? null };
   }
 
-  // Build the createSaleFlow input from the tool args, per mode.
+  const extraContact = z.object({
+    name: z.string().trim().min(1).max(350),
+    email: z.string().optional(),
+    phone: z.string().optional(),
+  });
+  // Only map the fields advertised by MCP. Professional intake validates the
+  // parties, repeated contact details and the conversion from pounds to pence.
   function buildInput(a: Record<string, unknown>, forceCreate: boolean, effAgencyId: string) {
-    const contacts: Array<{ name: string; roleType: "vendor" | "purchaser"; email?: string; phone?: string }> = [];
-    if (a.vendorName) contacts.push({ name: String(a.vendorName), roleType: "vendor", email: a.vendorEmail ? String(a.vendorEmail) : undefined, phone: a.vendorPhone ? String(a.vendorPhone) : undefined });
-    if (a.purchaserName) contacts.push({ name: String(a.purchaserName), roleType: "purchaser", email: a.purchaserEmail ? String(a.purchaserEmail) : undefined, phone: a.purchaserPhone ? String(a.purchaserPhone) : undefined });
-    const base = {
-      propertyAddress: String(a.propertyAddress),
-      // The tool arg is in POUNDS (what the user says: "£425,000" -> 425000); the canonical
-      // createSaleFlow + the whole app store purchasePrice in PENCE (savePriceAction divides by 100
-      // to display). Convert here or the file persists at 1/100th the agreed price.
-      purchasePrice: a.purchasePrice != null ? Math.round(Number(a.purchasePrice) * 100) : null,
-      tenure: a.tenure as "freehold" | "leasehold",
-      purchaseType: a.purchaseType as "mortgage" | "cash_buyer" | "cash_from_proceeds",
-      notes: null,
-      contacts,
-      vendorSolicitorFirmId: null, vendorSolicitorContactId: null, purchaserSolicitorFirmId: null, purchaserSolicitorContactId: null,
-      forceCreate,
+    const d: Record<string, unknown> = {
+      street: a.propertyAddress, price: a.purchasePrice, tenure: a.tenure === "freehold" ? "Freehold" : "Leasehold",
+      seller: a.vendorName, sellerEmail: a.vendorEmail, sellerPhone: a.vendorPhone,
+      buyer: a.purchaserName, buyerEmail: a.purchaserEmail, buyerPhone: a.purchaserPhone,
     };
-    // Outsourced: the business creates FOR a client agency (clientCreate path → progressor + £5-at-add).
-    if (mode === "outsourced") return { ...base, progressedBy: "progressor" as const, clientAgencyId: effAgencyId };
-    return { ...base, progressedBy: "agent" as const }; // self-managed
+    try {
+      for (const [side, extra] of [["seller", a.additionalSellers], ["buyer", a.additionalBuyers]] as const) {
+        const others = z.array(extraContact).max(3).parse(extra ?? []);
+        if (others.length && !String(d[side] ?? "").trim()) throw new IntakeError(`Give the first ${side}’s name before adding others.`);
+        others.forEach((c, i) => {
+          const key = side + (i + 2);
+          d[key] = c.name;
+          d[key + "Email"] = c.email;
+          d[key + "Phone"] = c.phone;
+        });
+      }
+      const fund = a.purchaseType === "mortgage" ? "Mortgage" : a.purchaseType === "cash_buyer" ? "Cash" : "Cash from a sale";
+      const state = submission.parse({ d, fund, out: false });
+      const { input } = mapSale(state, mode === "outsourced" ? effAgencyId : undefined, actor.userId);
+      return { ...input, forceCreate };
+    } catch (e) {
+      return e instanceof IntakeError ? e.message : "Check the property and contact details.";
+    }
   }
-  const payloadHashOf = (effAgencyId: string, normAddress: string, a: Record<string, unknown>, forceCreate: boolean, duplicateId: string | null) =>
-    hashPayload({ mode, effAgencyId, normAddress, purchasePrice: a.purchasePrice ?? null, tenure: a.tenure, purchaseType: a.purchaseType, vendorName: a.vendorName ?? null, vendorEmail: a.vendorEmail ?? null, purchaserName: a.purchaserName ?? null, purchaserEmail: a.purchaserEmail ?? null, forceCreate, duplicateId });
+  // Bind the exact input we write, including both phone numbers. Keeping a separate
+  // list of fields here would let a future input change after human approval.
+  const payloadHashOf = (effAgencyId: string, input: Exclude<ReturnType<typeof buildInput>, string>, duplicateId: string | null, deliveryLive: boolean) =>
+    hashPayload({ mode, effAgencyId, input, duplicateId, deliveryLive });
+  async function liveIntro(): Promise<boolean> {
+    if (mode !== "outsourced") return false;
+    const { getMcpDeliveryMode } = await import("@/lib/services/mcp-controls");
+    return (await getMcpDeliveryMode().catch(() => "intercept")) === "live";
+  }
 
   const saleArgs = {
     propertyAddress: z.string().min(1).describe("Full property address"),
@@ -124,13 +143,16 @@ export function registerCanonicalSaleTools(server: McpServer, scope: AccessScope
     purchaserName: z.string().optional().describe("Buyer's name (a principal contact)"),
     purchaserEmail: z.string().optional(),
     purchaserPhone: z.string().optional(),
+    additionalSellers: z.array(extraContact).max(3).optional().describe("Other sellers after the named seller, in order"),
+    additionalBuyers: z.array(extraContact).max(3).optional().describe("Other buyers after the named buyer, in order"),
     clientAgencyId: z.string().optional().describe("Outsourced create ONLY (progression-business users): the client agency id this sale is for. Ignored for a self-managed agency create."),
   };
 
-  const billingText = (m: "self_managed" | "outsourced"): string =>
+  const billingText = (m: "self_managed" | "outsourced", live: boolean): string =>
     m === "outsourced"
-      ? "Outsourced file for your client: your progression business is charged the £5 per-sale fee AT ADD. That is a billing record co-committed with the file (not a card charge taken here). SEPARATELY, the agency's progression fee is charged AT EXCHANGE (not now) per that file's service type — nothing further is taken on create. A white-labelled introduction email is sent to the buyer and seller; on this environment that email is HELD (not delivered) while the file and the £5 record still persist."
-      : "Self-managed agency file: NO per-sale charge at add, and NO client introduction email is sent on create. Any agency progression fee (e.g. a flat per-exchange fee where the plan sets one) is charged AT EXCHANGE, not on create — nothing is billed now.";
+      ? "Your progression business records a £5 per-sale fee when you add the sale. The agency's separate progression fee applies at exchange. " +
+        (live ? "Adding this sale requests introduction emails for eligible buyers and sellers." : "Introduction emails are HELD here. No introduction will be sent.")
+      : "There is no per-sale charge at creation and no client introduction email. Any fee under the agency's plan applies at exchange.";
 
   server.registerTool(
     "preview_create_sale",
@@ -154,13 +176,18 @@ export function registerCanonicalSaleTools(server: McpServer, scope: AccessScope
       if (clientErr) return out(`${clientErr} No approval issued.`);
       const normAddress = dnorm(String(a.propertyAddress));
       const forceCreate = !!a.confirmDuplicate;
-      const { duplicateId } = await duplicateScan(effAgencyId, normAddress);
+      const scan = await duplicateScan(effAgencyId, normAddress);
+      if (!scan) return out("Couldn't check for existing sales. Please try again. No approval issued.");
+      const { duplicateId } = scan;
       if (duplicateId && !forceCreate) {
         return out(`A file already exists at this address (${a.propertyAddress}). This would be a DUPLICATE. Decide: to add the new buyer onto that existing file, use the app; to create a SEPARATE new sale anyway, call preview_create_sale again with confirmDuplicate:true. No approval issued.`, { duplicate: true, duplicateId });
       }
       const haveVendor = !!a.vendorName, havePurchaser = !!a.purchaserName;
-      const payloadHash = payloadHashOf(effAgencyId, normAddress, a as Record<string, unknown>, forceCreate, duplicateId);
-      const billing = billingText(mode);
+      const input = buildInput(a as Record<string, unknown>, forceCreate, effAgencyId);
+      if (typeof input === "string") return out(`${input} No approval issued.`);
+      const deliveryLive = await liveIntro();
+      const payloadHash = payloadHashOf(effAgencyId, input, duplicateId, deliveryLive);
+      const billing = billingText(mode, deliveryLive);
       const serviceLabel = mode === "outsourced" ? "outsourced (your progression business progresses it)" : "self-managed";
       // §2a — disclose price, the client agency + progression business, and who will own/progress the
       // file. The price arg is in POUNDS. For an outsourced create the owner is the client agency's
@@ -191,6 +218,10 @@ export function registerCanonicalSaleTools(server: McpServer, scope: AccessScope
         ...(mode === "outsourced" ? [{ label: "Client agency", value: agencyName ?? "(the client you chose)" }, { label: "Progression business", value: businessName ?? "yours" }] : []),
         { label: "File owner", value: ownerDisc },
         { label: "Progressor", value: progressorDisc },
+        ...input.contacts.map(c => ({
+          label: c.roleType === "vendor" ? "Seller" : "Buyer",
+          value: [c.name, c.email, c.phone].filter(Boolean).join(" · "),
+        })),
         { label: "At add", value: mode === "outsourced" ? "£5 recorded" : "no charge" },
         { label: "At exchange", value: mode === "outsourced" ? "agency progression fee (per service type)" : "any flat per-exchange fee the plan sets" },
         ...(forceCreate && duplicateId ? [{ label: "Duplicate", value: "deliberate (confirmed)" }] : []),
@@ -228,19 +259,21 @@ export function registerCanonicalSaleTools(server: McpServer, scope: AccessScope
       try {
         // Revalidate the duplicate state at EXECUTE: the approval's stateVersion bound the scan result;
         // if a new/different duplicate appeared since preview, the binding is stale and consume refuses.
-        const { duplicateId } = await duplicateScan(effAgencyId, normAddress);
-        const payloadHash = payloadHashOf(effAgencyId, normAddress, a as Record<string, unknown>, forceCreate, duplicateId);
+        const scan = await duplicateScan(effAgencyId, normAddress);
+        if (!scan) return out("Couldn't check for existing sales. Please try again.", { created: false });
+        const { duplicateId } = scan;
+        const input = buildInput(a as Record<string, unknown>, forceCreate, effAgencyId);
+        if (typeof input === "string") return out(input, { created: false });
+        const deliveryLive = await liveIntro();
+        const payloadHash = payloadHashOf(effAgencyId, input, duplicateId, deliveryLive);
         const identity = await mcp.readIdentity(actor.userId);
         if (!identity) return out("Could not resolve your identity.");
-        // Delivery mode governs ONLY the outsourced intro email. Non-production is always intercept.
-        const { getMcpDeliveryMode } = await import("@/lib/services/mcp-controls");
-        const deliveryLive = mode === "outsourced" ? (await getMcpDeliveryMode().catch(() => "intercept")) === "live" : false;
         const { executeCreateSaleWithApproval } = await import("@/lib/services/mcp-sale");
         const binding = { action: "create_sale", agencyId: effAgencyId, saleId: `create:${effAgencyId}:${normAddress}`, payloadHash, stateVersion: `${CREATE_STATE}:${mode}:${duplicateId ?? "none"}` };
         const res = await executeCreateSaleWithApproval({
           mcp, actorUserId: actor.userId, grantId: actor.grantId, agencyId: effAgencyId,
           identity: { id: identity.id, name: identity.name, role: identity.role, agencyId: identity.agencyId, progressionBusinessId: identity.progressionBusinessId, progressionBusinessRole: identity.progressionBusinessRole ?? null, canViewAllFiles: identity.canViewAllFiles },
-          input: buildInput(a as Record<string, unknown>, forceCreate, effAgencyId),
+          input,
           approval: { ref: approvalRef, expected: binding, idempotencyKey: `createsale:${approvalRef}` },
           normalisedAddress: normAddress,
           deliveryLive,
@@ -249,8 +282,8 @@ export function registerCanonicalSaleTools(server: McpServer, scope: AccessScope
         switch (res.kind) {
           case "created": {
             const billingNote = mode === "outsourced"
-              ? ` The £5 per-sale charge is recorded against your progression business. ${res.introHeld ? "The buyer/seller introduction email is HELD on this environment and has NOT been sent (never report it as sent)." : "The introduction email has been dispatched."}`
-              : " No per-sale charge and no client email on this self-managed file.";
+              ? ` The £5 per-sale charge is recorded against your progression business. ${res.introHeld ? "Introduction emails are HELD here and have not been sent." : "Introduction emails were requested. Check activity before following up because sending is unconfirmed."}`
+              : " No charge or client introduction email on creation. Your plan's exchange terms still apply.";
             return out(`Created the sale${res.chainFailed ? " (note: a chain link couldn't be set up)" : ""}. Its milestone checklist and reminders are seeded.${billingNote}`, { created: true, saleRef: res.id, setupComplete: true, service: mode, introHeld: res.introHeld, introSent: res.introSent });
           }
           case "created_setup_incomplete":

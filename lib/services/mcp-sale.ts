@@ -60,7 +60,7 @@ export interface CreateSaleExecParams {
 }
 
 export type CreateSaleExecResult =
-  | { kind: "created"; id: string; setupComplete: true; mosAutoConfirmed: boolean; chainFailed: boolean; introHeld: boolean; introSent: boolean }
+  | { kind: "created"; id: string; setupComplete: true; mosAutoConfirmed: boolean; chainFailed: boolean; introHeld: boolean; introSent: false | null }
   | { kind: "created_setup_incomplete"; id: string; setupComplete: false; error: string } // file exists; needs MANUAL recovery
   | { kind: "duplicate"; payload: Record<string, unknown> } // a live file at this address already exists; approval NOT consumed
   | { kind: "already_executed"; id: string | null } // this approval already created the sale (idempotent)
@@ -71,6 +71,9 @@ export async function executeCreateSaleWithApproval(params: CreateSaleExecParams
   //    proceed. An already-executed one means this approval already created its sale — report
   //    idempotently (find the file by its bound address), never create a second.
   const status = await readPersistentApprovalStatus(params.mcp, params.actorUserId, params.approval.ref);
+  if (status.action !== "create_sale" || status.saleId !== params.approval.expected.saleId) {
+    return { kind: "refused", error: "This approval does not match the sale. Request a new preview." };
+  }
   if (status.status === "executed") {
     return { kind: "already_executed", id: await findByNorm(db, params.agencyId, params.normalisedAddress) };
   }
@@ -97,13 +100,15 @@ export async function executeCreateSaleWithApproval(params: CreateSaleExecParams
     const result = await createSaleFlow(actor, params.input, { coreTxHook, suppressPostCommitSends: true });
     if (result && typeof result === "object" && "id" in result) {
       const id = (result as { id: string }).id;
-      let introSent = false;
+      // The shared sender can skip recipients or catch an enqueue error. A resolved
+      // promise does not confirm sending. Null means the outcome is unknown.
+      let introSent: false | null = false;
       if (isOutsourced && params.deliveryLive) {
         // Production-live only: dispatch the EXACT canonical intro (enqueue → drain), byte-identical
         // to the UI outsourced create. Fire-and-forget (the canonical trigger is fire-and-forget too).
         const { sendOutsourceIntroForTransaction } = await import("@/lib/emails/send-outsource-intro");
         await sendOutsourceIntroForTransaction(id, params.actorUserId).catch(() => {});
-        introSent = true;
+        introSent = null;
       } else if (isOutsourced) {
         // HELD intro: record a HELD OutboundMessage (status 'queued', no sentAt) so the held intro
         // shows in get_sale_activity as a held item — accurately represented, NEVER implying delivery
@@ -121,7 +126,7 @@ export async function executeCreateSaleWithApproval(params: CreateSaleExecParams
           },
         }).catch(() => {});
       }
-      return { kind: "created", id, setupComplete: true, mosAutoConfirmed: !!(result as { mosAutoConfirmed?: boolean }).mosAutoConfirmed, chainFailed: !!(result as { chainFailed?: boolean }).chainFailed, introHeld: isOutsourced && !introSent, introSent };
+      return { kind: "created", id, setupComplete: true, mosAutoConfirmed: !!(result as { mosAutoConfirmed?: boolean }).mosAutoConfirmed, chainFailed: !!(result as { chainFailed?: boolean }).chainFailed, introHeld: isOutsourced && !params.deliveryLive, introSent };
     }
     // A { duplicate } / { contact } return: the insert never happened (dedupeGuard / conflict), the
     // hook never ran, the approval is still unused — surface the duplicate for a fresh decision.

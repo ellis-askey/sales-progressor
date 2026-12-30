@@ -222,17 +222,32 @@ async function main(): Promise<void> {
 
       // HAPPY PATH: preview → approve → create_sale ⇒ file + approval EXECUTED atomically, milestones seeded.
       const addrA = "21 Mcp Create Lane, Alderford";
-      const argsA = { propertyAddress: addrA, purchasePrice: 425000, tenure: "freehold", purchaseType: "mortgage", vendorName: "Vic Vendor", vendorEmail: "vic@fic.example", purchaserName: "Pat Purchaser" };
-      const pvA = await previewCreate(argsA);
+      const argsA = { propertyAddress: addrA, purchasePrice: 425000, tenure: "freehold", purchaseType: "mortgage", vendorName: "Vic Vendor", vendorEmail: "vic@fic.example", vendorPhone: "07700900111", purchaserName: "Pat Purchaser", purchaserPhone: "07700900222" };
+      const otherBuyer = { name: "Second Buyer", phone: "07700900444" };
+      const repeated = await previewCreate({ ...argsA, additionalBuyers: [{ ...otherBuyer, phone: argsA.vendorPhone }] });
+      check("create_sale: duplicate details across parties refused before approval", !payloadOf(repeated).approvalRef && /repeated/i.test(txt(repeated)));
+      const joint = { ...argsA, additionalBuyers: [otherBuyer], additionalSellers: [{ name: "Second Seller" }] };
+      const pvA = await previewCreate(joint);
       const refA = String(payloadOf(pvA).approvalRef ?? "");
       check("preview_create_sale: mints a bound approval + discloses no-charge self-managed billing", !!refA && /no per-sale charge/i.test(txt(pvA)));
-      const unappr = await createSale({ ...argsA, approvalRef: refA });
+      const unappr = await createSale({ ...joint, approvalRef: refA });
       check("create_sale: UNAPPROVED is refused - no file created, approval not executed", /Not created/i.test(txt(unappr)) && (await fileCount(addrA)) === 0 && (await apprStatus(refA)) === "proposed");
       await approve(refA);
-      const createdA = await createSale({ ...argsA, approvalRef: refA });
+      for (const key of ["vendorPhone", "purchaserPhone"] as const) {
+        const changed = await createSale({ ...joint, [key]: "07700900333", approvalRef: refA });
+        check(`create_sale: changed ${key} refused without consuming approval`,
+          payloadOf(changed).created === false && (await fileCount(addrA)) === 0 && (await apprStatus(refA)) === "approved");
+      }
+      const missing = await createSale({ ...argsA, approvalRef: refA });
+      check("create_sale: dropping joint parties refused", payloadOf(missing).created === false && (await fileCount(addrA)) === 0 && (await apprStatus(refA)) === "approved");
+      const createdA = await createSale({ ...joint, approvalRef: refA });
       check("create_sale: APPROVED execute creates the sale (atomic: approval EXECUTED + exactly one file)", /Created the sale/i.test(txt(createdA)) && (await fileCount(addrA)) === 1 && (await apprStatus(refA)) === "executed");
       const saleAId = String(payloadOf(createdA).saleRef ?? "");
-      if (saleAId) { const oA = await captureSaleOutcome(app, saleAId); check("create_sale: the created sale has milestones + contacts seeded", oA.milestones.total > 0 && oA.contacts.length === 2); }
+      if (saleAId) {
+        const oA = await captureSaleOutcome(app, saleAId);
+        check("create_sale: the created sale has milestones and both pairs of contacts", oA.milestones.total > 0 &&
+          ["vendor","purchaser"].every(role => oA.contacts.filter(c => c.roleType === role).length === 2));
+      }
       // REGRESSION (pounds->pence): £425,000 passed in pounds must persist as 42,500,000 PENCE,
       // NOT 425,000 (the bug that showed £425,000 as £4,250). Assert the PERSISTED value.
       if (saleAId) {
@@ -240,7 +255,7 @@ async function main(): Promise<void> {
         check("create_sale: £425,000 (pounds) persisted as 42,500,000 PENCE (pounds->pence conversion correct)", persistedPence === 42500000);
       }
       // RETRY same approval ⇒ already_executed, still ONE file (no double-create).
-      const retryA = await createSale({ ...argsA, approvalRef: refA });
+      const retryA = await createSale({ ...joint, approvalRef: refA });
       check("create_sale: retry of the SAME consumed approval does NOT create a second file (idempotent)", (await fileCount(addrA)) === 1 && /already carried out/i.test(txt(retryA)));
 
       // PARTIAL SETUP: force the post-core seed (milestone init) to throw via a trigger, so the file is
