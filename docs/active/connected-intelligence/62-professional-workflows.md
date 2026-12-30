@@ -7,11 +7,11 @@ Use the [pilot evidence](61-january-pilot.md) for the earlier local run. Every r
 | Current assessment | Guides |
 | --- | ---: |
 | D · Direct operation available for the principal step, variants need verification | 24 |
-| P · Partial support or adjacent evidence only | 72 |
-| G · No matching implementation identified | 2 |
+| P · Partial support or adjacent evidence only | 73 |
+| G · No matching implementation identified | 1 |
 | T · Current signed-in TSP, identity provider or device step | 16 |
 
-The table records some local evidence on 70 of 114 rows, including failed comparisons. Verified in hosted Claude on 0 rows and in ChatGPT on 0 rows. A link can describe only one step and does not certify the guide.
+The table records some local evidence on 71 of 114 rows, including failed comparisons. Verified in hosted Claude on 0 rows and in ChatGPT on 0 rows. A link can describe only one step and does not certify the guide.
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
 
@@ -22,11 +22,11 @@ Guide counts cannot establish a percentage of professional functionality. Use th
 | Local run on 30 December | Verified result | Limit |
 | --- | --- | --- |
 | Jest | 2,919 passed in 266 suites on notification bell, including the two inventory checks | Includes workflow inventory, relisting and the restriction on direct application database imports. |
-| TypeScript | Passed on the existing sale import candidate. | Regenerated route types after the browser test. |
-| Database integration | 110 passed in 15 suites on notification bell | Current account required to open approval details. Includes incorrect account and invalid form submission. |
+| TypeScript | Passed on the invoice ledger candidate. | Regenerated route types after the browser test. |
+| Database integration | 110 passed in 15 suites on invoice ledger | Current account required to open approval details. Includes incorrect account and invalid form submission. |
 | Canonical MCP | 281 passed on the notification bell candidate. The 10,504-file sweep took 3,019 ms. Two earlier runs passed on the portfolio branch. | The two earlier timeouts are described in the [portfolio investigation](#portfolio-read-investigation). |
-| Local acceptance | 94 passed on existing sale import | Includes private draft migration replay and unchanged edited or released history |
-| [Authenticated pilot](../../../scripts/mcp-pilot-verify.ts) | 386 checks passed on existing sale import with all 41 sales reads exercised and 80 sales changes or proposals refused on a read-only grant | Includes release SQL checks. Selected writes, refusals and saved outcomes. Simulated object storage. No real messages or payments. |
+| Local acceptance | 95 passed on invoice ledger | Includes private draft migration replay and unchanged edited or released history |
+| [Authenticated pilot](../../../scripts/mcp-pilot-verify.ts) | 392 checks passed on invoice ledger with all 41 sales reads exercised and 80 sales changes or proposals refused on a read-only grant | Includes release SQL checks. Selected writes, refusals and saved outcomes. Simulated object storage. No real messages or payments. |
 | Separate file comparison | **8 of 8 agree on notification bell** | Initial run failed 4 scenarios. Nine comparisons per scenario plus denial tests below. |
 | Claude Code | The installed CLI connected to the local server with the temporary grant. | Connection health only. No hosted chat, prompt or model action. |
 | [Chromium with a local SDK client](../../../e2e/mcp-auth-roundtrip.spec.ts) | Passed sign-in and second factor, consent cancellation, sales catalogues of 41 and 121 tools, optional catalogues of 43 and 133, bell menu and badge, own sending address, reviewed CRM request and profile change, independent email and phone saves, agency script approval and reset, saved preferred broker and fee review, approved personal email template, reopened draft, held email, reviewed replacement, replay refusal and retrieval of the former buyer’s archive and a separate [existing sale import](#existing-sale-import) | Neither native client has been verified. Real provider storage and file rendering remain open. |
@@ -74,7 +74,8 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | sender-status | `27e271f1` | Personal address checks and owner checks for default and active client senders. Setup stays in TSP. |
 | agency-requests | `58b456bd`, `385f6e88` | Agency CRM interest and director responses to incoming business requests. |
 | notification-bell | `11a63d6f` | Align the assistant with TSP’s notification bell. Retain stricter file restrictions and leave read state alone. |
-| existing-sale-import | This candidate | Enabled agencies only. Review one self-managed historical import with confirmed dates and paused client emails. |
+| existing-sale-import | `26cf1b5c`, `2db0669c` | Enabled agencies only. Review one self-managed historical import with confirmed dates and paused client emails. |
+| invoice-ledger | This candidate | Business owners can check issued invoices, totals and schedule. Reconnect to opt in. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -85,7 +86,7 @@ Leave individual boxes empty to decline them. An existing sales connection has n
 | Choice | Implemented in this candidate | Still open |
 | --- | --- | --- |
 | Personal settings and drafts | Start or resume your own New sale drafts and update property or contact details. Read your own profile, sending addresses and current notification choices. Change one profile field, one email or phone alert, retention emails or the Client Care reminder default after approval. Ask specifically for your welcome call script, weather location, What’s new status or personal and shared template library. You can create and change personal templates and duplicate a shared one. Each change needs a separate review. | Sign-in, photos, device registration and test pushes stay in TSP. |
-| Business administration | Agency directors and enabled progression owners can inspect their own team, change file visibility for an eligible colleague and change portal defaults. Agency directors can set or reset the agency welcome call script and manage preferred partners, referral terms and private solicitor notes. Directors can review and respond to incoming business requests. Both can manage company email templates. Switching template visibility needs both personal and business access. Both can review six automation switches, client reminder schedules and changes to their organisation’s name. Owners can also set invitation mode and time visibility, manage client relationships, review eligible contacts, change client rates and check business or client sender status. | Invitations, staff departures, billing, client branding and file exceptions need independent work. |
+| Business administration | Agency directors and enabled progression owners can inspect their own team, change file visibility for an eligible colleague and change portal defaults. Agency directors can set or reset the agency welcome call script and manage preferred partners, referral terms and private solicitor notes. Directors can review and respond to incoming business requests. Both can manage company email templates. Switching template visibility needs both personal and business access. Both can review six automation switches, client reminder schedules and changes to their organisation’s name. Owners can also set invitation mode and time visibility, manage client relationships, review eligible contacts, change client rates, check business or client sender status and check the client invoice ledger. | Invitations, staff departures, billing, client branding and file exceptions need independent work. |
 | Support | Shared organisational conversations, new text requests and replies. Marking read affects the team. Agency directors and negotiators can register CRM interest after a separate approval. TSP-only notes and file contents are excluded. | File attachments, production push and both hosted clients remain open. |
 
 The [authenticated pilot](../../../scripts/mcp-pilot-verify.ts) checks the three single grants, the combined reads and writes, direct-call refusals, refresh and role changes. It also checks a stale profile, grant mismatch, concurrent support replies, file access on a live connection, a second organisation, business settings and the progression flag. These observations do not certify every variant.
@@ -264,6 +265,18 @@ The first acceptance run correctly skipped an older draft version. The proposal 
 
 Use TSP for a duplicate, another managing agent or progressor, attached memorandum, chain, fees and professional contacts at import. The [W020 finish proposal](../../../prisma/migrations/20261230223500_help_mcp_sale_import/migration.sql) is private and requires owner review. The existing authorisation list remains unchanged.
 
+### Client invoice ledger
+
+Owners of enabled progression businesses can reconnect with Business administration and ask for the invoices section of `get_business_settings`. The [owner read](../../../lib/services/mcp-client-invoices.ts) uses the [same invoice list](../../../lib/progression/client-invoice-list.ts) as Settings. It includes sent, overdue, paid and void invoices. Dates shown are issue and due dates. Check the schedule and billing point separately from which invoices were actually issued. Monetary amounts are in pence. Only the owner’s business can access its history, including previous clients.
+
+The read includes no PDF, bank details, card data, payment timestamps, recipient addresses, snapshots or invoice design. No payment or refund, client email, change of status or schedule change happens here.
+
+The local pilot compared sent, overdue, paid and void invoices with TSP’s ledger. One owner’s 27 invoices appeared over two pages. Another business serving the same agency stayed out of the list and totals. A director, a staff member, an older grant, a client override and a disabled feature could not retrieve the ledger.
+
+Signed-in Chromium covered [phone consent](evidence/invoice-ledger/light.png), [desktop consent](evidence/invoice-ledger/dark.png) and the [Canonical specimen](evidence/invoice-ledger/canonical.png). The first browser and database checks expected earlier consent wording. Both passed with the full invoice disclosure required. The owner ledger check used the authenticated local MCP. Live providers and both hosted clients remain open.
+
+**Help impact** covers W099 start and W114 finish. The [private proposals](../../../prisma/migrations/20261230224000_help_mcp_invoice_ledger/migration.sql) require owner review.
+
 ## File access release check
 
 **Stricter file access approved 30 December.** The first local retest passed all eight comparisons. From the review checkout with a generated Prisma client run the following isolated check in addition to the normal pilot.
@@ -417,7 +430,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w096 | Manage the progression team | P | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Team list and file access. Trial invites, removal and reactivation separately | [Owner access](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w097 | Set up the business | P | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Business name and time settings. VAT and billing remain open | [Name and short name](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w098 | Manage the platform plan | T | — | Manage subscription and collection through owner billing | — | — | — |
-| help.w099 | Invoice clients | G | — | Invoice design, schedule, issue, payment state and reporting | — | — | — |
+| help.w099 | Invoice clients | P | `get_business_settings` | Change design or schedule, issue or send invoices, check PDFs and change payment state | [Owner invoice list](#client-invoice-ledger) | — | — |
 | help.w100 | Set business automation | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Verify all six switches with downstream automation and the feature gate | [Weekly updates, timings and presets](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w101 | Set portal defaults | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Verify portal fields and invitations across business and client-managed files | [Costs and invitations](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w102 | Verify a business sender | P | `get_business_settings` | Check sender and domain status. Verification remains in TSP | [Owner status](#business-sender-status) | — | — |
@@ -930,6 +943,7 @@ After access correction, branch review and staging approval, use two separate di
 | Ask the assistant | Confirm independently in TSP | Claude | ChatGPT |
 | --- | --- | --- | --- |
 | “Show my sales needing attention and explain the evidence for each.” | Count the same files and sides in the Hub. Repeat after removing an assignment. No address, name, search result or count from a hidden file. | — | — |
+| “What have we invoiced, and what’s overdue?” | Compare Settings, Invoices as an owner. Check outstanding, overdue and paid totals. Confirm staff and client directors cannot read the ledger. | — | — |
 | “We already started this sale. Can you bring it in with the original dates?” | Check only allowlisted agencies see the tools. Review the original start, people, amount and dates. Check the buyer round, paired steps, held messages, no new invitations and duplicate protection in TSP. | — | — |
 | “What’s new since I last opened the bell?” | Compare the badge before asking and after. Check one confirmation by a colleague, one of your own, a pending appointment, a completed task and a sale you can no longer open. Read in TSP and compare again. | — | — |
 | “We’d like TSP to support Reapit.” | As a negotiator, check the Support permission and approve once. As a director, repeat the request. Check the original person and date. No integration or import. | — | — |

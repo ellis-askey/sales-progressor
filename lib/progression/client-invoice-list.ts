@@ -4,6 +4,7 @@
 // headline stats. Loose scalar keys, so agency names are fetched separately.
 
 import { prisma } from "@/lib/prisma";
+import type { Prisma } from "@prisma/client";
 
 export type LedgerStatus = "sent" | "paid" | "overdue" | "void";
 
@@ -29,15 +30,16 @@ function periodLabel(periodKey: string): string {
   return new Date(y, m - 1, 1).toLocaleDateString("en-GB", { month: "long", year: "numeric" });
 }
 
-export async function listClientInvoices(businessId: string, now: Date = new Date(), agencyId?: string): Promise<{ invoices: LedgerInvoice[]; stats: LedgerStats }> {
-  const rows = await prisma.clientInvoice.findMany({
+export async function listClientInvoices(businessId: string, now: Date = new Date(), agencyId?: string,
+  db: Prisma.TransactionClient = prisma): Promise<{ invoices: LedgerInvoice[]; stats: LedgerStats }> {
+  const rows = await db.clientInvoice.findMany({
     where: { progressionBusinessId: businessId, ...(agencyId ? {agencyId} : {}) },
     orderBy: { issuedAt: "desc" },
     select: { id: true, number: true, agencyId: true, periodKey: true, totalPence: true, status: true, issuedAt: true, dueAt: true, paidAt: true, recipientEmail: true },
   });
   const agencyIds = Array.from(new Set(rows.map((r) => r.agencyId)));
   const agencies = agencyIds.length
-    ? await prisma.agency.findMany({ where: { id: { in: agencyIds } }, select: { id: true, name: true } })
+    ? await db.agency.findMany({ where: { id: { in: agencyIds } }, select: { id: true, name: true } })
     : [];
   const nameById = new Map(agencies.map((a) => [a.id, a.name]));
 

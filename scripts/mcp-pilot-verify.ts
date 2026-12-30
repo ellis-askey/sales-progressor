@@ -2498,6 +2498,55 @@ async function main() {
           progressionBusinessId: outsideOffice.id, agencyId: independent.agencyId,
           senderEmail: "other@private-office.invalid", senderVerified: true,
         } });
+        {
+          const old = await login(owner.id, owner.sessionVersion, "sales:read business:admin", ["business:admin"]);
+          await prisma.mcpOAuthGrant.update({ where: { id: old.grantId },
+            data: { accountBinding: JSON.stringify(["business", business.id, "owner", 9]) } });
+          check("A connection made before owner invoice consent must reconnect",
+            (await rpc("tools/list", {}, old.access_token)).status === 401);
+          const ledger = async (t = ownerRead, args: object = {}) =>
+            (await invoke(t, "get_business_settings", { section: "invoices", ...args })).ledger;
+          check("An owner can request their ledger separately. No ledger is included in the general settings",
+            !ownerView.ledger && (await ledger()).invoices.length === 0 && (await ledger()).stats.outstandingPence === 0);
+          check("A client director, staff and a request with a client override cannot read a business ledger",
+            !(await ledger(director)) && await blocked(staff, "get_business_settings") &&
+            !(await ledger(ownerRead, { clientRef })) && !(await ledger(ownerRead, { query: "agency" })));
+          const now = new Date();
+          const invoice = async (number: string, periodKey: string, status: "sent" | "paid" | "void", totalPence: number,
+            days: number | null, order: number, progressionBusinessId = business.id) => prisma.clientInvoice.create({
+            data: { agencyId: clientRef, progressionBusinessId, number, periodKey, status, subtotalPence: totalPence, vatPence: 0,
+              totalPence, lineCount: 1, snapshot: { marker: "omit-snapshot" }, recipientEmail: "omit-recipient@example.invalid",
+              issuedAt: new Date(now.getTime() - order * 1000), paidAt: status === "paid" ? now : null,
+              dueAt: days === null ? null : new Date(now.getTime() + days * 86400000) },
+          });
+          const late = await invoice("LATE", "2026-10", "sent", 11001, -2, 1);
+          const due = await invoice("DUE", "2026-11", "sent", 12055, 1, 2);
+          const paid = await invoice("PAID", "2026-09", "paid", 16065, -5, 3);
+          const voided = await invoice("VOID", "2026-08", "void", 95020, null, 4);
+          const unrelated = await invoice("ANOTHER", "2026-10", "sent", 81003, -1, 1, outsideOffice.id);
+          const firstLedger = await ledger();
+          const { listClientInvoices } = await import("@/lib/progression/client-invoice-list");
+          const tsp = await listClientInvoices(business.id);
+          assert.deepEqual(firstLedger.stats, tsp.stats);
+          check("Client totals, outstanding, overdue, paid and void match TSP without invoice contents or recipient details",
+            firstLedger.invoices.length === 4 && firstLedger.stats.outstandingPence === 23056 && firstLedger.stats.overduePence === 11001 &&
+            firstLedger.stats.paidThisMonthPence === 16065 && firstLedger.invoices[0].status === "overdue" &&
+            firstLedger.invoices[1].status === "sent" && firstLedger.invoices[2].status === "paid" &&
+            firstLedger.invoices[3].status === "void" && !/omit-|snapshot|recipient|ANOTHER|paidAt|invoiceDesign|senderEmail/i.test(JSON.stringify(firstLedger)));
+          const older = [];
+          for (let n = 0; n < 23; n++) {
+            older.push(await invoice("Older " + n, (2020 + Math.floor(n / 12)) + "-" + String(1 + n % 12).padStart(2, "0"), "void", 100, null, n + 5));
+          }
+          const pageOne = await ledger(ownerToken);
+          const pageTwo = await ledger(ownerToken, { offset: pageOne.nextOffset });
+          check("Ledger pagination keeps totals and excludes the other business at the same agency",
+            pageOne.invoices.length === 25 && pageTwo.invoices.length === 2 && pageTwo.nextOffset === null &&
+            pageTwo.invoices.at(-1).invoiceRef === older.at(-1)?.id && pageTwo.stats.outstandingPence === 23056);
+          process.env.PROGRESSION_BUSINESSES_ENABLED = "false";
+          try { check("A disabled progression feature prevents invoice reads on a previously working connection", !(await ledger())); }
+          finally { process.env.PROGRESSION_BUSINESSES_ENABLED = "true"; }
+          await prisma.clientInvoice.deleteMany({ where: { id: { in: [late, due, paid, voided, unrelated, ...older].map(i => i.id) } } });
+        }
         const office = await sender(undefined, ownerRead);
         const local = await sender(clientRef, ownerRead);
         const alternate = await sender(independent.agencyId, ownerRead);

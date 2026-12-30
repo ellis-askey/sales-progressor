@@ -130,7 +130,7 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
       await expect(page.getByText(/reminders, welcome call script, Hub weather postcode, sending addresses and personal and shared email templates/)).toBeVisible();
       await expect(page.getByText(/Your own New sale drafts include property and contact details/)).toBeVisible();
       await expect(page.getByText(/preferred partners, referral fees, private firm notes and incoming business requests/)).toBeVisible();
-      await expect(page.getByText(/Owners also share client agencies, contacts, rates and sending addresses/)).toBeVisible();
+      await expect(page.getByText(/Owners also share client agencies, contacts, rates, sending addresses, invoice totals, status and schedules/)).toBeVisible();
       await expect(page.getByText(/Agencies can also share CRM requests/)).toBeVisible();
       for (const box of await boxes.all()) await expect(box).not.toBeChecked();
       for (const choice of choices) {

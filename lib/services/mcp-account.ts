@@ -10,6 +10,7 @@ import { isMcpDeliveryLive, isMcpEnabledForUser } from "./mcp-controls";
 import { businessPlan, businessSnapshot } from "./mcp-business-settings";
 import { readClientAgencies, readBusinessSender } from "./mcp-client-agencies";
 import { readPartners } from "./mcp-partners";
+import { invoiceLedger } from "./mcp-client-invoices";
 import { crmInterestList, crmInterestPlan, incomingConnections } from "./mcp-agency-requests";
 import { readSaleDrafts, saleDraftPlan } from "./mcp-sale-drafts";
 import { welcomeCallPlan, welcomeCallSettings } from "./mcp-welcome-call";
@@ -90,7 +91,7 @@ async function sendingAddresses(db: Tx, me: { id: string; agencyId: string | nul
 
 export type AccountRead = {
   conversationRef?: string;
-  section?: "welcomeCall" | "weather" | "productUpdates" | "emailTemplates" | "clients" | "partners" | "sender" | "sendingAddresses" | "crm" | "connections";
+  section?: "welcomeCall" | "weather" | "productUpdates" | "emailTemplates" | "clients" | "partners" | "sender" | "sendingAddresses" | "crm" | "connections" | "invoices";
   solicitorRef?: string;
   brokerRef?: string;
   clientRef?: string;
@@ -108,7 +109,7 @@ export async function readAccount(subject: Subject, tool: "get_sale_drafts" | "g
   if (options.section !== "clients" && options.section !== "sender" && options.clientRef) throw new Error();
   if (options.draftRef && tool !== "get_sale_drafts") throw new Error();
   if (tool !== "get_sale_drafts" && options.section !== "emailTemplates" && options.section !== "clients" && options.section !== "partners" &&
-      (options.query !== undefined || (options.section !== "sendingAddresses" && options.offset !== undefined))) throw new Error();
+      (options.query !== undefined || (options.section !== "sendingAddresses" && options.section !== "invoices" && options.offset !== undefined))) throw new Error();
   if (!await isMcpEnabledForUser(subject.identity.id)) throw new Error();
   if (options.section === "weather") {
     if (tool !== "get_personal_settings") throw new Error();
@@ -130,6 +131,10 @@ export async function readAccount(subject: Subject, tool: "get_sale_drafts" | "g
     if (section === "crm") {
       if (tool !== "get_support" || conversationRef) throw new Error();
       return crmInterestList(db, me);
+    }
+    if (section === "invoices") {
+      if (tool !== "get_business_settings") throw new Error();
+      return invoiceLedger(db, me, options.offset);
     }
     if (section === "connections") {
       if (tool !== "get_business_settings") throw new Error();
