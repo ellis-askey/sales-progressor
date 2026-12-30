@@ -4,7 +4,7 @@
 -- lists below as new raw-SQL-guarded or financially-critical tables are added.
 DO $$
 DECLARE
-  required_tables text[] := ARRAY['BillingAdjustmentRequest', 'AgencyExchangeOffer'];
+  required_tables text[] := ARRAY['BillingAdjustmentRequest', 'AgencyExchangeOffer', 'BuyerRoundIntroArchive', 'ManualTask'];
   required_indexes text[] := ARRAY['BillingAdjustmentRequest_open_per_charge_uq', 'AgencyExchangeOffer_awardedSaleId_key'];
   t text;
   i text;
@@ -25,6 +25,28 @@ BEGIN
       AND c.conname = 'offer_dates' AND c.convalidated
   ) THEN
     RAISE EXCEPTION 'Schema verification FAILED: missing first exchange protections';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_class WHERE oid = 'public."BuyerRoundIntroArchive"'::regclass AND relrowsecurity
+  ) OR EXISTS (
+    SELECT 1 FROM pg_roles WHERE rolname IN ('anon', 'authenticated', 'tsp_mcp')
+      AND (has_any_column_privilege(oid, 'public."BuyerRoundIntroArchive"', 'SELECT,INSERT,UPDATE,REFERENCES')
+        OR has_table_privilege(oid, 'public."BuyerRoundIntroArchive"', 'DELETE,TRUNCATE,TRIGGER'))
+  ) THEN
+    RAISE EXCEPTION 'Schema verification FAILED: buyer introduction archive is not private';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM pg_roles r WHERE r.rolname = 'tsp_mcp'
+      AND has_table_privilege(r.oid, 'public."ManualTask"', 'SELECT,INSERT,UPDATE')
+      AND NOT EXISTS (
+        SELECT 1 FROM pg_policy p JOIN pg_class t ON t.oid = p.polrelid
+        WHERE t.oid = 'public."ManualTask"'::regclass AND t.relrowsecurity
+          AND p.polname = 'mcp_manualtask_audience' AND NOT p.polpermissive
+          AND p.polcmd = '*' AND r.oid = ANY(p.polroles)
+      )
+  ) THEN
+    RAISE EXCEPTION 'Schema verification FAILED: missing MCP task audience policy';
   END IF;
   RAISE NOTICE 'Schema verification passed: all required tables and raw-SQL constraints present.';
 END $$;

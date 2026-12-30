@@ -29,11 +29,64 @@ function check(label: string, result: boolean) {
   console.log("PASS", label);
   passed++;
 }
+// Exercise the same raw SQL used by the staging deploy, on the disposable
+// cluster only. Check failures as well as a second application over existing
+// policies. Keep the subsequent HTTP tests on this deployment path.
+async function verifyStagingPrivacy(superuserUrl: string) {
+  const { readFileSync } = await import("node:fs");
+  const { Client } = await import("pg");
+  const db = new Client({ connectionString: superuserUrl });
+  const migration = readFileSync("prisma/migrations/20261230122000_mcp_pilot_privacy/migration.sql", "utf8");
+  const verify = readFileSync("prisma/sql/verify-staging-schema.sql", "utf8");
+  const deploy = readFileSync("scripts/vercel-db-deploy.mjs", "utf8");
+  const schemaPush = deploy.indexOf("npx prisma db push --skip-generate");
+  const guard = deploy.indexOf("prisma/migrations/20261230122000_mcp_pilot_privacy/migration.sql");
+  check("Preview applies privacy SQL between schema push and verification",
+    schemaPush >= 0 && schemaPush < guard && guard < deploy.indexOf("prisma/sql/verify-staging-schema.sql"));
+  await db.connect();
+  try {
+    await db.query(readFileSync("prisma/sql/staging-raw-constraints.sql", "utf8"));
+    const audience = async () => (await db.query(`SELECT pg_get_expr(polqual, polrelid) AS predicate
+      FROM pg_policy WHERE polname='mcp_manualtask_audience' AND NOT polpermissive
+      AND polrelid='public."ManualTask"'::regclass`)).rows[0]?.predicate;
+    const canonical = await audience();
+    await db.query(migration);
+    await db.query(migration);
+    await db.query(verify);
+    check("Two deployment passes preserve the canonical restricted task audience",
+      !!canonical && await audience() === canonical);
+    const refused = await db.query(`SELECT NOT has_table_privilege(
+      'tsp_mcp','public."BuyerRoundIntroArchive"','SELECT') AS private`);
+    check("The deployed archive is private from the connector", refused.rows[0]?.private === true);
+
+    let rejected = 0;
+    for (const [fault, expected] of [
+      ['ALTER TABLE "BuyerRoundIntroArchive" DISABLE ROW LEVEL SECURITY', /archive is not private/],
+      ['GRANT SELECT ON "BuyerRoundIntroArchive" TO tsp_mcp', /archive is not private/],
+      ['DROP POLICY mcp_manualtask_audience ON "ManualTask"', /missing MCP task audience/],
+    ] as const) {
+      await db.query("BEGIN");
+      try {
+        await db.query(fault);
+        await assert.rejects(db.query(verify), expected);
+        rejected++;
+      } finally {
+        await db.query("ROLLBACK");
+      }
+    }
+    await db.query(verify);
+    check("Staging rejects missing archive row security, a read grant or a missing task policy", rejected === 3);
+  } finally {
+    await db.end();
+  }
+}
+
 async function main() {
   const { startCanonicalPg } = await import("@/lib/mcp/db/canonical-harness");
   const pg = await startCanonicalPg({ port: 0, dir: join(tmpdir(), "tsp-pilot-" + randomUUID()), log: () => {} });
   try {
     assert([pg.appUrl, pg.mcpUrl, pg.superuserUrl].every(value => new URL(value).hostname === "127.0.0.1"));
+    await verifyStagingPrivacy(pg.superuserUrl);
     process.env.DATABASE_URL = pg.appUrl;
     process.env.DIRECT_URL = pg.superuserUrl;
     process.env.MCP_DATABASE_URL = pg.mcpUrl;
