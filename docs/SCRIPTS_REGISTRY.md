@@ -26,6 +26,14 @@ Grandfathered scripts do **NOT** need individual entries in this registry. They 
 
 ## New entries (post-Law-15)
 
+### scripts/mcp-pilot-verify.ts
+
+- **Purpose** Verify professional MCP discovery, tool metadata, tenant scope, approval, held delivery and connection revocation through the authenticated Next route against disposable Postgres.
+- **Lifetime** Ongoing release verification.
+- **Author** Connected Intelligence / Codex, 2026-12-30.
+- **Deletion criteria** Retain permanently until a successor integration suite covers the same route, real database roles, approval and delivery checks.
+- **Justification** The runner starts its own cluster, sets the app and restricted database connections before importing the route, dispatches in-process requests and shuts down the cluster. This isolation belongs outside a running customer application and the shared Jest process.
+
 ### scripts/check-milestone-authority-writes.mjs
 
 - **Purpose:** Structural-enforcement guard (obs #12 canonical milestone transition). Fails if any code path writes an AUTHORITY milestone state (complete / not_required / reversal) outside the single canonical mechanism `lib/services/milestone-transition.ts`. Two layers: (A) associate each `milestoneCompletion.{create,update,updateMany,upsert,createMany}` call with its argument block and flag a direct authority-state write (catches dynamic payloads/bulk/upsert; migrated writes pass their payload to `applyMilestoneTransition`, a different token, so they don't match) + a raw-SQL authority scan; (B) flag any milestoneCompletion write in a file not on the documented allow-list, so a new mutation path must be reviewed. Documented exceptions: housekeeping/setup files (allow-list) + `AUTHORITY_EXEMPT` (demo sandbox, one-off migration tool, dev/test seeding) + historical SQL migrations.

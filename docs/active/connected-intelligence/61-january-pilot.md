@@ -115,6 +115,8 @@ Each branch includes the previous one. Review the difference from its immediate 
 | mcp/jan04-current-buyer | 8f916aa7 | Separate buyer rounds and review reset fields |
 | mcp/jan04-status | 46df7a9b | Shared hold, withdrawal, chain and resumption workflow |
 | mcp/jan04-connections | 4f38ea63 | Connection renewal and test fixtures |
-| mcp/jan04-client-compatibility | Branch tip | Tool annotations, cross-workflow instructions, verification and Help evidence |
+| mcp/jan04-client-compatibility | 840d3b7b plus registry follow-up | Tool annotations, cross-workflow instructions, verification and Help evidence |
+
+An in-memory Git comparison against the two unpublished commits through `a3373d76` found no textual conflicts. The primary workspace also contains uncommitted work. Reconcile the separate evidence lists for help.w017 and retain both decision histories. Check the first-sale handoff and invitation preferences against the latest Add Sale flow. The local changes were never included in these branches or test results.
 
 The Help check covered 113 guides and found no automatic label proposals. The gate remains open on `lib/mcp/http/professional-server.ts`, `lib/mcp/oauth/db-store.ts` and `lib/mcp/oauth/flow.ts`. Check the confirmation prompts each client actually shows and agree the roles and consent wording before recording the remaining decisions. The owner must review and publish any guidance separately.
