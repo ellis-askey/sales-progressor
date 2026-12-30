@@ -31,7 +31,12 @@ export function agendaGroups(tasks: Task[], viewerId: string, today: string) {
   };
 }
 
-export function taskOwnership(task:Task, viewerId:string){
+export function taskOwnership(task: {
+  createdBy: { id: string };
+  assignedTo?: { id: string } | null;
+  routingIssue?: boolean;
+  isAgentRequest?: boolean;
+}, viewerId:string){
   const created=task.createdBy.id===viewerId;
   if(task.routingIssue)return created?"unrouted":"team";
   if(task.assignedTo)return task.assignedTo.id===viewerId?"mine":created?"waiting":"team";

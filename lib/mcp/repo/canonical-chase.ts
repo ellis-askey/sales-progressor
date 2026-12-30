@@ -39,7 +39,7 @@ import {
   setContactChaseEmailsPaused,
   type EmailAudience,
 } from "@/lib/services/chase-automation";
-import { updateInternalManualTask } from "@/lib/services/manual-tasks";
+import { notifyTaskChange, taskError, updateLinkedTask } from "@/lib/services/mcp-tasks";
 import { listAssignableAgentsForAgency } from "@/lib/services/agency-team";
 import { touchLastActivity } from "@/lib/services/activity";
 
@@ -266,8 +266,9 @@ export function registerCanonicalChaseTools(server: McpServer, scope: AccessScop
       try {
         if (action === "reopen") {
           const { duplicate, result } = await executeIdempotentWrite(mcp, scope, actor.userId, { idempotencyKey, agencyId }, (tx) =>
-            updateInternalManualTask(taskId, scope, actor.userId, { status: "open" }, tx),
+            updateLinkedTask(tx, scope, actor.userId, taskId, { status: "open" }),
           );
+          if (!duplicate && result) await notifyTaskChange(scope, actor.userId, result).catch(() => {});
           await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "manage_task", action, saleId: result?.transactionId ?? null, outcome: "completed", resultSummary: duplicate ? "idempotent replay" : "reopened" }).catch(() => {});
           return out(duplicate ? "Already applied - nothing changed." : "Reopened the task.", { taskId, status: result?.status ?? "open", duplicate });
         }
@@ -302,13 +303,14 @@ export function registerCanonicalChaseTools(server: McpServer, scope: AccessScop
             if (assignee.deactivatedAt) throw new Error("that teammate's account is deactivated");
             if (scope.kind === "business" && assignee.progressionBusinessId !== scope.businessId) throw new Error("that teammate is in a different business");
           }
-          return updateInternalManualTask(taskId, scope, actor.userId, { assignedToId: assigneeId }, tx);
+          return updateLinkedTask(tx, scope, actor.userId, taskId, { assignedToId: assigneeId });
         });
+        if (!duplicate && result) await notifyTaskChange(scope, actor.userId, result).catch(() => {});
         await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "manage_task", action, saleId: result?.transactionId ?? null, outcome: "completed", resultSummary: duplicate ? "idempotent replay" : `assigned to ${assigneeId}` }).catch(() => {});
         return out(duplicate ? "Already applied - nothing changed." : action === "assign" ? "Assigned the task." : "Reassigned the task.", { taskId, assignedToId: assigneeId, duplicate });
       } catch (err) {
-        await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "manage_task", action, outcome: "failed", resultSummary: (err as Error).message }).catch(() => {});
-        return out(`Could not ${action} that task: ${(err as Error).message}`);
+        await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "manage_task", action, outcome: "failed", resultSummary: taskError(err) }).catch(() => {});
+        return out(`Could not ${action} that task: ${taskError(err)}`);
       }
     },
   );

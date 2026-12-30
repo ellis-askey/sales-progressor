@@ -15,7 +15,7 @@ import {createHash, createHmac} from "node:crypto";
 import {nudgeWindow} from "@/lib/task-handover";
 import {withHandovers} from "@/lib/services/task-handover";
 import {resolveTaskRoutes,requestRecipients,taskPerson} from "@/lib/services/task-routing";
-import {taskOwnership} from "@/lib/hub-agenda";
+import { checkTaskChange } from "@/lib/services/task-change";
 import {touchLastActivity} from "@/lib/services/activity";
 import { revalidatePath } from "next/cache";
 import { getServerSession } from "next-auth";
@@ -368,18 +368,7 @@ async function saveExistingTask(session:TaskSession,id:string,data:UpdateManualT
     const restoring=version && restore && restore===restorationKey(id,userId,version,data.dueDate);
     if(!validDay(data.dueDate) || (!restoring && data.dueDate<toUKDateStr(new Date())))throw new Error("Choose today or later");
   }
-  if(data.assignedToId!==undefined && (task.isReview || task.status==="done" || data.status!==undefined))throw new Error("Reopen before assigning");
-  // File reviews are shared checks. Only the creator can rewrite or remove one.
-  const owner=task.isReview?"mine":taskOwnership(task,userId);
-  if(task.isReview && data.progressorNote!==undefined && task.createdBy.id!==userId)throw new Error("Read only");
-  const author=task.createdBy.id===userId;
-  const changing=data.assignedToId!==undefined;
-  if(!author && owner!=="mine")throw new Error("Read only");
-  if(changing && (!author || (task.isAgentRequest && !task.routingIssue)))throw new Error("Cannot reassign this task");
-  if(owner!=="mine" && data.progressorNote!==undefined)throw new Error("Only the person responsible can update progress");
-  if(owner!=="mine" && data.status!==undefined)throw new Error("Only the person responsible can complete this task");
-  if(!author && (data.title!==undefined || data.notes!==undefined))throw new Error("Only the creator can edit text");
-  if(data.title!==undefined && !data.title.trim())throw new Error("Title required");
+  const { author, changing } = checkTaskChange(task, userId, data);
   const result=await prisma.$transaction(async db=>{
     const current=await db.manualTask.findUniqueOrThrow({where:{id}});
     if(current.updatedAt.getTime()!==(version?new Date(version):task.updatedAt)?.getTime())throw new Error("Task changed");

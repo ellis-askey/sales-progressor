@@ -12,7 +12,7 @@ import { writeFileSync } from "node:fs";
 import { MCP_PERSISTENCE_SQL } from "@/lib/mcp/db/mcp-persistence";
 import { CANONICAL_RLS_SQL } from "@/lib/mcp/db/canonical-rls";
 
-const OUT = "C:/Users/ellis/Downloads/Sales Prog App/full/docs/active/connected-intelligence/migrations/staging_mcp_consolidated.generated.sql";
+const OUT = "docs/active/connected-intelligence/migrations/staging_mcp_consolidated.generated.sql";
 
 const header = `-- ============================================================================
 -- CONSOLIDATED MCP STAGING MIGRATION (Slice 5 part B + persistence + operational)

@@ -12,6 +12,7 @@
 // fallback, no privileged connection.
 
 import type { Prisma } from "@prisma/client";
+import { linkedTaskWhere } from "@/lib/services/mcp-tasks";
 import type { AccessScope } from "@/lib/security/access-scope";
 import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
 import { computeAutoNrCodes } from "@/lib/milestone-auto-nr";
@@ -375,7 +376,7 @@ export async function canonicalActivity(mcp: McpPrisma, scope: AccessScope, ref:
   });
 }
 
-export async function canonicalTasks(mcp: McpPrisma, scope: AccessScope, ref: string) {
+export async function canonicalTasks(mcp: McpPrisma, scope: AccessScope, ref: string, actor?: string) {
   const now = new Date();
   return mcp.withScope(scope, async (tx) => {
     const t = await readTx(tx, ref);
@@ -394,11 +395,11 @@ export async function canonicalTasks(mcp: McpPrisma, scope: AccessScope, ref: st
       tx.chaseTask.findMany({ where: { transactionId: ref }, select: { id: true, reminderLogId: true, dueDate: true, status: true, priority: true, chaseCount: true, manualChaseCount: true, lastChasedAt: true, escalatedAt: true, escalationReason: true, escalatedBy: { select: { id: true, name: true } }, notes: true, reminderLog: { select: { snoozedUntil: true, reminderRule: ruleSelect } } }, orderBy: { dueDate: "asc" } }),
       tx.reminderLog.findMany({ where: { transactionId: ref }, select: { id: true, nextDueDate: true, status: true, snoozedUntil: true, reminderRule: ruleSelect }, orderBy: { nextDueDate: "asc" } }),
       // assignedTo verifies `assign`/`reassign`; completedAt + status verify `reopen`.
-      tx.manualTask.findMany({ where: { transactionId: ref }, select: { id: true, title: true, dueDate: true, status: true, completedAt: true, notes: true, assignedTo: { select: { id: true, name: true } } }, orderBy: { createdAt: "desc" } }),
+      tx.manualTask.findMany({ where: { transactionId: ref, ...linkedTaskWhere(scope, actor) }, select: { id: true, title: true, dueDate: true, status: true, completedAt: true, notes: true, assignedTo: { select: { id: true, name: true } } }, orderBy: { createdAt: "desc" } }),
       // Teammate discovery (GAP 1): the canonical assignable pool for THIS file's agency, so a
       // reassign target can be discovered — not just validated. Reuses listAssignableAgentsForAgency
       // under the same-agency mcp_user_teammate RLS; minimised to ref + name + role (no email).
-      t.agencyId ? listAssignableAgentsForAgency(t.agencyId, tx) : Promise.resolve([]),
+      scope.kind === "agency" && t.agencyId ? listAssignableAgentsForAgency(t.agencyId, tx) : Promise.resolve([]),
     ]);
     const tasks = [
       ...manual.map((m) => ({ id: m.id, kind: "task" as const, title: m.title, dueDate: m.dueDate?.toISOString().slice(0, 10) ?? null, status: m.status, completedAt: m.completedAt?.toISOString() ?? null, assignedTo: m.assignedTo ? { ref: m.assignedTo.id, name: m.assignedTo.name } : null, summary: m.notes ?? null, milestoneCode: null as string | null })),
@@ -716,7 +717,7 @@ export async function canonicalChain(mcp: McpPrisma, scope: AccessScope, ref: st
 // and the file-page strip — so the MCP never invents a stage vocabulary of its own. Price
 // is formatted from pence with the shared canonical helper. Everything else is a recorded
 // count. (Round-scoping of relisted files is a known fidelity gap vs the board; noted.)
-export async function canonicalOverview(mcp: McpPrisma, scope: AccessScope, ref: string) {
+export async function canonicalOverview(mcp: McpPrisma, scope: AccessScope, ref: string, actor?: string) {
   const core = await mcp.withScope(scope, async (tx) => {
     const t = await readTx(tx, ref);
     if (!t) return null;
@@ -778,7 +779,7 @@ export async function canonicalOverview(mcp: McpPrisma, scope: AccessScope, ref:
     // against the shared CLOSED set (as canonicalTasks does) rather than a typed notIn.
     const CLOSED = new Set(["completed", "cancelled", "inactive", "done", "resolved"]);
     const [manualStatuses, chaseStatuses, reminderStatuses, recentNote, recentMsg, recentConfirmation, chainRows] = await Promise.all([
-      tx.manualTask.findMany({ where: { transactionId: ref }, select: { status: true } }),
+      tx.manualTask.findMany({ where: { transactionId: ref, ...linkedTaskWhere(scope, actor) }, select: { status: true } }),
       tx.chaseTask.findMany({ where: { transactionId: ref }, select: { status: true } }),
       tx.reminderLog.findMany({ where: { transactionId: ref }, select: { status: true } }),
       tx.transactionNote.findFirst({ where: { transactionId: ref }, select: { content: true, createdAt: true }, orderBy: { createdAt: "desc" } }),

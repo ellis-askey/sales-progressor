@@ -1,5 +1,28 @@
 # Professional MCP pilot • 4 January 2027
 
+## 30 December update
+
+Founder approved excluding viewers, reconnecting with separate read and write permissions, task parity and a private archive of outgoing purchaser introduction notes. The earlier findings and counts below describe the baseline before those changes.
+
+### Tasks
+
+The restricted role creates file tasks without loading profile images. Task detail, overview totals and changes respect the team and responsibility rules. Apply the regenerated restrictive ManualTask policy in the staging migration after review. No additional database privileges are needed. In-app task alerts are best effort after commit. An unroutable request must be reviewed in the app. Personal tasks, possible promises and deletion remain outside MCP.
+
+The disposable database run passed 100 integration tests across 14 suites and 281 canonical checks. The focused unit run passed 163 tests. The agency cannot see a progressor's private task through the list, the overview or a direct restricted query. A different agency cannot change it. The assignee can finish the creator's task and the creator receives an in-app alert.
+
+Help impact: update — private proposals for eligible task users, January pilot, keys finish and retry. The current guides cover app actions. Check exact published strings in Command before any publication.
+
+| Guide | Proposed additional words and reason |
+| --- | --- |
+| help.w062 | “Choose a sale and give the task a title. A reminder needs a date from today onwards.” File-linked creation checks both. |
+| help.w063 | “If you created the task, reopen it before changing who is responsible. Review an unavailable recipient in the app.” Assignment checks current eligibility. |
+| help.w064 | “The person responsible can complete or reopen a task. Only its creator can change the wording. File reviews are shared checks.” The app and connector share this guard. |
+| help.w065 | “A progressor's private tasks stay with their team, even when the agency can see the sale.” Counts and task details use the same filter. |
+
+The evidence for help.w028, help.w029, help.w039 and help.w060 was checked. Passing an actor ID and sharing the existing task checks do not change those steps. Publication and signed-in checks remain with the owner.
+
+## Original baseline
+
 Working record on feature branches, starting from published staging `25cea00e`. Keep local UI changes and the two unpublished staging commits separate. Recheck integration against the final staging revision. Independent branch review precedes integration. No staging or production deployment is authorised here.
 
 ## Add Sale

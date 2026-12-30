@@ -4,7 +4,7 @@
  * Phase 1 (1B + 1C) — canonical manual-task management + delivery-status visibility
  * through the RESTRICTED role against the real tables. Proves:
  *  - create -> complete -> amend -> reschedule -> snooze all run via the canonical
- *    service (updateInternalManualTask) under RLS, mutating ONLY the whitelisted fields;
+ *    service (updateLinkedTask) under RLS, mutating ONLY the whitelisted fields;
  *  - ownership / transaction / agency are NOT reassignable (unchanged after amend);
  *  - idempotency (a replayed op does not re-apply);
  *  - a different agency cannot complete/amend another agency's task (scope + RLS refuse);
@@ -18,7 +18,8 @@ import { Client } from "pg";
 import { prisma } from "@/lib/prisma";
 import { McpPrisma } from "@/lib/mcp/db/canonical-client";
 import { registerCanonicalWriteTools } from "@/lib/mcp/write-tools-canonical";
-import { canonicalActivity } from "@/lib/mcp/repo/canonical-detail";
+import { canonicalCreateTask, canonicalUpdateTask } from "@/lib/mcp/repo/canonical-write";
+import { canonicalActivity, canonicalOverview, canonicalTasks } from "@/lib/mcp/repo/canonical-detail";
 import { FIC } from "@/lib/mcp/db/seed-canonical";
 import type { AccessScope } from "@/lib/security/access-scope";
 
@@ -79,12 +80,53 @@ it("amend_task edits ONLY title/notes — transaction & agency are NOT reassigna
 
 it("reschedule_task sets the due date; snooze_task pushes it out", async () => {
   const id = await makeTask("Task to reschedule");
-  await A.get("reschedule_task")!({ taskId: id, dueDate: "2027-03-01" });
-  expect((await taskRow(id)).dueDate?.toISOString().slice(0, 10)).toBe("2027-03-01");
+  await A.get("reschedule_task")!({ taskId: id, dueDate: "2099-03-01" });
+  expect((await taskRow(id)).dueDate?.toISOString().slice(0, 10)).toBe("2099-03-01");
   await A.get("snooze_task")!({ taskId: id, days: 10 });
   const due = (await taskRow(id)).dueDate as Date;
   expect(due.getTime()).toBeGreaterThan(Date.now()); // pushed into the future
 }, 60000);
+
+it("a shared sale does not share private progressor tasks with the agency", async () => {
+  const actor = { userId: FIC.userTspProgressor, agency: "", scopeKind: "assigned" };
+  const scope: AccessScope = { kind: "assigned", userId: actor.userId };
+  const saleId = FIC.saleA1;
+  const before = await canonicalOverview(mcp, scopeA, saleId, actorA.userId);
+  const privateTask = await canonicalCreateTask(mcp, scope, actor, { saleId, title: "Progressor only", kind: "task" });
+  expect(privateTask).toMatchObject({ ok: true, taskId: expect.any(String) });
+  const taskId = privateTask.taskId!;
+  expect(JSON.stringify(await canonicalTasks(mcp, scope, saleId, actor.userId))).toContain(taskId);
+  expect(JSON.stringify(await canonicalTasks(mcp, scopeA, saleId, actorA.userId))).not.toContain(taskId);
+  // Independent of the service predicate, the restricted role cannot select it either.
+  expect(await mcp.withScope(scopeA, tx => tx.manualTask.count({ where: { id: taskId } }))).toBe(0);
+  expect(before).toHaveProperty("openTaskCount");
+  expect((await canonicalOverview(mcp, scopeA, saleId, actorA.userId))?.openTaskCount).toBe(before?.openTaskCount);
+  for (const patch of [{ status: "done" as const }, { title: "No" }, { dueDate: "2099-05-01" }]) {
+    expect((await canonicalUpdateTask(mcp, scopeA, actorA, { taskId, patch, opLabel: "amend_task" })).ok).toBe(false);
+  }
+  expect(await taskRow(taskId)).toMatchObject({ status: "open", title: "Progressor only", dueDate: null });
+  expect((await canonicalUpdateTask(mcp, scope, actor, { taskId, patch: { status: "done" }, opLabel: "complete_task" })).ok).toBe(true);
+}, 60000);
+
+it("distinguishes team visibility, responsibility and authorship", async () => {
+  const taskId = await makeTask("Team task");
+  const peer = { ...actorA, userId: FIC.user2fa };
+  const finish = { taskId, patch: { status: "done" as const }, opLabel: "complete_task" };
+  expect((await canonicalUpdateTask(mcp, scopeA, peer, finish)).ok).toBe(false);
+  await app.query('UPDATE "ManualTask" SET "assignedToId"=$1 WHERE id=$2', [peer.userId, taskId]);
+  expect((await canonicalUpdateTask(mcp, scopeA, actorA, finish)).ok).toBe(false);
+  expect((await canonicalUpdateTask(mcp, scopeA, peer, { taskId, patch: { title: "No" }, opLabel: "amend_task" })).ok).toBe(false);
+  expect((await canonicalUpdateTask(mcp, scopeA, peer, finish)).ok).toBe(true);
+  expect(await taskRow(taskId)).toMatchObject({ status: "done", title: "Team task" });
+  expect(await prisma.notification.count({ where: { userId: actorA.userId, type: "task_completed",
+    payload: { path: ["taskId"], equals: taskId } } })).toBe(1);
+}, 60000);
+
+it("rejects blank, past and impossible tasks and reminders without dates", async () => {
+  for (const input of [{ title: " " }, { dueDate: "2020-01-01" }, { dueDate: "2099-02-29" }, { kind: "reminder" as const }]) {
+    expect((await canonicalCreateTask(mcp, scopeA, actorA, { saleId: X1, title: "Example", kind: "task", ...input })).ok).toBe(false);
+  }
+});
 
 it("idempotency: a replayed complete with the same key does not re-apply", async () => {
   const id = await makeTask("Idempotent complete");

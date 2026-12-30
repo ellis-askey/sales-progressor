@@ -8,6 +8,7 @@
 // persisted outcomes in plain English. Separate from the synthetic write-tools.ts (which
 // stays the default for the synthetic transports/tests).
 
+import { toUKDateStr } from "@/lib/utils";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -135,8 +136,9 @@ export function registerCanonicalWriteTools(server: McpServer, scope: AccessScop
     },
     async (a) => {
       const days = Number(a.days);
-      const due = new Date(Date.now() + days * 86_400_000);
-      const dueDate = due.toISOString();
+      const due = new Date(toUKDateStr(new Date()));
+      due.setUTCDate(due.getUTCDate() + days);
+      const dueDate = due.toISOString().slice(0, 10);
       const r = await canonicalUpdateTask(mcp, scope, actor, { taskId: String(a.taskId), patch: { dueDate }, opLabel: "snooze_task", idempotencyKey: a.idempotencyKey ? String(a.idempotencyKey) : undefined });
       if (!r.ok) return out(`Could not snooze that task: ${r.error}`);
       return out(`Snoozed the task ${days} day${days === 1 ? "" : "s"} (now due ${due.toISOString().slice(0, 10)}).`, { taskId: r.taskId, dueDate, duplicate: !!r.duplicate });

@@ -75,7 +75,7 @@ export async function handleMcpRequest(request: Request, authInfo: AuthInfo, bas
   actor = { ...actor, grantId: extra.grantId ?? null };
 
   const server = new ProfessionalMcpServer({ name: "tsp-connected-intelligence", version: "1.0.0" }, { instructions: SERVER_INSTRUCTIONS });
-  registerReadTools(server, scope, [], actor, new CanonicalSaleReader(mcpDb, scope));
+  registerReadTools(server, scope, [], actor, new CanonicalSaleReader(mcpDb, scope, actor.userId));
   registerCanonicalPipelineTool(server, scope, actor, mcpDb);
   registerCanonicalAttentionTools(server, scope, actor, mcpDb);
   registerCanonicalClientTools(server, scope, actor, mcpDb);

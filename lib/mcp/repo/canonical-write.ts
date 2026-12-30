@@ -2,7 +2,7 @@
 //
 // I-5a canonical writes: notes, telephone records, manual tasks and follow-up
 // reminders, written to the REAL tables through the RESTRICTED role via the
-// canonical services (createNote / createManualTask, dependency-injected with the
+// canonical services (createNote / createLinkedTask, dependency-injected with the
 // restricted client) — NOT reimplemented. Each runs through the persistent
 // idempotency path (I-4) and is audited (attempted / completed / failed) in its own
 // transaction. Plus the milestone-confirmation PREVIEW, grounded in the ACTUAL
@@ -17,7 +17,7 @@ import type { AccessScope } from "@/lib/security/access-scope";
 import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
 import type { McpActor } from "@/lib/mcp/audit";
 import { createNote } from "@/lib/services/transaction-notes";
-import { createManualTask, updateInternalManualTask } from "@/lib/services/manual-tasks";
+import { createLinkedTask, linkedTaskWhere, notifyTaskChange, taskError, updateLinkedTask } from "@/lib/services/mcp-tasks";
 import { AUTO_COUNTERPART_OF } from "@/lib/services/exchange-completion-rules";
 import { canonicalMilestones } from "@/lib/mcp/repo/canonical-detail";
 import { extractFirstName } from "@/lib/contacts/displayName";
@@ -66,13 +66,13 @@ export async function canonicalCreateTask(
   try {
     const { duplicate, result } = await executeIdempotentWrite(mcp, scope, actor.userId, { idempotencyKey: args.idempotencyKey, agencyId }, (tx) =>
       // A follow-up reminder is a manual task with a due date (the app models both as ManualTask).
-      createManualTask({ agencyId: agencyId || null, createdById: actor.userId, title: args.title, transactionId: args.saleId, dueDate: args.dueDate, isInternalSelfAssigned: true }, tx),
+      createLinkedTask(tx, scope, actor.userId, args),
     );
     await recordPersistentAudit(mcp, { correlationId: args.idempotencyKey ?? args.saleId, actorUserId: actor.userId, agencyId, tool: "create_task", action: "create_task", saleId: args.saleId, outcome: "completed", resultSummary: duplicate ? "idempotent replay - not duplicated" : `task ${result?.id}` });
     return { ok: true, taskId: result?.id, duplicate };
   } catch (err) {
-    await recordPersistentAudit(mcp, { correlationId: args.idempotencyKey ?? args.saleId, actorUserId: actor.userId, agencyId, tool: "create_task", action: "create_task", saleId: args.saleId, outcome: "failed", resultSummary: (err as Error).message });
-    return { ok: false, error: (err as Error).message };
+    await recordPersistentAudit(mcp, { correlationId: args.idempotencyKey ?? args.saleId, actorUserId: actor.userId, agencyId, tool: "create_task", action: "create_task", saleId: args.saleId, outcome: "failed", resultSummary: taskError(err) });
+    return { ok: false, error: taskError(err) };
   }
 }
 
@@ -82,14 +82,7 @@ export async function canonicalCreateTask(
 // be reassigned — matching the canonical service, which only patches these fields.
 export type McpTaskPatch = Partial<{ title: string; notes: string | null; status: "open" | "done"; dueDate: string | null }>;
 
-/**
- * Complete / amend / reschedule / snooze an EXISTING internal-self-assigned manual task
- * through the canonical `updateInternalManualTask` service (reused, not reimplemented),
- * on the restricted role with persistent idempotency + a before/after integration-audit
- * record. The service's own AccessScope ownership guard (internalTaskScopeWhere) + the
- * ManualTask UPDATE RLS policy both bind the write to a task the caller can see on an
- * in-scope sale. `opLabel` names the operation for the audit (e.g. "complete_task").
- */
+// Apply the same task ownership rules as the app inside the restricted transaction.
 export async function canonicalUpdateTask(
   mcp: McpPrisma,
   scope: AccessScope,
@@ -102,20 +95,21 @@ export async function canonicalUpdateTask(
   let before: unknown = null;
   try {
     before = await mcp.withScope(scope, async (tx) =>
-      tx.manualTask.findFirst({ where: { id: args.taskId, isInternalSelfAssigned: true }, select: { title: true, notes: true, status: true, dueDate: true } }),
+      tx.manualTask.findFirst({ where: { id: args.taskId, ...linkedTaskWhere(scope, actor.userId) }, select: { status: true, dueDate: true } }),
     );
   } catch { /* audit is best-effort; a read failure must not block the write path */ }
   await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: args.opLabel, action: args.opLabel, outcome: "attempted", before });
   try {
     const { duplicate, result } = await executeIdempotentWrite(mcp, scope, actor.userId, { idempotencyKey: args.idempotencyKey, agencyId }, (tx) =>
-      updateInternalManualTask(args.taskId, scope, actor.userId, args.patch, tx),
+      updateLinkedTask(tx, scope, actor.userId, args.taskId, args.patch),
     );
-    const after = result ? { title: result.title, notes: result.notes, status: result.status, dueDate: result.dueDate } : null;
+    if (!duplicate && result) await notifyTaskChange(scope, actor.userId, result).catch(() => {});
+    const after = result ? { status: result.status, dueDate: result.dueDate } : null;
     await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: args.opLabel, action: args.opLabel, saleId: result?.transactionId ?? null, outcome: "completed", before, after, resultSummary: duplicate ? "idempotent replay - not re-applied" : `${args.opLabel} ${result?.id ?? args.taskId}` });
     return { ok: true, taskId: result?.id ?? args.taskId, duplicate, status: result?.status };
   } catch (err) {
-    await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: args.opLabel, action: args.opLabel, outcome: "failed", before, resultSummary: (err as Error).message });
-    return { ok: false, error: (err as Error).message };
+    await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: args.opLabel, action: args.opLabel, outcome: "failed", before, resultSummary: taskError(err) });
+    return { ok: false, error: taskError(err) };
   }
 }
 

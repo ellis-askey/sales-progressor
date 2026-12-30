@@ -186,7 +186,7 @@ async function main(): Promise<void> {
     const leaked = (await admin.query(`SELECT count(*)::int AS n FROM "TransactionNote" WHERE "transactionId"=$1 AND content='should be refused'`, [FIC.saleB1])).rows[0].n;
     check("an out-of-scope note write is DB-refused (no row)", bad.ok === false && leaked === 0);
 
-    const t1 = await canonicalCreateTask(mcp, scopeAgencyA, actorA, { saleId: FIC.saleA1, title: "Chase the solicitor", dueDate: "2026-12-05", kind: "reminder" });
+    const t1 = await canonicalCreateTask(mcp, scopeAgencyA, actorA, { saleId: FIC.saleA1, title: "Chase the solicitor", dueDate: "2099-12-05", kind: "reminder" });
     const taskLanded = (await admin.query(`SELECT count(*)::int AS n FROM "ManualTask" WHERE "transactionId"=$1 AND title='Chase the solicitor'`, [FIC.saleA1])).rows[0].n;
     check("create task/reminder writes a real ManualTask row", t1.ok && taskLanded === 1);
     const tasksRead = (await readerA.getTasks(FIC.saleA1)) as { tasks: Array<{ kind: string }> };
@@ -638,28 +638,28 @@ async function main(): Promise<void> {
     check("point-2: Contact UPDATE stays column-scoped (roleType ungranted => refused, side unchanged)", /permission denied|denied for/i.test(contactRoleRejected) && contactRoleAfter === contactRoleBefore);
 
     // ── manage_task: reopen + assign (eligibility validated) ──
-    const mt = (await admin.query(`SELECT id FROM "ManualTask" WHERE "transactionId"=$1 AND "isInternalSelfAssigned"=true LIMIT 1`, [FIC.saleA1])).rows[0]?.id as string | undefined;
+    const mt = (await admin.query(`SELECT id FROM "ManualTask" WHERE "transactionId"=$1 AND "isInternalSelfAssigned"=false AND id=$2`, [FIC.saleA1, t1.taskId])).rows[0]?.id as string | undefined;
     if (mt) {
       await admin.query(`UPDATE "ManualTask" SET status='done', "completedAt"=now() WHERE id=$1`, [mt]);
       const reopenRes = txt(await manageTask({ action: "reopen", taskId: mt }));
       const reopened = (await admin.query(`SELECT status s, "completedAt" c FROM "ManualTask" WHERE id=$1`, [mt])).rows[0];
       check("manage_task reopen: done -> open, completedAt cleared", reopened.s === "open" && reopened.c === null && /Reopened/.test(reopenRes));
       // assign to the eligible same-agency director who works NO visible file (point-1 canonical pool)
-      const assignOk = txt(await manageTask({ action: "assign", taskId: mt, assigneeUserId: FIC.userADirector }));
+      const assignOk = txt(await manageTask({ action: "assign", taskId: mt, assigneeUserId: FIC.user2fa }));
       const assigned = (await admin.query(`SELECT "assignedToId" a FROM "ManualTask" WHERE id=$1`, [mt])).rows[0].a;
-      check("manage_task assign: eligible same-agency teammate NOT on any visible file is PERMITTED (canonical pool, point 1)", assigned === FIC.userADirector && /Assigned the task/.test(assignOk) && !/Reassigned/.test(assignOk));
+      check("manage_task assign: eligible same-agency teammate NOT on any visible file is PERMITTED (canonical pool, point 1)", assigned === FIC.user2fa && /Assigned the task/.test(assignOk) && !/Reassigned/.test(assignOk));
       // point-1 negative security: the teammate lookup never leaks ANOTHER agency's users.
       const teammateLeak = await mcp.withScopeAndActor(scopeAgencyA, FIC.userADirector, (tx) => tx.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n FROM "User" WHERE "agencyId" = ${FIC.agencyB}`);
       check("point-1 security: mcp_user_teammate exposes ONLY the caller's agency (agency B users invisible)", teammateLeak[0].n === 0);
       // reassign to a DIFFERENT-agency user (B's director) → refused (eligibility, not mere existence)
       const assignBad = txt(await manageTask({ action: "reassign", taskId: mt, assigneeUserId: FIC.userBDirector }));
       const stillA = (await admin.query(`SELECT "assignedToId" a FROM "ManualTask" WHERE id=$1`, [mt])).rows[0].a;
-      check("manage_task reassign: ineligible (cross-agency / not-visible) assignee REFUSED, unchanged", stillA === FIC.userADirector && /not an eligible assignee|different agency|Could not/i.test(assignBad));
+      check("manage_task reassign: ineligible (cross-agency / not-visible) assignee REFUSED, unchanged", stillA === FIC.user2fa && /not an eligible assignee|different agency|Could not/i.test(assignBad));
       // deactivated assignee → refused (active-membership check)
-      await admin.query(`UPDATE "User" SET "deactivatedAt"=now() WHERE id=$1`, [FIC.userADirector]);
-      const assignDeact = txt(await manageTask({ action: "assign", taskId: mt, assigneeUserId: FIC.userADirector }));
+      await admin.query(`UPDATE "User" SET "deactivatedAt"=now() WHERE id=$1`, [FIC.user2fa]);
+      const assignDeact = txt(await manageTask({ action: "assign", taskId: mt, assigneeUserId: FIC.user2fa }));
       check("manage_task assign: a DEACTIVATED teammate is REFUSED (active-membership check)", /deactivated|Could not/i.test(assignDeact));
-      await admin.query(`UPDATE "User" SET "deactivatedAt"=NULL WHERE id=$1`, [FIC.userADirector]);
+      await admin.query(`UPDATE "User" SET "deactivatedAt"=NULL WHERE id=$1`, [FIC.user2fa]);
     } else {
       check("manage_task reopen/assign fixture present", false, "no ManualTask on A1 to exercise");
     }
@@ -681,7 +681,7 @@ async function main(): Promise<void> {
     check("GAP3 get_sale_tasks: chase row carries priority/escalated + manualChaseCount + logId (verify escalate/record)", !!chaseRow && chaseRow.priority === "escalated" && chaseRow.escalated === true && typeof chaseRow.manualChaseCount === "number" && chaseRow.logId === a1Chase.log);
     check("GAP3 get_sale_tasks: chase row exposes snoozedUntil (verify snooze/wake — null after wake above)", !!chaseRow && chaseRow.snoozedUntil === null);
     const mtRow = mt ? tasksA1?.tasks.find((t) => t.id === mt) : undefined;
-    if (mt) check("GAP3 get_sale_tasks: manual task carries assignedTo (verify assign — set to userADirector above)", !!mtRow && mtRow.assignedTo?.ref === FIC.userADirector);
+    if (mt) check("GAP3 get_sale_tasks: manual task carries the assigned teammate", !!mtRow && mtRow.assignedTo?.ref === FIC.user2fa);
 
     // get_automation_state: CONFIGURED vs EFFECTIVE, mirroring the canonical global>agency>file gate.
     const origChaseEnv = process.env.CLIENT_CHASE_ENABLED;

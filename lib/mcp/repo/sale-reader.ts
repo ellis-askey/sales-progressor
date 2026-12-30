@@ -135,7 +135,7 @@ export class SyntheticSaleReader implements SaleReader {
 // query AND the database RLS independently refuses out-of-scope rows.
 export class CanonicalSaleReader implements SaleReader {
   readonly backing = "canonical" as const;
-  constructor(private db: McpPrisma, private scope: AccessScope) {}
+  constructor(private db: McpPrisma, private scope: AccessScope, private actor?: string) {}
   async listSales(limit = 100, cursor: string | null = null) {
     return this.db.withScope(this.scope, async (tx) => {
       const take = Math.min(Math.max(Math.trunc(limit) || 100, 1), 200);
@@ -167,10 +167,10 @@ export class CanonicalSaleReader implements SaleReader {
       return { sales: page.map((r) => ({ saleRef: r.id, address: r.propertyAddress, status: r.status, asOf: r.updatedAt.toISOString() })), hasMore, nextCursor: null };
     });
   }
-  getSale(ref: string) { return canonicalOverview(this.db, this.scope, ref); }
+  getSale(ref: string) { return canonicalOverview(this.db, this.scope, ref, this.actor); }
   getMilestones(ref: string, opts?: MilestoneReadOpts) { return canonicalMilestones(this.db, this.scope, ref, opts); }
   getActivity(ref: string, limit: number, cursor?: string | null) { return canonicalActivity(this.db, this.scope, ref, limit, cursor); }
-  getTasks(ref: string) { return canonicalTasks(this.db, this.scope, ref); }
+  getTasks(ref: string) { return canonicalTasks(this.db, this.scope, ref, this.actor); }
   getChain(ref: string) { return canonicalChain(this.db, this.scope, ref); }
   getContacts(ref: string) { return canonicalContacts(this.db, this.scope, ref); }
   getAutomationState(ref: string) { return canonicalAutomationState(this.db, this.scope, ref); }

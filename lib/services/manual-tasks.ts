@@ -67,7 +67,7 @@ export async function listManualTasksForTransaction(transactionId: string, agenc
   }) as Promise<ManualTaskWithRelations[]>;
 }
 
-export async function createManualTask(data: {
+type NewManualTask = {
   agencyId: string | null;
   createdById: string;
   title: string;
@@ -87,9 +87,10 @@ export async function createManualTask(data: {
   // list, until promoted (flag cleared + due date set) or dismissed (deleted).
   isPossible?: boolean;
   id?: string;
-}, db: Prisma.TransactionClient | PrismaClient = prisma) {
-  const task = await db.manualTask.create({
-    data: {
+};
+
+export function manualTaskData(data: NewManualTask) {
+  return {
       ...(data.id ? { id: data.id } : {}),
       agencyId: data.agencyId,
       createdById: data.createdById,
@@ -103,7 +104,12 @@ export async function createManualTask(data: {
       isReview: data.isReview ?? false,
       isPossible: data.isPossible ?? false,
       sourceMessageId: data.sourceMessageId ?? null,
-    },
+  };
+}
+
+export async function createManualTask(data: NewManualTask, db: Prisma.TransactionClient | PrismaClient = prisma) {
+  const task = await db.manualTask.create({
+    data: manualTaskData(data),
     include: {
       transaction: { select: { propertyAddress: true, photoStoragePath: true } },
       assignedTo: { select: { id: true, name: true, image: true, role: true } },

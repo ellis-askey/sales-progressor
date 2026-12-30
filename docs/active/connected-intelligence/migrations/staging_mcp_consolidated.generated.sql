@@ -499,12 +499,21 @@ WITH CHECK (current_setting('app.mcp', true) = '1' AND EXISTS (SELECT 1 FROM "Pr
 -- task). UPDATE lets MCP complete / amend / reschedule / snooze a task it can see. The
 -- UPDATE policy is parent-visible on BOTH sides: USING gates which rows may be updated,
 -- WITH CHECK gates what the row may BECOME — so the parent "transactionId" cannot be
--- re-pointed to an out-of-scope sale. Field-level immutability (no reassigning owner /
--- agency / transaction / assignee) is additionally guaranteed at the service layer:
--- MCP only ever calls updateInternalManualTask, which patches title/notes/status/dueDate
--- and never writes agencyId/transactionId/createdById/assignedToId.
+-- re-pointed to an out-of-scope sale. The restrictive policy also protects task
+-- audiences on shared files for every query, including counts and readbacks.
 GRANT SELECT, INSERT, UPDATE ON "ManualTask" TO tsp_mcp;
 ALTER TABLE "ManualTask" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_manualtask_audience ON "ManualTask";
+CREATE POLICY mcp_manualtask_audience ON "ManualTask" AS RESTRICTIVE FOR ALL TO tsp_mcp
+USING (
+  NOT "isPossible" AND (
+    (current_setting('app.scope_kind', true) = 'agency'
+      AND "agencyId" = ANY (string_to_array(current_setting('app.agency_ids', true), ','))
+      AND NOT "isInternalSelfAssigned")
+    OR (current_setting('app.scope_kind', true) IN ('business', 'assigned')
+      AND ("isInternalSelfAssigned" OR "isReview" OR "isAgentRequest"))
+  )
+);
 DROP POLICY IF EXISTS mcp_manualtask_read ON "ManualTask";
 CREATE POLICY mcp_manualtask_read ON "ManualTask" FOR SELECT TO tsp_mcp
 USING (current_setting('app.mcp', true) = '1' AND "transactionId" IS NOT NULL AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "ManualTask"."transactionId"));
