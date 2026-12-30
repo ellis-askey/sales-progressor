@@ -52,3 +52,6 @@ d85d669e17595b79739bd7991ed95b3199287625:app/agent/clients/[agencyId]/page.tsx:g
 
 # Verified the Help review value against the file checksum of AuthViewport before the invitation logo adjustment.
 a55f0826faf2f9c0392c6074b5afdcbd268fe989:lib/command/help/decisions.jsonl:generic-api-key:39
+
+# Confirmed line 129 contains the first 24 hex digits of the review-access.ts checksum in this commit's Help review.
+94ca9486d039e0672b5ee9e9890fcb0e177d1daa:lib/command/help/decisions.jsonl:generic-api-key:129
