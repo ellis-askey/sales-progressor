@@ -116,17 +116,17 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
   const reader = await mcpClient(read.access_token);
   try {
     const listed = await reader.listTools();
-    expect(listed.tools).toHaveLength(34);
+    expect(listed.tools).toHaveLength(35);
     expect(listed.tools.some(tool => tool.name === "preview_email")).toBe(false);
   } finally { await reader.close(); }
-  console.log("Read-only client listed 34 tools");
+  console.log("Read-only client listed 35 tools");
   const tok = await consent("sales:read sales:write");
 
   // ── Bearer MCP call via the SDK (genuine resource request) ──
   const client = await mcpClient(tok.access_token);
   try {
-    expect((await client.listTools()).tools).toHaveLength(108);
-    console.log("Write client listed 108 tools");
+    expect((await client.listTools()).tools).toHaveLength(111);
+    console.log("Write client listed 111 tools");
     const sales = js<{ sales: Array<{ ref: string }> }>(await client.callTool({ name: "list_sales", arguments: {} }));
     expect(Array.isArray(sales.sales)).toBeTruthy();
     const contacts = js<{ contacts: Array<{ ref: string; kind: string }> }>(await client.callTool({ name: "get_sale_contacts", arguments: { saleRef: env.saleRef } }));

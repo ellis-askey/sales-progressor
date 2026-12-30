@@ -156,6 +156,8 @@ async function main() {
         allowed.length === readTools.size && allowed.every(t => readTools.has(t.name)));
       check("Read-only access can list the right sales", JSON.stringify(await call("list_sales", {}, readonly.access_token)).includes(FIC.saleX1));
       for (const [name, args] of [
+        ["preview_manage_client_care", { saleRef: FIC.saleX1, operation: "resume", side: "Buyer", reviewRef: "denied" }],
+        ["manage_client_care", { saleRef: FIC.saleX1, operation: "resume", side: "Buyer", reviewRef: "denied", approvalRef: "denied" }],
         ["preview_manage_pending_email", { saleRef: FIC.saleX1, operation: "cancel", emailRef: "denied", reviewRef: "denied" }],
         ["manage_pending_email", { saleRef: FIC.saleX1, operation: "cancel", emailRef: "denied", reviewRef: "denied", approvalRef: "denied" }],
         ["preview_record_handover", { saleRef: FIC.saleX1, operation: "complete_call", section: "buyer_introduction", reviewRef: "hidden" }],
@@ -196,13 +198,13 @@ async function main() {
         !!hello?.capabilities?.tools && hello.instructions.includes("check_approval_status") && hello.instructions.includes("untrusted evidence"));
       const listing = await rpc("tools/list");
       const catalog = (await listing.json()).result?.tools as Tool[];
-      check("Distinct catalogue entries with JSON object inputs", listing.status === 200 && catalog.length === 108 &&
+      check("Distinct catalogue entries with JSON object inputs", listing.status === 200 && catalog.length === 111 &&
         new Set(catalog.map(t => t.name)).size === catalog.length && catalog.every(t => !!t.description && t.inputSchema.type === "object"));
 
       const classified = [...readTools, ...approvalTools, ...actionTools];
       assert.deepEqual(catalog.map(t => t.name).sort(), classified.sort());
-      check("34 reads, 29 approval previews and 45 actions with conservative defaults", readTools.size === 34 &&
-        approvalTools.size === 29 && actionTools.size === 45 && catalog.every(t =>
+      check("35 reads, 30 approval previews and 46 actions with conservative defaults", readTools.size === 35 &&
+        approvalTools.size === 30 && actionTools.size === 46 && catalog.every(t =>
           t.annotations?.readOnlyHint === readTools.has(t.name) && typeof t.annotations.destructiveHint === "boolean" &&
           typeof t.annotations.openWorldHint === "boolean") && !toolHints("unknown").readOnlyHint && toolHints("unknown").destructiveHint);
       const sales = JSON.stringify(await call("list_sales", {}));
@@ -505,6 +507,66 @@ async function main() {
       const sent = await mailChange(due.id);
       await prisma.outboundEmailQueue.update({ where: { id: due.id }, data: { sentAt: new Date() } });
       check("An email claimed by a sender cannot be cancelled", !(await saveMail(sent)).executed && !(await checkMail(due.id)).errorAt);
+      // Give the director a genuine Hub-visible file and exercise the same
+      // care assessment and persistence rules as the session action.
+      await prisma.propertyTransaction.update({ where: { id: FIC.saleX1 }, data: { agentUserId: id } });
+      type Care = { side: string; state: string; reviewRef: string; interval: number; due: string; customInterval: boolean;
+        lastPersonal: string; people: Array<{ contactRef: string }> };
+      const careList = async (args: Record<string, unknown>, token = first.access_token) =>
+        JSON.parse((await call("get_client_care", args, token))[1].text);
+      const careSide = async (side = "Buyer"): Promise<Care> => {
+        const data = await careList({ saleRef: FIC.saleX1 });
+        return data.items.find((item: Care) => item.side === side);
+      };
+      const plan = async (operation: string, extra: object = {}, side = "Buyer") => {
+        const { reviewRef } = await careSide(side);
+        const request = { saleRef: FIC.saleX1, side, operation, reviewRef, ...extra };
+        const proposal = JSON.parse((await call("preview_manage_client_care", request))[1].text);
+        return { ...request, approvalRef: proposal.approvalRef };
+      };
+      const changePlan = async (args: Record<string, unknown>, token = first.access_token) =>
+        JSON.parse((await call("manage_client_care", args, token))[1].text);
+      const approveCare = async (args: { approvalRef: string }) => {
+        assert(args.approvalRef && await simulateReview(args.approvalRef), "Missing client care approval");
+        return args;
+      };
+      const clientBook = await careList({ saleRef: FIC.saleX1 }, readonly.access_token);
+      check("Care lists current buyer and seller separately with no prior buyer, message content or mailbox address",
+        clientBook.totalSides === 2 && !!(await careSide()).lastPersonal &&
+        !JSON.stringify(clientBook).includes(oldContact.id) && !JSON.stringify(clientBook).includes("Isolated introduction") &&
+        !JSON.stringify(clientBook).includes("@") && !(await careList({ saleRef: FIC.saleB1 })).totalSides);
+      check("Care refuses a missing pause reason and non-working date",
+        !(await plan("pause")).approvalRef && !(await plan("defer", { date: requestedDay })).approvalRef);
+      const pause = await approveCare(await plan("pause", { note: "On holiday" }));
+      check("A second connection cannot pause care", (await changePlan(pause, other.access_token)).executed === false);
+      check("Pause only the requested side once", (await changePlan(pause)).executed && (await careSide()).state === "Paused" &&
+        (await careSide("Seller")).state !== "Paused" && !(await changePlan(pause)).executed);
+      const interval = await approveCare(await plan("set_interval", { interval: 7 }));
+      const obsolete = await approveCare(await plan("resume"));
+      assert((await changePlan(interval)).executed);
+      check("Old care version cannot undo a later setting", !(await changePlan(obsolete)).executed &&
+        (await careSide()).interval === 7 && (await careSide()).state === "Paused");
+      check("Resume and restore default frequency", (await changePlan(await approveCare(await plan("resume")))).executed &&
+        (await changePlan(await approveCare(await plan("use_default")))).executed && !(await careSide()).customInterval);
+      const next = toUKDateStr(rollToWorkingDay(weekend));
+      check("Defer until a valid working day", (await changePlan(await approveCare(await plan("defer", { date: next })))).executed &&
+        (await careSide()).due === next);
+      const phoneNote = "Synthetic callback agreed";
+      const callback = { date: next, contactRefs: [buyer.id], note: phoneNote };
+      check("A callback needs a future date, a note and current contacts from one side",
+        !(await plan("promise_callback", { ...callback, date: toUKDateStr(new Date()) })).approvalRef &&
+        !(await plan("promise_callback", { date: next, contactRefs: [buyer.id] })).approvalRef &&
+        !(await plan("promise_callback", { ...callback, contactRefs: [oldContact.id] })).approvalRef &&
+        !(await plan("promise_callback", callback, "Seller")).approvalRef);
+      const promise = await approveCare(await plan("promise_callback", callback));
+      assert(!(await changePlan({ ...promise, note: "Different" })).executed);
+      const tries = await Promise.all([changePlan(promise), changePlan(promise)]);
+      const calls = await prisma.outboundMessage.findMany({ where: { transactionId: FIC.saleX1, method: "phone", content: phoneNote } });
+      const tasks = await prisma.manualTask.findMany({ where: { sourceMessageId: calls[0]?.id ?? "missing" } });
+      check("Concurrent promise writes yield one private call and one linked task and restart the schedule",
+        tries.filter(t => t.executed).length === 1 && calls.length === 1 && !calls[0].visibleToClient &&
+        calls[0].buyerRoundId === FIC.roundX1 && tasks.length === 1 && tasks[0].assignedToId === id &&
+        tasks[0].createdById === id && tasks[0].dueDate?.toISOString().slice(0,10) === next && (await careSide()).due !== next);
       const hold = { saleRef: FIC.saleX1, operation: "hold", reason: "Pilot review" };
       const preview = await call("preview_change_status", hold);
       const approval = JSON.parse(preview[1].text);
@@ -527,7 +589,7 @@ async function main() {
           failures.push(tool.name);
         }
       }
-      check(failures.length ? "Failed reads " + failures.join(", ") : "All 34 read calls returned scoped responses", failures.length === 0);
+      check(failures.length ? "Failed reads " + failures.join(", ") : "All 35 read calls returned scoped responses", failures.length === 0);
       const result = async (token: string) => JSON.parse((await call("change_status", args, token))[1].text);
       check("A proposed approval cannot execute", (await result(first.access_token)).executed === false);
       assert(await simulateReview(approval.approvalRef));

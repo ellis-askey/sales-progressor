@@ -6,9 +6,9 @@ Use the [pilot evidence](61-january-pilot.md) for the earlier local run. Every r
 
 | Current assessment | Guides |
 | --- | ---: |
-| D · Direct operation available for the principal step, variants need verification | 11 |
-| P · Partial support or adjacent evidence only | 52 |
-| G · No matching implementation identified | 35 |
+| D · Direct operation available for the principal step, variants need verification | 14 |
+| P · Partial support or adjacent evidence only | 51 |
+| G · No matching implementation identified | 33 |
 | T · Current signed-in TSP, identity provider or device step | 16 |
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
@@ -76,10 +76,10 @@ Record a test reference in the relevant column only after checking the business 
 | help.w054 | Find the next enquiry to act on | P | `get_enquiries` `get_work_queue` | Cross-file enquiry order and filters | — | — | — |
 | help.w055 | Record progress or satisfaction | P | `manage_enquiry` `confirm_milestone` | Check every partial reply, movement and satisfaction rule | — | — | — |
 | help.w056 | Chase a solicitor or defer | P | `preview_enquiry_chase` `send_enquiry_chase` `manage_enquiry` | Both chase types, defer and manual logging | — | — | — |
-| help.w057 | Find clients due an update | P | `get_work_queue` | Side-specific working-day care calculation | — | — | — |
-| help.w058 | Understand what restarts contact | P | `get_sale_activity` `get_correspondence` | Classify events by side, voicemail, delivery and automation | — | — | — |
-| help.w059 | Defer, pause or change frequency | G | — | Care pauses, date overrides and frequency | — | — | — |
-| help.w060 | Promise a callback | G | — | Atomic promised call with note and linked task | — | — | — |
+| help.w057 | Find clients due an update | D | `get_client_care` `get_work_queue` | Check joint sides, working days and Hub scope | [Pilot](../../../scripts/mcp-pilot-verify.ts) | — | — |
+| help.w058 | Understand what restarts contact | P | `get_client_care` `get_sale_activity` `get_correspondence` | Classify events by side, voicemail, delivery and automation | [Pilot](../../../scripts/mcp-pilot-verify.ts) callback subset | — | — |
+| help.w059 | Defer, pause or change frequency | D | `get_client_care` `preview_manage_client_care` `manage_client_care` | Test side overrides. Change the account default in TSP | [Pilot](../../../scripts/mcp-pilot-verify.ts) | — | — |
+| help.w060 | Promise a callback | D | `get_client_care` `preview_manage_client_care` `manage_client_care` | Check the private phone record and linked task | [Pilot](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w061 | Fix missing contact details | P | `get_sale_contacts` `manage_contact` | Verify care-specific details on current side | — | — | — |
 | help.w062 | Create a personal or file task | P | `create_task` | Personal tasks without a file | — | — | — |
 | help.w063 | Assign or request work | P | `manage_task` | Request and review flows and assignee discovery | — | — | — |

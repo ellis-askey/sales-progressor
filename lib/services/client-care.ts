@@ -8,6 +8,7 @@ import {resolveAgentVisibility,resolveInternalVisibility} from "./agent";
 import {buildTxWhere,splitAddressParts} from "./hub";
 import {contactRoundScopedOR,loadActiveRoundIds,roundScopedOR} from "./round-scope";
 import {prisma} from "@/lib/prisma";
+import type {Prisma} from "@prisma/client";
 import {getSignedUrlMap} from "@/lib/supabase-storage";
 import {classifyContact,type CareBook,type CarePlan,type Side,type Event} from "@/components/focus/client-care/care";
 
@@ -30,12 +31,22 @@ export function settings(json:unknown):Settings{
 export const sideKey=(id:string,role:string,round:string|null)=>[id,role,role==="vendor"?"file":round??"initial"].join(":");
 
 export async function readCare({summary=false,transactionId}:{summary?:boolean;transactionId?:string}={}):Promise<CareBook>{
-  const {where:scope,userId,agency}=await careScope();
+  return readCareBook(await careScope(),{summary,transactionId});
+}
+
+// Only trusted, server-resolved Client Care books. For an approved update
+// keep the snapshot and write on the same connection and locked round.
+export async function readCareBook(
+  {where:scope,userId,agency}:{where:Prisma.PropertyTransactionWhereInput;userId:string;agency:boolean},
+  {summary=false,transactionId}:{summary?:boolean;transactionId?:string},
+  locked?:{db:Prisma.TransactionClient;round:string|null},
+):Promise<CareBook>{
+  const db = locked?.db ?? prisma;
   const where=transactionId?{...scope,id:transactionId}:scope;
-  const [rounds,user]=await Promise.all([loadActiveRoundIds(where),prisma.user.findUniqueOrThrow({where:{id:userId},select:{agentPreferences:true}})]);
+  const [rounds,user]=await Promise.all([locked ? (locked.round ? [locked.round] : []) : loadActiveRoundIds(where),db.user.findUniqueOrThrow({where:{id:userId},select:{agentPreferences:true}})]);
   const prefs=settings(user.agentPreferences);
   const OR=roundScopedOR(rounds);
-  const files=await prisma.propertyTransaction.findMany({
+  const files=await db.propertyTransaction.findMany({
     where:{...where,milestoneCompletions:{none:{OR,state:"complete",milestoneDefinition:{code:{in:["VM19","PM26"]}}}}},
     select:{id:true,activeBuyerRoundId:true,createdAt:true,serviceType:true,
       activeBuyerRound:{select:{createdAt:true,roundNumber:true}},
@@ -52,14 +63,14 @@ export async function readCare({summary=false,transactionId}:{summary?:boolean;t
   const actor={select:{name:true,image:true}};
   const [photos,messages,portal]=await Promise.all([
     summary?new Map<string,string>():getSignedUrlMap(files.flatMap(f=>f.photoStoragePath?[f.photoStoragePath]:[])),
-    prisma.outboundMessage.findMany({
+    db.outboundMessage.findMany({
       where:{transactionId:{in:ids},contactIds:{hasSome:contacts},externalHandoff:false,businessOnly:false,
         OR:[{type:{not:"internal_note"}},{createdById:userId},{method:"voicemail",type:"internal_note"}],
         status:{notIn:["draft","scheduled","queued","cancelled"]}},
       select:{id:true,createdBy:!summary&&actor,providerMessageId:!summary,clickedAt:!summary,openedAt:!summary,deliveredAt:!summary,transactionId:true,contactIds:true,method:true,type:true,channel:true,subject:!summary,
         externalHandoff:true,status:true,isAutomated:true,sentAt:true,createdAt:true,failedAt:true,createdById:true}
     }),
-    prisma.portalMessage.findMany({where:{transactionId:{in:ids},contactId:{in:contacts}},
+    db.portalMessage.findMany({where:{transactionId:{in:ids},contactId:{in:contacts}},
       select:{sentBy:!summary&&actor,contactId:true,transactionId:true,createdAt:true,fromClient:true,sentById:true,content:!summary}})
   ]);
   // Never load sent email bodies into the list. Fetch only notes and call text for recent entries.
@@ -74,7 +85,7 @@ export async function readCare({summary=false,transactionId}:{summary?:boolean;t
       }
       return visible;
     }).map(m=>m.id);
-  const texts=new Map((textIds.length?await prisma.outboundMessage.findMany({where:{id:{in:textIds},transactionId:{in:ids},businessOnly:false},select:{id:true,content:true}}):[]).map(m=>[m.id,m.content]));
+  const texts=new Map((textIds.length?await db.outboundMessage.findMany({where:{id:{in:textIds},transactionId:{in:ids},businessOnly:false},select:{id:true,content:true}}):[]).map(m=>[m.id,m.content]));
   const byContact=new Map<string,Event[]>();
   function add(tx:string,people:string[],date:Date,kind:Event["kind"],title:string,text?:string,staff?:Event["actor"]|null,channel?:string,emailId?:string){
     const event:Event={kind,channel,emailId,actor:staff?{name:staff.name,image:getAvatarPublicUrl(staff.image)}:undefined,title,at:dayKey(date),timestamp:date.getTime(),text:text?.slice(0,1800)};
