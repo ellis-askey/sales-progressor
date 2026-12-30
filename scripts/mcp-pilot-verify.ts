@@ -296,6 +296,56 @@ async function main() {
         } });
         const limitedToken = (await login(limited.id, limited.sessionVersion)).access_token;
         const asNegotiator = async () => JSON.parse((await call("preview_read_document", request, limitedToken))[1].text);
+        // Separate release check. Compare the file guard with actual HTTP operations
+        // for one signed-in actor as their ownership and visibility change.
+        if (process.argv.includes("--file-access")) {
+          const { canAgentAccessFile } = await import("@/lib/security/agent-file-access");
+          const failures: string[] = [];
+          const compare = async (label: string, expected: boolean, draft = false) => {
+            const file = await prisma.propertyTransaction.findUniqueOrThrow({ where: { id: FIC.saleX1 } });
+            assert.equal(file.status === "draft", draft);
+            // The live file route excludes drafts before the agent access check.
+            const allowed = !draft && await canAgentAccessFile({ user: limited }, file);
+            assert.equal(allowed, expected, "Unexpected app fixture for " + label);
+            const has = async (tool: string, args: Record<string, unknown>, marker: string) =>
+              JSON.stringify(await call(tool, args, limitedToken)).includes(marker);
+            const ref = { saleRef: file.id };
+            const result = {
+              list: await has("list_sales", {}, file.id),
+              search: await has("search_sales", { query: "Baseline" }, file.id),
+              overview: await has("get_sale_details", ref, file.propertyAddress),
+              documents: await has("get_documents", ref, doc.id),
+              documentReview: !!(await asNegotiator()).approvalRef,
+            };
+            const mismatches = Object.entries(result).filter(([, value]) => value !== allowed).map(([op]) => op);
+            console.log("FILE ACCESS", label, allowed ? "allow" : "deny", JSON.stringify(result));
+            if (mismatches.length) failures.push(label + " (" + mismatches.join(", ") + ")");
+          };
+          const setFile = async (agentUserId: string, assignedUserId: string | null = null) =>
+            prisma.propertyTransaction.update({ where: { id: FIC.saleX1 }, data: { agentUserId, assignedUserId } });
+          await setFile(id);
+          await compare("ordinary colleague", false);
+          await setFile(limited.id);
+          await compare("own", true);
+          await setFile(id, limited.id);
+          await compare("assigned", true);
+          await setFile(id);
+          await compare("assignment removed", false);
+          await prisma.user.update({ where: { id: limited.id }, data: { canViewAllFiles: true } });
+          await compare("wider agency", true);
+          await prisma.user.update({ where: { id: limited.id }, data: { firmName: "Example A" } });
+          await prisma.user.update({ where: { id }, data: { firmName: "Example A" } });
+          await compare("same firm", true);
+          await prisma.user.update({ where: { id }, data: { firmName: "Example B" } });
+          await compare("different firm", false);
+          await prisma.user.update({ where: { id: limited.id }, data: { firmName: null } });
+          await prisma.propertyTransaction.update({ where: { id: FIC.saleX1 }, data: { status: "draft" } });
+          await compare("another person's draft", false, true);
+          assert.equal(downloads, 0);
+          assert(!failures.length, "Release blocked by different file access for " + failures.join(" / "));
+          console.log("FILE ACCESS CHECKS PASSED");
+          return;
+        }
         check("A colleague in the same agency has no automatic document access", !(await asNegotiator()).approvalRef);
         await prisma.user.update({ where: { id: limited.id }, data: { canViewAllFiles: true } });
         const wider = await asNegotiator();

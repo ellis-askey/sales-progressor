@@ -6,12 +6,39 @@ Use the [pilot evidence](61-january-pilot.md) for the earlier local run. Every r
 
 | Current assessment | Guides |
 | --- | ---: |
-| D · Direct operation available for the principal step, variants need verification | 14 |
-| P · Partial support or adjacent evidence only | 51 |
+| D · Direct operation available for the principal step, variants need verification | 12 |
+| P · Partial support or adjacent evidence only | 53 |
 | G · No matching implementation identified | 33 |
 | T · Current signed-in TSP, identity provider or device step | 16 |
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
+
+## File access release check
+
+**Blocked on 30 December.** From the review checkout with a generated Prisma client run the following isolated check in addition to the normal pilot.
+
+```
+node --import tsx --import ./scripts/e2e-server-only-loader.mjs scripts/mcp-pilot-verify.ts --file-access
+```
+
+The [pilot](../../../scripts/mcp-pilot-verify.ts) uses one synthetic negotiator and a disposable database. It compares the [file guard](../../../lib/security/agent-file-access.ts) and [live-file draft rule](../../../lib/services/file-page-context.ts) to the authenticated MCP. A difference exits with failure. It checks proposal availability without fetching any file. Initial result against the implementation at `9927db39` follows.
+
+| Scenario | TSP file | MCP list, search, overview and document names | MCP document review |
+| --- | --- | --- | --- |
+| Ordinary colleague | Denied | **Returned** | Denied |
+| File owner | Allowed | Returned | Allowed |
+| Assigned | Allowed | Returned | Allowed |
+| Assignment removed | Denied | **Returned** | Denied |
+| Agency-wide access | Allowed | Returned | Allowed |
+| Wider access within the same firm | Allowed | Returned | Allowed |
+| Wider access outside the firm | Denied | **Returned** | Denied |
+| Another person's draft | Denied | **Returned** | Denied |
+
+One raw result from that run was `FILE ACCESS assignment removed deny {"list":true,"search":true,"overview":true,"documents":true,"documentReview":false}`. The app's authorisation helper checks ownership, assignment and the director-granted ceiling. The current MCP agency scope can include other files. This affects release even when the normal pilot passes. It is a synthetic finding. No inference about access to live records has been made.
+
+- [ ] Founder decision on enforcing the live file boundary across all connector operations and on assignments outside a progressor’s business. Keep the MCP off staging until resolved and verified.
+- [ ] After any change rerun this check and the complete pilot. Extend the comparison to counts, nested records, history, approvals, changes, file reassignment, business transfers and all direct and indirect reads. Check new and existing connections.
+- [ ] Separate decision on a reviewed replacement-buyer operation. Verify isolation of prior buyers and pending communications before enabling it.
 
 ## Guide checklist
 
@@ -28,18 +55,18 @@ Record a test reference in the relevant column only after checking the business 
 | help.w007 | Handle an invitation to move | T | — | Accept move and verify identity | — | — | — |
 | help.w008 | Start without sales | P | `list_sales` `list_client_agencies` | First-use Hub, sample and membership setup | — | — | — |
 | help.w009 | Find a page or file | P | `search_sales` | Page and shortcut search | — | — | — |
-| help.w010 | See a colleague’s file | D | `search_sales` `get_sale_details` | Exercise own, assigned, wider and refused access | — | — | — |
-| help.w011 | Understand the business book | D | `list_sales` `list_client_agencies` | Compare member, wider, owner and disconnected books | — | — | — |
+| help.w010 | See a colleague’s file | P | `search_sales` `get_sale_details` | Exercise own, assigned, wider and refused access | [Failed access check](#file-access-release-check) | — | — |
+| help.w011 | Understand the business book | D | `list_sales` `list_client_agencies` | Compare member, wider, owner and disconnected books | [Pilot](../../../scripts/mcp-pilot-verify.ts) subset | — | — |
 | help.w012 | Work from the Hub | P | `get_pipeline_overview` `get_work_queue` `get_sale_tasks` | Check Hub-specific cards, diary and care | — | — | — |
 | help.w013 | Interpret counts and alerts | P | `get_notifications` `get_work_queue` | Badges, mark read and dismiss | — | — | — |
 | help.w014 | Use the weather card | G | — | Location and forecast | — | — | — |
 | help.w015 | Find recent changes | G | — | Audience-filtered product updates | — | — | — |
 | help.w016 | Add a sale | P | `preview_create_sale` `create_sale` | Compare assignment, intake options, duplicates and downstream setup | — | — | — |
 | help.w017 | Start work for a client | P | `list_client_agencies` `preview_create_sale` `create_sale` | Client connection and any billing intervention | — | — | — |
-| help.w018 | Resume or abandon a draft | G | — | Save, resume, promote or discard a restricted draft | — | — | — |
+| help.w018 | Resume or abandon a draft | G | — | Save, resume, promote or discard a restricted draft | [Failed access check](#file-access-release-check) | — | — |
 | help.w019 | Use a memorandum of sale | G | — | Import and attach a memorandum, including on relist | — | — | — |
 | help.w020 | Bring in an existing sale | G | — | Migrate an existing sale with historic progress | — | — | — |
-| files.find | Find and open a file | D | `list_sales` `search_sales` `get_sale_details` | Check visibility and pagination independently | — | — | — |
+| files.find | Find and open a file | P | `list_sales` `search_sales` `get_sale_details` | Check visibility and pagination independently | [Failed access check](#file-access-release-check) | — | — |
 | help.w022 | Understand the property file | P | `get_sale_details` `get_sale_activity` `get_sale_milestones` `get_evidence_log` | Compare all conditional panels and file history | — | — | — |
 | help.w023 | Finish setup | P | `amend_sale_details` | Finish setup checklist and recovery | — | — | — |
 | help.w024 | Correct property details | P | `preview_amend_sale_details` `amend_sale_details` `preview_amend_sale_price` `amend_sale_price` `preview_amend_share_of_freehold` `amend_share_of_freehold` | Verify each address, tenure, management and purchase variant | — | — | — |
