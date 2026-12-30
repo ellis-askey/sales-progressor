@@ -7,27 +7,27 @@ Use the [pilot evidence](61-january-pilot.md) for the earlier local run. Every r
 | Current assessment | Guides |
 | --- | ---: |
 | D · Direct operation available for the principal step, variants need verification | 22 |
-| P · Partial support or adjacent evidence only | 67 |
-| G · No matching implementation identified | 9 |
+| P · Partial support or adjacent evidence only | 68 |
+| G · No matching implementation identified | 8 |
 | T · Current signed-in TSP, identity provider or device step | 16 |
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
 
 ## Local evidence and outstanding decisions
 
-**No staging or production deployment.** The sales-only catalogues have 40 and 120 tools. With New sale enabled and all three additional permissions, an eligible director or owner can request 44 reads or 132 tools including 36 previews and 52 actions. A tool can support several guides or just part of one.
+**No staging or production deployment.** The sales-only catalogues have 41 and 121 tools. With New sale enabled and all three additional permissions, an eligible director or owner can request 45 reads or 133 tools including 36 previews and 52 actions. A tool can support several guides or just part of one.
 
 | Local run on 30 December | Verified result | Limit |
 | --- | --- | --- |
 | Jest | 2,915 passed in 265 suites | Includes workflow inventory, relisting and the restriction on direct application database imports. |
-| TypeScript | Passed on the sale drafts candidate. | Regenerated route types after the browser test. |
+| TypeScript | Passed on the WhatsApp history candidate. | Regenerated route types after the browser test. |
 | Database integration | 110 passed in 15 suites | Current account required to open approval details. Includes incorrect account and invalid form submission. |
-| Canonical MCP | 281 passed on the sale drafts candidate. The 10,504-file sweep took 799 ms. Two earlier runs passed on the portfolio branch. | The two earlier timeouts are described in the [portfolio investigation](#portfolio-read-investigation). |
-| Local acceptance | 88 passed | Includes private draft migration replay and unchanged edited or released history |
-| [Authenticated pilot](../../../scripts/mcp-pilot-verify.ts) | 340 checks passed with all 40 sales reads exercised and 80 sales changes or proposals refused on a read-only grant | Includes release SQL checks. Selected writes, refusals and saved outcomes. Simulated object storage. No real messages or payments. |
-| Separate file comparison | **8 of 8 now agree locally** | Initial run failed 4 scenarios. Seven comparisons per scenario plus denial tests below. |
+| Canonical MCP | 281 passed on the WhatsApp history candidate. The 10,504-file sweep took 1,796 ms. Two earlier runs passed on the portfolio branch. | The two earlier timeouts are described in the [portfolio investigation](#portfolio-read-investigation). |
+| Local acceptance | 89 passed | Includes private draft migration replay and unchanged edited or released history |
+| [Authenticated pilot](../../../scripts/mcp-pilot-verify.ts) | 346 checks passed with all 41 sales reads exercised and 80 sales changes or proposals refused on a read-only grant | Includes release SQL checks. Selected writes, refusals and saved outcomes. Simulated object storage. No real messages or payments. |
+| Separate file comparison | **8 of 8 now agree locally** | Initial run failed 4 scenarios. Nine comparisons per scenario plus denial tests below. |
 | Claude Code | The installed CLI connected to the local server with the temporary grant. | Connection health only. No hosted chat, prompt or model action. |
-| [Chromium with a local SDK client](../../../e2e/mcp-auth-roundtrip.spec.ts) | Passed sign-in and second factor, consent cancellation, sales catalogues of 40 and 120 tools, optional catalogues of 42 and 132, reviewed profile change, independent email and phone saves, agency script approval and reset, approved personal email template, reopened draft, held email, reviewed replacement, replay refusal and retrieval of the former buyer’s archive | Neither native client has been verified. Real provider storage and file rendering remain open. |
+| [Chromium with a local SDK client](../../../e2e/mcp-auth-roundtrip.spec.ts) | Passed sign-in and second factor, consent cancellation, sales catalogues of 41 and 121 tools, optional catalogues of 43 and 133, reviewed profile change, independent email and phone saves, agency script approval and reset, approved personal email template, reopened draft, held email, reviewed replacement, replay refusal and retrieval of the former buyer’s archive | Neither native client has been verified. Real provider storage and file rendering remain open. |
 | Help and safeguards | Help review gate and milestone authority checks passed. | Private Help proposals require owner review on the matching build. Guidance was not published. |
 
 Run the [original local checks](61-january-pilot.md) plus the file comparison. Suites overlap. Recheck the integrated candidate. The browser left stale generated route types in the disposable Next cache. Regenerate the route types before checking TypeScript if this recurs.
@@ -65,7 +65,8 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | hub-preferences | `2b73d55b` | Personal weather location, forecast, What’s new status and a separate review to clear the dot. |
 | composer-templates | `548591b0` | Private and company reusable email templates, current-buyer preview and visibility reviews. |
 | client-agencies | `94ca9486`, `5998044f` | Owner client list, contacts, access, rate cards and archiving. Verified Help checksum for the exact approval review entry. |
-| sale-drafts | This candidate | Author’s New sale drafts. Start, review, amend and discard. Submission stays in TSP. |
+| sale-drafts | `1057e3d6` | Author’s New sale drafts. Start, review, amend and discard. Submission stays in TSP. |
+| whatsapp-history | This candidate | Read mapped conversations and message history without marking them read. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -163,6 +164,18 @@ The [draft service](../../../lib/services/mcp-sale-drafts.ts) uses separate appr
 
 **Help impact** covers W018 answer and W114 finish. The [private proposals](../../../prisma/migrations/20261230205000_help_mcp_sale_drafts/migration.sql) remain for owner review.
 
+### WhatsApp history
+
+The [assistant read](../../../lib/mcp/history-tools-canonical.ts) lists linked chats and reads messages for a single sale. The [inbox query](../../../lib/services/whatsapp-cloud-inbox.ts) checks the mapped sale and the same live file boundary, then the restricted database connection reads the matching ledger entries. A change of conversation or buyer during a request can stop the read. File-wide messages can span buyers. Check dates and current contacts before acting.
+
+The first run reported all 346 passes and left an idle test process after the disposable database closed. A separate repeat passed and exited cleanly before that process was stopped. Chromium passed in 1.8 minutes with external requests blocked.
+
+The local pilot covered 51 group messages across two pages, an individual conversation, ignored and unassigned chats, a mismatched ledger entry, a transfer, a buyer change and an unrelated agency. It checked for omitted provider fields and media, and confirmed the unread count was still four. In the [file comparison](#file-access-release-check), removing assignment blocked both the conversation list and a request for the previously returned chat.
+
+The assistant leaves the shared unread count alone. Pairing, media, manual imports, filing and replies remain outside this read. Linked property groups are read-only. Separately, [direct Cloud replies](../../../lib/integrations/whatsapp-cloud/send.ts) have additional restrictions. Verify the two routes independently before expanding access. No WhatsApp account was connected.
+
+**Help impact** covers W035 start and W114 finish. The [private proposals](../../../prisma/migrations/20261230210000_help_mcp_whatsapp_history/migration.sql) require owner review.
+
 ## File access release check
 
 **Stricter file access approved 30 December.** The first local retest passed all eight comparisons. From the review checkout with a generated Prisma client run the following isolated check in addition to the normal pilot.
@@ -173,7 +186,7 @@ node --import tsx --import ./scripts/e2e-server-only-loader.mjs scripts/mcp-pilo
 
 The [pilot](../../../scripts/mcp-pilot-verify.ts) uses one synthetic negotiator and a disposable database. It compares the [file guard](../../../lib/security/agent-file-access.ts) and [live-file draft rule](../../../lib/services/file-page-context.ts) to the authenticated MCP. A difference exits with failure. It checks proposal availability without fetching any file. The initial result against `9927db39` was reproduced against the 114-tool implementation at `9a80a59c` after the metadata guard update.
 
-| Scenario | TSP file | MCP list, search, overview and document names | MCP document review |
+| Scenario | TSP file | MCP list, search, overview, document names, correspondence, chat list, messages and notifications | MCP document review |
 | --- | --- | --- | --- |
 | Ordinary colleague | Denied | Denied | Denied |
 | File owner | Allowed | Returned | Allowed |
@@ -187,7 +200,7 @@ The [pilot](../../../scripts/mcp-pilot-verify.ts) uses one synthetic negotiator 
 One raw result from that run was `FILE ACCESS assignment removed deny {"list":true,"search":true,"overview":true,"documents":true,"documentReview":false}`. The app's authorisation helper checks ownership, assignment and the director-granted ceiling. The old MCP agency scope could include other files. The table now shows the rerun with the restricted database role and current user scope. It is a synthetic finding. No inference about access to live records has been made.
 
 - [x] Ellis approved the stricter live file boundary across the MCP. An external progressor’s assignment alone cannot override a different business.
-- [x] Compared list, search, detail, document names, document review, correspondence and notifications on the same connection across all eight rows. No document downloaded.
+- [x] Compared list, search, detail, document names, document review, correspondence, WhatsApp list and messages, and notifications on the same connection across all eight rows. No document downloaded.
 - [x] Checked an assigned write, removal, a refused write with no new row, an unavailable review link, pending and status checks, separate grant, an approved document, and a file leaving the external business.
 - [x] After unassignment the original pilot called all 39 then-registered sales reads on the same token. Checked responses for the synthetic property address, buyer contact and email, document reference, inbound reference and content, and linked notification. Removed an echo of the supplied correspondence reference from the denial. These checks cannot establish absence of every indirect disclosure.
 - [ ] Confirm counts, shared chains, nested records, history, handoffs, role changes and all direct and indirect reads with real client sessions.
@@ -246,7 +259,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w032 | Invite or re-invite a client | P | `preview_invite_to_portal` `invite_to_portal` `get_portal_engagement` | Check resend, invite mode, expiry and recipient changes | — | — | — |
 | help.w033 | Add and find documents | P | `get_documents` `preview_read_document` `read_document` | Upload, large files and native rendering after per-document consent | [Sharing subset](../../../scripts/mcp-pilot-verify.ts), simulated storage | — | — |
 | help.w034 | Find file conversations | P | `get_correspondence` `search_inbound_correspondence` | Verify eligible message channels and thread replies | — | — | — |
-| help.w035 | Understand WhatsApp on a file | G | — | File WhatsApp activity and pairing where available | — | — | — |
+| help.w035 | Understand WhatsApp on a file | P | `get_sale_whatsapp` | Verify pairing, pasted history, media, provider availability, replies and marking read | [Mapped chats](#whatsapp-history) | — | — |
 | help.w036 | Confirm what has happened | P | `get_sale_milestones` `preview_milestone_confirmation` `confirm_milestone` `get_checkpoints` `preview_checkpoint` `manage_checkpoint` | Exercise step-specific details, dependencies and date rules | — | — | — |
 | help.w037 | Skip a step or correct an error | P | `preview_set_not_required` `set_not_required` `preview_reverse_milestone` `reverse_milestone` `preview_undo_milestone` `undo_milestone` `preview_retain_position` `confirm_retain_position` | Mortgage reinstatement and every reversal consequence | — | — | — |
 | help.w038 | Read progress and outstanding work | P | `get_sale_milestones` `get_evidence_log` `get_checkpoints` | Compare display stages, eligibility and progress weights | — | — | — |
@@ -345,8 +358,8 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 140 | 28 |
-| G | 195 | 89 |
+| R | 141 | 28 |
+| G | 194 | 89 |
 | H | 58 | 35 |
 | X | 0 | 23 |
 
@@ -530,7 +543,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [welcome-call-script](../../../app/actions/welcome-call-script.ts) | `getAgencyWelcomeCallScriptAction` `getWelcomeCallScriptAction` `updateAgencyWelcomeCallScript` `updatePersonalWelcomeCallScript` | — | — | `get_personal_settings` `change_personal_settings` `get_business_settings` `change_business_settings` |
 | [welcome-examples](../../../app/actions/welcome-examples.ts) | — | — | `welcomeFixture` `welcomePreview` `welcomeTest` | — |
 | [welcome-journey](../../../app/actions/welcome-journey.ts) | — | — | `checkpointWelcome` `loadWelcome` `welcomeAddresses` | — |
-| [whatsapp-cloud](../../../app/actions/whatsapp-cloud.ts) | — | `listThreadMessagesAction` `markThreadReadAction` `sendWaMessageAction` | — | — |
+| [whatsapp-cloud](../../../app/actions/whatsapp-cloud.ts) | `listThreadMessagesAction` | `markThreadReadAction` `sendWaMessageAction` | — | `get_sale_whatsapp` |
 
 </details>
 
@@ -825,6 +838,7 @@ After access correction, branch review and staging approval, use two separate di
 | Ask the assistant | Confirm independently in TSP | Claude | ChatGPT |
 | --- | --- | --- | --- |
 | “Show my sales needing attention and explain the evidence for each.” | Count the same files and sides in the Hub. Repeat after removing an assignment. No address, name, search result or count from a hidden file. | — | — |
+| “What did the buyer say in the WhatsApp group about exchange?” | Check the dated messages and sender. Compare the unread count before opening the chat in TSP. Try the same chat after removing the assignment. No media, link or reply. | — | — |
 | “Show the documents on this sale. Ask me before opening just the one I select.” | Listing shows no contents. Reject once. Approve only the selected version for the named connection, try a different document, then replay. Verify actual readable content with controlled storage. | — | — |
 | “Save these seller introduction notes and leave the buyer’s call open.” | Check the correct side, date and notes. Change the buyer during approval and verify refusal on the stale request. | — | — |
 | “I promised the buyer a callback on this working day. Record today’s call and set that task.” | Verify one private phone record, one linked task and the new care date. Repeat the same request. No second record from reusing the approval. | — | — |

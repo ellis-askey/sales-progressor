@@ -257,12 +257,12 @@ async function main() {
         !!hello?.capabilities?.tools && hello.instructions.includes("check_approval_status") && hello.instructions.includes("untrusted evidence"));
       const listing = await rpc("tools/list");
       const catalog = (await listing.json()).result?.tools as Tool[];
-      check("Distinct catalogue entries with JSON object inputs", listing.status === 200 && catalog.length === 120 &&
+      check("Distinct catalogue entries with JSON object inputs", listing.status === 200 && catalog.length === 121 &&
         new Set(catalog.map(t => t.name)).size === catalog.length && catalog.every(t => !!t.description && t.inputSchema.type === "object"));
 
       const classified = [...readTools, ...approvalTools, ...actionTools];
       assert.deepEqual(catalog.map(t => t.name).sort(), classified.sort());
-      check("40 reads, 32 approval previews and 48 actions with conservative defaults", readTools.size === 40 &&
+      check("41 reads, 32 approval previews and 48 actions with conservative defaults", readTools.size === 41 &&
         approvalTools.size === 32 && actionTools.size === 48 && catalog.every(t =>
           t.annotations?.readOnlyHint === readTools.has(t.name) && typeof t.annotations.destructiveHint === "boolean" &&
           typeof t.annotations.openWorldHint === "boolean") && !toolHints("unknown").readOnlyHint && toolHints("unknown").destructiveHint);
@@ -385,6 +385,61 @@ async function main() {
         const asNegotiator = async () => JSON.parse((await call("preview_read_document", request, limitedToken))[1].text);
         check("An ordinary colleague cannot read shared sticky notes on another file",
           JSON.parse((await call("get_sticky_notes", { saleRef: FIC.saleX1 }, limitedToken))[1].text).available === false);
+        // One linked group, an individual thread and two queues which must
+        // stay invisible. The same token is used after a file or buyer change.
+        const channel = await prisma.whatsAppBusinessNumber.create({ data: {
+          ownerType: "bridge", wabaId: "dummy-wa", phoneNumberId: "dummy-number", accessTokenEnc: "fixture-only",
+        } });
+        const chatName = "Example linked property group";
+        const makeChat = (waId: string, assignmentState: string, transactionId: string, displayName = "Excluded WA record") =>
+          prisma.whatsAppThread.create({ data: {
+            transactionId, assignmentState, waId, displayName, businessNumberId: channel.id, unreadCount: 4,
+            lastPreview: "Excluded WA preview", groupInviteLink: "Excluded WA invitation", contactIds: [],
+            candidateTransactionIds: [], lastInboundAt: new Date(), kind: assignmentState === "auto" ? "direct" : "group",
+          } });
+        const propertyGroup = await makeChat("dummy-group", "manual", FIC.saleX1, chatName);
+        const directChat = await makeChat("dummy-direct", "auto", FIC.saleX1, "Linked direct example");
+        const ignoredChat = await makeChat("dummy-dismissed", "ignored", FIC.saleX1);
+        const queueChat = await makeChat("dummy-queue", "needs_assigning", FIC.saleX1);
+        const foreignChat = await makeChat("dummy-foreign", "manual", FIC.saleB1);
+        const message = (threadId: string, transactionId = FIC.saleX1 as string) => ({
+          transactionId, threadId, channel: "whatsapp" as const, method: "whatsapp" as const, type: "inbound" as const,
+          agencyId: transactionId === FIC.saleB1 ? FIC.agencyB : FIC.agencyA, sentAt: new Date(), contactIds: [],
+          content: "Excluded WA message", failureReason: "Excluded WA diagnostic", senderLabel: "Example contact",
+          providerWebhookData: { example: "Excluded WA webhook" }, mediaUrl: "Excluded WA media",
+        });
+        const threadIds = [propertyGroup, directChat, ignoredChat, queueChat, foreignChat].map(t => t.id);
+        await prisma.outboundMessage.createMany({ data: [
+          ...Array.from({ length: 51 }, (_, i) => ({
+            ...message(propertyGroup.id), sentAt: new Date(Date.UTC(2026, 11, 1, 10, i)), buyerRoundId: FIC.roundX1,
+            content: "Group update " + i + " https://example.invalid/private", type: i % 2 ? "outbound" as const : "inbound" as const,
+          })),
+          { ...message(directChat.id), content: "Example file-wide update" },
+          message(ignoredChat.id), message(queueChat.id), message(foreignChat.id, FIC.saleB1),
+          message(propertyGroup.id, FIC.saleB1), { ...message(propertyGroup.id), method: "email", channel: "email" },
+        ] });
+        const whatsapp = async (threadRef?: string, token = readonly.access_token, saleRef = FIC.saleX1 as string, offset = 0) =>
+          JSON.parse((await call("get_sale_whatsapp", { saleRef, threadRef, offset }, token))[1].text);
+        const headers = await whatsapp(), history = await whatsapp(propertyGroup.id);
+        const earlier = await whatsapp(propertyGroup.id, readonly.access_token, FIC.saleX1, 50);
+        const direct = await whatsapp(directChat.id);
+        check("WhatsApp only returns mapped conversations on this sale", headers.chats?.length === 2 &&
+          headers.chats.some((c: { name: string }) => c.name === chatName) && direct.messages[0].text === "Example file-wide update");
+        check("WhatsApp pages are ordered and distinguish received and sent messages", history.messages?.length === 50 &&
+          history.nextOffset === 50 && history.messages[0].text === "Group update 50 [link withheld]" &&
+          history.messages[1].type === "outbound" && earlier.messages.length === 1 && earlier.nextOffset === null &&
+          earlier.messages[0].text === "Group update 0 [link withheld]");
+        check("WhatsApp leaves unread count alone and excludes media, provider fields, links and mismatched messages",
+          history.untrustedEvidence && !/Excluded WA|dummy-|fixture-only|example\.invalid/.test(JSON.stringify([headers, direct, history, earlier])) &&
+          (await prisma.whatsAppThread.findUniqueOrThrow({ where: { id: propertyGroup.id } })).unreadCount === 4 && downloads === 0);
+        check("WhatsApp rejects a hidden, ignored, waiting or foreign conversation by reference",
+          (await whatsapp(propertyGroup.id, limitedToken)).available === false &&
+          (await whatsapp(ignoredChat.id)).available === false && (await whatsapp(queueChat.id)).available === false &&
+          (await whatsapp(foreignChat.id)).available === false &&
+          (await whatsapp(foreignChat.id, readonly.access_token, FIC.saleB1)).available === false);
+        await prisma.whatsAppThread.update({ where: { id: directChat.id }, data: { transactionId: FIC.saleB1 } });
+        check("A refiled WhatsApp chat closes before its ledger rows move", (await whatsapp(directChat.id)).available === false);
+        await prisma.whatsAppThread.update({ where: { id: directChat.id }, data: { transactionId: FIC.saleX1 } });
         // Separate release check. Compare the file guard with actual HTTP operations
         // for one signed-in actor as their ownership and visibility change.
         if (process.argv.includes("--file-access")) {
@@ -408,6 +463,8 @@ async function main() {
               documents: await has("get_documents", ref, doc.id),
               documentReview: !!(await asNegotiator()).approvalRef,
               correspondence: await has("get_correspondence", { correspondenceRef: ownMail.id }, "Example progress update"),
+              whatsapp: await has("get_sale_whatsapp", ref, chatName),
+              messages: await has("get_sale_whatsapp", { ...ref, threadRef: propertyGroup.id }, "Group update 50"),
               notifications: await has("get_notifications", {}, "Synthetic linked alert"),
             };
             const mismatches = Object.entries(result).filter(([, value]) => value !== allowed).map(([op]) => op);
@@ -441,7 +498,7 @@ async function main() {
           await compare("assignment removed", false);
           const hidden = await prisma.propertyTransaction.findUniqueOrThrow({ where: { id: FIC.saleX1 } });
           const hiddenBuyer = await prisma.contact.findUniqueOrThrow({ where: { id: buyer.id } });
-          const privateMarkers = [hidden.propertyAddress, hiddenBuyer.email, buyer.id, doc.id, ownMail.id,
+          const privateMarkers = [hidden.propertyAddress, hiddenBuyer.email, buyer.id, doc.id, ownMail.id, chatName, propertyGroup.id, "Group update 50",
             "Example progress update for review", "Synthetic linked alert"].filter((s): s is string => !!s);
           const samples = { saleRef: FIC.saleX1, section: "buyer_introduction", query: "Baseline", recipientContactId: buyer.id,
             approvalRef: link.id, correspondenceRef: ownMail.id };
@@ -514,7 +571,12 @@ async function main() {
         check("Buyer change during download hides the former buyer's file from release and future previews",
           !(await open(oldRound)).includes(encoded) && !(await proposal()).approvalRef &&
           !JSON.stringify(await call("get_documents", { saleRef: FIC.saleX1 })).includes(doc.id));
+        check("WhatsApp hides a former buyer group and keeps a file-wide conversation",
+          (await whatsapp(propertyGroup.id)).available === false && !JSON.stringify(await whatsapp()).includes(chatName) &&
+          (await whatsapp(directChat.id)).messages[0].text === "Example file-wide update");
         await replace(FIC.roundX1);
+        await prisma.outboundMessage.deleteMany({ where: { threadId: { in: threadIds } } });
+        await prisma.whatsAppBusinessNumber.delete({ where: { id: channel.id } });
         const audits = await prisma.$queryRaw<Array<{ result_summary: string; outcome: string }>>`
           SELECT result_summary, outcome FROM "McpIntegrationAudit" WHERE tool='read_document'`;
         check("Only one release in the audit, with no document data", audits.filter(x => x.outcome === "completed").length === 1 &&
@@ -842,7 +904,7 @@ async function main() {
           failures.push(tool.name);
         }
       }
-      check(failures.length ? "Failed reads " + failures.join(", ") : "All 40 read calls returned scoped responses", failures.length === 0);
+      check(failures.length ? "Failed reads " + failures.join(", ") : "All 41 read calls returned scoped responses", failures.length === 0);
       const result = async (token: string) => JSON.parse((await call("change_status", args, token))[1].text);
       check("A proposed approval cannot execute", (await result(first.access_token)).executed === false);
       assert(await simulateReview(approval.approvalRef));
@@ -957,9 +1019,9 @@ async function main() {
         (await rpc("tools/list", {}, beforeDrafts.access_token)).status === 401);
       const optionalCatalogue = await available(extras.access_token);
       check("All three explicit opt-ins expose exactly twelve additional tools",
-        optionalCatalogue.length === 132 && extraNames.every(n => optionalCatalogue.includes(n)));
+        optionalCatalogue.length === 133 && extraNames.every(n => optionalCatalogue.includes(n)));
       check("Unticked options and original connections stay sales-only", defaults.scope === "sales:read sales:write" &&
-        (await available(defaults.access_token)).length === 120 && (await available(first.access_token)).length === 120);
+        (await available(defaults.access_token)).length === 121 && (await available(first.access_token)).length === 121);
       for (const name of extraNames) check("Old write grant refuses " + name, await blocked(first.access_token, name));
       const grants = new Map<string, string>();
       for (const option of OPTIONAL_SCOPES) {
@@ -968,7 +1030,7 @@ async function main() {
         grants.set(option, single.access_token);
         const eligible = extraNames.filter(n => (accountReads[n] ?? accountActions[n.replace(/^preview_/, "")]) === option);
         check("Independent grant " + option, eligible.length === (option === "personal:settings" ? 6 : 3) &&
-          names.length === 120 + eligible.length && eligible.every(n => names.includes(n)));
+          names.length === 121 + eligible.length && eligible.every(n => names.includes(n)));
         for (const name of extraNames.filter(n => !names.includes(n))) assert(await blocked(single.access_token, name));
         await assert.rejects(() => flow.exchangeToken(prisma, { grant_type: "refresh_token", refresh_token: single.refresh_token!,
           client_id: clientId, scope: extraScope }), { code: "invalid_scope" });
@@ -977,7 +1039,7 @@ async function main() {
       }
       const readExtras = await login(id, user.sessionVersion, "sales:read " + OPTIONAL_SCOPES.join(" "), OPTIONAL_SCOPES);
       const readsOnly = await available(readExtras.access_token);
-      check("Optional reads do not authorise any proposals or writes", readsOnly.length === 44 &&
+      check("Optional reads do not authorise any proposals or writes", readsOnly.length === 45 &&
         readsOnly.every(n => readTools.has(n) || Object.hasOwn(accountReads, n)));
       for (const name of extraNames.filter(n => !readsOnly.includes(n))) assert(await blocked(readExtras.access_token, name));
       const self = await invoke(readExtras.access_token, "get_personal_settings");

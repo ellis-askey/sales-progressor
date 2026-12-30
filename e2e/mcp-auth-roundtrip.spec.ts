@@ -176,10 +176,10 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
   const reader = await mcpClient(read.access_token);
   try {
     const listed = await reader.listTools();
-    expect(listed.tools).toHaveLength(40);
+    expect(listed.tools).toHaveLength(41);
     expect(listed.tools.some(tool => tool.name === "preview_email")).toBe(false);
   } finally { await reader.close(); }
-  console.log("Read-only client listed 40 tools");
+  console.log("Read-only client listed 41 tools");
   const options = " personal:settings business:admin support:messages";
   await page.setViewportSize({ width: 360, height: 780 });
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
@@ -188,7 +188,7 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
   const partial = await mcpClient(selected.access_token);
   try {
     const names = (await partial.listTools()).tools.map(t => t.name);
-    expect(names).toHaveLength(42);
+    expect(names).toHaveLength(43);
     expect(names).toContain("get_sale_drafts");
     expect(names).not.toContain("preview_change_sale_draft");
     expect(names).toContain("get_personal_settings");
@@ -201,7 +201,7 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
   expect(complete.scope).toBe("sales:read sales:write" + options);
   const account = await mcpClient(complete.access_token);
   try {
-    expect((await account.listTools()).tools).toHaveLength(132);
+    expect((await account.listTools()).tools).toHaveLength(133);
     const change = { operation: "profile", field: "jobTitle", value: "Local test role" };
     const review = js<{ approvalRef: string; approvalUrl: string }>(await account.callTool({
       name: "preview_change_personal_settings", arguments: { change },
@@ -216,7 +216,7 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     await expect(page.getByRole("heading", { name: "Action approved" })).toBeVisible();
     expect((await apply()).executed).toBe(true);
     expect((await apply()).executed).toBe(false);
-    console.log("Separate opt-ins, 42 and 132 tools, signed-in profile review, single use");
+    console.log("Separate opt-ins, 43 and 133 tools, signed-in profile review, single use");
     checkClaudeTransport(complete.access_token);
 
     // Exercise the founder's example through a real TSP save, a fresh MCP
@@ -344,8 +344,8 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
   // ── Bearer MCP call via the SDK (genuine resource request) ──
   const client = await mcpClient(tok.access_token);
   try {
-    expect((await client.listTools()).tools).toHaveLength(120);
-    console.log("Write client listed 120 tools");
+    expect((await client.listTools()).tools).toHaveLength(121);
+    console.log("Write client listed 121 tools");
     const sales = js<{ sales: Array<{ ref: string }> }>(await client.callTool({ name: "list_sales", arguments: {} }));
     expect(Array.isArray(sales.sales)).toBeTruthy();
     const contacts = js<{ contacts: Array<{ ref: string; kind: string }> }>(await client.callTool({ name: "get_sale_contacts", arguments: { saleRef: env.saleRef } }));

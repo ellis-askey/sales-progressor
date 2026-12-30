@@ -309,8 +309,16 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     check("Help: private New sale drafts only change two proposals", privateHelp.rows.length === 2 &&
       (await count()) === original + ids.length + 62 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
 
+    const chatDrafts = migration("20261230210000_help_mcp_whatsapp_history");
+    await admin.query(chatDrafts);
+    await admin.query(chatDrafts);
+    const chatHelp = await admin.query(`SELECT guide FROM "HelpRevision" WHERE decision='draft' AND actor IS NULL
+      AND source='jan04-whatsapp-history' AND ((guide='help.w035' AND version=3) OR (guide='help.w114' AND version=16))`);
+    check("Help: sale WhatsApp history only changes two proposals", chatHelp.rows.length === 2 &&
+      (await count()) === original + ids.length + 64 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
+
     await admin.query("ROLLBACK TO SAVEPOINT seeded");
-    newGuides.push("help.w089", "help.w091", "help.w014", "help.w088", "templates.share", "help.w093", "help.w094", "help.w095", "help.w018");
+    newGuides.push("help.w035", "help.w089", "help.w091", "help.w014", "help.w088", "templates.share", "help.w093", "help.w094", "help.w095", "help.w018");
     await admin.query('UPDATE "HelpRevision" SET actor=$1 WHERE guide=ANY($2)', ["owner", newGuides]);
     await admin.query(`
       UPDATE "HelpRevision" SET actor='owner' WHERE guide IN ('help.w010','help.w015','help.w070','help.w111');
@@ -351,6 +359,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     await admin.query(templateDrafts);
     await admin.query(agencyDrafts);
     await admin.query(privateDrafts);
+    await admin.query(chatDrafts);
     check("Help: edited or released assistant guidance is protected", (await count()) === protectedCount);
     check("Help: no changes to edited, released, rejected, stale or superseded guides",
       JSON.stringify(before) === JSON.stringify(await history()));
