@@ -19,7 +19,9 @@ jest.mock("@/lib/services/reminders", () => ({
 jest.mock("@/lib/prisma", () => {
   const prisma: any = {
     propertyTransaction: { findFirst: jest.fn(), update: jest.fn().mockResolvedValue({}) },
-    buyerRound: { findUnique: jest.fn(), update: jest.fn().mockResolvedValue({}), create: jest.fn() },
+    $queryRaw: jest.fn().mockResolvedValue([{ id: "t1" }]),
+    buyerRoundIntroArchive: { create: jest.fn().mockResolvedValue({}) },
+    buyerRound: { findFirst: jest.fn().mockResolvedValue({ id: "r1" }), findUnique: jest.fn(), update: jest.fn().mockResolvedValue({}), create: jest.fn() },
     milestoneDefinition: { findMany: jest.fn().mockResolvedValue([]) },
     milestoneCompletion: { findMany: jest.fn().mockResolvedValue([]), update: jest.fn().mockResolvedValue({}), createMany: jest.fn().mockResolvedValue({ count: 0 }) },
     contact: { findMany: jest.fn().mockResolvedValue([]), create: jest.fn() },
@@ -55,6 +57,7 @@ const p = prisma as any;
 function baseMocks() {
   p.propertyTransaction.findFirst.mockResolvedValue({
     id: "t1", propertyAddress: "1 High St", status: "withdrawn", exchangedAt: null,
+    introCallPurchaserNotes: null, introCallPurchaserNotesAt: null,
     activeBuyerRoundId: "r1", fallThroughReason: "buyer pulled out", purchasePrice: 300000,
     tenure: "freehold", purchaseType: "mortgage", serviceType: "self_managed",
     agencyId: "A", agentUserId: "u1", assignedUserId: null, chainLinkId: null,
@@ -100,6 +103,7 @@ describe("seller relist update", () => {
     const content = postedSellerUpdate();
     expect(content).toContain("moved back to the draft contract pack stage");
     expect(content).toContain("1 High St");
+    expect(p.buyerRoundIntroArchive.create).not.toHaveBeenCalled();
   });
 
   it("posts the gentler 'continue from its current stage' variant when the draft pack was not issued", async () => {

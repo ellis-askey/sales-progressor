@@ -38,13 +38,29 @@ test.beforeAll(async ({}, testInfo) => {
   moduleCss = bundled.outputFiles.find((file) => file.path.endsWith(".css"))?.text ?? "";
 });
 
-async function render(page: Page, theme: "light" | "dark", width: number, composition: "care" | "diary" | "hub-spacing" | "popover" | "attention" | "compact-reminders" | "weather" | "pipeline" | "service-split" | "forecast" | "clients" | "collection-menus" | "hub-tabs" | "checks" | "confirm-reminder" | "date-field", empty = false, flags = "", reducedMotion: "reduce" | "no-preference" = "reduce") {
+async function render(page: Page, theme: "light" | "dark", width: number, composition: "intro-notes" | "care" | "diary" | "hub-spacing" | "popover" | "attention" | "compact-reminders" | "weather" | "pipeline" | "service-split" | "forecast" | "clients" | "collection-menus" | "hub-tabs" | "checks" | "confirm-reminder" | "date-field", empty = false, flags = "", reducedMotion: "reduce" | "no-preference" = "reduce") {
   await page.setViewportSize({ width, height: 720 });
   await page.emulateMedia({ reducedMotion });
   await page.setContent(`<!doctype html><html data-theme="${theme}" data-night="${theme === "dark"}" data-appearance="futureglass"><head><meta name="viewport" content="width=device-width, initial-scale=1"><base href="https://fixture.invalid/"></head><body><main id="fixture" class="agent-shell-root" data-theme="custom" data-appearance="futureglass" data-composition="${composition}" data-empty="${empty}" ${flags}></main></body></html>`);
   await page.addStyleTag({ content: css + "\n" + moduleCss });
   await page.addScriptTag({ content: script });
 }
+
+test("Introduction notes save against the current buyer and preserve rejected text", async ({page}, info) => {
+  for (const theme of ["light", "dark"] as const) {
+    await render(page, theme, theme === "light" ? 350 : 960, "intro-notes");
+    const [current, previous] = [page.getByRole("region", { name: "Current introduction" }),
+      page.getByRole("region", { name: "Previous introduction" })];
+    await current.getByRole("textbox").fill("Current example");
+    await current.getByRole("textbox").blur();
+    await expect(current.getByRole("status")).toContainText("Last edited");
+    await previous.getByRole("textbox").fill("Keep this text");
+    await expect(previous.getByRole("alert")).toBeVisible();
+    await expect(previous.getByRole("textbox")).toHaveValue("Keep this text");
+    await expect(current.getByRole("textbox")).toHaveValue("Current example");
+    await page.screenshot({ path: info.outputPath("intro-" + theme + ".png"), fullPage: true });
+  }
+});
 
 test("Hub Client care expands the selected side, schedules inline and fits narrow cards",async({page})=>{
   for (const theme of ["light","dark"] as const) {

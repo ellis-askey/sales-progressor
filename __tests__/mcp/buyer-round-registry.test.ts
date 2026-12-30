@@ -31,6 +31,7 @@ const fields = {
     "clientFirstTimeBuyer", "clientAdditionalProperty", "clientCompletionFundsSent",
     "clientOtherFundsSentGBP", "bookedSurveyorName", "surveyLevel", "bookedSurveyorEmail",
     "bookedSurveyorPhone", "bookedValuerName", "overridePredictedDate", "completionDate",
+    "introCallPurchaserNotes", "introCallPurchaserNotesAt",
     "fallThroughReason", "introCallPurchaserCompletedAt", "introCallPurchaserCompletedById",
     "purchaserSolicitorFirmId", "purchaserSolicitorContactId", "brokerFirmId", "brokerContactId",
     "brokerReferralFee", "brokerReferralFeeReceived", "purchaserBrokerReferral", "whatsappGroupInviteUrl",
@@ -43,7 +44,7 @@ const fields = {
     "twelveWeekTarget", "referredFirmId", "referralFee", "referralFeeReceived", "lastActivityAt",
   ],
   reviewBeforeMcpRelist: [
-    "introCallPurchaserNotes", "introCallPurchaserNotesAt", "introCallCompletedAt", "introCallCompletedById",
+    "introCallCompletedAt", "introCallCompletedById",
     "predictedExchangeDate", "exchangeReminderSnoozedUntil", "withdrawalReason", "chainSetupPending",
     "withdrawnAt", "chainReconnectPending", "noChainNeededAt", "noChainNeededById", "pausedAt", "pausedById",
     "referralFeeVat", "brokerReferralFeeVat", "exchangeDayStartedAt", "exchangeDayCancelledAt",
@@ -53,6 +54,7 @@ const fields = {
 } satisfies Record<string, Array<keyof PropertyTransaction>>;
 
 const rounds = {
+  BuyerRoundIntroArchive: "private outgoing notes only",
   PriceHistory: "history", Contact: "active contact filter", PortalMessage: "active conversation",
   Conversation: "conversation history", Referral: "applyRelistReferralRules",
   MilestoneCompletion: "milestoneScopeWhere", MilestoneAvailabilityEvent: "historical stamp",

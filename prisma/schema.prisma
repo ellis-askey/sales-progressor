@@ -1431,6 +1431,7 @@ model BuyerRound {
   // eventDate, reconciledAtExchange }>. Stored as JSONB so future
   // analytics can read it without a schema migration.
   vendorMilestoneSnapshot Json?
+  introductionArchive BuyerRoundIntroArchive?
 
   // Closed-loop chain arc (2026-06-05): snapshot of the chain state at
   // the moment this round was archived (withdraw). Captures every claimed
@@ -1485,6 +1486,16 @@ model BuyerRound {
   @@unique([transactionId, roundNumber])
   @@index([transactionId])
   @@index([status])
+}
+
+// No customer or MCP read surface. Deliberately separate from round metadata,
+// client activity and correspondence. One immutable snapshot per outgoing buyer.
+model BuyerRoundIntroArchive {
+  buyerRoundId String @id
+  buyerRound   BuyerRound @relation(fields: [buyerRoundId], references: [id], onDelete: Cascade)
+  notes        String?
+  notesAt      DateTime?
+  archivedAt   DateTime @default(now())
 }
 
 enum BuyerRoundStatus {

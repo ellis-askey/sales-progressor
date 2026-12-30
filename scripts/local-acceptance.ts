@@ -349,14 +349,61 @@ async function main(): Promise<void> {
           purchaserSolicitorEmailsPausedUntil: until, buyerBrokerEmailsPaused: true,
           buyerBrokerEmailsPausedUntil: until, portalKeyDatesOverridePurchaser: false,
           vendorEmailsPaused: true, portalKeyDatesOverrideVendor: true,
+          introCallVendorNotes: "Seller history", introCallVendorNotesAt: new Date("2026-01-12T10:00:00Z"),
+          introCallVendorCompletedAt: new Date("2026-01-12T11:00:00Z"),
+          introCallPurchaserNotes: "Previous buyer only", introCallPurchaserNotesAt: new Date("2026-02-04T09:15:00Z"),
         } });
+        const { archivePurchaserNotes, saveSideNotes } = await import("@/lib/intro-call/notes");
         const { relistTransactionImpl } = await import("@/app/actions/transactions");
+        const priorNotes = await sale();
+        let rolledBack = false;
+        try {
+          await app.$transaction(async db => {
+            await archivePurchaserNotes(db, scope, saleAId, roundId);
+            throw new Error("Synthetic failure after archive");
+          });
+        } catch (err) { rolledBack = (err as Error).message === "Synthetic failure after archive"; }
+        check("relist: a later failure leaves no archive and keeps live notes", rolledBack &&
+          (await sale()).introCallPurchaserNotes === "Previous buyer only" &&
+          !await app.buyerRoundIntroArchive.findUnique({ where: { buyerRoundId: roundId } }));
         const relisted = await relistTransactionImpl({
           transactionId: saleAId, newBuyer: { name: "New Purchaser", email: "new-buyer@example.invalid" },
         }, { userId: FIC.userADirector, userName: "Director", agencyId: FIC.agencyA, scope });
         const fresh = await app.propertyTransaction.findUniqueOrThrow({ where: { id: saleAId } });
         check("relist: active buyer replaced and seller choices preserved", fresh.activeBuyerRoundId === relisted.newRoundId &&
           fresh.vendorEmailsPaused && fresh.portalKeyDatesOverrideVendor === true);
+        const archived = await app.buyerRoundIntroArchive.findUniqueOrThrow({ where: { buyerRoundId: roundId } });
+        check("relist: old purchaser notes and original timestamp are archived privately",
+          archived.notes === "Previous buyer only" && archived.notesAt?.getTime() === priorNotes.introCallPurchaserNotesAt?.getTime() &&
+          !await app.buyerRoundIntroArchive.findUnique({ where: { buyerRoundId: relisted.newRoundId } }));
+        check("relist: no old purchaser notes or timestamp on live file, seller untouched",
+          fresh.introCallPurchaserNotes === null && fresh.introCallPurchaserNotesAt === null &&
+          fresh.introCallVendorNotes === "Seller history" && fresh.introCallVendorNotesAt?.getTime() === priorNotes.introCallVendorNotesAt?.getTime() &&
+          fresh.introCallVendorCompletedAt?.getTime() === priorNotes.introCallVendorCompletedAt?.getTime());
+        let staleDrawerRefused = false;
+        try { await saveSideNotes(app, scope, saleAId, "purchaser", "Late old buyer autosave", roundId); }
+        catch { staleDrawerRefused = true; }
+        check("relist: an old drawer cannot autosave into a new buyer", staleDrawerRefused && (await sale()).introCallPurchaserNotes === null);
+        await saveSideNotes(app, scope, saleAId, "purchaser", "New buyer history", relisted.newRoundId);
+        check("relist: new buyer notes save independently", (await sale()).introCallPurchaserNotes === "New buyer history" &&
+          (await app.buyerRoundIntroArchive.findUniqueOrThrow({ where: { buyerRoundId: roundId } })).notes === archived.notes);
+        const archivePrivilege = await admin.query("SELECT has_table_privilege('tsp_mcp', '\"BuyerRoundIntroArchive\"', 'SELECT') AS allowed");
+        check("relist: restricted MCP role has no archive read privilege", archivePrivilege.rows[0].allowed === false);
+        // db push exercises the Prisma model. Check the actual deployment SQL too,
+        // in a separate rolled-back schema on the same disposable server.
+        await admin.query("BEGIN");
+        try {
+          await admin.query('CREATE SCHEMA archive_check; SET LOCAL search_path TO archive_check; CREATE TABLE "BuyerRound" (id TEXT PRIMARY KEY)');
+          const { readFileSync } = await import("node:fs");
+          await admin.query(readFileSync("prisma/migrations/20261230114500_private_buyer_round_introduction/migration.sql", "utf8"));
+          const applied = await admin.query(`SELECT relrowsecurity AS locked,
+            has_table_privilege('tsp_mcp', oid, 'SELECT') AS readable FROM pg_class
+            WHERE oid = 'archive_check."BuyerRoundIntroArchive"'::regclass`);
+          check("relist: migration enables row security without an MCP read grant",
+            applied.rows[0].locked && !applied.rows[0].readable);
+        } finally {
+          await admin.query("ROLLBACK");
+        }
         check("relist: six purchaser controls restored to defaults", !fresh.purchaserEmailsPaused &&
           !fresh.purchaserSolicitorEmailsPaused && !fresh.purchaserSolicitorEmailsPausedUntil &&
           !fresh.buyerBrokerEmailsPaused && !fresh.buyerBrokerEmailsPausedUntil && fresh.portalKeyDatesOverridePurchaser === null);

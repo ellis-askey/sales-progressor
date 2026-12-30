@@ -4,6 +4,32 @@
 
 Founder approved excluding viewers, reconnecting with separate read and write permissions, task parity and a private archive of outgoing purchaser introduction notes. The earlier findings and counts below describe the baseline before those changes.
 
+**Review candidate only.** The January stack has 100 tools. The authenticated pilot exercised all 32 reads. It checked selected writes and denials across workflows. See [the coverage table](#shared-client-catalogue-and-release-evidence) for gaps. Four Phase 4 batches have candidates. Replacement of a buyer still happens in the app. Offering that operation to an assistant requires a further decision and completion of the open buyer-history checks.
+
+### Buyer introductions
+
+When the buyer changes, the relist transaction locks the sale, rechecks access, status and the outgoing round, and stores that round’s purchaser notes and original edit time in a private table. The new purchaser starts with blank notes and no timestamp. The seller’s notes, timestamps and the existing combined completion calculation are unchanged. The archive has no MCP or portal reader. There is no attempt to reconstruct previous rounds from historical free text.
+
+A rejected autosave stays visible while the drawer is open. Copy the edit before closing it. Reopen the file and check the buyer before trying again. Closing the drawer does not transfer a failed edit to another round. Test a second session holding an old drawer during replacement. Confirm its save is refused, the incoming purchaser remains blank and the seller is unchanged.
+
+The local acceptance suite passed 66 checks using synthetic identities. It ran the archive migration in a disposable schema, checked row security and the restricted role, replaced a buyer, checked the original timestamp, tried a stale save and exercised rollback. The database unit tests also check date resets and both seller update variants. Existing checks on the consent page now verify the HTML renderer is called and served by the production route.
+
+Help impact: update — help.w029 for eligible file editors and help.w030 for introduction users. In the January pilot, explain the separation of buyer notes and the recovery action after a rejected save. The other linked guides cover separate actions. Their instructions are unchanged.
+
+## Canonical reconciliation
+
+- specimen | client-care-introduction-notes | components/transaction/IntroCallDrawer.tsx, components/transaction/IntroCallNotes.tsx | Production introduction field, successful save and rejected edit, in both themes with an inert fixture.
+- specimen | mcp-connection-review | app/api/mcp/oauth/authorize/route.ts, lib/mcp/http/approval-shell.ts | Shared HTML renderer for the permissions page with inert read and write specimens and a route-specific renderer check.
+
+## Staging trial
+
+1. Review the stacked branches independently and resolve the open findings. Reconcile any intervening staging changes, recheck Help evidence and get separate founder approval to integrate and deploy.
+2. Keep MCP off during the change. Use the normal staging migration process for the private archive and the restricted task policy. Generate the matching Prisma client and verify the deployed revision. Check denial for the archive and a private progressor task using the restricted role. Keep outbound delivery intercepted and billing collection unchanged.
+3. Enable only the agreed synthetic tenant and professional accounts. Reconnect ChatGPT and Claude separately. Cancel once, try a viewer, confirm that a read-only connection lists 32 tools and refuses a direct write. Check the requested permissions before allowing a write connection. Verify a second agency cannot access the file.
+4. Ask each assistant to summarise one sale, list its tasks and identify the current buyer. With write access, create a dated task, change its assignee and have that person complete it. Check the in-app alert and confirm that the agency cannot see a private progressor task on the same file.
+5. Check a booking and a hold on disposable files. Reject an approval and retry. Approve one intercepted email once, retry it and check the queue and recipient in the app. Revoke one assistant and confirm the other still works. Run the two-session buyer test above. Record the build, roles, requested scopes and actual results without copying client details or tokens.
+6. Stop at any cross-file disclosure, stale recipient, unexpected fee or delivery. Disable MCP, suspend affected connections and preserve the audit trail and archive. Inspect held items before any return to live delivery. Production requires the separate gates in [59](59-batch4b-d8-closure.md) and fresh approval.
+
 ### Tasks
 
 The restricted role creates file tasks without loading profile images. Task detail, overview totals and changes respect the team and responsibility rules. Apply the regenerated restrictive ManualTask policy in the staging migration after review. No additional database privileges are needed. In-app task alerts are best effort after commit. An unroutable request must be reviewed in the app. Personal tasks, possible promises and deletion remain outside MCP.
@@ -27,7 +53,7 @@ Only enabled directors, negotiators and progression business users may connect. 
 
 Omitting scope requests sales:read. Unknown, empty or write-only requests fail. Request sales:read sales:write together to allow changes. Of the original 100 tools only the 32 named reads are available to read-only connections. The remaining 26 approval previews and 42 actions are disabled at the SDK handler, including direct calls. Each reconnect shows the return origin, current account and requested permissions. Verify which scopes ChatGPT and Claude actually request on staging. If either client omits write access, keep it read-only until it can request the right permission. Never silently upgrade a grant.
 
-Checks include 34 authenticated pilot cases, 25 OAuth store cases, 16 OAuth flow cases, 174 unit checks and six Chromium consent fixtures. Four new integration tests cover single-use consent, cancellation, origin, CSRF, account switching, viewer refusal and the inert specimen. The broader rerun exposed a cold email import exceeding the five-second interactive transaction budget. Track that separately from authorisation.
+Checks include 34 authenticated pilot cases, 25 OAuth store cases, 16 OAuth flow cases, 174 unit checks and six Chromium consent fixtures. Four new integration tests cover single-use consent, cancellation, origin, CSRF, account switching, viewer refusal and the inert specimen. The wider run exposed a cold email import exceeding the transaction budget. Loading the mail service before the transaction preserved the in-transaction recipient checks. All 104 integration tests then passed.
 
 The consent composition uses the same standalone server-rendered authentication shell as approval review. The fixture at /dev/canonical?view=components#mcp-connection-review has no submission target or credentials. Run npx playwright test e2e/mcp-consent.fixture.spec.ts --reporter=line to regenerate the six screenshots. At 320, 390 and 1280 pixels the read and write choices fit, keyboard focus reaches Cancel first, and the origin has a dedicated line. Desktop and mobile evidence is limited to the local fixture in Chromium. Signed-in staging, independent accessibility review and visual approval remain open.
 
@@ -64,7 +90,7 @@ Help impact: investigate — existing professional New sale steps are unchanged.
 
 The ordinary relist transaction resets purchaser, solicitor and broker email restrictions and the purchaser key-date override. The MCP filters current contacts, portal engagement, round-tagged documents, milestone state and activity. Check the recipient again at email enqueue and invitation approval. These checks cover the named paths only. Historical free text and unrelated pipeline projections still require separate review.
 
-30 December verification on disposable Postgres passed 44 checks including an ordinary relist, preserved seller choices, six defaults, current parties and rejection of the former recipient. The standard MCP suite passed 152 tests in 11 suites. The schema registry detects fields and models that need classification. Its review group remains open, especially call notes. No relist tool is registered.
+30 December verification on disposable Postgres passed 44 checks including an ordinary relist, preserved seller choices, six defaults, current parties and rejection of the former recipient. The standard MCP suite passed 152 tests in 11 suites. The schema registry detects fields and models that need classification. The January update above resolves the purchaser notes and edit time. Remaining fields still need review. No relist tool is registered.
 
 Private guidance proposal for help.w029, keys `finish` and `retry`. Current published wording needs retrieval in Command. Proposed addition for eligible file owners in the January pilot. “After you add the replacement buyer, check their email and key date settings. The previous buyer’s choices do not carry over. The seller’s choices stay in place.” Evidence is the relist transaction, the schema registry and local acceptance run. Review against the matching build before approving or publishing.
 
@@ -99,9 +125,9 @@ Help impact: investigate — the existing reconnection path remains. No dedicate
 | Milestones, exchange and completion | 44 service parity cases, 14 exchange cases, 52 transaction checks and 21 concurrency and integrity checks passed. | Signed-in review of evidence, reversals, reconciliation and billing on staging. |
 | Survey and valuation | 47 booking checks passed with external delivery intercepted. | Test with the buyer and professional web flows and both connectors. |
 | Hold, withdraw and resume | 59 combined local acceptance checks including status, billing, intake and relist isolation. | Validate chain, reminders, approvals and post-commit behaviour from the ordinary UI and both clients. |
-| Replacement buyer | Six controls reset, pre-existing seller settings retained. Previous buyer refused on recipient selection. | Resolve the buyer-specific notes, timestamps, outstanding reminders and other fields in the registry. No MCP relist execution. |
+| Replacement buyer | Six controls reset, outgoing notes archived, seller settings retained. Previous buyer refused on recipient selection. | Review outstanding reminders and other fields in the registry. No MCP relist execution. |
 | Email, invitations and chasing | Held email recorded once. Simulated queue drain sent nothing. Other-agency correspondence withheld. | Review outstanding test mail, consent, delivery mode, suppression and follow-ups before any real send. A held bespoke email can become eligible on a later live drain. |
-| Tasks | List endpoint responded. Five integration cases fail during creation. | Decide the permitted task types and visibility, minimise the write response, test agency and progressor permissions, creation, edits, snooze, rescheduling, completion and reassignment. |
+| Tasks | File tasks, team visibility, assignment, changes, completion and reopening pass in the local suites. | Verify the same roles on staging, including private tasks on shared sales. Personal tasks, promises and deletion remain in the app. |
 | Documents and reporting | Scoped metadata, client engagement, reporting, billing and evidence queries exist. | No document contents, upload or sharing through these tools. Test weekly brief accuracy, dependency reasoning, sender matching and follow-up quality on representative scenarios. The connector now suggests how to combine existing tools. |
 
 ### Repeatable local checks
@@ -124,13 +150,13 @@ node --import tsx --import ./scripts/e2e-server-only-loader.mjs scripts/phase4-d
 node --import tsx --import ./scripts/e2e-server-only-loader.mjs scripts/phase4-4c-verify.ts
 ```
 
-The 24 pilot checks cover discovery, client registration, PKCE, global and tenant switches, catalogue hints, restricted reads, a held email, independent approval, wrong connection, renewal, replay, revocation, a business owner, an assigned team member, reassignment and admin exclusion. The standard MCP unit suite passed 152 tests. The integration suite has the five outstanding failures above. The explicit catalogue and the authenticated tools/list response are checked for a one-to-one match. An unknown name defaults to a write in the client hints. Hints confer no authority.
+The original 24 pilot checks cover discovery, client registration, PKCE, global and tenant switches, catalogue hints, restricted reads, a held email, independent approval, wrong connection, renewal, replay, revocation, a business owner, an assigned team member, reassignment and admin exclusion. The standard MCP unit suite passed 152 tests. The five original integration failures have been resolved. See the January update. The explicit catalogue and the authenticated tools/list response are checked for a one-to-one match. An unknown name defaults to a write in the client hints. Hints confer no authority.
 
-The wider canonical verification passed 271 of 275 checks. All four failures follow the same task creation problem. A task could not be created, read back, used to verify last activity or used to exercise reopening and assignment. The unguarded duplicate control now finishes both reads before inserting. With the app's lock in place, exactly one same-address sale landed. Two distinct addresses both succeeded. The separate billing disclosure suite passed 15 checks across five access scopes. These checks overlap other suites. Do not combine them into an app coverage percentage.
+The original canonical run passed 271 of 275 checks. All four failures followed the same task creation problem. The corrected run passed 281 checks. A task could not be created, read back, used to verify last activity or used to exercise reopening and assignment. The unguarded duplicate control now finishes both reads before inserting. With the app's lock in place, exactly one same-address sale landed. Two distinct addresses both succeeded. The separate billing disclosure suite passed 15 checks across five access scopes. These checks overlap other suites. Do not combine them into an app coverage percentage.
 
 ### Decisions and trial order
 
-1. Confirm how to handle viewers, scope consent, the agency and progressor task split, and purchaser introduction notes. The current grant advertises only sales:read while write tools are registered. A scope change needs an explicit decision and reconnection plan. The viewer role and task boundaries need to match agreed professional access before any pilot.
+1. The four founder decisions are recorded at the top of this document. Reconnect every pilot account and test both permission levels.
 2. Resolve outstanding code review and privacy findings, the Help evidence and access review, and the deployment prerequisites in [59](59-batch4b-d8-closure.md). Repeat tests against integrated staging. Do not activate a pilot on the strength of tool discovery alone.
 3. After approval to use staging, verify a synthetic professional account per connector with delivery intercepted. Start with an agency director and separate business identities. Do not rely on a founder, administrator or unscoped internal account. Check the displayed account, tenant and environment. Try a weekly brief, one inbound email, a booking, a single hold and resume, then a disposable chain withdrawal. Check the timeline, due dates, buyer details, approval expiry, rejection and retry in the app after each operation. Revoke one connector and verify the other continues to work.
 4. Require a separate production go-ahead. Keep test data out of production. Review every outstanding MCP email before switching delivery to live. Keep collection settings unchanged. Stop on any unexpected recipient, hidden client information, fee, duplicate action or approval mismatch. Use the existing suspension and connection controls, preserve the audit trail and review queue state separately.
@@ -145,7 +171,7 @@ No Help articles have been created, approved or published in Command. Retrieve c
 | help.w025, help.w029, help.w031 and help.w032, finish and retry | Eligible file editors and senders | “Choose the current buyer again after a replacement. Check the recipient before sending an invitation or message. A held message has not been delivered.” The active round controls recipient selection. |
 | help.w039, finish and retry | File editor with booking access | “Review the existing booking and date. Confirm, change the date or release the booking. Check which notifications are held and record a reason if the step is no longer required.” The booking service checks the current appointment before applying an approval. |
 
-Status and replacement buyer proposals are above. Consent, access and reconnection instructions still require their own audience decision and a private owner review. Check the published text and linked evidence again after rollout or rollback.
+Status and replacement buyer proposals are above. The consent, access and reconnection proposal for help.w114 requires private owner review. Check the published text and linked evidence again after rollout or rollback.
 
 ### Independent review order
 
@@ -158,8 +184,12 @@ Each branch includes the previous one. Review the difference from its immediate 
 | mcp/jan04-current-buyer | 8f916aa7 | Separate buyer rounds and review reset fields |
 | mcp/jan04-status | 46df7a9b | Shared hold, withdrawal, chain and resumption workflow |
 | mcp/jan04-connections | 4f38ea63 | Connection renewal and test fixtures |
-| mcp/jan04-client-compatibility | 840d3b7b plus registry follow-up | Tool annotations, cross-workflow instructions, verification and Help evidence |
+| mcp/jan04-client-compatibility | 840d3b7b and 6863ec64 | Tool annotations, cross-workflow instructions, verification and Help evidence |
+| mcp/jan04-task-access | 391dc5e1 | Task permissions, notices and restricted database policy |
+| mcp/jan04-connection-access | 771aae72 | Viewer exclusion, mandatory reconnection and separate permissions |
+| mcp/jan04-email-queue | 1442360f | Load mail services before opening either queue transaction |
+| mcp/jan04-buyer-archive | Branch tip | Private purchaser introduction archive, stale-save protection and Canonical checks |
 
 An in-memory Git comparison against the two unpublished commits through `a3373d76` found no textual conflicts. The primary workspace also contains uncommitted work. Reconcile the separate evidence lists for help.w017 and retain both decision histories. Check the first-sale handoff and invitation preferences against the latest Add Sale flow. The local changes were never included in these branches or test results.
 
-The Help check covered 113 guides and found no automatic label proposals. The gate remains open on `lib/mcp/http/professional-server.ts`, `lib/mcp/oauth/db-store.ts` and `lib/mcp/oauth/flow.ts`. Check the confirmation prompts each client actually shows and agree the roles and consent wording before recording the remaining decisions. The owner must review and publish any guidance separately.
+The Help check now covers 114 registered guides. There were no automatic label proposals. The local review gate passed. Verify client prompts, eligible and restricted accounts and the matching build in Command. Only the owner can approve and separately publish.

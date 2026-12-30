@@ -3492,8 +3492,12 @@ export async function relistTransactionImpl(
     return prepareTransfer(input.intake!, {...tx,agencyId:tx.agencyId},session.userId,input.newBuyer);
   })() : null;
 
+  const { archivePurchaserNotes } = await import("@/lib/intro-call/notes");
   // ───── Single $transaction — locked step order ─────────────────────────
   const result = await prisma.$transaction(async (ptx) => {
+    // Lock before taking the final private snapshot. A later failure rolls
+    // back both the archive and the live reset with the rest of the relist.
+    await archivePurchaserNotes(ptx, scope, tx.id, outgoingRound.id);
     // STEP 1: snapshot onto outgoing round.
     // STEP 2: carry fallThroughReason (BEFORE step in (9) nulls tx.fallThroughReason).
     // STEP 3: archive outgoing round.
@@ -3754,6 +3758,8 @@ export async function relistTransactionImpl(
         // self-corrects on the next intro action.
         introCallPurchaserCompletedAt: null,
         introCallPurchaserCompletedById: null,
+        introCallPurchaserNotes: null,
+        introCallPurchaserNotesAt: null,
         // The old buyer's WhatsApp group link is cleared so the incoming buyer
         // isn't invited into the previous buyer's group. The SELLER's group
         // link is left intact. The seller is unchanged across a relist. (The

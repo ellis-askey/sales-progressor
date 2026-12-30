@@ -14,6 +14,17 @@ export type CanonicalComponent = {
 };
 
 export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
+  "client-care-introduction-notes": {
+    source: "components/transaction/IntroCallNotes.tsx", exportName: "IntroCallNotes",
+    variants: ["seller", "buyer"], states: ["empty", "populated", "saving", "saved", "unsaved"],
+    ruleIds: ["contract.components", "contract.interaction"], dependencies: ["shared-resizable-textarea"],
+    applicability: "shared", gallery: true,
+    replacementGuidance: "Keep notes bound to one introduction. Flush on blur and preserve rejected edits.",
+    composition: {
+      page: "client-care", consumer: "components/transaction/IntroCallDrawer.tsx", renderedIn: "components/transaction/IntroCallDrawer.tsx",
+      fixture: { source: "app/dev/canonical/IntroCallNotesSpecimen.tsx", exportName: "IntroCallNotesSpecimen" },
+    },
+  },
   "mcp-connection-review": {
     source: "lib/mcp/http/approval-shell.ts", exportName: "connectionReviewPage",
     variants: ["Read only", "Read and write"], states: ["pending", "staging", "production"],

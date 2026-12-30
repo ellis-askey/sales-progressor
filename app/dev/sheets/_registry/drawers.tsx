@@ -106,6 +106,7 @@ const demoMove = (over: Partial<MoveInfo> = {}): MoveInfo => ({
 // A complete IntroCallData snapshot. purchaseType left null (avoids the cash
 // branch) so both buyer + seller question sets render in full.
 export const INTRO_DATA: IntroCallData = {
+  buyerRoundId: "example-round",
   transactionId: DEMO_TX_ID,
   introDone: false,
   introDoneVendor: false,

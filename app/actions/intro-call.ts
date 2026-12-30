@@ -1,5 +1,6 @@
 "use server";
 
+import { saveSideNotes } from "@/lib/intro-call/notes";
 import { revalidatePath } from "next/cache";
 import { requireSession } from "@/lib/session";
 import { getAccessScope, scopeOwnershipWhere } from "@/lib/security/access-scope";
@@ -39,6 +40,7 @@ const INTRO_ROLE_LABEL: Record<string, string> = {
 };
 
 export type IntroCallData = {
+  buyerRoundId: string | null;
   transactionId: string;
   introDone: boolean;            // legacy aggregate — either side done
   introDoneVendor: boolean;      // seller intro complete
@@ -207,6 +209,7 @@ export async function getIntroCallDataAction(transactionId: string): Promise<Int
 
   return {
     transactionId: tx.id,
+    buyerRoundId: tx.activeBuyerRoundId,
     introDone: tx.introCallCompletedAt != null,
     introDoneVendor: tx.introCallVendorCompletedAt != null,
     introDonePurchaser: tx.introCallPurchaserCompletedAt != null,
@@ -325,24 +328,10 @@ export async function saveIntroCallNotesAction(
   transactionId: string,
   side: Side,
   text: string,
+  buyerRoundId?: string | null,
 ): Promise<{ updatedAt: string }> {
   const session = await requireSession();
-  const scope = getAccessScope(session);
-  const tx = await prisma.propertyTransaction.findFirst({
-    where: scopeOwnershipWhere(scope, transactionId),
-    select: { id: true },
-  });
-  if (!tx) throw new Error("Transaction not found");
-
-  const trimmed = text.trim();
-  const value = trimmed === "" ? null : text;
-  const now = new Date();
-  const data: Record<string, unknown> = side === "vendor"
-    ? { introCallVendorNotes: value, introCallVendorNotesAt: now }
-    : { introCallPurchaserNotes: value, introCallPurchaserNotesAt: now };
-
-  await prisma.propertyTransaction.update({ where: { id: transactionId }, data });
-  return { updatedAt: now.toISOString() };
+  return saveSideNotes(prisma, getAccessScope(session), transactionId, side, text, buyerRoundId);
 }
 
 // Stamp ONE side's introduction as complete + timeline note. Buyer and seller

@@ -1,3 +1,4 @@
+import { IntroCallNotesSpecimen } from "../app/dev/canonical/IntroCallNotesSpecimen";
 import { ShellFeedbackProvider } from "@/components/layout/futureglass/shell-feedback";
 import { ExchangePerformance } from "@/app/dev/components/align/hub/lower/PipelinePerformance";
 import { SAMPLE_EXCHANGE_HEALTH } from "@/app/dev/components/align/hub/lower/fixtures";
@@ -108,7 +109,7 @@ const forecastFixture = forecastCounts ? { ...defaultForecast,
 
 import {SampleCare} from "../app/dev/canonical/HubCareSpecimen";
 
-createRoot(root).render(params.composition==="care" ? <SampleCare state={params.state||"Populated"} retry={()=>{}}/> : params.composition === "date-field" ? (
+createRoot(root).render(params.composition==="intro-notes" ? <IntroCallNotesSpecimen /> : params.composition==="care" ? <SampleCare state={params.state||"Populated"} retry={()=>{}}/> : params.composition === "date-field" ? (
   <><DateField aria-label="Expected date" className="agent-input" /><button type="button">Outside field</button></>
 ) : params.composition === "confirm-reminder" ? <ReminderConfirmationFixture /> : params.composition === "hub-spacing"
   ? <div className="fgsh-root"><div className="agent-shell-aligned" data-hub-page>

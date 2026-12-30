@@ -60,7 +60,16 @@ test("Canonical records have real exports, rule links and safe composition adapt
           renderer = readFileSync("components/progression/" + parent + ".tsx", "utf8");
         }
       }
-      expect(renderer).toContain("<" + entry.exportName);
+      if (id === "mcp-connection-review") {
+        // The consent screen is HTML from a route handler. Check the exported
+        // renderer is actually called and its output is served as HTML.
+        expect(renderedIn).toBe("app/api/mcp/oauth/authorize/route.ts");
+        expect(renderer).toContain("const html = " + entry.exportName + "(");
+        expect(renderer).toContain("return new NextResponse(html,");
+        expect(renderer).toContain('"Content-Type": "text/html');
+      } else {
+        expect(renderer).toContain("<" + entry.exportName);
+      }
       expect(hasExport(fixture.source, fixture.exportName)).toBe(true);
       const fixtureRenderer = entry.exportName === "AgencyRoster" ? "FutureAgency"
         : entry.exportName === "RemovedClientsTrigger" ? "RemovedClients" : entry.exportName;
