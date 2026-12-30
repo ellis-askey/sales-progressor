@@ -21,6 +21,26 @@ Help impact: update — private proposals for eligible task users, January pilot
 
 The evidence for help.w028, help.w029, help.w039 and help.w060 was checked. Passing an actor ID and sharing the existing task checks do not change those steps. Publication and signed-in checks remain with the owner.
 
+### Connection access
+
+Only enabled directors, negotiators and progression business users may connect. The professional account, tenant, role and active grant are checked on each request. Old access tokens, old refresh tokens and pending authorisations from the earlier grant namespace must reconnect. Before cutover, review or expire outstanding legacy approvals. Old grants cannot run them. Roll back with the global switch off until old grants and approvals are revoked.
+
+Omitting scope requests sales:read. Unknown, empty or write-only requests fail. Request sales:read sales:write together to allow changes. Of the original 100 tools only the 32 named reads are available to read-only connections. The remaining 26 approval previews and 42 actions are disabled at the SDK handler, including direct calls. Each reconnect shows the return origin, current account and requested permissions. Verify which scopes ChatGPT and Claude actually request on staging. If either client omits write access, keep it read-only until it can request the right permission. Never silently upgrade a grant.
+
+Checks include 34 authenticated pilot cases, 25 OAuth store cases, 16 OAuth flow cases, 174 unit checks and six Chromium consent fixtures. Four new integration tests cover single-use consent, cancellation, origin, CSRF, account switching, viewer refusal and the inert specimen. The broader rerun exposed a cold email import exceeding the five-second interactive transaction budget. Track that separately from authorisation.
+
+The consent composition uses the same standalone server-rendered authentication shell as approval review. The fixture at /dev/canonical?view=components#mcp-connection-review has no submission target or credentials. Run npx playwright test e2e/mcp-consent.fixture.spec.ts --reporter=line to regenerate the six screenshots. At 320, 390 and 1280 pixels the read and write choices fit, keyboard focus reaches Cancel first, and the origin has a dedicated line. Desktop and mobile evidence is limited to the local fixture in Chromium. Signed-in staging, independent accessibility review and visual approval remain open.
+
+Help impact: new — help.w114 for enabled agency directors, negotiators, progression owners and members. No existing connector article. Private draft for the January pilot, subject to matching build, native connector trials and owner approval. Do not publish this file or infer authorisation from Help visibility. Related help.w028, help.w039 and help.w111 steps are unchanged.
+
+| Permanent key | Draft |
+| --- | --- |
+| title | How do I connect an assistant to my sales? |
+| answer | Each assistant connects separately. You can only use sales your account can access. Read-only access includes contacts and correspondence. |
+| start | Start the connection in the assistant and sign in to Sales Progressor. Check the account, destination and permissions. Choose Cancel if anything looks unfamiliar. |
+| finish | Choose Allow access to continue. With permission to make changes, the assistant can add notes and change tasks directly. Review significant actions such as sending an email separately in Sales Progressor. |
+| retry | If an old connection stops working, reconnect from the assistant. If you only see read access, check the permissions requested by the assistant. Check with your team if access is unavailable. |
+
 ## Original baseline
 
 Working record on feature branches, starting from published staging `25cea00e`. Keep local UI changes and the two unpublished staging commits separate. Recheck integration against the final staging revision. Independent branch review precedes integration. No staging or production deployment is authorised here.

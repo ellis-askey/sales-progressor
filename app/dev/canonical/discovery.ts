@@ -14,6 +14,17 @@ export type CanonicalComponent = {
 };
 
 export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
+  "mcp-connection-review": {
+    source: "lib/mcp/http/approval-shell.ts", exportName: "connectionReviewPage",
+    variants: ["Read only", "Read and write"], states: ["pending", "staging", "production"],
+    ruleIds: ["contract.components", "contract.interaction"], dependencies: [],
+    applicability: "shared", gallery: true,
+    replacementGuidance: "Use the server-rendered approval shell for MCP connections. Only the authorisation route supplies a form.",
+    composition: {
+      page: "mcp", consumer: "app/api/mcp/oauth/authorize/route.ts", renderedIn: "app/api/mcp/oauth/authorize/route.ts",
+      fixture: { source: "app/dev/canonical/McpConsentSpecimen.tsx", exportName: "McpConsentSpecimen" },
+    },
+  },
   "collection-choice-menu": {"source":"components/ui/CollectionMenus.tsx","exportName":"CollectionChoiceMenu","variants":["Sort options","Collections"],"states":["closed","open","selected","disabled"],"ruleIds":["contract.components","contract.interaction"],"dependencies":["shared-popover"],"applicability":"future-glass","replacementGuidance":"Reuse the shared choice panel with the appropriate existing trigger.","gallery":false},
   "collection-menu-trigger": {"source": "components/ui/CollectionMenus.tsx", "exportName": "CollectionMenuTrigger", "variants": ["Sort", "Filter"], "states": ["closed", "open", "active", "selected count", "focus", "reduced motion"], "ruleIds": ["contract.components", "contract.interaction"], "dependencies": ["shared-action-buttons", "shared-count-badge"], "applicability": "future-glass", "replacementGuidance": "Use the shared ghost trigger through CollectionSortMenu or CollectionFilterMenu.", "gallery": false},
   "analytics-metrics": {"source": "components/analytics/FutureGlassAnalytics.tsx", "exportName": "AnalyticsMetrics", "variants": ["Future Glass Analytics"], "states": ["populated", "zero", "unavailable"], "ruleIds": ["contract.components", "contract.interaction"], "dependencies": ["shared-animated-number"], "applicability": "future-glass", "replacementGuidance": "Reuse AnalyticsMetrics in Future Glass Analytics.", "gallery": true},

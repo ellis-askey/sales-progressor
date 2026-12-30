@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { verifyAccessToken } from "@/lib/mcp/oauth/mcp-token";
-import { isConnectionActive } from "@/lib/mcp/oauth/db-store";
+import { permitsRequest } from "@/lib/mcp/oauth/db-store";
 import { isMcpSuspended, isMcpEnabledForUser } from "@/lib/services/mcp-controls";
 import { handleMcpRequest, baseUrlOf, jsonRpcError } from "@/lib/mcp/http/in-app";
 
@@ -38,9 +38,13 @@ export async function POST(req: NextRequest) {
   // Connection-specific revocation: the token's connection (grant) must still be active.
   // Done here (app layer) on the privileged client — the OAuth control-plane tables are
   // deliberately unreadable by the restricted tsp_mcp role used inside handleMcpRequest.
-  const extra = info.extra as { grantId?: string; userId?: string } | undefined;
-  if (extra?.grantId && !(await isConnectionActive(prisma, extra.grantId).catch(() => false))) {
-    return unauthorized(base, "this MCP connection has been revoked");
+  const extra = info.extra as { grantId?: string; userId?: string; realm?: string; sessionVersion?: number } | undefined;
+  if (!extra?.grantId || !extra.userId || !extra.realm || extra.sessionVersion == null ||
+      !(await permitsRequest(prisma, extra.grantId, {
+        clientId: info.clientId, userId: extra.userId, realm: extra.realm, sessionVersion: extra.sessionVersion,
+        resource: expected, scopes: info.scopes,
+      }).catch(() => false))) {
+    return unauthorized(base, "Reconnect to confirm access for this account");
   }
 
   // Per-user/agency enablement (ADR-020, default-deny): global AND agency AND user, active.

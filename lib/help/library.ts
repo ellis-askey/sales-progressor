@@ -1,6 +1,7 @@
 import { readerSource } from "@/lib/help/reader-source";
 import "server-only";
 import { prisma } from "@/lib/prisma";
+import { isMcpEnabledForUser } from "@/lib/services/mcp-controls";
 import { requireSession } from "@/lib/session";
 import { getAccessScope, scopeTransactionWhere } from "@/lib/security/access-scope";
 import { resolveBusinessMember, businessHasClients } from "@/lib/services/progression-clients";
@@ -25,16 +26,17 @@ export async function readLibrary(path:string){
   const rows=await prisma.$queryRaw<Released[]>`SELECT * FROM (${readerSource()}) r ORDER BY r.guide`;
   if(!rows.length)return [];
   const id=path.match(/^\/agent\/transactions\/([a-zA-Z0-9_-]{1,100})(?:\/|$)/)?.[1];
-  const [proof,queue,news,client,appearance,clients,file,mailbox]=await Promise.all([
+  const [proof,queue,news,client,appearance,clients,file,mailbox,mcp]=await Promise.all([
     evidence(),agencyUserHasSelfManagedFiles(u.role,u.id,u.agencyId??null),
     getWhatsNewNavState({isBusinessMember:!!business,isInternalStaff:!!business},null),
     business?.isOwner?prisma.progressionBusinessClient.findFirst({where:{progressionBusinessId:business.businessId},select:{id:true}}):null,
     business?.isOwner?getExperimentalAppearanceState(session):null,
     business?businessHasClients(business.businessId):false,
     id?prisma.propertyTransaction.findFirst({where:{AND:[scopeTransactionWhere(scope),{id}]},select:{id:true}}):null,
-    prisma.pendingInboundEmail.findFirst({where:{userId:u.id,status:"open"},select:{id:true}})
+    prisma.pendingInboundEmail.findFirst({where:{userId:u.id,status:"open"},select:{id:true}}),
+    rows.some(r=>r.guide==="help.w114") && scope.kind!=="all" && scope.kind!=="platform" ? isMcpEnabledForUser(u.id) : false,
   ]);
-  return forReader(rows,proof.fingerprints,{person,queue,news:news.visible,first:!!appearance?.enabled&&!client,
+  return forReader(rows,proof.fingerprints,{person,queue,mcp,news:news.visible,first:!!appearance?.enabled&&!client,
     hasClients:clients,mailbox:!!mailbox,migration:canMigrateSale(session),
     messages:!!file&&canUseMessages(session)&&fileInMessagesPilot(file.id),file:file?.id,path});
 }

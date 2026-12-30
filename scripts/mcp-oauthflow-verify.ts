@@ -14,9 +14,11 @@ process.env.NEXTAUTH_SECRET = "nextauth-secret-for-flow-verify-0123456789";
 process.env.MCP_TOKEN_SECRET = "DISTINCT-mcp-token-secret-for-flow-verify-0123456789";
 process.env.NODE_ENV ??= "development";
 
-import { createHash, randomBytes } from "node:crypto";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 const say = (s: string) => process.stdout.write(s + "\n");
-const DIR = "C:/Users/ellis/AppData/Local/Temp/claude/c--Users-ellis-Downloads-Sales-Prog-App-full/2d38740a-a500-4aaf-aee9-142b2656c1f3/scratchpad/pgdata-oauthflow";
+const DIR = join(tmpdir(), "tsp-oauthflow-" + randomUUID());
 const s256 = (v: string) => createHash("sha256").update(v).digest("base64url");
 
 async function main() {
@@ -30,7 +32,7 @@ async function main() {
   const store = await import("@/lib/mcp/oauth/db-store");
 
   say("\nBringing up the isolated dev DB (real schema + OAuth flow)...");
-  const pg = await startCanonicalPg({ port: 5463, dir: DIR, log: () => {} });
+  const pg = await startCanonicalPg({ port: 0, dir: DIR, log: () => {} });
   const db = new PrismaClient({ datasources: { db: { url: pg.appUrl } } });
   const mcp = new McpPrisma(pg.mcpUrl);
 
@@ -76,7 +78,10 @@ async function main() {
     check("refresh rotates to a NEW access + refresh token", !!refreshed.access_token && !!refreshed.refresh_token && refreshed.refresh_token !== tok.refresh_token);
     check("replaying the OLD refresh token is detected + revokes the connection", await threw(() => flow.exchangeToken(db, { grant_type: "refresh_token", refresh_token: tok.refresh_token!, client_id: reg.client_id, resource: RES }), /replay/));
     check("after replay-revoke, the connection is inactive (access token now dead)", !(await store.isConnectionActive(db, String(info.extra?.grantId))));
-    check("the rotated-in refresh token is also refused post-revoke", await threw(() => flow.exchangeToken(db, { grant_type: "refresh_token", refresh_token: refreshed.refresh_token!, client_id: reg.client_id, resource: RES }), /revoked|replay/));
+    const postRevoke = await flow.exchangeToken(db, {
+      grant_type: "refresh_token", refresh_token: refreshed.refresh_token!, client_id: reg.client_id, resource: RES,
+    }).then(() => false, (err: unknown) => err instanceof flow.OAuthFlowError && err.code === "invalid_grant");
+    check("the rotated-in refresh token is also refused post-revoke", postRevoke);
 
     // misc negative
     check("unsupported grant_type refused", await threw(() => flow.exchangeToken(db, { grant_type: "password" }), /unsupported grant_type/));

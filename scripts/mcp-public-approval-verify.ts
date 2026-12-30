@@ -36,7 +36,7 @@ async function token(): Promise<string> {
   const v = randomBytes(32).toString("base64url");
   const ch = createHash("sha256").update(v).digest("base64url");
   const au = new URL(asm.authorization_endpoint);
-  au.search = new URLSearchParams({ response_type: "code", client_id: reg.client_id, redirect_uri: REDIRECT, code_challenge: ch, code_challenge_method: "S256", resource: RES, scope: "sales:read", state: randomUUID() }).toString();
+  au.search = new URLSearchParams({ response_type: "code", client_id: reg.client_id, redirect_uri: REDIRECT, code_challenge: ch, code_challenge_method: "S256", resource: RES, scope: "sales:read sales:write", state: randomUUID() }).toString();
   const pending = new URL((await fetch(au, { redirect: "manual" })).headers.get("location")!, BASE).searchParams.get("pending");
   const comp = await fetch(`${BASE}/tsp-login/complete`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, redirect: "manual", body: new URLSearchParams({ pending: pending!, email: EMAIL, password: PW, totp: "" }).toString() });
   const code = new URL(comp.headers.get("location")!).searchParams.get("code")!;

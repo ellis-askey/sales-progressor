@@ -35,7 +35,7 @@ import {
   verifyRefreshToken,
 } from "@/lib/mcp/oauth/tokens";
 
-const DEFAULT_SCOPES = ["sales:read"];
+import { READ, samePermissions, validPermissions } from "./permissions";
 function nowS(): number {
   return Math.floor(Date.now() / 1000);
 }
@@ -108,13 +108,15 @@ export class SyntheticOAuthProvider implements OAuthServerProvider {
   // Step 1: Claude hits /authorize → we park the request and send the user to the
   // synthetic TSP login. We do NOT issue a code until the user has authenticated.
   async authorize(client: OAuthClientInformationFull, params: AuthorizationParams, res: Response): Promise<void> {
+    const scopes = params.scopes?.length ? params.scopes : [READ];
+    if (!validPermissions(scopes)) throw new Error("invalid_scope");
     const pendingId = randomUUID();
     this.pending.set(pendingId, {
       clientId: client.client_id,
       codeChallenge: params.codeChallenge,
       redirectUri: params.redirectUri,
       state: params.state,
-      scopes: params.scopes?.length ? params.scopes : DEFAULT_SCOPES,
+      scopes,
       resource: params.resource?.href,
       exp: nowS() + PENDING_TTL_S,
     });
@@ -199,6 +201,7 @@ export class SyntheticOAuthProvider implements OAuthServerProvider {
     if (r.clientId !== client.client_id) throw new Error("invalid_grant");
     const aud = resource?.href ?? r.aud;
     const useScopes = scopes?.length ? scopes : r.scopes;
+    if (aud !== r.aud || !samePermissions(r.scopes, useScopes)) throw new Error("invalid_grant");
     const { accessToken, expiresInS } = issueAccessToken(r.principal, client.client_id, aud, useScopes);
     return {
       access_token: accessToken,

@@ -54,10 +54,10 @@ async function main() {
         redirect_uris: [redirectUri], token_endpoint_auth_method: "none", client_name: "Synthetic pilot connector",
       });
       const clientId = registration.client_id;
-      const login = async (userId: string = id, sessionVersion: number = user.sessionVersion) => {
+      const login = async (userId: string = id, sessionVersion: number = user.sessionVersion, scope: string | null = "sales:read sales:write") => {
         const verifier = randomUUID() + randomUUID();
         const { grantId } = await flow.startAuthorization(prisma, {
-          clientId, redirectUri, codeChallengeMethod: "S256", resource, state: "test-only",
+          clientId, redirectUri, codeChallengeMethod: "S256", resource, state: "test-only", scope: scope ?? undefined,
           codeChallenge: createHash("sha256").update(verifier).digest("base64url"),
         });
         const auth = await flow.completeAuthorization(prisma, grantId, { userId, sessionVersion });
@@ -96,6 +96,41 @@ async function main() {
       await prisma.agency.update({ where: { id: FIC.agencyA }, data: { mcpEnabled: false } });
       check("Disabled tenant refuses the user", (await rpc("tools/list")).status === 403);
       await prisma.agency.update({ where: { id: FIC.agencyA }, data: { mcpEnabled: true } });
+      const { readTools, approvalTools, actionTools, toolHints } = await import("@/lib/mcp/http/professional-server");
+      const readonly = await login(id, user.sessionVersion, null);
+      const allowed = (await (await rpc("tools/list", {}, readonly.access_token)).json()).result.tools as Tool[];
+      check("Omitting scope defaults to the exact read catalogue", readonly.scope === "sales:read" &&
+        allowed.length === readTools.size && allowed.every(t => readTools.has(t.name)));
+      check("Read-only access can list the right sales", JSON.stringify(await call("list_sales", {}, readonly.access_token)).includes(FIC.saleX1));
+      for (const [name, args] of [
+        ["create_task", { saleRef: FIC.saleX1, title: "Must not create" }],
+        ["preview_change_status", { saleRef: FIC.saleX1, action: "hold" }],
+      ] as const) {
+        const direct = await (await rpc("tools/call", { name, arguments: args }, readonly.access_token)).json();
+        check("Read-only access refuses a direct call to " + name, /disabled|not found/i.test(JSON.stringify(direct)));
+      }
+      check("No read-only side effect", (await prisma.manualTask.count({ where: { title: "Must not create" } })) === 0);
+      for (const invalid of ["sales:write", "sales:read extra", ""]) {
+        await assert.rejects(() => login(id, user.sessionVersion, invalid), { code: "invalid_scope" });
+      }
+      check("Unknown, empty and write-only scope requests are refused", flow.protectedResourceMetadata(origin).scopes_supported.length === 2);
+      await assert.rejects(() => flow.exchangeToken(prisma, { grant_type: "refresh_token", refresh_token: readonly.refresh_token!,
+        client_id: clientId, scope: "sales:read sales:write" }), { code: "invalid_scope" });
+      const readRenewal = await flow.exchangeToken(prisma, { grant_type: "refresh_token", refresh_token: readonly.refresh_token!, client_id: clientId });
+      check("Renewal cannot upgrade a read-only grant", readRenewal.scope === "sales:read");
+      const tokens = await import("@/lib/mcp/oauth/mcp-token");
+      const claims = { userId: id, clientId, audience: resource, sessionVersion: user.sessionVersion,
+        realm: "tsp", scopes: ["sales:read", "sales:write"], grantId: readonly.grantId };
+      const widened = await tokens.issueAccessToken(claims);
+      check("Grant and token must agree on permissions", (await rpc("tools/list", {}, widened.accessToken)).status === 401);
+      const old = { ...claims, grantId: "legacy-grant" };
+      const legacy = await tokens.issueAccessToken(old);
+      const legacyRefresh = await tokens.issueRefreshToken({ ...old, gen: 1 });
+      await assert.rejects(() => flow.exchangeToken(prisma, { grant_type: "refresh_token", refresh_token: legacyRefresh }), /Reconnect/);
+      check("Old connections must reconnect", (await rpc("tools/list", {}, legacy.accessToken)).status === 401);
+      await prisma.user.update({ where: { id }, data: { role: "viewer" } });
+      check("A change to viewer stops an already connected account", (await rpc("tools/list")).status === 403);
+      await prisma.user.update({ where: { id }, data: { role: "director" } });
       const init = await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "local-test", version: "1" } });
       const hello = (await init.json()).result;
       check("Authenticated initialize advertises tools and independent approval instructions", init.status === 200 &&
@@ -104,7 +139,7 @@ async function main() {
       const catalog = (await listing.json()).result?.tools as Tool[];
       check("Distinct catalogue entries with JSON object inputs", listing.status === 200 && catalog.length === 100 &&
         new Set(catalog.map(t => t.name)).size === catalog.length && catalog.every(t => !!t.description && t.inputSchema.type === "object"));
-      const { readTools, approvalTools, actionTools, toolHints } = await import("@/lib/mcp/http/professional-server");
+
       const classified = [...readTools, ...approvalTools, ...actionTools];
       assert.deepEqual(catalog.map(t => t.name).sort(), classified.sort());
       check("32 reads, 26 approval previews and 42 actions with conservative defaults", readTools.size === 32 &&

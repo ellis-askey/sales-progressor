@@ -36,7 +36,7 @@ import type { SyntheticPrincipal } from "@/lib/mcp/auth";
 import type { PrismaClient } from "@prisma/client";
 import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
 
-const SCOPES = ["sales:read"];
+import { READ, SUPPORTED_SCOPES } from "@/lib/mcp/oauth/permissions";
 
 // Canonical-integration dependencies (I-2+). When present, the server authenticates
 // with REAL TSP credentials (authDb) and resolves every request's identity + data
@@ -97,7 +97,7 @@ export function buildApp(baseUrl: string, deps?: CanonicalDeps, opts?: { publicH
       issuerUrl: base,
       baseUrl: base,
       resourceServerUrl: resource,
-      scopesSupported: SCOPES,
+      scopesSupported: SUPPORTED_SCOPES,
       resourceName: "The Sales Progressor (synthetic)",
     }),
   );
@@ -138,7 +138,7 @@ export function buildApp(baseUrl: string, deps?: CanonicalDeps, opts?: { publicH
   // The bearer-protected, audience-bound MCP endpoint (stateless).
   app.post(
     "/mcp",
-    requireBearerAuth({ verifier: provider, requiredScopes: SCOPES, resourceMetadataUrl, expectedResource: resource }),
+    requireBearerAuth({ verifier: provider, requiredScopes: [READ], resourceMetadataUrl, expectedResource: resource }),
     express.json(),
     async (req, res) => {
       const principal = (req.auth?.extra as { principal?: SyntheticPrincipal } | undefined)?.principal;
@@ -147,7 +147,7 @@ export function buildApp(baseUrl: string, deps?: CanonicalDeps, opts?: { publicH
         return;
       }
 
-      const server = new ProfessionalMcpServer({ name: "tsp-connected-intelligence-synthetic", version: "0.1.0" }, { instructions: SERVER_INSTRUCTIONS });
+      const server = new ProfessionalMcpServer({ name: "tsp-connected-intelligence-synthetic", version: "0.1.0" }, { instructions: SERVER_INSTRUCTIONS }, req.auth?.scopes);
 
       if (deps) {
         // REAL identity: re-resolve from the live User row via the restricted role on

@@ -8,6 +8,14 @@ const copy={title:"How do I move a queued email?",answer:"Open the outbox",start
 function read(guide:string,access=a,hash="match"){
   return forReader([{guide,version:1,copy,fingerprint:"match"}],{[guide]:hash},access);
 }
+test("MCP guidance requires current access and cannot start an empty authorisation request",()=>{
+  expect(read("help.w114")).toHaveLength(0);
+  for(const person of ["negotiator","director","owner","member"] as const){
+    const result=read("help.w114",{...a,person,mcp:true});
+    expect(result).toHaveLength(1);
+    expect(result[0].href).toBeUndefined();
+  }
+});
 test("only current guidance for accessible features reaches search",()=>{
   expect(read("help.w020")).toHaveLength(1);
   expect(read("help.w020",{...a,migration:false})).toHaveLength(0);

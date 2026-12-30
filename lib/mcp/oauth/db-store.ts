@@ -16,6 +16,7 @@
 //  • bounded RETENTION (expired/consumed grants + abandoned clients are pruned);
 //  • DCR-growth protection (per-window registration cap + prune-on-register).
 
+import { samePermissions } from "./permissions";
 import { createHash, randomBytes } from "node:crypto";
 import type { Prisma, PrismaClient } from "@prisma/client";
 
@@ -71,6 +72,11 @@ export async function getClient(db: Db, clientId: string) {
 }
 
 // ── Parked /authorize request (pre-login) ──
+// Old connections predate scope consent. Give newly parked requests a distinct
+// namespace, so neither an old code nor an old refresh token can be upgraded.
+const GRANT_PREFIX = "consent2_";
+export const currentGrant = (id: string) => id.startsWith(GRANT_PREFIX);
+
 export async function createPendingAuthorization(
   db: Db,
   input: { clientId: string; realm: string; codeChallenge: string; redirectUri: string; scopes: string[]; resource?: string | null; state?: string | null },
@@ -81,7 +87,7 @@ export async function createPendingAuthorization(
   if (!client.redirectUris.includes(input.redirectUri)) throw new OAuthStoreError("redirect_uri not registered for this client");
   const g = await db.mcpOAuthGrant.create({
     data: {
-      status: "pending", realm: input.realm, clientId: input.clientId,
+      id: GRANT_PREFIX + token(), status: "pending", realm: input.realm, clientId: input.clientId,
       codeChallenge: input.codeChallenge, redirectUri: input.redirectUri,
       scopes: input.scopes, resource: input.resource ?? null, state: input.state ?? null,
       expiresAt: new Date(Date.now() + PENDING_TTL_MS),
@@ -98,14 +104,15 @@ export async function bindUserAndIssueCode(
   user: { userId: string; sessionVersion: number; realm: string },
 ): Promise<{ code: string; redirectUri: string; state: string | null }> {
   const g = await db.mcpOAuthGrant.findUnique({ where: { id: grantId } });
-  if (!g || g.status !== "pending") throw new OAuthStoreError("no pending authorization");
+  if (!currentGrant(grantId) || !g || g.status !== "pending" || g.revokedAt) throw new OAuthStoreError("no pending authorization");
   if (g.expiresAt < new Date()) throw new OAuthStoreError("authorization request expired");
   if (g.realm !== user.realm) throw new OAuthStoreError("realm mismatch"); // realm-confusion refusal
   const code = token();
-  await db.mcpOAuthGrant.update({
-    where: { id: grantId },
+  const issued = await db.mcpOAuthGrant.updateMany({
+    where: { id: grantId, status: "pending", revokedAt: null, expiresAt: { gt: new Date() } },
     data: { status: "code", codeHash: sha256(code), userId: user.userId, sessionVersion: user.sessionVersion, expiresAt: new Date(Date.now() + CODE_TTL_MS) },
   });
+  if (issued.count !== 1) throw new OAuthStoreError("authorization no longer available");
   return { code, redirectUri: g.redirectUri, state: g.state };
 }
 
@@ -186,6 +193,19 @@ async function runAtomic(db: Db, fn: (tx: Prisma.TransactionClient) => Promise<v
 async function expireGrantApprovals(tx: Prisma.TransactionClient, grantId: string): Promise<void> {
   await tx.mcpApproval.updateMany({ where: { grantId, status: { in: ["proposed", "approved"] } }, data: { status: "expired" } });
 }
+export async function permitsRequest(db: Db, grantId: string, input: {
+  clientId: string; userId: string; scopes: string[]; realm: string; resource: string; sessionVersion: number;
+}): Promise<boolean> {
+  if (!currentGrant(grantId) || !input.userId || !input.clientId || !input.realm) return false;
+  const g = await db.mcpOAuthGrant.findUnique({ where: { id: grantId }, select: {
+    status: true, revokedAt: true, userId: true, sessionVersion: true, realm: true,
+    clientId: true, scopes: true, resource: true,
+  } });
+  return !!g && g.status === "consumed" && !g.revokedAt && g.userId === input.userId &&
+    g.clientId === input.clientId && g.realm === input.realm && g.sessionVersion === input.sessionVersion &&
+    (!g.resource || g.resource === input.resource) && samePermissions(g.scopes, input.scopes);
+}
+
 export async function isConnectionActive(db: Db, grantId: string): Promise<boolean> {
   const g = await db.mcpOAuthGrant.findUnique({ where: { id: grantId }, select: { revokedAt: true } });
   return !!g && g.revokedAt === null;

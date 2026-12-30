@@ -28,6 +28,8 @@ process.env.SENDGRID_API_KEY ??= "SG.dummy-dev-only";
 process.env.DATABASE_URL ??= "postgresql://synthetic:synthetic@localhost:5432/synthetic?schema=public";
 process.env.DIRECT_URL ??= process.env.DATABASE_URL;
 
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { Server as HttpServer } from "node:http";
 import { Client as PgClient } from "pg";
@@ -35,10 +37,10 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 const PORT = 3403;
-const BASE = `http://localhost:${PORT}`;
+const BASE = `http://127.0.0.1:${PORT}`;
 const RESOURCE = `${BASE}/mcp`;
 const REDIRECT = "http://localhost:9999/callback";
-const DIR = "C:/Users/ellis/AppData/Local/Temp/claude/c--Users-ellis-Downloads-Sales-Prog-App-full/2d38740a-a500-4aaf-aee9-142b2656c1f3/scratchpad/pgdata-e2e";
+const DIR = join(tmpdir(), "tsp-e2e-" + randomUUID());
 const say = (s: string) => process.stdout.write(s + "\n");
 const textOf = (r: { content?: Array<{ type: string; text?: string }> }) => (r.content ?? []).map((c) => c.text ?? "").join("\n");
 const jsonOf = <T>(r: { content?: Array<{ type: string; text?: string }> }): T => JSON.parse((r.content ?? [])[1]?.text ?? "{}") as T;
@@ -52,7 +54,7 @@ async function oauthLogin(creds: Creds): Promise<string> {
   const challenge = createHash("sha256").update(verifier).digest("base64url");
   const state = randomUUID();
   const authUrl = new URL(asm.authorization_endpoint);
-  authUrl.search = new URLSearchParams({ response_type: "code", client_id: reg.client_id, redirect_uri: REDIRECT, code_challenge: challenge, code_challenge_method: "S256", resource: RESOURCE, scope: "sales:read", state }).toString();
+  authUrl.search = new URLSearchParams({ response_type: "code", client_id: reg.client_id, redirect_uri: REDIRECT, code_challenge: challenge, code_challenge_method: "S256", resource: RESOURCE, scope: "sales:read sales:write", state }).toString();
   const authRes = await fetch(authUrl, { redirect: "manual" });
   const pending = new URL(authRes.headers.get("location")!, BASE).searchParams.get("pending");
   if (!pending) throw new Error("no pending id");
@@ -94,7 +96,7 @@ async function main(): Promise<void> {
   const { PrismaClient } = await import("@prisma/client");
 
   say("\nBringing up the isolated dev DB (real schema + seed) + the LIVE canonical MCP server...");
-  const pg = await startCanonicalPg({ port: 5459, dir: DIR, log: (s) => say("  " + s) });
+  const pg = await startCanonicalPg({ port: 0, dir: DIR, log: (s) => say("  " + s) });
   // Point the privileged runner's @/lib/prisma singleton at the dev DB BEFORE anything
   // that imports it is loaded (below), so it constructs against the isolated DB.
   process.env.DATABASE_URL = pg.superuserUrl;
@@ -127,7 +129,7 @@ async function main(): Promise<void> {
   // Purchaser has a webhook-confirmed bespoke on VM1 => purchaser SHORT, vendor FULL.
   await authDb.outboundEmailQueue.create({ data: { emailType: "MCP_MILESTONE_COMM", sourceId: `${SALE}:VM1`, recipientEmail: "e2eb@fic.example", recipientContactId: buyerCt, payload: {}, scheduledFor: new Date(), deliveredAt: new Date() } });
 
-  const server: HttpServer = await new Promise((resolve) => { const s = buildApp(BASE, { authDb, mcpDb }).listen(PORT, () => resolve(s)); });
+  const server: HttpServer = await new Promise((resolve) => { const s = buildApp(BASE, { authDb, mcpDb }).listen(PORT, "127.0.0.1", () => resolve(s)); });
 
   let failures = 0;
   const check = (label: string, ok: boolean, d = "") => { say(`  ${ok ? "PASS" : "FAIL"}  ${label}${d ? ` — ${d}` : ""}`); if (!ok) failures++; };
@@ -166,9 +168,9 @@ async function main(): Promise<void> {
     check("confirm BEFORE human approval is refused", /not confirmed/i.test(textOf(await call(dana, "confirm_milestone", { saleRef: SALE, milestoneCode: "VM1", approvalRef: prev.approvalRef }))));
     // The human independently confirms (activates the PERSISTENT approval), then execute.
     check("independent human confirmation succeeds (sign-in + CSRF approve)", await humanConfirm(prev.approvalRef!, FIC.emailADirector, DEV_PASSWORD));
-    const conf = jsonOf<{ executed: boolean; systemEffects: { done: number; failed: number } }>(await call(dana, "confirm_milestone", { saleRef: SALE, milestoneCode: "VM1", approvalRef: prev.approvalRef }));
+    const conf = jsonOf<{ executed: boolean; effectCounts: { done: number; failed: number }; effects: { status: string }[] }>(await call(dana, "confirm_milestone", { saleRef: SALE, milestoneCode: "VM1", approvalRef: prev.approvalRef }));
     check("confirm_milestone EXECUTED over the live server", conf.executed === true);
-    check("accurate response: reports the system effects dispatched", !!conf.systemEffects && conf.systemEffects.failed === 0);
+    check("accurate response: reports the system effects dispatched", conf.effectCounts?.done > 0 && conf.effectCounts.failed === 0 && conf.effects.length > 0 && conf.effects.every(effect => effect.status === "completed"));
     check("downstream: milestone is actually complete", (await count(`SELECT count(*)::int n FROM "MilestoneCompletion" mc JOIN "MilestoneDefinition" d ON d.id=mc."milestoneDefinitionId" WHERE mc."transactionId"=$1 AND d.code='VM1' AND mc.state='complete'`, [SALE])) === 1);
     check("downstream: a Command Centre event was written", (await count(`SELECT count(*)::int n FROM "Event" WHERE "entityId"=$1 AND type='milestone_confirmed'`, [SALE])) >= 1);
     check("downstream: every effect reached 'done'", (await count(`SELECT count(*)::int n FROM "McpConfirmationEffect" WHERE confirmation_key=$1 AND status<>'done'`, [`confirm:${SALE}:VM1`])) === 0);
@@ -205,9 +207,9 @@ async function main(): Promise<void> {
     check("preview_email mints a bound approval", !!eprev.approvalRef);
     check("send BEFORE human approval is refused (no self-approve)", /not sent/i.test(textOf(await call(dana, "send_email", { saleRef: SALE, recipientContactId: buyerCt, subject: "An update on your purchase", body: "Hello, there is progress.", approvalRef: eprev.approvalRef }))));
     check("independent human confirmation succeeds", await humanConfirm(eprev.approvalRef, FIC.emailADirector, DEV_PASSWORD));
-    const sent = jsonOf<{ queueId: string | null; confirmedDelivery: boolean }>(await call(dana, "send_email", { saleRef: SALE, recipientContactId: buyerCt, subject: "An update on your purchase", body: "Hello, there is progress.", approvalRef: eprev.approvalRef }));
+    const sent = jsonOf<{ queueId: string | null; delivery: string; delivered: boolean; sentExternally: boolean }>(await call(dana, "send_email", { saleRef: SALE, recipientContactId: buyerCt, subject: "An update on your purchase", body: "Hello, there is progress.", approvalRef: eprev.approvalRef }));
     check("send_email inserted into the canonical OutboundEmailQueue", !!sent.queueId && (await count(`SELECT count(*)::int n FROM "OutboundEmailQueue" WHERE "emailType"='MCP_BESPOKE_COMM' AND "recipientContactId"=$1`, [buyerCt])) === 1);
-    check("accurate response: acceptance is NOT reported as delivery", sent.confirmedDelivery === false);
+    check("accurate response: acceptance is NOT reported as delivery", sent.delivery === "queued" && sent.delivered === false && sent.sentExternally === false);
 
     say("\n=== 8. Tampered / unauthorised requests ===");
     const prevT = jsonOf<{ approvalRef: string | null }>(await call(dana, "preview_milestone_confirmation", { saleRef: SALE, milestoneCode: "PM1" }));

@@ -4,7 +4,7 @@ import type { Article } from "./reader";
 
 export type Access={
   person:Person; queue:boolean; migration:boolean; messages:boolean; news:boolean; mailbox:boolean;
-  first:boolean; hasClients:boolean; file?:string; path:string;
+  first:boolean; hasClients:boolean; mcp?:boolean; file?:string; path:string;
 };
 export type Released={guide:string;version:number;copy:Copy;fingerprint:string};
 
@@ -18,6 +18,7 @@ export function forReader(rows:Released[],hashes:Record<string,string>,a:Access)
     const n=Number(g.id.slice(6));
     // Invitation and enrolment guidance needs the invitation context, never infer it from the URL.
     if(isEntry(g.id))return [];
+    if(g.id==="help.w114" && !a.mcp)return [];
     if((n===15&&!a.news)||(n===20&&!a.migration)||(n===34&&!a.messages)||(n===72&&!a.mailbox))return [];
     if(!a.queue && ([50,51,68,70,113].includes(n)||g.id==="mail.pending.move"))return [];
     if(!agency && !a.hasClients && [17,18,19].includes(n))return [];

@@ -11,6 +11,7 @@
 // here fails CLOSED: if identity or permission verification is unavailable, the
 // request is denied, never allowed by default.
 
+import { pilotRole } from "./permissions";
 import type { Session } from "next-auth";
 import type { UserRole } from "@prisma/client";
 import { getAccessScope, type AccessScope } from "@/lib/security/access-scope";
@@ -53,6 +54,7 @@ export function scopeFromIdentity(row: McpIdentityRow): AccessScope {
   if (scope.kind === "all" || scope.kind === "platform" || scope.kind === "demo") {
     throw new McpIdentityError("founder / admin / superadmin / platform access is not reachable via MCP");
   }
+  if (!pilotRole(row.role)) throw new McpIdentityError("This role cannot connect to MCP");
   return scope;
 }
 

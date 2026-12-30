@@ -16,6 +16,7 @@
 //   • Enablement (ADR-020, default-deny): a user may use MCP only when global AND the
 //     user's agency AND the user are all enabled, and the account is active.
 
+import { pilotRole } from "@/lib/mcp/oauth/permissions";
 import { prisma } from "@/lib/prisma";
 
 export type DeliveryMode = "intercept" | "live";
@@ -82,8 +83,8 @@ export async function isMcpDeliveryLive(): Promise<boolean> {
 export async function isMcpEnabledForUser(userId: string): Promise<boolean> {
   if (!(await isMcpGloballyEnabled())) return false;
   try {
-    const u = await prisma.user.findUnique({ where: { id: userId }, select: { mcpEnabled: true, deactivatedAt: true, agencyId: true, progressionBusinessId: true } });
-    if (!u || u.deactivatedAt || !u.mcpEnabled) return false;
+    const u = await prisma.user.findUnique({ where: { id: userId }, select: { role: true, isDemo: true, mcpEnabled: true, deactivatedAt: true, agencyId: true, progressionBusinessId: true } });
+    if (!u || u.isDemo || !pilotRole(u.role) || u.deactivatedAt || !u.mcpEnabled) return false;
     if (u.agencyId) {
       const a = await prisma.agency.findUnique({ where: { id: u.agencyId }, select: { mcpEnabled: true } });
       return a?.mcpEnabled === true;

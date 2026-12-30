@@ -74,7 +74,7 @@ export async function handleMcpRequest(request: Request, authInfo: AuthInfo, bas
   // refused from a different / revoked connection. The route layer already verified the grant is active.
   actor = { ...actor, grantId: extra.grantId ?? null };
 
-  const server = new ProfessionalMcpServer({ name: "tsp-connected-intelligence", version: "1.0.0" }, { instructions: SERVER_INSTRUCTIONS });
+  const server = new ProfessionalMcpServer({ name: "tsp-connected-intelligence", version: "1.0.0" }, { instructions: SERVER_INSTRUCTIONS }, authInfo.scopes);
   registerReadTools(server, scope, [], actor, new CanonicalSaleReader(mcpDb, scope, actor.userId));
   registerCanonicalPipelineTool(server, scope, actor, mcpDb);
   registerCanonicalAttentionTools(server, scope, actor, mcpDb);

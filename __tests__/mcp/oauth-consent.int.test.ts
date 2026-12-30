@@ -1,0 +1,100 @@
+/** @jest-environment node */
+import { NextRequest } from "next/server";
+import { getServerSession } from "next-auth";
+import { prisma } from "@/lib/prisma";
+import { GET, POST } from "@/app/api/mcp/oauth/authorize/route";
+import { handleRegister } from "@/lib/mcp/oauth/flow";
+import { connectionReviewPage } from "@/lib/mcp/http/approval-shell";
+import { invalidateMcpControlsCache } from "@/lib/services/mcp-controls";
+
+jest.mock("next-auth", () => ({ getServerSession: jest.fn() }));
+jest.mock("@/lib/auth", () => ({ authOptions: {} }));
+
+const base = "https://consent.example.invalid";
+const endpoint = base + "/api/mcp/oauth/authorize";
+const destination = "https://assistant.example.invalid/cb";
+let clientId: string;
+let agencyId: string;
+let actor: string;
+let colleague: string;
+const signIn = (id: string, role = "director") => (getServerSession as jest.Mock).mockResolvedValue({
+  user: { id, name: "Synthetic", email: "account@example.invalid", role, agencyId },
+});
+beforeAll(async () => {
+  if (!process.env.MCP_DEV_APP_URL) throw new Error("Run via mcp:confirm-jest");
+  process.env.MCP_PUBLIC_BASE_URL = base;
+  invalidateMcpControlsCache();
+  const agency = await prisma.agency.create({ data: { name: "Consent agency", mcpEnabled: true } });
+  agencyId = agency.id;
+  const create = (name: string) => prisma.user.create({ data: {
+    name, email: name + "@consent.example.invalid", agencyId, role: "director", mcpEnabled: true,
+  } });
+  actor = (await create("One")).id;
+  colleague = (await create("Two")).id;
+  clientId = (await handleRegister(prisma, { redirect_uris: [destination] })).client_id;
+});
+beforeEach(() => signIn(actor));
+afterAll(async () => { await prisma.$disconnect(); });
+
+function start(scope = "sales:read") {
+  const query = new URLSearchParams({ client_id: clientId, redirect_uri: destination, response_type: "code",
+    state: "test-state", code_challenge: "a".repeat(43), code_challenge_method: "S256", scope });
+  return GET(new NextRequest(endpoint + "?" + query));
+}
+async function parked(scope?: string) {
+  const response = await start(scope);
+  expect(response.status).toBe(200);
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  const html = await response.text();
+  expect(html).toContain(new URL(destination).origin);
+  const grant = html.match(/name="grant" value="([^"]+)"/)![1];
+  const csrf = html.match(/name="csrf" value="([^"]+)"/)![1];
+  expect(await prisma.mcpOAuthGrant.findUnique({ where: { id: grant } })).toMatchObject({ status: "pending", codeHash: null });
+  return { html, grant, csrf };
+}
+function decide({ grant, csrf }: { grant: string; csrf: string }, decision = "allow", origin = base) {
+  return POST(new NextRequest(endpoint, { method: "POST", headers: { origin },
+    body: new URLSearchParams({ grant, csrf, decision }) }));
+}
+
+it("requires an explicit choice and issues a code only once", async () => {
+  const request = await parked("sales:read sales:write");
+  expect(request.html).toContain("read and change sales");
+  const responses = await Promise.all([decide(request), decide(request)]);
+  const approved = responses.filter(r => r.status === 303);
+  expect(approved).toHaveLength(1);
+  const url = new URL(approved[0].headers.get("location")!);
+  expect(url.origin + url.pathname).toBe(destination);
+  expect(url.searchParams.has("code")).toBe(true);
+  expect(url.searchParams.get("state")).toBe("test-state");
+});
+it("cancellation returns no code and cannot be reversed by resubmission", async () => {
+  const request = await parked();
+  expect(request.html).toContain("read-only");
+  const cancelled = await decide(request, "deny");
+  const url = new URL(cancelled.headers.get("location")!);
+  expect(url.searchParams.get("error")).toBe("access_denied");
+  expect(url.searchParams.has("code")).toBe(false);
+  expect((await decide(request)).status).toBe(400);
+});
+it("binds the decision to the origin, form, account and still enabled role", async () => {
+  const request = await parked();
+  expect((await decide(request, "allow", "https://other.example.invalid")).status).toBe(403);
+  expect((await decide({ ...request, csrf: "bad" })).status).toBe(403);
+  signIn(colleague);
+  expect((await decide(request)).status).toBe(403);
+  await prisma.user.update({ where: { id: actor }, data: { role: "viewer" } });
+  try {
+    signIn(actor, "viewer");
+    expect((await start()).status).toBe(403);
+    expect((await decide(request)).status).toBe(403);
+  } finally {
+    await prisma.user.update({ where: { id: actor }, data: { role: "director" } });
+  }
+});
+it("refuses unknown scopes and keeps the Canonical specimen inert", async () => {
+  expect((await start("sales:admin")).status).toBe(400);
+  const preview = connectionReviewPage({ name: "<script>", destination, write: true, staging: true });
+  expect(preview).not.toMatch(/<form|<script|name="grant"/);
+  expect(preview).toContain("&lt;script&gt;");
+});

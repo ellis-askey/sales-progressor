@@ -17,7 +17,7 @@ import { isKnownRealm } from "@/lib/mcp/oauth/realm";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 const DEFAULT_REALM = "tsp";
-const SUPPORTED_SCOPES = ["sales:read"];
+import { READ, SUPPORTED_SCOPES, validPermissions, samePermissions } from "./permissions";
 
 export class OAuthFlowError extends Error {
   constructor(public code: string, message: string) { super(message); }
@@ -65,9 +65,10 @@ export async function startAuthorization(db: Db, p: AuthorizeParams): Promise<{ 
   if (!p.codeChallenge) throw new OAuthFlowError("invalid_request", "code_challenge required");
   const realm = p.realm ?? DEFAULT_REALM;
   if (!isKnownRealm(realm)) throw new OAuthFlowError("invalid_request", "unknown realm");
-  const scopes = (p.scope ?? SUPPORTED_SCOPES.join(" ")).split(" ").filter(Boolean).filter((s) => SUPPORTED_SCOPES.includes(s));
+  const scopes = [...new Set((p.scope ?? READ).split(" ").filter(Boolean))];
+  if (!validPermissions(scopes)) throw new OAuthFlowError("invalid_scope", "Request sales:read, optionally with sales:write");
   // createPendingAuthorization validates the client, realm and that redirect_uri is registered.
-  return store.createPendingAuthorization(db, { clientId: p.clientId, realm, codeChallenge: p.codeChallenge, redirectUri: p.redirectUri, scopes: scopes.length ? scopes : SUPPORTED_SCOPES, resource: p.resource ?? null, state: p.state ?? null });
+  return store.createPendingAuthorization(db, { clientId: p.clientId, realm, codeChallenge: p.codeChallenge, redirectUri: p.redirectUri, scopes, resource: p.resource ?? null, state: p.state ?? null });
 }
 
 // ── Complete authorize: bind the AUTHENTICATED NextAuth user (never client-supplied). ──
@@ -90,6 +91,7 @@ async function exchangeAuthorizationCode(db: Db, body: Record<string, string>): 
   const realm = DEFAULT_REALM;
   // ATOMIC single-use consume (also binds client + redirect + realm).
   const g = await store.consumeCode(db, { code, clientId: client_id, redirectUri: redirect_uri, realm });
+  if (!store.currentGrant(g.grantId)) throw new OAuthFlowError("invalid_grant", "Reconnect to choose access");
   if (!store.verifyPkce(code_verifier ?? "", g.codeChallenge)) throw new OAuthFlowError("invalid_grant", "PKCE verification failed");
   if (resource && g.resource && resource !== g.resource) throw new OAuthFlowError("invalid_target", "resource mismatch");
   const audience = g.resource || resource || "";
@@ -106,6 +108,10 @@ async function exchangeRefreshToken(db: Db, body: Record<string, string>): Promi
   const { refresh_token, client_id, resource } = body;
   if (!refresh_token) throw new OAuthFlowError("invalid_request", "refresh_token required");
   const r = await verifyRefreshToken(refresh_token); // signature/typ/exp/secret-bound
+  if (!store.currentGrant(r.grantId)) throw new OAuthFlowError("invalid_grant", "Reconnect to choose access");
+  if (body.scope !== undefined && !samePermissions(r.scopes, body.scope.split(" ").filter(Boolean))) {
+    throw new OAuthFlowError("invalid_scope", "Reconnect to change access");
+  }
   if (client_id && client_id !== r.clientId) throw new OAuthFlowError("invalid_grant", "client mismatch");
   if (resource && resource !== r.audience) throw new OAuthFlowError("invalid_target", "resource mismatch");
   const audience = r.audience;
@@ -116,7 +122,7 @@ async function exchangeRefreshToken(db: Db, body: Record<string, string>): Promi
     select: { sessionVersion: true, scopes: true, revokedAt: true, clientId: true, userId: true, realm: true, resource: true },
   });
   if (!g || g.revokedAt || g.sessionVersion === null || g.clientId !== r.clientId || g.userId !== r.userId ||
-      g.realm !== r.realm || (g.resource && g.resource !== audience)) {
+      g.realm !== r.realm || !samePermissions(g.scopes, r.scopes) || (g.resource && g.resource !== audience)) {
     throw new OAuthFlowError("invalid_grant", "connection unavailable");
   }
   const sv = g.sessionVersion;

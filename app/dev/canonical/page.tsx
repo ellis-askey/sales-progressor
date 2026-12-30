@@ -81,6 +81,7 @@ import remarkGfm from "remark-gfm";
 import { CanonicalViews } from "./CanonicalViews";
 import { CANONICAL_PAGE_VIEWS, type CanonicalView } from "./views";
 import { DesignRules } from "./DesignRules";
+import { McpConsentSpecimen } from "./McpConsentSpecimen";
 import { CANONICAL_INDEX } from "./discovery";
 import { CanonicalAcceptance, type CanonicalRegistration } from "./CanonicalAcceptance";
 
@@ -692,6 +693,7 @@ export default async function CanonicalPage({ searchParams }: {
       ...automationCards.map(({ id, title, Component }) => ({ id, title, example: <Component />, kind: "Complete card" as const })),
       ...filesCards.map(({ id, title, Component }) => ({ id, title, example: <Component />, kind: "Complete card" as const })),
       {id: "client-care-workspace",title:"Client care",example:<ClientCareSpecimen/>,kind:"Complete card" as const},
+      { id: "mcp-connection-review", title: "MCP connection review", example: <McpConsentSpecimen />, kind: "Complete card" as const },
       ...analyticsCards.map(({ id, title, Component }) => ({ id, title, example: <Component />, kind: "Complete card" as const })),
       ...chainsCards.map(({ id, title, Component }) => ({ id, title, example: <Component />, kind: "Complete card" as const })),
       ...hubCards.map(({ id, title, Component }) => ({ id, title, example: <Component />, kind: "Complete card" as const })),
@@ -774,6 +776,10 @@ function ComponentsView({ view }: { view: CanonicalView }) {
           </div>
         </section>
       ))}
+      <section id="mcp-connection-review" aria-labelledby="mcp-consent-title">
+        <h2 id="mcp-consent-title" className="mb-3 text-lg font-semibold">MCP connection review</h2>
+        <McpConsentSpecimen />
+      </section>
       </>)}
       {view === "client-care" && <PageImmersiveSwitch immersiveView={<ClientCareSpecimen/>}>
         <section id="client-care-workspace"><h2 className="mb-4 text-lg font-semibold">Client queue and workspace <CardReviewedTick id="client-care-workspace"/></h2>

@@ -27,8 +27,8 @@ describe("scopeFromIdentity — privilege floor", () => {
   it("director -> agency scope", () => {
     expect(scopeFromIdentity(row({ role: "director" }))).toEqual({ kind: "agency", agencyIds: ["ag-a"] });
   });
-  it("viewer -> agency scope (a real non-privileged role)", () => {
-    expect(scopeFromIdentity(row({ role: "viewer" }))).toEqual({ kind: "agency", agencyIds: ["ag-a"] });
+  it("a viewer cannot join the professional pilot even with an agency", () => {
+    expect(() => scopeFromIdentity(row({ role: "viewer" }))).toThrow(/cannot connect/);
   });
   it("sales_progressor (no business) -> assigned scope", () => {
     expect(scopeFromIdentity(row({ role: "sales_progressor", agencyId: null }))).toEqual({ kind: "assigned", userId: "u1" });

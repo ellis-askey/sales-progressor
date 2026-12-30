@@ -1,3 +1,4 @@
+import { validPermissions, WRITE } from "@/lib/mcp/oauth/permissions";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 
 // Explicit catalogue, shared by the in-app and HTTP test transports. No
@@ -54,6 +55,15 @@ export function toolHints(name: string) {
 }
 
 export class ProfessionalMcpServer extends McpServer {
-  override registerTool: McpServer["registerTool"] = (name, config, callback) =>
-    super.registerTool(name, { ...config, annotations: toolHints(name) }, callback);
+  constructor(info: ConstructorParameters<typeof McpServer>[0], options: ConstructorParameters<typeof McpServer>[1],
+    private readonly scopes: string[] = []) {
+    super(info, options);
+  }
+
+  override registerTool: McpServer["registerTool"] = (name, config, callback) => {
+    const tool = super.registerTool(name, { ...config, annotations: toolHints(name) }, callback);
+    // The SDK excludes disabled tools from both listing and direct calls.
+    if (!validPermissions(this.scopes) || (!readTools.has(name) && !this.scopes.includes(WRITE))) tool.disable();
+    return tool;
+  };
 }

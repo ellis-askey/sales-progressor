@@ -2,6 +2,21 @@
 import type { Guide } from "./registry";
 
 export const workflows: Omit<Guide, "parts">[] = [
+  {
+    id: "help.w114", workflow: "W114", area: "Access & teams", path: "/api/mcp/oauth/authorize",
+    aliases: ["connect an assistant", "read only", "reconnect", "ChatGPT", "Claude", "MCP"],
+    audience: ["director", "negotiator", "owner", "member"],
+    access: "Enabled professional accounts in an enabled agency or progression business only",
+    reason: "Each connection has separate permissions and uses the current account's file access. Old grants must reconnect.",
+    review: "Check both consent screens, cancel, revoked access and missing scopes. Never link to an empty authorisation request.",
+    evidence: [
+      "app/api/mcp/oauth/authorize/route.ts", "app/api/mcp/route.ts", "lib/services/mcp-controls.ts",
+      "lib/mcp/http/approval-shell.ts", "lib/mcp/http/confirm-page.ts", "lib/mcp/http/in-app.ts",
+      "lib/mcp/http/professional-server.ts", "lib/mcp/http/server.ts", "lib/mcp/oauth/flow.ts",
+      "lib/mcp/oauth/identity.ts", "lib/mcp/oauth/db-store.ts", "lib/mcp/oauth/permissions.ts",
+      "lib/mcp/oauth/provider.ts", "lib/help/library.ts", "lib/help/filter.ts",
+    ],
+  },
   {"id":"help.w001","area":"Sign-in & invitations","path":"/register","aliases":["Choose the right account"],"access":"New professional","reason":"Agency registration separates personal and agency details. An external progressor needs the business path where enabled.","review":"Show when to accept an invitation instead of creating a duplicate organisation. Confirm which paths are offered per release. A person registering an independent agency administers that new workspace even when their job title is Negotiator. Preserve team invitations.","workflow":"W001","evidence":["app/register/page.tsx","lib/auth/create-progression-business-with-owner.ts","components/feedback/EntryHelp.tsx","components/feedback/EntryGuide.tsx","app/register/RegisterForm.tsx","components/auth/Arrival.tsx","lib/help/entry.ts","app/api/register/route.ts","lib/auth/create-director-with-agency.ts"]},
   {"id":"help.w002","area":"Sign-in & invitations","path":"/login","aliases":["Get back in"],"access":"Signed out","reason":"Password, Google, Microsoft and conditional Apple paths differ from connecting an inbox.","review":"Wrong provider, existing address, provider cancellation and network failure need distinct recovery. Verify available providers live.","workflow":"W002","evidence":["app/login/page.tsx","lib/auth.ts","components/login/WarmLoginForm.tsx","components/auth/Providers.tsx","components/auth/Arrival.tsx","app/page.tsx"]},
   {"id":"help.w003","area":"Sign-in & invitations","path":"/forgot-password","aliases":["Recover a password"],"access":"Signed out","reason":"Request a link then use Reset password. Password policy checks length of at least ten and known compromised passwords where available.","review":"Explain stale links, repeat requests and missing email without confirming account existence.","workflow":"W003","evidence":["app/forgot-password/page.tsx","lib/auth/password-policy.ts","app/reset-password/page.tsx","app/api/auth/reset-password/route.ts","app/api/auth/forgot-password/route.ts"]},
