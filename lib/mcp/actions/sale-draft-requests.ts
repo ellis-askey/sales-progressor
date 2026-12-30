@@ -20,6 +20,8 @@ const slot = z.object({
   company: z.boolean().optional(), representative: text.optional(),
 }).strict();
 const target = { draftRef, revision };
+export const draftMemo = z.object(target).strict();
+export type DraftMemo = z.infer<typeof draftMemo>;
 export const draftChange = z.discriminatedUnion("operation", [
   z.object({ operation: z.literal("start"), clientRef: z.string().min(1).max(100).optional()
     .describe("Required for progression businesses. Omit for your own agency."),

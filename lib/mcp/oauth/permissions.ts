@@ -7,7 +7,7 @@ export const SUPPORT = "support:messages";
 export const OPTIONAL_SCOPES = [PERSONAL, BUSINESS, SUPPORT];
 export const SUPPORTED_SCOPES = [READ, WRITE, ...OPTIONAL_SCOPES];
 export const accountActions: Readonly<Record<string, string>> = {
-  change_sale_draft: PERSONAL, change_personal_settings: PERSONAL, change_business_settings: BUSINESS, manage_support: SUPPORT,
+  change_sale_draft: PERSONAL, read_draft_memo: PERSONAL, change_personal_settings: PERSONAL, change_business_settings: BUSINESS, manage_support: SUPPORT,
 };
 export const accountReads: Readonly<Record<string, string>> = {
   get_sale_drafts: PERSONAL, get_personal_settings: PERSONAL, get_business_settings: BUSINESS, get_support: SUPPORT,
@@ -29,7 +29,7 @@ export interface Membership {
 // administration from wider file visibility or a sales write grant.
 // Reconnect when the account consent text introduces new data. Sales-only
 // grants do not carry this binding and keep their original permissions.
-const CONSENT_VERSION = 10;
+const CONSENT_VERSION = 11;
 export function membershipKey(user: Membership) {
   if (user.agencyId && !user.progressionBusinessId && ["director","negotiator"].includes(user.role)) {
     return JSON.stringify(["agency", user.agencyId, user.role, CONSENT_VERSION]);

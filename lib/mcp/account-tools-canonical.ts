@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { registerDraftMemoTools } from "./draft-memo-tools-canonical";
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { fileReply, type FileContext } from "./actions/reviewed-file";
@@ -68,8 +69,9 @@ export function registerAccountTools(server: McpServer, ctx: Context) {
     });
 
   if (saleDraftsEnabled()) {
+    registerDraftMemoTools(server, ctx);
     server.registerTool("get_sale_drafts", {
-      description: "List only your own unfinished New sale drafts in this workspace. Give a draftRef for a property's details and people. Use the current revision for a change. Drafts are separate from live files. No document contents or links.",
+      description: "List only your own unfinished New sale drafts in this workspace. Give a draftRef for a property's details and people. Use the current revision for a change. Drafts are separate from live files. No contents or links. For a memorandum, request preview_read_draft_memo only after the user chooses the specific draft.",
       inputSchema: { draftRef: draftRef.optional(), offset: z.number().int().nonnegative().optional() },
     }, async args => read("get_sale_drafts", args));
     server.registerTool("preview_change_sale_draft", {

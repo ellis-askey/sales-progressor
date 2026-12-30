@@ -7,29 +7,31 @@ Use the [pilot evidence](61-january-pilot.md) for the earlier local run. Every r
 | Current assessment | Guides |
 | --- | ---: |
 | D · Direct operation available for the principal step, variants need verification | 24 |
-| P · Partial support or adjacent evidence only | 73 |
-| G · No matching implementation identified | 1 |
+| P · Partial support or adjacent evidence only | 74 |
+| G · No matching implementation identified | 0 |
 | T · Current signed-in TSP, identity provider or device step | 16 |
 
-The table records some local evidence on 71 of 114 rows, including failed comparisons. Verified in hosted Claude on 0 rows and in ChatGPT on 0 rows. A link can describe only one step and does not certify the guide.
+The table records some local evidence on 72 of 114 rows, including failed comparisons. Verified in hosted Claude on 0 rows and in ChatGPT on 0 rows. A link can describe only one step and does not certify the guide.
+
+**Zero unmatched guides does not mean full coverage.** For example, an assistant can request a memorandum from a draft. Upload, extraction and submission still happen in TSP. See the [implementation review](#implementation-review) for other open actions and API methods.
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
 
 ## Local evidence and outstanding decisions
 
-**No staging or production deployment.** The sales-only catalogues have 41 and 121 tools. With New sale enabled and all three additional permissions, an eligible director or owner can request 45 reads or 133 tools including 36 previews and 52 actions. An agency already enabled for historical migration has one additional read and two additional write tools. A tool can support several guides or just part of one.
+**No staging or production deployment.** The sales-only catalogues have 41 and 121 tools. With New sale enabled and all three additional permissions, an eligible director or owner can request 45 reads or 135 tools including 37 previews and 53 actions. An agency already enabled for historical migration has one additional read and two additional write tools. A tool can support several guides or just part of one.
 
 | Local run on 30 December | Verified result | Limit |
 | --- | --- | --- |
 | Jest | 2,919 passed in 266 suites on notification bell, including the two inventory checks | Includes workflow inventory, relisting and the restriction on direct application database imports. |
-| TypeScript | Passed on the invoice ledger candidate. | Regenerated route types after the browser test. |
+| TypeScript | Passed on the draft memorandum candidate. | Regenerated route types after the browser test. |
 | Database integration | 110 passed in 15 suites on invoice ledger | Current account required to open approval details. Includes incorrect account and invalid form submission. |
 | Canonical MCP | 281 passed on the notification bell candidate. The 10,504-file sweep took 3,019 ms. Two earlier runs passed on the portfolio branch. | The two earlier timeouts are described in the [portfolio investigation](#portfolio-read-investigation). |
-| Local acceptance | 95 passed on invoice ledger | Includes private draft migration replay and unchanged edited or released history |
-| [Authenticated pilot](../../../scripts/mcp-pilot-verify.ts) | 392 checks passed on invoice ledger with all 41 sales reads exercised and 80 sales changes or proposals refused on a read-only grant | Includes release SQL checks. Selected writes, refusals and saved outcomes. Simulated object storage. No real messages or payments. |
+| Local acceptance | 96 passed on draft memorandum | Includes private draft migration replay and unchanged edited or released history |
+| [Authenticated pilot](../../../scripts/mcp-pilot-verify.ts) | 405 checks passed on draft memorandum with all 41 sales reads exercised and 80 sales changes or proposals refused on a read-only grant | Includes release SQL checks. Selected writes, refusals and saved outcomes. Simulated object storage. No real messages or payments. |
 | Separate file comparison | **8 of 8 agree on notification bell** | Initial run failed 4 scenarios. Nine comparisons per scenario plus denial tests below. |
 | Claude Code | The installed CLI connected to the local server with the temporary grant. | Connection health only. No hosted chat, prompt or model action. |
-| [Chromium with a local SDK client](../../../e2e/mcp-auth-roundtrip.spec.ts) | Passed sign-in and second factor, consent cancellation, sales catalogues of 41 and 121 tools, optional catalogues of 43 and 133, bell menu and badge, own sending address, reviewed CRM request and profile change, independent email and phone saves, agency script approval and reset, saved preferred broker and fee review, approved personal email template, reopened draft, held email, reviewed replacement, replay refusal and retrieval of the former buyer’s archive and a separate [existing sale import](#existing-sale-import) | Neither native client has been verified. Real provider storage and file rendering remain open. |
+| [Chromium with a local SDK client](../../../e2e/mcp-auth-roundtrip.spec.ts) | Passed sign-in and second factor, consent cancellation, sales catalogues of 41 and 121 tools, optional catalogues of 43 and 135, bell menu and badge, own sending address, reviewed CRM request and profile change, independent email and phone saves, agency script approval and reset, saved preferred broker and fee review, approved personal email template, reopened draft, held email, reviewed replacement, replay refusal and retrieval of the former buyer’s archive and a separate [existing sale import](#existing-sale-import) | Neither native client has been verified. Real provider storage and file rendering remain open. |
 | Help and safeguards | Help review gate and milestone authority checks passed. | Private Help proposals require owner review on the matching build. Guidance was not published. |
 
 Run the [original local checks](61-january-pilot.md) plus the file comparison, sale outcomes, bell checks and existing sale import. Suites overlap. Recheck the integrated candidate. The browser left stale generated route types in the disposable Next cache. Regenerate the route types before checking TypeScript if this recurs.
@@ -75,7 +77,8 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | agency-requests | `58b456bd`, `385f6e88` | Agency CRM interest and director responses to incoming business requests. |
 | notification-bell | `11a63d6f` | Align the assistant with TSP’s notification bell. Retain stricter file restrictions and leave read state alone. |
 | existing-sale-import | `26cf1b5c`, `2db0669c` | Enabled agencies only. Review one self-managed historical import with confirmed dates and paused client emails. |
-| invoice-ledger | This candidate | Business owners can check issued invoices, totals and schedule. Reconnect to opt in. |
+| invoice-ledger | `d761ee7a` | Business owners can check issued invoices, totals and schedule. Reconnect to opt in. |
+| draft-memo | This candidate | Share one current draft memorandum after approval. Check any suggested edits separately. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -85,7 +88,7 @@ Leave individual boxes empty to decline them. An existing sales connection has n
 
 | Choice | Implemented in this candidate | Still open |
 | --- | --- | --- |
-| Personal settings and drafts | Start or resume your own New sale drafts and update property or contact details. Read your own profile, sending addresses and current notification choices. Change one profile field, one email or phone alert, retention emails or the Client Care reminder default after approval. Ask specifically for your welcome call script, weather location, What’s new status or personal and shared template library. You can create and change personal templates and duplicate a shared one. Each change needs a separate review. | Sign-in, photos, device registration and test pushes stay in TSP. |
+| Personal settings and drafts | Start or resume your own New sale drafts and update property or contact details. With sales changes enabled, share one attached memorandum after a separate approval. Read your own profile, sending addresses and current notification choices. Change one profile field, one email or phone alert, retention emails or the Client Care reminder default after approval. Ask specifically for your welcome call script, weather location, What’s new status or personal and shared template library. You can create and change personal templates and duplicate a shared one. Each change needs a separate review. | Sign-in, photos, device registration and test pushes stay in TSP. |
 | Business administration | Agency directors and enabled progression owners can inspect their own team, change file visibility for an eligible colleague and change portal defaults. Agency directors can set or reset the agency welcome call script and manage preferred partners, referral terms and private solicitor notes. Directors can review and respond to incoming business requests. Both can manage company email templates. Switching template visibility needs both personal and business access. Both can review six automation switches, client reminder schedules and changes to their organisation’s name. Owners can also set invitation mode and time visibility, manage client relationships, review eligible contacts, change client rates, check business or client sender status and check the client invoice ledger. | Invitations, staff departures, billing, client branding and file exceptions need independent work. |
 | Support | Shared organisational conversations, new text requests and replies. Marking read affects the team. Agency directors and negotiators can register CRM interest after a separate approval. TSP-only notes and file contents are excluded. | File attachments, production push and both hosted clients remain open. |
 
@@ -169,7 +172,7 @@ The pilot checked a second creator, a member and owner in the same business, two
 
 Choose Personal settings and drafts on a new connection. With the [New sale journey](../../design-system/ADD_SALE.md) enabled, get_sale_drafts lists only the author’s unfinished intake records in the same agency or progression business. Ask for one draft to see its property, funding and people. [Ordinary sales access](#file-access-release-check) still excludes drafts. Earlier connections receive no new permission.
 
-The [draft service](../../../lib/services/mcp-sale-drafts.ts) uses separate approval for each new draft, property edit, person edit and permanent discard. It checks the saved revision and the current client list. Another edit, loss of the client or a completed sale blocks a stale request. Keep invitation recipients with custom copy, final checks, handover, creation, documents and deletion of attached or older drafts in TSP. Legacy transaction drafts and the newer intake table have different ownership and cleanup paths. The older saveDraftAction and discardDraftAction remain open. The shared request helper for `/api/agent/sale-intake` falls outside the literal route count below.
+The [draft service](../../../lib/services/mcp-sale-drafts.ts) uses separate approval for each new draft, property edit, person edit and permanent discard. It checks the saved revision and the current client list. Another edit, loss of the client or a completed sale blocks a stale request. Keep invitation recipients with custom copy, final checks, handover, creation, uploads and deletion of attached or older drafts in TSP. Legacy transaction drafts and the newer intake table have different ownership and cleanup paths. The older saveDraftAction and discardDraftAction remain open. The shared request helper for `/api/agent/sale-intake` falls outside the literal route count below.
 
 **Help impact** covers W018 answer and W114 finish. The [private proposals](../../../prisma/migrations/20261230205000_help_mcp_sale_drafts/migration.sql) remain for owner review.
 
@@ -277,6 +280,18 @@ Signed-in Chromium covered [phone consent](evidence/invoice-ledger/light.png), [
 
 **Help impact** covers W099 start and W114 finish. The [private proposals](../../../prisma/migrations/20261230224000_help_mcp_invoice_ledger/migration.sql) require owner review.
 
+### Draft memorandum
+
+With New sale enabled, attach the memorandum in TSP. Reconnect with Personal settings and drafts and permission to make changes. Choose your own current draft. The [draft summary](../../../lib/services/mcp-sale-drafts.ts) can indicate whether it has a memorandum. It excludes the document, storage address and editor data. In the [signed-in review](../../../lib/services/mcp-draft-memo.ts), check the destination, agency, property, document name, format, size and revision. The provider may retain a copy. The [tools](../../../lib/mcp/draft-memo-tools-canonical.ts) support a PDF, JPEG, PNG or WebP up to 3 MB. Each transfer needs a fresh approval. Review each suggested edit separately.
+
+Keep uploading, other attachments, older drafts, relisting, automatic extraction and final submission in TSP. Check whether the client can actually display the document before relying on its contents.
+
+The [pilot](../../../scripts/mcp-pilot-verify.ts) used simulated storage and a synthetic draft. A second author, a read-only connection, an older grant and a stale revision were refused. The signed-in review identified the exact document and destination. Two simultaneous requests resulted in one transfer. A changed object, a disabled journey and promotion during download blocked release. Mismatched types, foreign paths and files above the limit were refused before a storage request. The test checked these conditions with a synthetic PDF. Real storage and client rendering are open.
+
+Signed-in Chromium exercised the revised [phone consent](evidence/draft-memo/light.png), [desktop consent](evidence/draft-memo/dark.png) and [Canonical example](evidence/draft-memo/canonical.png). It also reopened the approved draft in TSP. File transfer itself used the separate pilot.
+
+**Help impact** covers W019 answer and W114 finish. Both [proposals](../../../prisma/migrations/20261230230500_help_mcp_draft_memo/migration.sql) stay private for owner review.
+
 ## File access release check
 
 **Stricter file access approved 30 December.** The first local retest passed all eight comparisons. From the review checkout with a generated Prisma client run the following isolated check in addition to the normal pilot.
@@ -308,6 +323,30 @@ One raw result from that run was `FILE ACCESS assignment removed deny {"list":tr
 - [x] Ellis approved buyer replacement with separate approval each time.
 - [x] Disposable pilot verified an outstanding message blocks replacement, a failed round creation rolls back approval and archive, two simultaneous attempts commit once and a previous buyer is unavailable for a new email.
 - [ ] Verify real client rendering, prior-round history, held introductions, chain variants, professional directory choices and outsourced cases before release.
+
+## Handover for the next chat
+
+**30 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-draft-memo` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
+
+### Decisions already given
+
+Ellis has already answered these questions. Keep the decisions below. Repeated question cards are stale. Do not reopen an answered decision just because an old card is still visible.
+
+- Apply TSP’s stricter file access everywhere. Require separate signed-in approval for every document transfer and every buyer replacement. Keep credentials, codes and payment details in TSP.
+- Keep Personal settings and drafts, Business administration and Support as separate opt-ins. Require fresh approval for sensitive changes. Never grant new access silently to an existing connection.
+- Preserve phone choices when saving email settings. Do not turn on the morning digest. Suppressed email must not appear as sent.
+- Follow TSP’s bell and current file access. Asking in chat leaves alerts unread.
+- Agency directors and negotiators may register CRM interest with Support. Approve each request in TSP. This does not connect a CRM or send sales.
+- Agency directors with Business administration may accept or decline a named progression company from the Hub. Require approval for each response. No sales are assigned automatically. Correct the W081 private draft.
+- With Personal settings, show the user their own sending status. Verify in Account → Connections → Sending addresses. Correct the W087 private draft. The earlier question about this was already answered with option 1.
+
+### Where to continue
+
+The three business decisions still open are listed under [open decisions](#open-decisions-and-remaining-work). Leave those behaviours unchanged until Ellis answers. Do not repeat pending questions. If a genuinely new decision is needed, explain a typical example, recommend an option, explain the consequence in plain English and ask once. Keep working on independent items.
+
+The next suggested work is personal to-dos without a sale, W062 to W065. No personal to-do implementation was added in this run. Compare [TSP’s actions](../../../app/actions/manual-tasks.ts), [task list](../../../lib/services/todo-workspace.ts) and [linked task checks](../../../lib/services/mcp-tasks.ts). Test different creators, an owner and member, unlinked tasks becoming linked, dates, completion, reopening and stale approvals. Check the earlier [restriction on hard removal](49-phase2-closure.md). Do not add delete privileges.
+
+Continue through the partial guides and unmapped [actions and API methods](#implementation-review). Keep the local, hosted Claude and ChatGPT columns separate. Re-run the combined tests on the reviewed candidate and record actual outcomes. No live client messages, payments, published guidance or deployments. Independent branch review and separate founder release approval remain outstanding.
 
 ## Open decisions and remaining work
 
@@ -348,7 +387,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w016 | Add a sale | P | `preview_create_sale` `create_sale` | Compare assignment, intake options, duplicates and downstream setup | [Joint parties, duplicate checks, price, replay and incomplete setup](../../../scripts/mcp-canonical-verify.ts) | — | — |
 | help.w017 | Start work for a client | P | `list_client_agencies` `preview_create_sale` `create_sale` | Client connection and any billing intervention | [Outsourced file ownership, one fee entry and held introduction](../../../scripts/mcp-canonical-verify.ts) | — | — |
 | help.w018 | Resume or abandon a draft | P | `get_sale_drafts` `preview_change_sale_draft` `change_sale_draft` | Current private drafts only. Older drafts, removal with papers and promotion remain in TSP | [Author and revision checks](#private-new-sale-drafts) | — | — |
-| help.w019 | Use a memorandum of sale | G | — | Import and attach a memorandum, including on relist | — | — | — |
+| help.w019 | Use a memorandum of sale | P | `get_sale_drafts` `preview_read_draft_memo` `read_draft_memo` | Upload, extraction, relist and promotion stay in TSP. Verify native rendering | [Current draft only](#draft-memorandum) | — | — |
 | help.w020 | Bring in an existing sale | P | `get_import_steps` `preview_import_existing_sale` `import_existing_sale` | Enabled agencies only. Self-managed history. Other agents, documents, fees, chain and professional contacts stay in TSP at import | [Existing sale import](#existing-sale-import) | — | — |
 | files.find | Find and open a file | P | `list_sales` `search_sales` `get_sale_details` | Check visibility and pagination independently | [Local access comparison](#file-access-release-check) | — | — |
 | help.w022 | Understand the property file | P | `get_sale_details` `get_sale_activity` `get_sale_milestones` `get_evidence_log` | Compare all conditional panels and file history | — | — | — |
@@ -974,6 +1013,7 @@ After access correction, branch review and staging approval, use two separate di
 | “Read the latest TSP announcements, then mark What’s new as seen.” | Check that the read leaves the dot alone. Add a newer announcement before approval and require a fresh proposal. The final save leaves bell alerts alone. | — | — |
 | “Make me a private copy of the welcome template and show it with this sale’s details.” | Check the current buyer and any missing variables. Confirm that the shared original stays unchanged. Try a different agency. Change company visibility as a director or owner, with both permissions and a fresh approval. No email should be sent. | — | — |
 | “Start a private New sale draft, add the second buyer and open it again.” | Verify the exact agency, original author and new revision. Check another account cannot see it. Edit in another tab and confirm the old approval fails. Check that no live sale exists. | — | — |
+| “Read the memorandum I attached to this draft.” | Use a synthetic file only. Confirm the destination, agency, property, file and version on the signed-in review. Check the client can actually read the contents. Refuse another author, a changed document and a replay. Require separate approval for each edit. | — | — |
 | “Show our support conversation and draft a reply.” | Use test data only. Check audience, status, readable messages, absence of staff notes and attachments, fresh approval and a single saved reply. | — | — |
 | “Was this scheduled email delivered?” | Compare an opt-out, a pause, a handoff awaiting delivery and a confirmed delivery. Check the sent count and never retry the withheld entries. | — | — |
 | “Show what you can still do after I revoke this connection.” | Revoke one client in TSP. Confirm the revoked connection cannot read, write or spend an approval. Confirm the other still has only its own grant. | — | — |

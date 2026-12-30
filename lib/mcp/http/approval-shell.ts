@@ -117,7 +117,7 @@ export interface ConnectionReview {
 export function connectionReviewPage(data: ConnectionReview, submit?: { grantId: string; csrf: string }) {
   const heading = data.write ? "Allow access to read and change sales?" : "Allow read-only access to sales?";
   const choices = [
-    [PERSONAL, "Personal settings and drafts", "Your profile, alerts, reminders, welcome call script, Hub weather postcode, sending addresses and personal and shared email templates. Your own New sale drafts include property and contact details."],
+    [PERSONAL, "Personal settings and drafts", "Your profile, alerts, reminders, welcome call script, Hub weather postcode, sending addresses and personal and shared email templates. Your own New sale drafts include property and contact details. Sharing a memorandum needs permission to make changes and your separate approval each time."],
     [BUSINESS, "Business administration", "Your organisation’s settings, team and shared templates. Agency directors also share the team welcome call script, preferred partners, referral fees, private firm notes and incoming business requests. Owners also share client agencies, contacts, rates, sending addresses, invoice totals, status and schedules."],
     [SUPPORT, "Support", "Your organisation’s shared support conversations. Agencies can also share CRM requests."],
   ].filter(([scope]) => data.options?.includes(scope));

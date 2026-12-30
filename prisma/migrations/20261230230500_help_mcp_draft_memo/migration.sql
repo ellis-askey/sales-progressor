@@ -1,0 +1,26 @@
+-- Private Command proposals only. Never overwrite a manual edit, decision or release.
+INSERT INTO "HelpRevision" ("guide","version","decision","copy","reason","source","fingerprint")
+SELECT r.guide, r.version + 1, 'draft', r.copy || jsonb_build_object(p.part, p.proposed),
+       p.reason, 'jan04-draft-memo', p.new_hash
+FROM "HelpRevision" r JOIN (VALUES
+  ('help.w019', 10, 'd94e4ab8', 'answer',
+    'Upload the memorandum to bring the property and contact details into a new sale. You still decide which details to keep.',
+    'Upload the memorandum to bring the property and contact details into a new sale. You still decide which details to keep. With Personal settings and drafts and permission to make changes, you can share the memorandum on your own unfinished New sale draft. Choose a PDF or photo up to 3 MB. Check the connection and approve each transfer in TSP. Check any suggested corrections separately and finish the sale in TSP.',
+    'January MCP. Only an eligible draft author with access to the current workspace and client can share an attached memorandum after a separate signed-in decision. Keep upload, relist and submission in TSP.',
+    ('a5d23b0d' || '68e6a914' || 'e90fe264' || 'cbba0dda' || '30676433' || '55b9b436' || 'ac1406ce' || '323042cc'),
+    ('e6cfb183' || '4931e61c' || '0f85b5e7' || '05fe91c7' || '7bdf21e0' || 'fdafc42d' || 'b79224fd' || '390d51e8')),
+  ('help.w114', 20, 'jan04-invoice-ledger', 'finish',
+    'Sales access includes linked WhatsApp messages. Tick only the extra areas you want to share, then choose Allow access. Personal settings and drafts covers your own New sale drafts where available, your profile, alerts, Client Care reminders, welcome call script, Hub weather postcode, sending addresses and the personal and shared email templates you can use. Business administration covers settings, shared email templates and team access for eligible directors and owners. Agency directors also share preferred partners, referral fees, private firm notes, incoming business requests and the team welcome call script. Owners also share client agencies, eligible contacts, rates, sending addresses, invoice totals, status and schedules. Support includes conversations shared by your organisation and agency CRM requests. Confirm each CRM request or business response separately in TSP. Reconnect to add access. With permission to make changes, the assistant can add activity notes and change tasks directly. Approve each change in the extra areas separately in TSP. Buyer replacement, email, sticky notes, introductions, keys, Client Care and sharing each document also need approval. Check the connection, property and document before sharing. The provider may keep a copy. Each approval works once on the same connection while you still have access. Keep passwords and payment details in TSP.',
+    'Sales access includes linked WhatsApp messages. Tick only the extra areas you want to share, then choose Allow access. Personal settings and drafts covers your own New sale drafts where available, your profile, alerts, Client Care reminders, welcome call script, Hub weather postcode, sending addresses and the personal and shared email templates you can use. Sharing a memorandum from your draft needs a separate approval every time. Business administration covers settings, shared email templates and team access for eligible directors and owners. Agency directors also share preferred partners, referral fees, private firm notes, incoming business requests and the team welcome call script. Owners also share client agencies, eligible contacts, rates, sending addresses, invoice totals, status and schedules. Support includes conversations shared by your organisation and agency CRM requests. Confirm each CRM request or business response separately in TSP. Reconnect to add access. With permission to make changes, the assistant can add activity notes and change tasks directly. Approve each change in the extra areas separately in TSP. Buyer replacement, email, sticky notes, introductions, keys, Client Care and sharing each document also need approval. Check the connection, property and document before sharing. The provider may keep a copy. Each approval works once on the same connection while you still have access. Keep passwords and payment details in TSP.',
+    'January MCP. Fresh Personal settings and drafts consent plus a signed-in decision each time the author shares one current memorandum. Provider retention is possible.',
+    ('da9d31bb' || '42f02f9d' || '87927b48' || '0f9ffaf3' || '24d5308c' || 'c08022cf' || '842a04a8' || '21ec725b'),
+    ('7f808d7c' || '34c82f70' || '130677d5' || 'e66d771a' || '03bcb255' || 'f502ac37' || '6023a5e4' || '5627b63e'))
+) AS p(id,old_version,old_source,part,prior,proposed,reason,old_hash,new_hash)
+ON r.guide=p.id AND r.version=p.old_version AND r.source=p.old_source AND r.fingerprint=p.old_hash
+WHERE r.decision='draft' AND r.actor IS NULL AND r.copy->>p.part=p.prior
+AND NOT EXISTS (
+  SELECT 1 FROM "HelpRevision" h WHERE h.guide=r.guide
+    AND (h.version>r.version OR h.actor IS NOT NULL OR h.decision<>'draft')
+)
+AND NOT EXISTS (SELECT 1 FROM "HelpRelease" l WHERE l.guide=r.guide)
+ON CONFLICT ("guide","version") DO NOTHING;

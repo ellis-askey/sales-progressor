@@ -128,7 +128,7 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     if (scope.includes("personal:settings")) {
       await expect(boxes).toHaveCount(3);
       await expect(page.getByText(/reminders, welcome call script, Hub weather postcode, sending addresses and personal and shared email templates/)).toBeVisible();
-      await expect(page.getByText(/Your own New sale drafts include property and contact details/)).toBeVisible();
+      await expect(page.getByText(/Your own New sale drafts include property and contact details. Sharing a memorandum needs permission to make changes and your separate approval each time/)).toBeVisible();
       await expect(page.getByText(/preferred partners, referral fees, private firm notes and incoming business requests/)).toBeVisible();
       await expect(page.getByText(/Owners also share client agencies, contacts, rates, sending addresses, invoice totals, status and schedules/)).toBeVisible();
       await expect(page.getByText(/Agencies can also share CRM requests/)).toBeVisible();
@@ -233,7 +233,7 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
   expect(complete.scope).toBe("sales:read sales:write" + options);
   const account = await mcpClient(complete.access_token);
   try {
-    expect((await account.listTools()).tools).toHaveLength(withImport ? 136 : 133);
+    expect((await account.listTools()).tools).toHaveLength(withImport ? 138 : 135);
     const change = { operation: "profile", field: "jobTitle", value: "Local test role" };
     const review = js<{ approvalRef: string; approvalUrl: string }>(await account.callTool({
       name: "preview_change_personal_settings", arguments: { change },

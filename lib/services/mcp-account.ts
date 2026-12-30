@@ -28,12 +28,12 @@ import type { McpIdentityRow } from "@/lib/mcp/oauth/identity";
 import type { AccountChange, AccountPlan, PersonalChange, SupportChange } from "@/lib/mcp/actions/account-requests";
 
 type Tx = Prisma.TransactionClient;
-type Subject = { identity: McpIdentityRow; grantId?: string | null; permissions: string[] };
+export type Subject = { identity: McpIdentityRow; grantId?: string | null; permissions: string[] };
 
 // Account operations have no sale to anchor them. Recheck the live connection,
 // tenant, user and role inside the same transaction as the scoped operation.
 // The assistant never supplies an organisation ID, user ID or database filter.
-async function account(db: Tx, subject: Subject, tool: string, write: boolean) {
+export async function account(db: Tx, subject: Subject, tool: string, write: boolean) {
   const { identity, grantId, permissions } = subject;
   const required = accountPermission(tool);
   if (!required || !grantId || !permissions.includes(required) || (write && !permissions.includes(WRITE))) throw new Error();

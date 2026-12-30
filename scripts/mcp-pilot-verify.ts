@@ -1470,8 +1470,13 @@ async function main() {
           (await rpc("tools/list", {}, old.access_token)).status === 401);
       }
       const optionalCatalogue = await available(extras.access_token);
-      check("All three explicit opt-ins expose exactly twelve additional tools",
-        optionalCatalogue.length === 133 && extraNames.every(n => optionalCatalogue.includes(n)));
+      const beforeMemo = await login(id, user.sessionVersion, extraScope, ["personal:settings"]);
+      await prisma.mcpOAuthGrant.update({ where: { id: beforeMemo.grantId },
+        data: { accountBinding: JSON.stringify(["agency", FIC.agencyA, "director", 10]) } });
+      check("Sharing a draft memorandum requires renewed personal consent",
+        (await rpc("tools/list", {}, beforeMemo.access_token)).status === 401);
+      check("All three explicit opt-ins expose exactly fourteen additional tools",
+        optionalCatalogue.length === 135 && extraNames.every(n => optionalCatalogue.includes(n)));
       check("Unticked options and original connections stay sales-only", defaults.scope === "sales:read sales:write" &&
         (await available(defaults.access_token)).length === 121 && (await available(first.access_token)).length === 121);
       for (const name of extraNames) check("Old write grant refuses " + name, await blocked(first.access_token, name));
@@ -1481,7 +1486,7 @@ async function main() {
         const names = await available(single.access_token);
         grants.set(option, single.access_token);
         const eligible = extraNames.filter(n => (accountReads[n] ?? accountActions[n.replace(/^preview_/, "")]) === option);
-        check("Independent grant " + option, eligible.length === (option === "personal:settings" ? 6 : 3) &&
+        check("Independent grant " + option, eligible.length === (option === "personal:settings" ? 8 : 3) &&
           names.length === 121 + eligible.length && eligible.every(n => names.includes(n)));
         for (const name of extraNames.filter(n => !names.includes(n))) assert(await blocked(single.access_token, name));
         await assert.rejects(() => flow.exchangeToken(prisma, { grant_type: "refresh_token", refresh_token: single.refresh_token!,
@@ -1675,6 +1680,99 @@ async function main() {
         await prisma.saleIntake.update({ where: { id: draftRef }, data: { payload, revision: { increment: 1 } } });
         const paper = await details();
         const rev = paper.revision;
+        {
+          const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+          const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+          const preview = "preview_read_draft_memo";
+          const execute = "read_draft_memo";
+          const draft = { draftRef, revision: rev };
+          const proposal = (t = token, args = draft) => invoke(t, preview, { draft: args });
+          const share = async (approvalRef: string, t = token, args = draft) =>
+            JSON.stringify(await call(execute, { draft: args, approvalRef }, t));
+          const data = Buffer.from("%PDF-1.7\n12345678");
+          const content = data.toString("base64");
+          assert.equal(data.length, payload.d.memo.size);
+          const transport = globalThis.fetch;
+          process.env.NEXT_PUBLIC_SUPABASE_URL = "https://objects.example.invalid";
+          process.env.SUPABASE_SERVICE_ROLE_KEY = randomUUID();
+          let revision = "m1";
+          let count = 0;
+          let metadata = 0;
+          let during: (() => Promise<void>) | undefined;
+          globalThis.fetch = async input => {
+            const url = new URL(input instanceof Request ? input.url : String(input));
+            assert.equal(url.origin, "https://objects.example.invalid");
+            assert(url.pathname.endsWith("/transaction-documents/" + path));
+            if (url.pathname.includes("/object/info/")) {
+              metadata++;
+              return Response.json({ id: "one-memo", version: revision, size: data.length, content_type: payload.d.memo.type });
+            }
+            count++;
+            await during?.();
+            return new Response(data, { headers: { "content-type": payload.d.memo.type } });
+          };
+          try {
+            check("Draft memo needs personal access, sales changes, the author and the current revision",
+              paper.hasMemorandum && await blocked(view, preview) && await blocked(first.access_token, execute) &&
+              !(await proposal(colleague)).approvalRef && !(await proposal(token, { draftRef, revision: rev - 1 })).approvalRef && metadata === 0);
+            const pending = await proposal();
+            const ref = pending.approvalRef;
+            const stored = await loadApproval(prisma, ref);
+            assert(stored?.display);
+            const display = JSON.stringify(stored.display);
+            check("TSP review names this draft, memorandum and recipient. No bytes or reusable storage reference are disclosed",
+              display.includes("synthetic.pdf") && display.includes(new URL(redirectUri).origin) &&
+              display.includes("Fictional Avenue") && !display.includes(path) && !display.includes(content) &&
+              !JSON.stringify(pending).includes("synthetic.pdf") &&
+              !(await share(ref)).includes(content) && count === 0);
+            revision = "m2";
+            check("A changed object closes the old signed-in review", !await canReviewApproval(stored, id));
+            const approved = (await proposal()).approvalRef;
+            await approve(approved);
+            check("Another grant and a different revision cannot consume a memo approval",
+              !(await share(approved, extras.access_token)).includes(content) && !(await share(approved, token,
+                { ...draft, revision: rev + 1 })).includes(content) && count === 0);
+            const results = await Promise.all([share(approved), share(approved)]);
+            check("Only one concurrent request gets the approved memo. The original draft stays unchanged",
+              results.filter(x => x.includes(content)).length === 1 && results.every(x => !x.includes(path) && !x.includes("objects.example.invalid")) &&
+              Number(count) === 1 && (await details()).revision === rev && !(await share(approved)).includes(content));
+            const stale = (await proposal()).approvalRef;
+            await approve(stale);
+            revision = "m3";
+            check("Changed memo version prevents the download after approval", !(await share(stale)).includes(content) && Number(count) === 1);
+            const blockedMemo = (await proposal()).approvalRef;
+            await approve(blockedMemo);
+            process.env.ADD_SALE_GLASS = "false";
+            try {
+              check("An existing connection loses memo actions when New sale is disabled",
+                !(await available(token)).includes(preview) && await blocked(token, execute));
+            } finally { process.env.ADD_SALE_GLASS = "true"; }
+            during = async () => { revision = "m4"; };
+            check("A version change in flight withholds the bytes and requires another approval",
+              !(await share(blockedMemo)).includes(content) && !(await share(blockedMemo)).includes(content) && Number(count) === 2);
+            const lost = (await proposal()).approvalRef;
+            await approve(lost);
+            during = async () => { await prisma.saleIntake.update({ where: { id: draftRef }, data: { saleId: FIC.saleA2 } }); };
+            check("Promotion during download refuses release without returning any bytes",
+              !(await share(lost)).includes(content) && Number(count) === 3 && !(await proposal()).approvalRef);
+            await prisma.saleIntake.update({ where: { id: draftRef }, data: { saleId: null } });
+            const tryAttachment = async (file: object) => {
+              await prisma.saleIntake.update({ where: { id: draftRef },
+                data: { payload: { ...payload, d: { ...payload.d, memo: { ...payload.d.memo, ...file } } } } });
+              return !(await proposal()).approvalRef;
+            };
+            const beforeInfo = metadata;
+            check("Reject foreign objects, type mismatches and large files before contacting storage",
+              await tryAttachment({ path: "intake/foreign/" + draftRef + "/" + randomUUID() + ".pdf" }) &&
+              await tryAttachment({ type: "image/jpeg" }) && await tryAttachment({ size: 3 * 1024 * 1024 + 1 }) &&
+              metadata === beforeInfo);
+          } finally {
+            globalThis.fetch = transport;
+            delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+            delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+            await prisma.saleIntake.update({ where: { id: draftRef }, data: { payload, saleId: null } });
+          }
+        }
         check("Draft reads reveal no memo, path or editor state. Drafts with files stay in TSP for removal",
           paper.hasAttachments && !paper.canDiscard && !/synthetic.pdf|intake\/|private memo|private invitation|unrelated editor/.test(JSON.stringify(paper)) &&
           !(await oldDiscard.apply()).executed && await deniedDraft({ ...remove, revision: rev }) &&

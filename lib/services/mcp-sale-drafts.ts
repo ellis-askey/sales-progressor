@@ -60,7 +60,7 @@ export function draftSummary(row: Row, detail: boolean) {
   // upload paths, edited messages and presentation state. Never return that JSON.
   const summary = { draftRef: row.id, revision: row.revision, updatedAt: row.updatedAt.toISOString(),
     clientRef: row.agencyId, agency: row.agency.name, street: value(d.street), town: value(d.town), postcode: value(d.pc),
-    hasAttachments: attached, canDiscard: !attached && !legacy, finishInTsp: true };
+    hasAttachments: attached, hasMemorandum: !legacy && !!d.memo, canDiscard: !attached && !legacy, finishInTsp: true };
   if (!detail) return summary;
   return { ...summary, pricePounds: value(d.price), tenure: value(d.tenure), funding: value(payload.fund),
     people: roles.flatMap(k => {
@@ -71,6 +71,25 @@ export function draftSummary(row: Row, detail: boolean) {
         phone, email, company: d[k + "Company"] === true || (d[k + "Company"] == null && looksLikeBusiness(name)),
         representative }];
     }) };
+}
+
+export async function locateDraftMemo(db: Tx, me: Author, ref: { draftRef: string; revision: number }) {
+  const { authorId, workspace: space, agencies, links } = await workspace(db, me);
+  if (ref.draftRef.startsWith("legacy-")) throw new Error();
+  const row = await db.saleIntake.findFirstOrThrow({
+    where: { id: ref.draftRef, revision: ref.revision, authorId, workspace: space, agencyId: { in: agencies }, saleId: null },
+    select,
+  });
+  const { d } = record(row);
+  const memo = attachment.parse(d.memo);
+  const suffix = memo.type === "application/pdf" ? "pdf" : memo.type.slice(6);
+  if (!ownsObject(authorId, row.id, memo.path) || !memo.path.endsWith("." + suffix) ||
+      memo.size > 3 * 1024 * 1024 || !memo.name.trim() || /[\u0000-\u001f\u007f]/.test(memo.name)) throw new Error();
+  return {
+    memo, draftRef: row.id, revision: row.revision, updatedAt: row.updatedAt.toISOString(), agencyId: row.agencyId,
+    client: row.agency.name, relationship: links?.find(l => l.agencyId === row.agencyId) ?? null,
+    address: [value(d.street), value(d.town), value(d.pc)].filter(Boolean).join(", ") || "No address entered",
+  };
 }
 
 export async function readSaleDrafts(db: Tx, me: Author, options: { draftRef?: string; offset?: number }) {
