@@ -12,6 +12,7 @@
 // scripts/verify-emails-preview.ts (TODO follow-up). Sunday-skip applied
 // to match the vercel.json cron-schedule restriction.
 
+import { excludeSuppressed } from "@/lib/email/queue-delivery";
 import { prisma } from "@/lib/prisma";
 import { getMilestoneCopy } from "@/lib/portal-copy";
 import { CLIENT_CHASE_COUNT_CAP, CLIENT_CHASE_GRACE_FLOOR_DAYS } from "@/lib/services/client-chase-cron";
@@ -190,6 +191,7 @@ export async function getAutomatedEmailsForTransaction(
     // Sent today (last 24h-ish, London day boundary)
     prisma.outboundEmailQueue.findMany({
       where: {
+        ...excludeSuppressed,
         sentAt: { gte: startOfDay },
         recipientContact: { propertyTransactionId: transactionId },
       },

@@ -15,6 +15,7 @@
 // verify the file belongs to the caller's scope before mutating. The agency
 // action uses session.user.agencyId + a role gate.
 
+import { withheldReason } from "@/lib/email/queue-delivery";
 import { revalidatePath } from "next/cache";
 import { requireSession } from "@/lib/session";
 import { hasAdminPowers } from "@/lib/agent-session";
@@ -992,6 +993,7 @@ export async function getEmailForPreview(emailId: string): Promise<{
       scheduledFor: true,
       sentAt: true,
       errorAt: true,
+      errorMessage: true,
       editedAt: true,
       editedBy: { select: { name: true } },
       recipientContact: {
@@ -1024,6 +1026,9 @@ export async function getEmailForPreview(emailId: string): Promise<{
     inScope = tx.agencyId === session.user.agencyId && tx.agentUserId === session.user.id;
   }
   if (!inScope) return { ok: false, error: "Not found." };
+
+  const reason = withheldReason(email.errorMessage);
+  if (reason) return { ok: false, error: `Email not sent. ${reason}.` };
 
   // Editable when in-scope (anyone who can VIEW) AND the email is still
   // editable in principle (chase + pending). Mirrors updateEmailPayload.

@@ -17,6 +17,7 @@
 //                                      on bounce / window expiry — bounded fallback)
 //   opted-out / suppressed   -> nothing
 
+import { withheldReason } from "@/lib/email/queue-delivery";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { extractFirstName } from "@/lib/contacts/displayName";
 import { stepConfirmFileEmailsAllowed } from "@/lib/email/step-confirm-emails";
@@ -51,9 +52,9 @@ async function privilegedCoverageState(db: PrismaClient | Prisma.TransactionClie
       ],
     },
     orderBy: { createdAt: "desc" },
-    select: { deliveredAt: true, bouncedAt: true, blockedAt: true },
+    select: { errorMessage: true, deliveredAt: true, bouncedAt: true, blockedAt: true },
   });
-  if (!row) return "none";
+  if (!row || withheldReason(row.errorMessage)) return "none";
   if (row.deliveredAt) return "confirmed";
   if (row.bouncedAt || row.blockedAt) return "failed";
   return "accepted";

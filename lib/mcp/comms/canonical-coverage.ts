@@ -8,6 +8,7 @@
 // provider) is "accepted" (pending — hold, don't shorten); a bounce/block is
 // "failed". Evaluated independently per recipient contact.
 
+import { withheldReason } from "@/lib/email/queue-delivery";
 import type { AccessScope } from "@/lib/security/access-scope";
 import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
 import { commSourceId, commEmailType } from "@/lib/mcp/comms/canonical-send";
@@ -38,9 +39,9 @@ export async function canonicalCoverageState(
         ],
       },
       orderBy: { createdAt: "desc" },
-      select: { sentAt: true, deliveredAt: true, bouncedAt: true, blockedAt: true },
+      select: { errorMessage: true, sentAt: true, deliveredAt: true, bouncedAt: true, blockedAt: true },
     });
-    if (!row) return "none";
+    if (!row || withheldReason(row.errorMessage)) return "none";
     if (row.deliveredAt) return "confirmed"; // webhook-confirmed delivery — the ONLY "confirmed"
     if (row.bouncedAt || row.blockedAt) return "failed";
     // queued (not yet sent) OR sent-but-not-yet-delivered: accepted, NOT confirmed —

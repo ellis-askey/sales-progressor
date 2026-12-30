@@ -6,6 +6,7 @@
 // client): every action verifies the target transaction is inside the caller's
 // access scope before returning anything about it.
 
+import { deliveryFields, queueDelivery } from "@/lib/email/queue-delivery";
 import { revalidatePath } from "next/cache";
 import { requireSession } from "@/lib/session";
 import { getAccessScope, scopeOwnershipWhere } from "@/lib/security/access-scope";
@@ -61,7 +62,7 @@ export async function getFileEmailTimeline(transactionId: string): Promise<FileE
   const [queueRows, messageRows] = await Promise.all([
     prisma.outboundEmailQueue.findMany({
       where: { sentAt: { not: null }, recipientContact: { propertyTransactionId: transactionId } },
-      select: { id: true, emailType: true, sentAt: true, deliveredAt: true, bouncedAt: true, blockedAt: true, errorAt: true },
+      select: { id: true, emailType: true, ...deliveryFields },
       orderBy: { sentAt: "desc" },
       take: 8,
     }),
@@ -76,12 +77,12 @@ export async function getFileEmailTimeline(transactionId: string): Promise<FileE
   const items: FileEmailActivityItem[] = [];
   for (const r of queueRows) {
     const kind = r.emailType === "CLIENT_CHASE" ? "Chase" : "Notification";
-    let status = "Sent";
-    if (r.errorAt) status = "Errored";
-    else if (r.bouncedAt) status = "Bounced";
-    else if (r.blockedAt) status = "Blocked";
-    else if (r.deliveredAt) status = "Delivered";
-    items.push({ id: r.id, kind, label: `${kind} sent`, at: r.sentAt as Date, deliveryStatus: status });
+    const { status, reason } = queueDelivery(r);
+    items.push({
+      id: r.id, kind, at: r.sentAt as Date,
+      label: reason ? `${kind} withheld` : `${kind} sent`,
+      deliveryStatus: reason ? `${status}. ${reason}` : status,
+    });
   }
   for (const m of messageRows) {
     let status = "Sent";

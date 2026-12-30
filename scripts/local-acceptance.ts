@@ -231,9 +231,17 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     check("Help: current file checks and outsourced client checks remain private", guarded.rows.length === 4 &&
       (await count()) === original + ids.length + 28 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
 
+    const outcomeDrafts = migration("20261230181200_help_mcp_email_outcomes");
+    await admin.query(outcomeDrafts);
+    await admin.query(outcomeDrafts);
+    const outcomes = await admin.query(`SELECT guide FROM "HelpRevision" WHERE decision='draft' AND actor IS NULL
+      AND source='jan04-email-outcomes' AND ((guide='help.w068' AND version=4) OR (guide='help.w070' AND version=3))`);
+    check("Help: email outcomes are proposed once and remain private", outcomes.rows.length === 2 &&
+      (await count()) === original + ids.length + 30 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
+
     await admin.query("ROLLBACK TO SAVEPOINT seeded");
     await admin.query(`
-      UPDATE "HelpRevision" SET actor='owner' WHERE guide IN ('help.w010','help.w015','help.w111');
+      UPDATE "HelpRevision" SET actor='owner' WHERE guide IN ('help.w010','help.w015','help.w070','help.w111');
       INSERT INTO "HelpRelease" (guide,version) VALUES ('help.w029',5);
       UPDATE "HelpRevision" SET actor='owner' WHERE guide IN ('help.w016','help.w017','help.w025','help.w028','help.w031','help.w032','help.w039');
       UPDATE "HelpRevision" SET fingerprint='different' WHERE guide='help.w030';
@@ -249,7 +257,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       ('help.w057',1), ('help.w058',1), ('help.w059',1), ('help.w060',1)`);
     const history = async () => (await admin.query(`SELECT
       (SELECT jsonb_agg(r ORDER BY guide,version) FROM "HelpRevision" r WHERE guide=ANY($1)) AS revisions,
-      (SELECT jsonb_agg(l ORDER BY guide) FROM "HelpRelease" l) AS releases`, [[...ids, "help.w010", "help.w015", "help.w111", "help.w033", "help.w112", "help.w068", "mail.pending.move", "help.w113", "help.w057", "help.w058", "help.w059", "help.w060"]])).rows[0];
+      (SELECT jsonb_agg(l ORDER BY guide) FROM "HelpRelease" l) AS releases`, [[...ids, "help.w010", "help.w015", "help.w111", "help.w033", "help.w112", "help.w068", "help.w070", "mail.pending.move", "help.w113", "help.w057", "help.w058", "help.w059", "help.w060"]])).rows[0];
     const before = await history();
     await admin.query(candidate);
     const protectedCount = await count();
@@ -262,6 +270,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     await admin.query(replacementDrafts);
     await admin.query(guidanceDrafts);
     await admin.query(checkDrafts);
+    await admin.query(outcomeDrafts);
     check("Help: edited or released assistant guidance is protected", (await count()) === protectedCount);
     check("Help: no changes to edited, released, rejected, stale or superseded guides",
       JSON.stringify(before) === JSON.stringify(await history()));

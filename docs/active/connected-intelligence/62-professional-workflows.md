@@ -7,24 +7,24 @@ Use the [pilot evidence](61-january-pilot.md) for the earlier local run. Every r
 | Current assessment | Guides |
 | --- | ---: |
 | D · Direct operation available for the principal step, variants need verification | 13 |
-| P · Partial support or adjacent evidence only | 55 |
-| G · No matching implementation identified | 30 |
+| P · Partial support or adjacent evidence only | 56 |
+| G · No matching implementation identified | 29 |
 | T · Current signed-in TSP, identity provider or device step | 16 |
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
 
 ## Local evidence and outstanding decisions
 
-**No staging or production deployment.** The current candidate offers 119 registered tools for a write-enabled account, including 39 reads, 32 previews and 48 actions. A tool can support several guides or just part of one.
+**No staging or production deployment.** The current candidate offers 120 registered tools for a write-enabled sales account, including 40 reads, 32 previews and 48 actions. A tool can support several guides or just part of one.
 
 | Local run on 30 December | Verified result | Limit |
-| --- | --- | --- |
+| Jest | 13 focused checks passed for this correction. The preceding stack passed 2,897 tests in 261 suites. | Rerun the full suite before integration. |
 | Jest | 2,897 passed in 261 suites | Includes workflow inventory, relisting and the restriction on direct application database imports. |
 | TypeScript | Passed on the history and guidance candidate. | Regenerate route types after the browser test. |
 | Database integration | 104 passed in 15 suites | Current account required to open approval details. Includes incorrect account and invalid form submission. |
 | Canonical MCP | 281 passed | Existing tool families against the disposable database |
-| Local acceptance | 79 passed | Includes private draft migration replay and unchanged edited or released history |
-| [Authenticated pilot](../../../scripts/mcp-pilot-verify.ts) | 191 checks passed with all 39 reads exercised and all 80 non-reads refused on a read-only grant | Includes release SQL checks. Selected writes, refusals and saved outcomes. Simulated object storage. No real messages or payments. |
+| Local acceptance | 80 passed | Includes private draft migration replay and unchanged edited or released history |
+| [Authenticated pilot](../../../scripts/mcp-pilot-verify.ts) | 194 checks passed with all 40 reads exercised and all 80 non-reads refused on a read-only grant | Includes release SQL checks. Selected writes, refusals and saved outcomes. Simulated object storage. No real messages or payments. |
 | Separate file comparison | **8 of 8 now agree locally** | Initial run failed 4 scenarios. Seven comparisons per scenario plus denial tests below. |
 | [Chromium with a local SDK client](../../../e2e/mcp-auth-roundtrip.spec.ts) | Passed sign-in and second factor, consent cancellation, separate 39 and 119 tool catalogues, held email, reviewed replacement, replay refusal and retrieval of the former buyer’s archive | Neither native client has been verified. Real provider storage and file rendering remain open. |
 | Help and safeguards | Help review gate and milestone authority checks passed. | Private Help proposals require owner review on the matching build. Guidance was not published. |
@@ -48,9 +48,10 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | workflow-evidence | `a8d65a25` | Trace dynamic imports, page actions and API paths. Record remaining gaps. |
 | file-permissions | `e10d8e29` | Current file and approval checks at discovery, signed-in review and execution. |
 | replacement-buyer | `c572f786` | Single replacement, signed-in approval each time, old buyer and queue checks. Joint buyers, transfer and memorandum remain in TSP. |
-| history-and-guidance | Review candidate | Historical people, milestones and messages. Published Help and audience-filtered product updates. |
+| history-and-guidance | `d7b5e174` | Historical people, milestones and messages. Published Help and audience-filtered product updates. |
+| suppressed-email | Review candidate | Separate suppressed messages from sends in the feed, totals, last contact, history, milestone coverage and the scoped assistant activity read. |
 
-**Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged.
+**Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
 ## File access release check
 
@@ -86,8 +87,8 @@ One raw result from that run was `FILE ACCESS assignment removed deny {"list":tr
 
 ## Open decisions and remaining work
 
-- [ ] **Connection permissions.** The [current consent](../../../lib/mcp/http/approval-shell.ts) covers sales. Do not treat an existing sales grant as consent to change personal settings, administer a business or access support conversations. Decide which separate opt-ins to offer. Keep passwords, payment details, devices and provider sign-in in TSP. Continue to require approval for one specific document.
-- [ ] **Delivery status.** In [automated emails](../../../app/actions/automated-emails.ts), `sendPendingEmailNow` stamps a suppressed row with `sentAt` and an unsubscribe reason, without sending. `getFileEmailTimeline` selects that timestamp but omits the reason and defaults to Sent. Check whether this view should distinguish suppression before exposing send-now or retry. Preserve the opt-out in all cases. The assistant’s activity delivery indicators do not implement that workflow.
+- [x] **Connection permissions agreed.** Separate opt-ins for personal settings, business administration and support. Reconnect to add access, require fresh approval for sensitive changes and keep credentials, payment details and provider sign-in in TSP. Implementation and client checks remain open.
+- [x] **Delivery correction approved.** Distinguish withheld messages from sends. Preserve queue retirement and recipient preferences. Verify paused and opted-out records against actual sent totals, history and the MCP. Send now and retry remain separate work.
 - [ ] **Other sales work.** Restricted draft editing, memorandum intake, historic sale migration, WhatsApp filing, follow-up changes after relisting and every partial variant below still need implementation or testing. Do not count a browser link or a similar read as the completed operation.
 - [ ] **Integration.** Review the cumulative branches alongside the primary checkout’s two additional staging commits and current work. Files in common include the Canonical catalogue and discovery, guide registry and Help decisions. Reconcile by guide, rerun the gates on the integrated revision and check intended role access before any rollout.
 
@@ -165,10 +166,10 @@ Record a test reference in the relevant column only after checking the business 
 | help.w065 | Find a task or understand an alert | P | `get_sale_tasks` `amend_task` `reschedule_task` `snooze_task` | Personal queue and reminder history | — | — | — |
 | help.w066 | Follow updates across files | P | `get_sale_activity` | Cross-file updates by day | — | — | — |
 | help.w067 | Send, schedule or continue email | P | `prepare_email` `preview_email` `send_email` | Scheduled delivery and true threaded continuation | — | — | — |
-| help.w068 | Find an automated email | P | `get_automation_state` `get_pending_emails` | Check history, forecasts, message preview and export | [Pilot](../../../scripts/mcp-pilot-verify.ts) subset | — | — |
+| help.w068 | Find an automated email | P | `get_automation_state` `get_pending_emails` `get_email_activity` | Check solicitor history, forecasts, message preview and export | [Pilot](../../../scripts/mcp-pilot-verify.ts) subset | — | — |
 | mail.pending.move | Move a pending email | D | `get_pending_emails` `preview_manage_pending_email` `manage_pending_email` | Check calendar rollover. Due, parked and MCP-controlled messages stay in TSP | [Pilot](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w113 | Stop a pending email | D | `get_pending_emails` `preview_manage_pending_email` `manage_pending_email` | Check cancellation against delivery. Parked and MCP-controlled messages stay in TSP | [Pilot](../../../scripts/mcp-pilot-verify.ts) | — | — |
-| help.w070 | Send now or diagnose failure | G | — | Send now, retry or diagnose suppression | — | — | — |
+| help.w070 | Send now or diagnose failure | P | `get_email_activity` | Send now, retry and full failure diagnosis | [Pilot](../../../scripts/mcp-pilot-verify.ts) withheld and delivered entries | — | — |
 | help.w071 | Pause the right automation | P | `manage_chase` `change_status` | Compare audience, contact, step and file-level switches | — | — | — |
 | help.w072 | File an incoming message | P | `search_inbound_correspondence` `get_correspondence` | Search connected mailbox and file inbound mail | — | — | — |
 | help.w073 | Understand background activity | P | `get_automation_state` | Explain job eligibility and latest run | — | — | — |

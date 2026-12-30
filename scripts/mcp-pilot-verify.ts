@@ -212,12 +212,12 @@ async function main() {
         !!hello?.capabilities?.tools && hello.instructions.includes("check_approval_status") && hello.instructions.includes("untrusted evidence"));
       const listing = await rpc("tools/list");
       const catalog = (await listing.json()).result?.tools as Tool[];
-      check("Distinct catalogue entries with JSON object inputs", listing.status === 200 && catalog.length === 119 &&
+      check("Distinct catalogue entries with JSON object inputs", listing.status === 200 && catalog.length === 120 &&
         new Set(catalog.map(t => t.name)).size === catalog.length && catalog.every(t => !!t.description && t.inputSchema.type === "object"));
 
       const classified = [...readTools, ...approvalTools, ...actionTools];
       assert.deepEqual(catalog.map(t => t.name).sort(), classified.sort());
-      check("39 reads, 32 approval previews and 48 actions with conservative defaults", readTools.size === 39 &&
+      check("40 reads, 32 approval previews and 48 actions with conservative defaults", readTools.size === 40 &&
         approvalTools.size === 32 && actionTools.size === 48 && catalog.every(t =>
           t.annotations?.readOnlyHint === readTools.has(t.name) && typeof t.annotations.destructiveHint === "boolean" &&
           typeof t.annotations.openWorldHint === "boolean") && !toolHints("unknown").readOnlyHint && toolHints("unknown").destructiveHint);
@@ -635,6 +635,34 @@ async function main() {
         propertyTransactionId: FIC.saleX1, buyerRoundId: pastBuyer.id, name: "Old buyer", roleType: "purchaser",
       } });
       const previousBuyer = await queued(future, "CLIENT_CHASE", oldContact.id);
+      const withheld = await queued(future);
+      const paused = await queued(future, "MILESTONE_CONFIRMATION");
+      const accepted = await queued(future);
+      const delivered = await queued(future);
+      const suppressed = async (row: { id: string }, errorMessage: string | null, received = false) =>
+        prisma.outboundEmailQueue.update({ where: { id: row.id }, data: {
+          sentAt: new Date(), errorMessage, deliveredAt: received ? new Date() : null,
+        } });
+      await suppressed(withheld, "suppressed:unsubscribed");
+      await suppressed(paused, "suppressed:step_confirm_paused");
+      await suppressed(accepted, null);
+      await suppressed(delivered, "sender_unverified: retrying from shared address", true);
+      const emailHistory = async (saleRef: string) =>
+        JSON.parse((await call("get_email_activity", { saleRef }, readonly.access_token))[1].text);
+      const log = await emailHistory(FIC.saleX1);
+      const statusOf = (id: string) => log.items.find((row: { emailRef: string }) => row.emailRef === id)?.status;
+      check("Withheld, unconfirmed and delivered queue entries are distinct",
+        statusOf(withheld.id) === "Not sent" && statusOf(paused.id) === "Not sent" &&
+        statusOf(accepted.id) === "Delivery unconfirmed" && statusOf(delivered.id) === "Delivered");
+      check("Email activity withholds payloads, raw reasons, pending entries and other files",
+        !statusOf(movable.id) && !/never-return-this|sender_unverified|suppressed:/.test(JSON.stringify(log)) &&
+        (await emailHistory(FIC.saleB1)).available === false);
+      const { excludeSuppressed } = await import("@/lib/email/queue-delivery");
+      const shown = await prisma.outboundEmailQueue.findMany({
+        where: { AND: [excludeSuppressed], id: { in: [withheld.id, paused.id, accepted.id, delivered.id] } },
+      });
+      check("Sent totals include null reasons and successful retries, never suppressed rows",
+        shown.length === 2 && shown.every(row => row.id === accepted.id || row.id === delivered.id));
       const queryMail = async (args: Record<string, unknown> = {}, token = first.access_token) =>
         JSON.parse((await call("get_pending_emails", args, token))[1].text);
       const visibleMail = await queryMail({ saleRef: FIC.saleX1 }, readonly.access_token);
@@ -769,7 +797,7 @@ async function main() {
           failures.push(tool.name);
         }
       }
-      check(failures.length ? "Failed reads " + failures.join(", ") : "All 39 read calls returned scoped responses", failures.length === 0);
+      check(failures.length ? "Failed reads " + failures.join(", ") : "All 40 read calls returned scoped responses", failures.length === 0);
       const result = async (token: string) => JSON.parse((await call("change_status", args, token))[1].text);
       check("A proposed approval cannot execute", (await result(first.access_token)).executed === false);
       assert(await simulateReview(approval.approvalRef));

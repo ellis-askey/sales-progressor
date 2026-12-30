@@ -7,7 +7,7 @@ export const readTools = new Set([
   "check_approval_status", "find_broker", "find_solicitor", "get_automation_state",
   "get_billing", "get_buyer_history", "get_chain_assessment", "get_chain_checkins", "get_chain_status",
   "get_chain_workspace", "get_checkpoints", "get_client_care", "get_connection_info", "get_correspondence",
-  "get_documents", "get_enquiries", "get_evidence_log", "get_handover", "get_notifications",
+  "get_documents", "get_email_activity", "get_enquiries", "get_evidence_log", "get_handover", "get_notifications",
   "get_pending_emails", "get_pipeline_overview", "get_portal_engagement", "get_recent_updates", "get_referral", "get_reporting",
   "get_sale_activity", "get_sale_contacts", "get_sale_details", "get_sale_milestones",
   "get_sale_tasks", "get_sticky_notes", "get_work_queue", "list_client_agencies", "list_pending_approvals",

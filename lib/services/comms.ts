@@ -1,3 +1,4 @@
+import { excludeSuppressed } from "@/lib/email/queue-delivery";
 import { assignedTransactionWhere } from "@/lib/security/access-scope";
 // lib/services/comms.ts
 // Sprint 5: Communication record CRUD and activity timeline queries.
@@ -1240,6 +1241,7 @@ export async function getLastContactedByContact(
     // Automated client-chase digests that actually went out via the queue
     prisma.outboundEmailQueue.findMany({
       where: {
+        ...excludeSuppressed,
         sentAt: { not: null },
         recipientContactId: { not: null },
         sourceId: { startsWith: `${transactionId}:` },

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import { deliveryFields, queueDelivery } from "@/lib/email/queue-delivery";
 import { toUKDateStr } from "@/lib/utils";
 import { rollToWorkingDay, isWorkingDay } from "@/lib/emails/working-hours";
 import { buildTxWhere } from "@/lib/services/automated-emails-scope";
@@ -120,6 +121,47 @@ async function prepare(tx: Tx, ctx: MailContext, request: Change) {
 }
 
 export function registerPendingMailTools(server: McpServer, ctx: MailContext) {
+  server.registerTool("get_email_activity", {
+    description: "Check recent client email queue outcomes on one eligible sale, including paused, opted-out or failed attempts. " +
+      "Rows can share a single digest. Only Delivered confirms delivery. Excludes solicitor messages. Never retry a withheld email.",
+    inputSchema: { saleRef: ref, limit: z.number().int().min(1).max(100).optional(), offset: z.number().int().min(0).optional() },
+  }, async ({ saleRef, limit = 25, offset = 0 }) => {
+    const correlationId = randomUUID();
+    const audit = (outcome: string) => recordPersistentAudit(ctx.mcp, {
+      correlationId, actorUserId: ctx.actor.userId, agencyId: ctx.actor.agency, tool: "get_email_activity", saleId: saleRef, outcome,
+    });
+    try {
+      const data = await ctx.mcp.withScope(ctx.scope, async tx => {
+        const files = await book(tx, ctx, saleRef);
+        const [file] = files;
+        if (!await ctx.canOpen(file)) throw unavailable();
+        const rows = await tx.outboundEmailQueue.findMany({
+          where: {
+            recipientUserId: null, recipientContact: pendingWhere(files).recipientContact,
+            OR: [{ sentAt: { not: null } }, { errorAt: { not: null } }],
+          },
+          select: { ...deliveryFields, id: true, emailType: true, createdAt: true, recipientContact: selection.recipientContact },
+          orderBy: [{ createdAt: "desc" }, { id: "asc" }], take: limit + 1, skip: offset,
+        });
+        const items = rows.slice(0, limit).flatMap(row => {
+          const contact = row.recipientContact;
+          if (!contact || contact.propertyTransactionId !== file.id ||
+              (contact.roleType === "purchaser" && contact.buyerRoundId !== file.activeBuyerRoundId)) return [];
+          const result = queueDelivery(row);
+          return [{
+            emailRef: row.id, recipient: contact.name, type: row.emailType, recordedAt: row.errorAt ?? row.sentAt,
+            status: result.status === "Sent" ? "Delivery unconfirmed" : result.status, reason: result.reason,
+          }];
+        });
+        return { items, nextOffset: rows.length > limit ? offset + limit : null };
+      });
+      await audit("ok");
+      return fileReply("Queue entries by creation date. Check the reason before following up. Respect pauses and opt-outs.", data);
+    } catch {
+      await audit("denied").catch(() => {});
+      return fileReply("Auto emails unavailable for this request.", { available: false });
+    }
+  });
   server.registerTool("get_pending_emails", {
     description: "List actual pending Auto emails by scheduled time for one eligible sale or the current Auto emails book. " +
       "Excludes forecast chases. Check canMove and canCancel. Never claim a queued email has been sent.",

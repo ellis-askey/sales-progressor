@@ -12,6 +12,7 @@
 //   - OutboundEmailQueue → via its recipientContact → transaction relation
 //   - OutboundMessage (solicitor sends) → via its own transactionId column
 
+import { excludeSuppressed } from "@/lib/email/queue-delivery";
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
 import { assignedTransactionWhere, TSP_ONLY_TX_WHERE, type AccessScope } from "@/lib/security/access-scope";
@@ -87,6 +88,7 @@ export async function resolveEmailScope(input: EmailScopeInput): Promise<Resolve
     .filter((id): id is string => id !== null);
 
   const queueScope: Prisma.OutboundEmailQueueWhereInput = {
+    AND: [excludeSuppressed],
     recipientContact: {
       propertyTransactionId: { in: txIds },
       OR: [
