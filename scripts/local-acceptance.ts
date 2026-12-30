@@ -144,6 +144,18 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     check("Help: replay adds no duplicates or releases", (await count()) === original + ids.length &&
       (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
 
+    const documentDrafts = migration("20261230141500_help_mcp_document");
+    await admin.query(documentDrafts);
+    await admin.query(documentDrafts);
+    const updated = await admin.query(`SELECT guide,version,decision,actor,copy->>'finish' AS wording
+      FROM "HelpRevision" WHERE (guide='help.w033' AND version=3) OR (guide='help.w114' AND version=2)
+      ORDER BY guide`);
+    check("Help: two private document proposals preserve upload and consent limits on replay",
+      (await count()) === original + ids.length + 2 && updated.rows.length === 2 &&
+      updated.rows.every(r => r.decision === "draft" && r.actor === null) &&
+      updated.rows[0].wording.includes("3 MB") && updated.rows[1].wording.includes("approval works once") &&
+      (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
+
     await admin.query("ROLLBACK TO SAVEPOINT seeded");
     await admin.query(`
       INSERT INTO "HelpRelease" (guide,version) VALUES ('help.w029',5);
@@ -157,11 +169,15 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       INSERT INTO "HelpRevision" (guide,version,decision,copy,reason,source,fingerprint)
         VALUES ('help.w114',1,'draft','{}','Existing draft','editor','different');
     `);
+    await admin.query(`INSERT INTO "HelpRelease" (guide,version) VALUES ('help.w033',2)`);
     const history = async () => (await admin.query(`SELECT
       (SELECT jsonb_agg(r ORDER BY guide,version) FROM "HelpRevision" r WHERE guide=ANY($1)) AS revisions,
-      (SELECT jsonb_agg(l ORDER BY guide) FROM "HelpRelease" l) AS releases`, [ids])).rows[0];
+      (SELECT jsonb_agg(l ORDER BY guide) FROM "HelpRelease" l) AS releases`, [[...ids, "help.w033"]])).rows[0];
     const before = await history();
     await admin.query(candidate);
+    const protectedCount = await count();
+    await admin.query(documentDrafts);
+    check("Help: edited or released document guidance is protected", (await count()) === protectedCount);
     check("Help: no changes to edited, released, rejected, stale or superseded guides",
       JSON.stringify(before) === JSON.stringify(await history()));
   } finally {

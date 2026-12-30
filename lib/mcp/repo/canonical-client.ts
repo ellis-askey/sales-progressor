@@ -165,6 +165,7 @@ export async function canonicalPortalEngagement(mcp: McpPrisma, scope: AccessSco
 
 type DocRow = { id: string; filename: string; mimeType: string; fileSize: number; source: string; docType: string | null; sharedWithOtherSide: boolean; contactId: string | null; uploadedById: string | null; createdAt: Date };
 const docOut = (d: DocRow) => ({
+  documentRef: d.id,
   filename: d.filename,
   mimeType: d.mimeType,
   fileSize: d.fileSize,
@@ -231,7 +232,7 @@ export async function canonicalDocuments(mcp: McpPrisma, scope: AccessScope, opt
     total,
     returned: documents.length,
     documents,
-    note: `Document METADATA across your LIVE book, most recent first. total is EXACT; the list returns the ${take} most recent. File contents + storage paths are NEVER exposed. Call get_documents with a saleRef for one sale's full document list.`,
+    note: `Document METADATA across your LIVE book, most recent first. total is EXACT; the list returns the ${take} most recent. This list contains no file contents or storage paths. Call get_documents with a saleRef for one sale's full document list.`,
   };
 }
 
@@ -313,7 +314,7 @@ export function registerCanonicalClientTools(server: McpServer, scope: AccessSco
     {
       title: "Document metadata (per sale, or agency-wide recent)",
       description:
-        "Document METADATA only — filename, type, size, source (portal/agent), who uploaded (client/team), shared-with-other-side flag, and date. The file contents and storage path are NEVER returned. With a saleRef: that sale's full document list. Without a saleRef: the most-recent documents across the LIVE book (total is exact, the list returns the most-recent N).",
+        "Document METADATA only — filename, type, size, source (portal/agent), who uploaded (client/team), shared-with-other-side flag, and date. This tool never returns contents or storage paths. Use preview_read_document separately for a specific document if available. With a saleRef: that sale's full document list. Without a saleRef: the most-recent documents across the LIVE book (total is exact, the list returns the most-recent N).",
       inputSchema: { saleRef: z.string().optional().describe("Omit for the agency-wide recent list; pass a saleRef for one sale's documents"), limit: z.number().int().min(1).max(200).optional().describe("Agency-wide only: max documents returned (default/cap 200); total is exact regardless") },
     },
     async (a: Record<string, unknown>) => {

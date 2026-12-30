@@ -14,6 +14,7 @@ import { getRealmAdapter } from "@/lib/mcp/oauth/realm";
 import { registerReadTools } from "@/lib/mcp/tools";
 import { registerCanonicalPipelineTool } from "@/lib/mcp/repo/canonical-pipeline";
 import { registerCanonicalAttentionTools } from "@/lib/mcp/repo/canonical-attention";
+import { registerDocumentTools } from "@/lib/mcp/document-tools-canonical";
 import { registerCanonicalClientTools } from "@/lib/mcp/repo/canonical-client";
 import { registerCanonicalBusinessTools } from "@/lib/mcp/repo/canonical-business";
 import { registerCanonicalChaseTools } from "@/lib/mcp/repo/canonical-chase";
@@ -58,7 +59,11 @@ export function getMcpDb(): McpPrisma {
   return _mcpDb;
 }
 
-export async function handleMcpRequest(request: Request, authInfo: AuthInfo, baseUrl: string): Promise<Response> {
+export async function handleMcpRequest(
+  request: Request, authInfo: AuthInfo, baseUrl: string,
+  canRelease: (user: { id: string; role: string; agencyId: string | null },
+    file: { agentUserId: string | null; assignedUserId: string | null }) => Promise<string | null>,
+): Promise<Response> {
   const extra = authInfo.extra as { userId?: string; sessionVersion?: number; realm?: string; grantId?: string } | undefined;
   if (!extra?.userId) return jsonRpcError(401, -32001, "no identity on token");
   // (Connection-specific revocation is checked by the route layer before we get here.)
@@ -79,6 +84,14 @@ export async function handleMcpRequest(request: Request, authInfo: AuthInfo, bas
   registerCanonicalPipelineTool(server, scope, actor, mcpDb);
   registerCanonicalAttentionTools(server, scope, actor, mcpDb);
   registerCanonicalClientTools(server, scope, actor, mcpDb);
+  // Document release requires an active OAuth grant, including after downloading.
+  registerDocumentTools(server, scope, actor, mcpDb, baseUrl, async file => {
+    if (!extra.userId) throw new Error("Connection unavailable.");
+    const fresh = await getRealmAdapter(extra.realm ?? "tsp").resolve(mcpDb, extra.userId, extra.sessionVersion);
+    const destination = await canRelease(fresh.identity, file);
+    if (!destination) throw new Error("File unavailable.");
+    return { scope: fresh.scope, destination };
+  });
   registerCanonicalBusinessTools(server, scope, actor, mcpDb);
   registerCanonicalChaseTools(server, scope, actor, mcpDb);
   registerCanonicalEnquiryTools(server, scope, actor, mcpDb, baseUrl);
@@ -100,7 +113,9 @@ export async function handleMcpRequest(request: Request, authInfo: AuthInfo, bas
 
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   await server.connect(transport);
-  return transport.handleRequest(request, { authInfo });
+  const response = await transport.handleRequest(request, { authInfo });
+  response.headers.set("Cache-Control", "no-store");
+  return response;
 }
 
 // Public base URL for metadata + audience binding: an explicit config wins (prod), else

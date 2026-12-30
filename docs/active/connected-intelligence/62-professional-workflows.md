@@ -51,7 +51,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w030 | Record the introductory call | G | — | Introductory notes, move information, costs and completion | — | — | — |
 | help.w031 | Keep a note or send email | P | `add_sale_note` `prepare_email` `preview_email` `send_email` | Personal contact history, sticky notes and follow-ups | — | — | — |
 | help.w032 | Invite or re-invite a client | P | `preview_invite_to_portal` `invite_to_portal` `get_portal_engagement` | Check resend, invite mode, expiry and recipient changes | — | — | — |
-| help.w033 | Add and find documents | P | `get_documents` | Upload and separately approve release of one document | — | — | — |
+| help.w033 | Add and find documents | P | `get_documents` `preview_read_document` `read_document` | Upload, large files and native rendering after per-document consent | [Sharing subset](../../../scripts/mcp-pilot-verify.ts), simulated storage | — | — |
 | help.w034 | Find file conversations | P | `get_correspondence` `search_inbound_correspondence` | Verify eligible message channels and thread replies | — | — | — |
 | help.w035 | Understand WhatsApp on a file | G | — | File WhatsApp activity and pairing where available | — | — | — |
 | help.w036 | Confirm what has happened | P | `get_sale_milestones` `preview_milestone_confirmation` `confirm_milestone` `get_checkpoints` `preview_checkpoint` `manage_checkpoint` | Exercise step-specific details, dependencies and date rules | — | — | — |

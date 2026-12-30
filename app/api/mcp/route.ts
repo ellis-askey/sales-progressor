@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { verifyAccessToken } from "@/lib/mcp/oauth/mcp-token";
+import { canAgentAccessFile } from "@/lib/security/agent-file-access";
 import { permitsRequest } from "@/lib/mcp/oauth/db-store";
 import { isMcpSuspended, isMcpEnabledForUser } from "@/lib/services/mcp-controls";
 import { handleMcpRequest, baseUrlOf, jsonRpcError } from "@/lib/mcp/http/in-app";
@@ -39,11 +40,12 @@ export async function POST(req: NextRequest) {
   // Done here (app layer) on the privileged client — the OAuth control-plane tables are
   // deliberately unreadable by the restricted tsp_mcp role used inside handleMcpRequest.
   const extra = info.extra as { grantId?: string; userId?: string; realm?: string; sessionVersion?: number } | undefined;
-  if (!extra?.grantId || !extra.userId || !extra.realm || extra.sessionVersion == null ||
-      !(await permitsRequest(prisma, extra.grantId, {
-        clientId: info.clientId, userId: extra.userId, realm: extra.realm, sessionVersion: extra.sessionVersion,
-        resource: expected, scopes: info.scopes,
-      }).catch(() => false))) {
+  const connectionActive = async () => !!extra?.grantId && !!extra.userId && !!extra.realm && extra.sessionVersion != null &&
+    permitsRequest(prisma, extra.grantId, {
+      clientId: info.clientId, userId: extra.userId, realm: extra.realm, sessionVersion: extra.sessionVersion,
+      resource: expected, scopes: info.scopes,
+    }).catch(() => false);
+  if (!(await connectionActive())) {
     return unauthorized(base, "Reconnect to confirm access for this account");
   }
 
@@ -52,7 +54,16 @@ export async function POST(req: NextRequest) {
     return jsonRpcError(403, -32003, "MCP is not enabled for this account");
   }
 
-  return handleMcpRequest(req, info, base);
+  return handleMcpRequest(req, info, base, async (user, file) => {
+    if (!extra.grantId || extra.userId !== user.id || await isMcpSuspended() || !(await connectionActive())
+      || !(await isMcpEnabledForUser(user.id)) || !(await canAgentAccessFile({ user }, file))) return null;
+    // Use the actual callback origin shown on consent, never a client-supplied display name.
+    const grant = await prisma.mcpOAuthGrant.findFirst({
+      where: { id: extra.grantId, userId: user.id, clientId: info.clientId, revokedAt: null, status: "consumed" },
+      select: { redirectUri: true },
+    });
+    return grant ? new URL(grant.redirectUri).origin : null;
+  });
 }
 
 export async function GET() {

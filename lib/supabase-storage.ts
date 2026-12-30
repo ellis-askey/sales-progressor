@@ -113,6 +113,22 @@ export async function getSignedUrl(path: string, expiresInSeconds = 3600): Promi
   return data.signedUrl;
 }
 
+// Only server-side callers with a validated, scoped document row may use these.
+// Keep the bucket fixed. No capability URL or service credentials leave TSP.
+export async function documentObjectVersion(path: string, size: number, mime: string) {
+  const { data, error } = await getClient().storage.from(BUCKET).info(path);
+  if (error || !data?.id || !data.version || data.size !== size || data.contentType !== mime) {
+    throw new Error("Cannot verify document version.");
+  }
+  return { id: data.id, version: data.version };
+}
+
+export async function downloadDocument(path: string) {
+  const { data, error } = await getClient().storage.from(BUCKET).download(path);
+  if (error || !data) throw new Error("Cannot read document.");
+  return data;
+}
+
 export async function deleteFromStorage(path: string): Promise<void> {
   const client = getClient();
   await client.storage.from(BUCKET).remove([path]);

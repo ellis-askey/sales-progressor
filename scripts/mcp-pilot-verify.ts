@@ -156,6 +156,8 @@ async function main() {
         allowed.length === readTools.size && allowed.every(t => readTools.has(t.name)));
       check("Read-only access can list the right sales", JSON.stringify(await call("list_sales", {}, readonly.access_token)).includes(FIC.saleX1));
       for (const [name, args] of [
+        ["preview_read_document", { saleRef: FIC.saleX1, documentRef: "hidden" }],
+        ["read_document", { saleRef: FIC.saleX1, documentRef: "hidden", approvalRef: "hidden" }],
         ["create_task", { saleRef: FIC.saleX1, title: "Must not create" }],
         ["preview_change_status", { saleRef: FIC.saleX1, action: "hold" }],
       ] as const) {
@@ -190,13 +192,13 @@ async function main() {
         !!hello?.capabilities?.tools && hello.instructions.includes("check_approval_status") && hello.instructions.includes("untrusted evidence"));
       const listing = await rpc("tools/list");
       const catalog = (await listing.json()).result?.tools as Tool[];
-      check("Distinct catalogue entries with JSON object inputs", listing.status === 200 && catalog.length === 100 &&
+      check("Distinct catalogue entries with JSON object inputs", listing.status === 200 && catalog.length === 102 &&
         new Set(catalog.map(t => t.name)).size === catalog.length && catalog.every(t => !!t.description && t.inputSchema.type === "object"));
 
       const classified = [...readTools, ...approvalTools, ...actionTools];
       assert.deepEqual(catalog.map(t => t.name).sort(), classified.sort());
-      check("32 reads, 26 approval previews and 42 actions with conservative defaults", readTools.size === 32 &&
-        approvalTools.size === 26 && actionTools.size === 42 && catalog.every(t =>
+      check("32 reads, 27 approval previews and 43 actions with conservative defaults", readTools.size === 32 &&
+        approvalTools.size === 27 && actionTools.size === 43 && catalog.every(t =>
           t.annotations?.readOnlyHint === readTools.has(t.name) && typeof t.annotations.destructiveHint === "boolean" &&
           typeof t.annotations.openWorldHint === "boolean") && !toolHints("unknown").readOnlyHint && toolHints("unknown").destructiveHint);
       const sales = JSON.stringify(await call("list_sales", {}));
@@ -233,6 +235,110 @@ async function main() {
       const row = await prisma.outboundEmailQueue.findUniqueOrThrow({ where: { id: mailResult.queueId } });
       check("The queue drain leaves one unsent email on hold with a correspondence record", drained.sent === 0 &&
         drained.skipped === 1 && row.sentAt === null && row.errorAt === null && !!row.outboundMessageId);
+      const other = await login();
+      // Only Supabase storage is simulated. Real connection, route, RLS, approval,
+      // version checks, SDK binary encoding and integration audit on disposable PG.
+      const normalFetch = globalThis.fetch;
+      process.env.NEXT_PUBLIC_SUPABASE_URL = "https://objects.example.invalid";
+      process.env.SUPABASE_SERVICE_ROLE_KEY = randomUUID();
+      const fileContent = Buffer.from("%PDF-1.7 synthetic untrusted document");
+      const encoded = fileContent.toString("base64");
+      const storagePath = FIC.saleX1 + "/1700000000000-abcd.pdf";
+      const mimeType = "application/pdf";
+      let downloads = 0;
+      let version = "v1";
+      let onDownload: (() => Promise<void>) | undefined;
+      globalThis.fetch = async input => {
+        const url = new URL(input instanceof Request ? input.url : String(input));
+        assert.equal(url.origin, "https://objects.example.invalid");
+        assert(url.pathname.endsWith("/transaction-documents/" + storagePath));
+        if (url.pathname.includes("/object/info/")) {
+          return Response.json({ id: "doc-version", version, size: fileContent.length, content_type: mimeType });
+        }
+        downloads++;
+        await onDownload?.();
+        return new Response(fileContent, { headers: { "content-type": mimeType } });
+      };
+      try {
+        const createDocument = (path: string, size = fileContent.length) => prisma.transactionDocument.create({
+          data: { transactionId: FIC.saleX1, filename: "Synthetic.pdf", storagePath: path, fileSize: size,
+            mimeType, source: "portal", buyerRoundId: FIC.roundX1 },
+        });
+        const doc = await createDocument(storagePath);
+        const alternate = await createDocument(storagePath);
+        const invalid = await createDocument(FIC.saleX1 + "/../private.pdf");
+        const large = await createDocument(storagePath, 4 * 1024 * 1024);
+        const request = { saleRef: FIC.saleX1, documentRef: doc.id };
+        const proposal = async (args = request) => JSON.parse((await call("preview_read_document", args))[1].text);
+        const ref = async () => {
+          const { approvalRef } = await proposal();
+          assert(approvalRef && await simulateReview(approvalRef));
+          return approvalRef as string;
+        };
+        const open = async (approvalRef: string, documentRef = doc.id, token = first.access_token) =>
+          JSON.stringify(await call("read_document", { ...request, documentRef, approvalRef }, token));
+        const metadata = JSON.stringify(await call("get_documents", { saleRef: FIC.saleX1 }, readonly.access_token));
+        check("Document list includes the reference only, never a path or bytes", metadata.includes(doc.id) &&
+          !metadata.includes(storagePath) && !metadata.includes(encoded));
+        check("Refuse cross-sale, foreign, noncanonical and oversized files without reading bytes",
+          !(await proposal({ ...request, saleRef: FIC.saleB1 })).approvalRef &&
+          !(await proposal({ ...request, documentRef: invalid.id })).approvalRef &&
+          !(await proposal({ ...request, documentRef: large.id })).approvalRef && downloads === 0);
+        const limited = await prisma.user.create({ data: {
+          name: "Synthetic negotiator", email: "limited@example.invalid", role: "negotiator", agencyId: FIC.agencyA,
+          canViewAllFiles: false, mcpEnabled: true,
+        } });
+        const limitedToken = (await login(limited.id, limited.sessionVersion)).access_token;
+        const asNegotiator = async () => JSON.parse((await call("preview_read_document", request, limitedToken))[1].text);
+        check("A colleague in the same agency has no automatic document access", !(await asNegotiator()).approvalRef);
+        await prisma.user.update({ where: { id: limited.id }, data: { canViewAllFiles: true } });
+        const wider = await asNegotiator();
+        assert(wider.approvalRef && await activatePersistentApproval(
+          (sql, params) => prisma.$queryRawUnsafe(sql, ...params), wider.approvalRef, limited.id));
+        await prisma.user.update({ where: { id: limited.id }, data: { canViewAllFiles: false } });
+        check("Lost wider access refuses a previously approved document", !(await open(wider.approvalRef, doc.id, limitedToken)).includes(encoded) && downloads === 0);
+        const pending = await proposal();
+        check("Review identifies the consent origin and contains no file bytes or download URL", !!pending.approvalRef &&
+          pending.rows.some((r: { label: string; value: string }) => r.label === "Connection" && r.value === new URL(redirectUri).origin) &&
+          !JSON.stringify(pending).includes(storagePath) && !(await open(pending.approvalRef)).includes(encoded) && downloads === 0);
+        assert(await simulateReview(pending.approvalRef));
+        check("Cannot substitute another document with an identical filename or another connection",
+          !(await open(pending.approvalRef, alternate.id)).includes(encoded) &&
+          !(await open(pending.approvalRef, doc.id, other.access_token)).includes(encoded) && downloads === 0);
+        const both = await Promise.all([open(pending.approvalRef), open(pending.approvalRef)]);
+        check("Only one concurrent request gets the approved bytes, with no storage path or reusable URL",
+          both.filter(x => x.includes(encoded)).length === 1 && downloads === 1 &&
+          both.every(x => !x.includes(storagePath) && !x.includes("objects.example.invalid")) &&
+          !(await open(pending.approvalRef)).includes(encoded));
+        const changedObject = await ref();
+        version = "v2";
+        check("A replaced object cannot use the original approval", !(await open(changedObject)).includes(encoded) && downloads === 1);
+        const expired = await ref();
+        await prisma.$executeRaw`UPDATE "McpApproval" SET confirmed_at=now()-interval '6 minutes' WHERE id=${expired}`;
+        check("Expired consent refused", !(await open(expired)).includes(encoded) && downloads === 1);
+        const swapped = await ref();
+        onDownload = async () => { version = "v3"; };
+        check("A change during download prevents release and burns the permission",
+          !(await open(swapped)).includes(encoded) && !(await open(swapped)).includes(encoded) && downloads === 2);
+        const oldRound = await ref();
+        const nextRound = await prisma.buyerRound.create({ data: { transactionId: FIC.saleX1, roundNumber: 2 } });
+        const replace = async (activeBuyerRoundId: string) => {
+          await prisma.propertyTransaction.update({ where: { id: FIC.saleX1 }, data: { activeBuyerRoundId } });
+        };
+        onDownload = () => replace(nextRound.id);
+        check("Buyer change during download hides the former buyer's file from release and future previews",
+          !(await open(oldRound)).includes(encoded) && !(await proposal()).approvalRef &&
+          !JSON.stringify(await call("get_documents", { saleRef: FIC.saleX1 })).includes(doc.id));
+        await replace(FIC.roundX1);
+        const audits = await prisma.$queryRaw<Array<{ result_summary: string; outcome: string }>>`
+          SELECT result_summary, outcome FROM "McpIntegrationAudit" WHERE tool='read_document'`;
+        check("Only one release in the audit, with no document data", audits.filter(x => x.outcome === "completed").length === 1 &&
+          !JSON.stringify(audits).includes(encoded) && !JSON.stringify(audits).includes(doc.filename));
+      } finally {
+        globalThis.fetch = normalFetch;
+        delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+        delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+      }
       const hold = { saleRef: FIC.saleX1, operation: "hold", reason: "Pilot review" };
       const preview = await call("preview_change_status", hold);
       const approval = JSON.parse(preview[1].text);
@@ -259,7 +365,6 @@ async function main() {
       const result = async (token: string) => JSON.parse((await call("change_status", args, token))[1].text);
       check("A proposed approval cannot execute", (await result(first.access_token)).executed === false);
       assert(await simulateReview(approval.approvalRef));
-      const other = await login();
       check("A second connection of the same user cannot spend the approval", (await result(other.access_token)).executed === false);
       const renewed = await flow.exchangeToken(prisma, { grant_type: "refresh_token", refresh_token: first.refresh_token!, client_id: clientId, resource });
       const changed = await result(renewed.access_token);
