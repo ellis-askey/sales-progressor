@@ -39,12 +39,14 @@ async function verifyStagingPrivacy(superuserUrl: string) {
   const migration = readFileSync("prisma/migrations/20261230122000_mcp_pilot_privacy/migration.sql", "utf8");
   const boundaryPath = "prisma/migrations/20261230153500_mcp_file_scope/migration.sql";
   const boundary = readFileSync(boundaryPath, "utf8");
+  const scopedReadsPath = "prisma/migrations/20261230190200_mcp_scope_reads/migration.sql";
   const verify = readFileSync("prisma/sql/verify-staging-schema.sql", "utf8");
   const deploy = readFileSync("scripts/vercel-db-deploy.mjs", "utf8");
   const schemaPush = deploy.indexOf("npx prisma db push --skip-generate");
   const guard = deploy.indexOf("prisma/migrations/20261230122000_mcp_pilot_privacy/migration.sql");
   check("Preview applies privacy SQL between schema push and verification",
-    schemaPush >= 0 && schemaPush < guard && guard < deploy.indexOf(boundaryPath) && deploy.indexOf(boundaryPath) < deploy.indexOf("prisma/sql/verify-staging-schema.sql"));
+    schemaPush >= 0 && schemaPush < guard && guard < deploy.indexOf(boundaryPath) && deploy.indexOf(boundaryPath) < deploy.indexOf(scopedReadsPath) &&
+    deploy.indexOf(scopedReadsPath) < deploy.indexOf("prisma/sql/verify-staging-schema.sql"));
   await db.connect();
   try {
     const options = readFileSync("prisma/migrations/20261230181600_mcp_opt_ins/migration.sql", "utf8");
@@ -63,6 +65,39 @@ async function verifyStagingPrivacy(superuserUrl: string) {
     await db.query(migration);
     await db.query(boundary);
     await db.query(boundary);
+    // Compare the previous row predicate and the statement-local version on
+    // the same synthetic rows, using the restricted role in both cases.
+    const { FIC } = await import("@/lib/mcp/db/seed-canonical");
+    const visible = async (scope: string, org: string, actor: string, writer = "") => {
+      await db.query("BEGIN");
+      try {
+        await db.query("SET LOCAL ROLE tsp_mcp");
+        await db.query(`SELECT set_config('app.mcp','1',true), set_config('app.scope_kind',$1,true),
+          set_config('app.agency_ids',$2,true), set_config('app.file_actor',$3,true),
+          set_config('app.user_id',$4,true), set_config('app.business_id',$5,true)`,
+          [scope, scope === "agency" ? org : "", actor, writer, scope === "business" ? org : ""]);
+        return (await db.query('SELECT id FROM "PropertyTransaction" ORDER BY id')).rows.map(r => r.id);
+      } finally { await db.query("ROLLBACK"); }
+    };
+    const matrix = async () => [
+      await visible("agency", FIC.agencyA, FIC.userADirector),
+      await visible("agency", FIC.agencyB, FIC.userBDirector),
+      await visible("agency", FIC.agencyA, FIC.userBDirector),
+      await visible("agency", FIC.agencyA, FIC.userADirector, FIC.userBDirector),
+      await visible("agency", FIC.agencyA, ""),
+      await visible("agency", FIC.agencyA + "," + FIC.agencyB, FIC.userADirector),
+      await visible("assigned", "", FIC.userTspProgressor, FIC.userTspProgressor),
+      await visible("business", FIC.agencyA, FIC.userADirector),
+      await visible("", "", ""),
+    ];
+    const perRow = await matrix();
+    assert(perRow[0].includes(FIC.saleA1) && perRow[1].includes(FIC.saleB1) && perRow[6].includes(FIC.saleA1));
+    for (const index of [2, 3, 4, 7, 8]) assert.equal(perRow[index].length, 0);
+    const scopedReads = readFileSync(scopedReadsPath, "utf8");
+    await db.query(scopedReads);
+    await db.query(scopedReads);
+    assert.deepEqual(await matrix(), perRow);
+    check("All nine restricted file lists match the per-row policy after two installations", true);
     await db.query(verify);
     check("Two deployment passes preserve the canonical restricted task audience",
       !!canonical && await audience() === canonical);

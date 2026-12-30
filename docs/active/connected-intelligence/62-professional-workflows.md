@@ -20,11 +20,11 @@ Guide counts cannot establish a percentage of professional functionality. Use th
 | Local run on 30 December | Verified result | Limit |
 | --- | --- | --- |
 | Jest | 2,902 passed in 262 suites | Includes workflow inventory, relisting and the restriction on direct application database imports. |
-| TypeScript | Passed on the optional permissions candidate. | Regenerated route types after the browser test. |
+| TypeScript | Passed on the portfolio access candidate. | Regenerated route types after the browser test. |
 | Database integration | 110 passed in 15 suites | Current account required to open approval details. Includes incorrect account and invalid form submission. |
-| Canonical MCP | 281 passed on the earlier candidate. Two later repeats timed out on the large portfolio. | 5,154 ms and 5,417 ms against a 5,000 ms transaction limit in `canonicalWorkQueue`. Keep the file guard and timeout in place. |
+| Canonical MCP | 281 passed twice on the portfolio candidate. 10,504 files in 1,105 ms then 2,686 ms under load. | The two earlier timeouts are described in the [portfolio investigation](#portfolio-read-investigation). |
 | Local acceptance | 81 passed | Includes private draft migration replay and unchanged edited or released history |
-| [Authenticated pilot](../../../scripts/mcp-pilot-verify.ts) | 233 checks passed with all 40 sales reads exercised and 80 sales changes or proposals refused on a read-only grant | Includes release SQL checks. Selected writes, refusals and saved outcomes. Simulated object storage. No real messages or payments. |
+| [Authenticated pilot](../../../scripts/mcp-pilot-verify.ts) | 234 checks passed with all 40 sales reads exercised and 80 sales changes or proposals refused on a read-only grant | Includes release SQL checks. Selected writes, refusals and saved outcomes. Simulated object storage. No real messages or payments. |
 | Separate file comparison | **8 of 8 now agree locally** | Initial run failed 4 scenarios. Seven comparisons per scenario plus denial tests below. |
 | Claude Code | The installed CLI connected to the local server with the temporary grant. | Connection health only. No hosted chat, prompt or model action. |
 | [Chromium with a local SDK client](../../../e2e/mcp-auth-roundtrip.spec.ts) | Passed sign-in and second factor, consent cancellation, sales catalogues of 40 and 120 tools, optional catalogues of 41 and 129, reviewed profile change, held email, reviewed replacement, replay refusal and retrieval of the former buyer’s archive | Neither native client has been verified. Real provider storage and file rendering remain open. |
@@ -57,7 +57,8 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | replacement-buyer | `c572f786` | Single replacement, signed-in approval each time, old buyer and queue checks. Joint buyers, transfer and memorandum remain in TSP. |
 | history-and-guidance | `d7b5e174` | Historical people, milestones and messages. Published Help and audience-filtered product updates. |
 | suppressed-email | `596170c1` | Separate suppressed messages from sends in the feed, totals, last contact, history, milestone coverage and the scoped assistant activity read. |
-| optional-permissions | This candidate | Separate personal, administration and support choices. Every change in those areas requires its own signed-in review. |
+| optional-permissions | `181f541d` | Separate personal, administration and support choices. Every change in those areas requires its own signed-in review. |
+| portfolio-access | This candidate | Resolve organisation-wide permission once per statement. Preserve individual checks for everyone else. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -74,6 +75,12 @@ Leave individual boxes empty to decline them. An existing sales connection has n
 The [authenticated pilot](../../../scripts/mcp-pilot-verify.ts) checks the three single grants, the combined reads and writes, direct-call refusals, refresh and role changes. It also checks a stale profile, grant mismatch, concurrent support replies, file access on a live connection, a second organisation, business settings and the progression flag. These observations do not certify every variant.
 
 **Help impact** for this branch covers the finish step of W077, W080, W083, W090, W096, W097, W100, W101, W105, W107, W108 and W114. The [private proposal](../../../prisma/migrations/20261230183100_help_mcp_opt_ins/migration.sql) includes the current and proposed words, release, evidence, audience and reason. The owner reviews and publishes separately. The [nullable grant column](../../../prisma/migrations/20261230181600_mcp_opt_ins/migration.sql) must exist before using this candidate. Leave existing values empty.
+
+### Portfolio read investigation
+
+The 10,504-file work queue exceeded the 5,000 ms transaction limit on two repeat runs at 5,154 ms and 5,417 ms. The earlier successful run had taken 43,930 ms for the whole sweep. The [new statement-local checks](../../../prisma/migrations/20261230190200_mcp_scope_reads/migration.sql) reuse the same live membership function. An organisation-wide answer applies only to the matching agency or business. Assigned access, different firms and other cases still go through the individual file check. Both the demo and draft restrictions stay in place. No results are cached between requests.
+
+On the same disposable database, three sampled 500-row sales queries took 3,196, 1,877 and 146 ms with the original predicate, then 41, 23 and 10 ms with the candidate. Both versions returned identical ordered IDs for the full director file list. These are local measurements under variable load. Keep the existing 60-second whole-book and 5-second transaction checks. The verification script applied the new policy twice and compared nine sets of ordered file IDs against the previous policy under the restricted role. Both agency directors, the assigned progressor, mismatched accounts, an absent actor and the remaining control cases agreed. The second full sweep ran alongside the authenticated pilot. No change to customer instructions.
 
 ## File access release check
 

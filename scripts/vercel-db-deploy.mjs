@@ -47,6 +47,7 @@ if (env === "production") {
     // restrictive file task policy aligned with the production migration.
     run(`npx prisma db execute --url "${directUrl}" --file prisma/migrations/20261230122000_mcp_pilot_privacy/migration.sql`);
     run(`npx prisma db execute --url "${directUrl}" --file prisma/migrations/20261230153500_mcp_file_scope/migration.sql`);
+    run(`npx prisma db execute --url "${directUrl}" --file prisma/migrations/20261230190200_mcp_scope_reads/migration.sql`);
     // Client-assignment fee-terms column + capture trigger. Idempotent: ADD COLUMN IF NOT EXISTS,
     // CREATE OR REPLACE FUNCTION, DROP TRIGGER IF EXISTS + CREATE TRIGGER — safe to re-run every deploy.
     run(`npx prisma db execute --url "${directUrl}" --file prisma/migrations/20261216120000_client_assignment_terms/migration.sql`);
