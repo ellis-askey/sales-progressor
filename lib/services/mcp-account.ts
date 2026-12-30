@@ -9,6 +9,8 @@ import { applyCareChange, changes } from "./client-care-changes";
 import { isMcpDeliveryLive, isMcpEnabledForUser } from "./mcp-controls";
 import { businessPlan, businessSnapshot } from "./mcp-business-settings";
 import { welcomeCallPlan, welcomeCallSettings } from "./mcp-welcome-call";
+import { hubPlan, hubPostcode, productUpdates } from "./mcp-hub-settings";
+import { getWeatherForLocation } from "@/lib/weather/resolve";
 import { getConversation, listMyConversations, markRead, sendMessage, startConversation, recordSuggestionFeedback,
   type SupportActor } from "./support/service";
 import { consumeApprovalOnTx, hashPayload } from "@/lib/mcp/actions/persistence";
@@ -57,11 +59,28 @@ async function personal(db: Tx, id: string) {
 }
 
 export async function readAccount(subject: Subject, tool: "get_personal_settings" | "get_business_settings" | "get_support",
-  options: { conversationRef?: string; section?: "welcomeCall" } = {}): Promise<Record<string, unknown>> {
+  options: { conversationRef?: string; section?: "welcomeCall" | "weather" | "productUpdates" } = {}): Promise<Record<string, unknown>> {
   if (!await isMcpEnabledForUser(subject.identity.id)) throw new Error();
+  if (options.section === "weather") {
+    if (tool !== "get_personal_settings") throw new Error();
+    // Do not hold a transaction open across a provider request. Recheck
+    // the consent and location before returning a potentially slow forecast.
+    const location = () => prisma.$transaction(async db => {
+      const { me } = await account(db, subject, tool, false);
+      return hubPostcode(db, me.id);
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+    const postcode = await location();
+    const forecast = await getWeatherForLocation(postcode);
+    if (postcode !== await location() || !await isMcpEnabledForUser(subject.identity.id)) throw new Error();
+    return { weather: { postcode, forecast } };
+  }
   return prisma.$transaction(async db => {
     const { me, actor } = await account(db, subject, tool, false);
     const { section, conversationRef } = options;
+    if (section === "productUpdates") {
+      if (tool !== "get_personal_settings") throw new Error();
+      return { productUpdates: (await productUpdates(db, me.id, !!me.progressionBusinessId)).view };
+    }
     if (section === "welcomeCall") {
       if (tool === "get_support") throw new Error();
       return welcomeCallSettings(db, me, tool === "get_personal_settings" ? "personal" : "agency");
@@ -89,6 +108,9 @@ export async function readAccount(subject: Subject, tool: "get_personal_settings
 }
 
 async function personalPlan(db: Tx, id: string, role: string, change: Exclude<PersonalChange, { operation: "welcomeCall" }>): Promise<AccountPlan> {
+  if (change.operation === "weatherPostcode" || change.operation === "markUpdatesSeen") {
+    return hubPlan(db, id, role === "sales_progressor", change);
+  }
   const state = await personal(db, id);
   if (change.operation === "careFrequency") {
     if (!canUseClientCare(role) || change.workingDays === state.careWorkingDays) throw new Error();

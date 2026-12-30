@@ -13,6 +13,9 @@ const welcomeCall = z.object({
 
 export const personalChange = z.discriminatedUnion("operation", [
   welcomeCall,
+  z.object({ operation: z.literal("weatherPostcode"), postcode: z.string().trim().max(32).nullable()
+    .describe("Your UK postcode. Use null to clear this Hub setting.") }).strict(),
+  z.object({ operation: z.literal("markUpdatesSeen") }).strict(),
   z.object({ operation: z.literal("profile"), field: z.enum(["name", "phone", "directMobile", "jobTitle"]),
     value: z.string().trim().max(200) }).strict(),
   z.object({ operation: z.literal("careFrequency"), workingDays: z.number().int().min(1).max(90) }).strict(),

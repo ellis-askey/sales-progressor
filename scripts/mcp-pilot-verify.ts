@@ -268,7 +268,7 @@ async function main() {
       // Synthetic data in the disposable pilot only. No real Command drafts,
       // releases, support messages or storage objects are used.
       await prisma.platformUpdate.createMany({ data: [
-        { title: "Agency release", body: "Visible to agency", audience: "agency_staff", status: "published", category: "improvement", screenshotPath: "never-show-image" },
+        { title: "Agency release", publishedAt: new Date(Date.now() - 86400000), body: "Visible to agency", audience: "agency_staff", status: "published", category: "improvement", screenshotPath: "never-show-image" },
         { title: "Business release", body: "Visible to business", audience: "progression_business", status: "published", category: "improvement" },
         { title: "Internal release", body: "Unavailable", audience: "tsp_internal", status: "published", category: "improvement" },
         { title: "Future draft", body: "Unavailable", audience: "everyone", status: "draft", category: "improvement" },
@@ -939,6 +939,11 @@ async function main() {
         data: { accountBinding: JSON.stringify(["agency", FIC.agencyA, "director"]) } });
       check("A connection made before script consent must reconnect to read settings",
         (await rpc("tools/list", {}, oldConsent.access_token)).status === 401);
+      const scriptOnly = await login(id, user.sessionVersion, extraScope, ["personal:settings"]);
+      await prisma.mcpOAuthGrant.update({ where: { id: scriptOnly.grantId },
+        data: { accountBinding: JSON.stringify(["agency", FIC.agencyA, "director", 2]) } });
+      check("A script-only settings grant must reconnect before accessing a weather postcode",
+        (await rpc("tools/list", {}, scriptOnly.access_token)).status === 401);
       const optionalCatalogue = await available(extras.access_token);
       check("All three explicit opt-ins expose exactly nine additional tools",
         optionalCatalogue.length === 129 && extraNames.every(n => optionalCatalogue.includes(n)));
@@ -1146,6 +1151,93 @@ async function main() {
       check("Unlisted phone preferences, appearance and Client Care stay intact", rawPrefs.theme === "night" &&
         rawPrefs.notifications.push.saleRelisted === false &&
         (await invoke(extras.access_token, "get_personal_settings")).careWorkingDays === setMyCare.workingDays);
+      const personalSection = async (section: string, token = extras.access_token) =>
+        (await invoke(token, "get_personal_settings", { section }))[section];
+      const updateNews = { operation: "markUpdatesSeen" };
+      const dot = async (token = extras.access_token) => personalSection("productUpdates", token);
+      const viewNews = await dot(readExtras.access_token);
+      check("Checking release notes leaves the What’s new dot alone",
+        viewNews.visible && viewNews.unread && viewNews.latestTitle === "Agency release" &&
+        (await updates(extras.access_token)).includes("Agency release") && (await dot()).unread);
+      const priorNews = await previewAccount("change_personal_settings", updateNews);
+      await approve(priorNews.approvalRef);
+      await prisma.platformUpdate.create({ data: { title: "Visible test update", body: "Test update",
+        publishedAt: new Date(Date.now() - 1000), status: "published", audience: "agency_staff", category: "improvement" } });
+      check("A newer product announcement prevents clearing an older review",
+        !(await priorNews.apply()).executed && (await dot()).unread);
+      const markSeen = await previewAccount("change_personal_settings", updateNews);
+      await approve(markSeen.approvalRef);
+      assert((await markSeen.apply()).executed);
+      const { getWhatsNewNavState } = await import("@/lib/platform-updates/feed");
+      const prefsAfterSeen = await prisma.user.findUniqueOrThrow({ where: { id }, select: { agentPreferences: true } });
+      const prefsWithSeen = prefsAfterSeen.agentPreferences as { whatsNewSeenAt: string };
+      const nav = await getWhatsNewNavState({ isBusinessMember: false, isInternalStaff: false }, prefsWithSeen.whatsNewSeenAt);
+      check("What’s new agrees with navigation, with a separate seen state for a colleague",
+        nav.visible && !nav.unread && !(await dot()).unread && (await dot(colleague)).unread &&
+        !(await markSeen.apply()).executed && !(await invoke(extras.access_token,
+          "preview_change_personal_settings", { change: updateNews })).approvalRef);
+      const weatherState = async (token = extras.access_token) => personalSection("weather", token);
+      const weatherChange = (postcode: string | null) => ({ operation: "weatherPostcode", postcode });
+      const chosen = weatherChange("sw1a   1aa");
+      const beforeWeatherAlerts = await myAlerts();
+      const savedKey = process.env.WEATHERAPI_KEY;
+      const originalFetch = globalThis.fetch;
+      let simulatedStatus = 200;
+      let forecastRequests = 0;
+      let changeDuringForecast = false;
+      try {
+        delete process.env.WEATHERAPI_KEY;
+        check("Missing provider and missing postcode are different states", (await weatherState()).forecast.status === "not-configured");
+        process.env.WEATHERAPI_KEY = "synthetic-no-network";
+        globalThis.fetch = async input => {
+          const url = new URL(input instanceof Request ? input.url : String(input));
+          assert.equal(url.hostname, "api.weatherapi.com");
+          assert.equal(url.searchParams.get("q"), "SW1A 1AA");
+          forecastRequests++;
+          if (changeDuringForecast) {
+            const clear = await previewAccount("change_personal_settings", weatherChange(null));
+            await approve(clear.approvalRef);
+            assert((await clear.apply()).executed);
+          }
+          if (simulatedStatus !== 200) return new Response(null, { status: simulatedStatus });
+          const condition = { text: "Sunny", code: 1000 };
+          return Response.json({ location: { name: "Synthetic area" }, current: { temp_c: 9, is_day: 1, wind_mph: 6, condition },
+            forecast: { forecastday: [{ date: "2026-12-30",
+              day: { maxtemp_c: 10, mintemp_c: 4, daily_chance_of_rain: 0, condition } }] } });
+        };
+        check("An unset location never falls back to a sale or browser address", (await weatherState()).forecast.status === "no-location" &&
+          forecastRequests === 0 && !(await invoke(extras.access_token, "preview_change_personal_settings",
+            { change: weatherChange("unknown") })).approvalRef);
+        const earlierLocation = await previewAccount("change_personal_settings", weatherChange("SW1A 2AA"));
+        await approve(earlierLocation.approvalRef);
+        const choice = await previewAccount("change_personal_settings", chosen);
+        assert(!(await choice.apply()).executed);
+        await approve(choice.approvalRef);
+        assert(!(await choice.apply(weatherChange("SW1A 2AA"))).executed && (await choice.apply()).executed);
+        check("Reviewed Hub postcode is personal, normalised, single use and excluded from ordinary reads",
+          !(await earlierLocation.apply()).executed && !(await choice.apply()).executed && !(await weatherState(colleague)).postcode &&
+          !JSON.stringify(await invoke(extras.access_token, "get_personal_settings")).includes("SW1A") && forecastRequests === 0);
+        const forecast = await weatherState(readExtras.access_token);
+        check("An explicit authorised read uses only the saved location and never returns a provider key",
+          forecast.postcode === "SW1A 1AA" && forecast.forecast.status === "ok" && forecast.forecast.data.current.tempC === 9 &&
+          !JSON.stringify(forecast).includes("synthetic-no-network") && Number(forecastRequests) === 1);
+        simulatedStatus = 429;
+        check("Rate limits leave the setting alone and show no invented forecast", (await weatherState()).forecast.status === "error");
+        simulatedStatus = 400;
+        check("The provider can reject an otherwise valid postcode", (await weatherState()).forecast.status === "no-location");
+        simulatedStatus = 200;
+        changeDuringForecast = true;
+        const outdated = await invoke(extras.access_token, "get_personal_settings", { section: "weather" });
+        check("Clearing during a slow forecast withholds that result", outdated.available === false && !(await weatherState()).postcode);
+      } finally {
+        globalThis.fetch = originalFetch;
+        if (savedKey === undefined) delete process.env.WEATHERAPI_KEY;
+        else process.env.WEATHERAPI_KEY = savedKey;
+      }
+      assert.deepEqual(await myAlerts(), beforeWeatherAlerts);
+      const afterWeatherSave = await prisma.user.findUniqueOrThrow({ where: { id }, select: { agentPreferences: true } });
+      assert.deepEqual(afterWeatherSave.agentPreferences, { ...prefsWithSeen, weatherPostcode: null });
+      check("The weather location and What’s new preserve phone alerts and other personal settings", true);
       const { buildChaseRuleSnapshot } = await import("@/lib/services/transactions");
       const snapshots = (agency = FIC.agencyA) => buildChaseRuleSnapshot(agency, true);
       const initial = await snapshots();

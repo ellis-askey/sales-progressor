@@ -11,6 +11,17 @@ export async function getHubWeatherState(userId: string | null | undefined): Pro
   try {
     if (!process.env.WEATHERAPI_KEY) return { status: "not-configured" };
     const postcode = await resolveWeatherPostcode(userId);
+    return getWeatherForLocation(postcode);
+  } catch {
+    return { status: "error" };
+  }
+}
+
+// Both the Hub and an authorised personal settings read must distinguish
+// unavailable forecasts from an absent or unrecognised location.
+export async function getWeatherForLocation(postcode: string | null): Promise<WeatherViewState> {
+  try {
+    if (!process.env.WEATHERAPI_KEY) return { status: "not-configured" };
     if (!postcode) return { status: "no-location" };
     const r = await getWeather(postcode);
     if (r.ok) return { status: "ok", data: r.data };

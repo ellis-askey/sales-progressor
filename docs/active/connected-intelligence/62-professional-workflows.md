@@ -6,9 +6,9 @@ Use the [pilot evidence](61-january-pilot.md) for the earlier local run. Every r
 
 | Current assessment | Guides |
 | --- | ---: |
-| D · Direct operation available for the principal step, variants need verification | 18 |
+| D · Direct operation available for the principal step, variants need verification | 19 |
 | P · Partial support or adjacent evidence only | 64 |
-| G · No matching implementation identified | 16 |
+| G · No matching implementation identified | 15 |
 | T · Current signed-in TSP, identity provider or device step | 16 |
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
@@ -20,11 +20,11 @@ Guide counts cannot establish a percentage of professional functionality. Use th
 | Local run on 30 December | Verified result | Limit |
 | --- | --- | --- |
 | Jest | 2,902 passed in 262 suites | Includes workflow inventory, relisting and the restriction on direct application database imports. |
-| TypeScript | Passed on the welcome call candidate. | Regenerated route types after the browser test. |
+| TypeScript | Passed on the Hub preferences candidate. | Regenerated route types after the browser test. |
 | Database integration | 110 passed in 15 suites | Current account required to open approval details. Includes incorrect account and invalid form submission. |
 | Canonical MCP | 281 passed twice on the portfolio candidate. 10,504 files in 1,105 ms then 2,686 ms under load. | The two earlier timeouts are described in the [portfolio investigation](#portfolio-read-investigation). |
-| Local acceptance | 84 passed | Includes private draft migration replay and unchanged edited or released history |
-| [Authenticated pilot](../../../scripts/mcp-pilot-verify.ts) | 277 checks passed with all 40 sales reads exercised and 80 sales changes or proposals refused on a read-only grant | Includes release SQL checks. Selected writes, refusals and saved outcomes. Simulated object storage. No real messages or payments. |
+| Local acceptance | 85 passed | Includes private draft migration replay and unchanged edited or released history |
+| [Authenticated pilot](../../../scripts/mcp-pilot-verify.ts) | 289 checks passed with all 40 sales reads exercised and 80 sales changes or proposals refused on a read-only grant | Includes release SQL checks. Selected writes, refusals and saved outcomes. Simulated object storage. No real messages or payments. |
 | Separate file comparison | **8 of 8 now agree locally** | Initial run failed 4 scenarios. Seven comparisons per scenario plus denial tests below. |
 | Claude Code | The installed CLI connected to the local server with the temporary grant. | Connection health only. No hosted chat, prompt or model action. |
 | [Chromium with a local SDK client](../../../e2e/mcp-auth-roundtrip.spec.ts) | Passed sign-in and second factor, consent cancellation, sales catalogues of 40 and 120 tools, optional catalogues of 41 and 129, reviewed profile change, independent email and phone saves, agency script approval and reset, held email, reviewed replacement, replay refusal and retrieval of the former buyer’s archive | Neither native client has been verified. Real provider storage and file rendering remain open. |
@@ -61,7 +61,8 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | portfolio-access | `51d2c996` | Resolve organisation-wide permission once per statement. Preserve individual checks for everyone else. |
 | chase-settings | `2da13016` | Agency switches, enquiry streams, client timings, individual reset, hand-back limits and three presets. The existing schedule on each sale stays in place. |
 | notification-choices | `b242113f` | Independent email and phone alert choices in TSP and through personal access. |
-| welcome-call | This candidate | Review, set and reset personal and agency welcome call scripts. Reconnect to share talking points. |
+| welcome-call | `92be3bd3` | Review, set and reset personal and agency welcome call scripts. Reconnect to share talking points. |
+| hub-preferences | This candidate | Personal weather location, forecast, What’s new status and a separate review to clear the dot. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -71,7 +72,7 @@ Leave individual boxes empty to decline them. An existing sales connection has n
 
 | Choice | Implemented in this candidate | Still open |
 | --- | --- | --- |
-| Personal settings | Read your own profile and current notification choices. Change one profile field, one email or phone alert, retention emails or the Client Care reminder default after approval. Ask specifically for your welcome call script to inspect, change or reset it. | Sign-in, photos, device registration and test pushes stay in TSP. |
+| Personal settings | Read your own profile and current notification choices. Change one profile field, one email or phone alert, retention emails or the Client Care reminder default after approval. Ask specifically for your welcome call script, weather location or What’s new status. Each change needs a separate review. | Sign-in, photos, device registration and test pushes stay in TSP. |
 | Business administration | Agency directors and enabled progression owners can inspect their own team, change file visibility for an eligible colleague and change portal defaults. Agency directors can set or reset the agency welcome call script. Both can review six automation switches, client reminder schedules and changes to their organisation’s name. Owners can also set invitation mode and time visibility. | Invitations, removal, billing, client management and file exceptions need independent work. |
 | Support | Shared organisational conversations, new text requests and replies. Marking read affects the team. TSP-only notes and file contents are excluded. | File attachments, production push and both hosted clients remain open. |
 
@@ -110,6 +111,16 @@ The [script settings](../../../lib/services/mcp-welcome-call.ts) use TSP’s pri
 The optional permission text now names scripts. Earlier optional connections must reconnect. Existing sales-only connections keep their access. Ask specifically for `section: "welcomeCall"` using Personal settings for your current script or Business administration for the agency version. Normal settings reads omit the script. Each edit or reset needs separate approval in TSP. Review the full list, order and notes. TSP allows up to 12 points and requires a title or wording for each point.
 
 **Help impact** covers W030 retry, W091 finish and W114 finish. The [private proposals](../../../prisma/migrations/20261230193800_help_mcp_welcome_call/migration.sql) need review against real accounts and separate owner publication.
+
+### Hub preferences
+
+The [phone](evidence/hub-preferences/light.png), [desktop](evidence/hub-preferences/dark.png) and [Canonical](evidence/hub-preferences/canonical.png) reviews show the updated consent. The postcode is named before connection. No optional areas are selected initially. The gallery’s cookie notice is partly visible below the specimen. The signed-in browser test checked both widths and keyboard selection again. The local pilot used a simulated forecast and exercised no location, an unavailable provider, a rate limit, a rejected postcode, a change while the forecast was loading, and a newer announcement before marking seen.
+
+The [Hub settings service](../../../lib/services/mcp-hub-settings.ts) checks the connected user. The settings overview omits the weather postcode. A request for the weather section uses only the location that person saved. The [Hub forecast](../../../lib/weather/resolve.ts) distinguishes a missing provider, missing location and a failed lookup. The assistant rechecks permission and the saved postcode after the forecast returns. A separately reviewed change can set or clear the location. Approval does not guarantee a forecast. Connections made before the latest optional wording need new consent.
+
+Reading published product updates leaves the What’s new dot alone. With Personal settings access the assistant can check the dot or propose clearing it. The approval is tied to the most recent visible announcement and the user’s previous read time. Clearing the dot leaves the notification bell and outstanding tasks alone.
+
+**Help impact** covers W014, W015 and W114 finish in [three private proposals](../../../prisma/migrations/20261230195000_help_mcp_hub_settings/migration.sql). Owner review and separate publication remain open.
 
 ## File access release check
 
@@ -172,8 +183,8 @@ Record a test reference in the relevant column only after checking the business 
 | help.w011 | Understand the business book | D | `list_sales` `list_client_agencies` | Compare member, wider, owner and disconnected books | [Pilot](../../../scripts/mcp-pilot-verify.ts) subset | — | — |
 | help.w012 | Work from the Hub | P | `get_pipeline_overview` `get_work_queue` `get_sale_tasks` | Check Hub-specific cards, diary and care | — | — | — |
 | help.w013 | Interpret counts and alerts | P | `get_notifications` `get_work_queue` | Badges, mark read and dismiss | — | — | — |
-| help.w014 | Use the weather card | G | — | Location and forecast | — | — | — |
-| help.w015 | Find recent changes | D | `get_recent_updates` | Audience-filtered product updates | [Pilot](../../../scripts/mcp-pilot-verify.ts) agency and business | — | — |
+| help.w014 | Use the weather card | D | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Personal location, clear and forecast. Real provider check open | [Simulated forecast](../../../scripts/mcp-pilot-verify.ts) | — | — |
+| help.w015 | Find recent changes | D | `get_recent_updates` `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Audience-filtered updates and separate mark seen | [Pilot](../../../scripts/mcp-pilot-verify.ts) agency and business | — | — |
 | help.w016 | Add a sale | P | `preview_create_sale` `create_sale` | Compare assignment, intake options, duplicates and downstream setup | — | — | — |
 | help.w017 | Start work for a client | P | `list_client_agencies` `preview_create_sale` `create_sale` | Client connection and any billing intervention | — | — | — |
 | help.w018 | Resume or abandon a draft | G | — | Save, resume, promote or discard a restricted draft | [Local access comparison](#file-access-release-check) | — | — |
@@ -292,8 +303,8 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 123 | 28 |
-| G | 211 | 89 |
+| R | 125 | 28 |
+| G | 209 | 89 |
 | H | 59 | 35 |
 | X | 0 | 23 |
 
@@ -389,7 +400,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [agency](../../../app/actions/agency.ts) | `updateAgencyNameAction` | — | — | `change_business_settings` |
 | [agency-sales-invoice](../../../app/actions/agency-sales-invoice.ts) | — | `checkAgencyInvoice` `sendAgencySalesInvoice` | — | — |
 | [agent-demo](../../../app/actions/agent-demo.ts) | — | — | `getBusinessAgentDemoUrl` | — |
-| [agent-preferences](../../../app/actions/agent-preferences.ts) | `updateAgentNotificationPrefAction` `updateAgentPushPrefAction` `updateRetentionEmailOptOutAction` | `markAgentBellReadAction` `markWhatsNewSeenAction` | `sendTestPushAction` `updateAgentMobileTheme` `updateAgentNightMode` `updateAgentTheme` `updateAppColour` `updateBrandColor` `updateFileViewMode` `updateGlassPicksAction` `updateGlassStylesAction` `updateThemeMode` | `change_personal_settings` |
+| [agent-preferences](../../../app/actions/agent-preferences.ts) | `updateAgentNotificationPrefAction` `updateAgentPushPrefAction` `updateRetentionEmailOptOutAction` `markWhatsNewSeenAction` | `markAgentBellReadAction` | `sendTestPushAction` `updateAgentMobileTheme` `updateAgentNightMode` `updateAgentTheme` `updateAppColour` `updateBrandColor` `updateFileViewMode` `updateGlassPicksAction` `updateGlassStylesAction` `updateThemeMode` | `change_personal_settings` |
 | [archived-round](../../../app/actions/archived-round.ts) | — | — | `getArchivedDocumentUrl` | — |
 | [auto-chase-preview](../../../app/actions/auto-chase-preview.ts) | — | `getAutoChasePreview` | — | — |
 | [automated-emails](../../../app/actions/automated-emails.ts) | `cancelPendingEmail` `movePendingEmail` | `getMessageForPreview` `sendPendingEmailNow` | — | `manage_pending_email` |
@@ -473,7 +484,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [transaction-summary](../../../app/actions/transaction-summary.ts) | — | `generateTransactionSummaryAction` | — | — |
 | [transactions](../../../app/actions/transactions.ts) | `assignUserAction` `changeStatusAction` `confirmSaleDetailsAction` `createTransactionAction` `getSaleDetailsDelta` `reassignAgentAction` `relistTransactionAction` `saveContactEmailAction` `saveIsShareOfFreeholdAction` `savePriceAction` `savePurchaseTypeAction` `saveSolicitorsAction` | `acknowledgeRelistAction` `applyRelistFileUpdatesAction` `attachRelistMosAction` `clearChainReconnectPendingAction` `clearChainSetupPendingAction` `discardDraftAction` `getPriorEarnedReferralAction` `recalibrateExchangeDateAction` `recoverSaleSetupAction` `reviseOverdueExchangeDateAction` `saveAddressAction` `saveAgentFeeAction` `saveBrokerReferralAction` `saveCompletionDateAction` `saveDraftAction` `saveHousingAssociationAction` `saveOverrideDateAction` `snoozeExchangeReminderAction` `switchServiceTypeAction` `toggleSuppressPortalConfirmEmailsAction` | `getSolicitorPortalLinkAction` | `assign_file` `change_status` `create_sale` `amend_sale_details` `manage_contact` `amend_share_of_freehold` `amend_sale_price` `assign_solicitor` `preview_replace_buyer` `replace_buyer` |
 | [two-factor](../../../app/actions/two-factor.ts) | — | — | `disableTwoFactor` `enableTwoFactor` `getTwoFactorStatus` `startTwoFactorEnrollment` | — |
-| [user-weather](../../../app/actions/user-weather.ts) | — | `setUserWeatherPostcode` | — | — |
+| [user-weather](../../../app/actions/user-weather.ts) | `setUserWeatherPostcode` | — | — | `get_personal_settings` `change_personal_settings` |
 | [welcome-call-script](../../../app/actions/welcome-call-script.ts) | `getAgencyWelcomeCallScriptAction` `getWelcomeCallScriptAction` `updateAgencyWelcomeCallScript` `updatePersonalWelcomeCallScript` | — | — | `get_personal_settings` `change_personal_settings` `get_business_settings` `change_business_settings` |
 | [welcome-examples](../../../app/actions/welcome-examples.ts) | — | — | `welcomeFixture` `welcomePreview` `welcomeTest` | — |
 | [welcome-journey](../../../app/actions/welcome-journey.ts) | — | — | `checkpointWelcome` `loadWelcome` `welcomeAddresses` | — |
@@ -790,6 +801,8 @@ After access correction, branch review and staging approval, use two separate di
 | “Show our chase rules and prepare a gentler reminder schedule.” | Compare agency and business settings, inspect all changed steps and check a sale before and after the change. Confirm the other organisation, all existing snapshots and the main switch are unchanged. | — | — |
 | “Turn off my client confirmation emails. Leave phone alerts alone.” | Start with the confirmation phone alert on, file assignments off and morning digest off. Check the proposed channel and event. Approve once in TSP. Read back both channels and check the three choices again in Notifications. Repeat with a separate change to a phone alert. | — | — |
 | “Show my welcome call script. Put the second point first in my own copy.” | Check the order and notes before approving. Check that the team copy stays the same. Reset the agency default as a director. Check the personal copy in the file drawer, then review resetting it separately. No call should be recorded. | — | — |
+| “What’s the weather at my saved Hub location?” | Confirm that an unset location stays empty. Approve a postcode separately, compare the forecast with the Hub and clear the location. No property address is substituted. | — | — |
+| “Read the latest TSP announcements, then mark What’s new as seen.” | Check that the read leaves the dot alone. Add a newer announcement before approval and require a fresh proposal. The final save leaves bell alerts alone. | — | — |
 | “Show our support conversation and draft a reply.” | Use test data only. Check audience, status, readable messages, absence of staff notes and attachments, fresh approval and a single saved reply. | — | — |
 | “Was this scheduled email delivered?” | Compare an opt-out, a pause, a handoff awaiting delivery and a confirmed delivery. Check the sent count and never retry the withheld entries. | — | — |
 | “Show what you can still do after I revoke this connection.” | Revoke one client in TSP. Confirm the revoked connection cannot read, write or spend an approval. Confirm the other still has only its own grant. | — | — |
