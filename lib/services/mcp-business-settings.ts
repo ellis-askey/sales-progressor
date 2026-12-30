@@ -59,7 +59,7 @@ export async function businessSnapshot(db: Prisma.TransactionClient, user: Opera
   return { organisation: director ? "agency" : "progression business", settings, team, automation };
 }
 
-export async function businessPlan(db: Prisma.TransactionClient, user: Operator, change: BusinessChange): Promise<AccountPlan> {
+export async function businessPlan(db: Prisma.TransactionClient, user: Operator, change: Exclude<BusinessChange, { operation: "welcomeCall" }>): Promise<AccountPlan> {
   const agencyId = user.agencyId;
   const businessId = user.progressionBusinessId;
   const { settings, team, automation } = await businessSnapshot(db, user);

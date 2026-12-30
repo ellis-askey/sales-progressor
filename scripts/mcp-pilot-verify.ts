@@ -934,6 +934,11 @@ async function main() {
         await (await rpc("tools/call", { name, arguments: {} }, t)).json()));
       const invoke = async (t: string, name: string, args: Record<string, unknown> = {}) =>
         JSON.parse((await call(name, args, t))[1].text);
+      const oldConsent = await login(id, user.sessionVersion, extraScope, ["personal:settings"]);
+      await prisma.mcpOAuthGrant.update({ where: { id: oldConsent.grantId },
+        data: { accountBinding: JSON.stringify(["agency", FIC.agencyA, "director"]) } });
+      check("A connection made before script consent must reconnect to read settings",
+        (await rpc("tools/list", {}, oldConsent.access_token)).status === 401);
       const optionalCatalogue = await available(extras.access_token);
       check("All three explicit opt-ins expose exactly nine additional tools",
         optionalCatalogue.length === 129 && extraNames.every(n => optionalCatalogue.includes(n)));
@@ -977,6 +982,70 @@ async function main() {
         assert(proposed.approvalRef, "Expected review of " + action + " " + JSON.stringify(change));
         return { ...proposed, apply: (input = change, token = t) => invoke(token, action, { change: input, approvalRef: proposed.approvalRef }) };
       };
+      const { DEFAULT_WELCOME_CALL_SCRIPT } = await import("@/lib/intro-call/script");
+      const myScript = async (token = extras.access_token) =>
+        (await invoke(token, "get_personal_settings", { section: "welcomeCall" })).welcomeCall;
+      const teamScript = async (token = extras.access_token) =>
+        (await invoke(token, "get_business_settings", { section: "welcomeCall" })).welcomeCall;
+      const welcome = (points: { title: string; body: string; note: string }[] | null) => ({ operation: "welcomeCall", points });
+      const firstPoint = { title: "Confirm the plan", body: "Check how they prefer to be contacted.", note: "Ask about timings." };
+      const lastPoint = { title: "Next steps", body: "", note: "" };
+      const individualPoint = { title: "Personal prompt", body: "How can I help?", note: "Only in my copy" };
+      const resetScript = welcome(null);
+      const teamInput = welcome([firstPoint, lastPoint]);
+      assert.deepEqual((await myScript(readExtras.access_token)).points, DEFAULT_WELCOME_CALL_SCRIPT);
+      check("Scripts are a separate request and respect read-only and missing permissions",
+        !self.welcomeCall && !team.welcomeCall && !(await teamScript()).hasOverride &&
+        await blocked(grants.get("personal:settings")!, "get_business_settings") &&
+        await blocked(grants.get("business:admin")!, "get_personal_settings"));
+      const teamProposal = await previewAccount("change_business_settings", teamInput);
+      check("The team review shows all wording, notes and the effect before anything is saved",
+        JSON.stringify(teamProposal.details).includes(firstPoint.note) && !(await teamProposal.apply()).executed &&
+        !(await teamScript()).hasOverride);
+      await approve(teamProposal.approvalRef);
+      check("The exact wording and point order are bound to the decision",
+        !(await teamProposal.apply(welcome([lastPoint, firstPoint]))).executed &&
+        !(await teamProposal.apply(welcome([{ ...firstPoint, note: "Changed" }, lastPoint]))).executed &&
+        (await teamProposal.apply()).executed && !(await teamProposal.apply()).executed);
+      const negotiator = await prisma.user.create({ data: { role: "negotiator", name: "Synthetic colleague",
+        email: "script@example.invalid", agencyId: FIC.agencyA, mcpEnabled: true } });
+      const colleague = (await login(negotiator.id, negotiator.sessionVersion, extraScope, ["personal:settings"])).access_token;
+      assert.deepEqual((await myScript(colleague)).points, teamInput.points);
+      await assert.rejects(() => login(negotiator.id, negotiator.sessionVersion, extraScope, ["business:admin"]));
+      const privatePlan = await previewAccount("change_personal_settings", welcome([individualPoint]), colleague);
+      await approve(privatePlan.approvalRef, negotiator.id);
+      assert((await privatePlan.apply()).executed);
+      assert.deepEqual((await myScript(colleague)).points, [individualPoint]);
+      check("Negotiators can tailor only their own copy and directors cannot read it in team settings",
+        !JSON.stringify([await teamScript(), await myScript()]).includes(individualPoint.note) &&
+        await blocked(colleague, "change_business_settings"));
+      const oldReset = await previewAccount("change_personal_settings", resetScript, colleague);
+      await approve(oldReset.approvalRef, negotiator.id);
+      const undoTeam = await previewAccount("change_business_settings", resetScript);
+      await approve(undoTeam.approvalRef);
+      assert((await undoTeam.apply()).executed);
+      assert.deepEqual((await myScript(colleague)).points, [individualPoint]);
+      assert.deepEqual((await teamScript()).points, DEFAULT_WELCOME_CALL_SCRIPT);
+      check("Resetting the agency script preserves personal copies and invalidates a pending reset to the old team wording",
+        !(await oldReset.apply()).executed && (await myScript(colleague)).hasOverride);
+      const newReset = await previewAccount("change_personal_settings", resetScript, colleague);
+      await approve(newReset.approvalRef, negotiator.id);
+      assert((await newReset.apply()).executed);
+      const restored = await myScript(colleague);
+      assert.deepEqual(restored.points, DEFAULT_WELCOME_CALL_SCRIPT);
+      check("A fresh personal reset removes only the personal override",
+        !restored.hasOverride && !(await invoke(colleague, "preview_change_personal_settings", { change: resetScript })).approvalRef);
+      for (const change of [welcome([]), welcome([{ title: " ", body: "", note: "Only a note" }]),
+        welcome(Array(13).fill(firstPoint)), welcome([{ ...firstPoint, title: "x".repeat(121) }]),
+        welcome([{ ...firstPoint, body: "x".repeat(601) }]), welcome([{ ...firstPoint, note: "x".repeat(601) }]),
+        { ...teamInput, agencyId: FIC.agencyB }]) {
+        const rejected = await (await rpc("tools/call", { name: "preview_change_business_settings",
+          arguments: { change } }, extras.access_token)).json();
+        assert(rejected.error || rejected.result?.isError ||
+          (rejected.result?.content?.[1] && JSON.parse(rejected.result.content[1].text).available === false));
+      }
+      check("Empty, oversized and foreign script requests are refused without changing the team script",
+        !(await teamScript()).hasOverride);
       const profile = { operation: "profile", field: "jobTitle", value: "Test job" };
       const changeTitle = await previewAccount("change_personal_settings", profile);
       check("Unapproved profile change has no effect and is scoped to the original connection", !(await changeTitle.apply()).executed &&
@@ -1239,6 +1308,9 @@ async function main() {
       check("A progression member cannot read agency support or administer the business", !(await invoke(staff, "get_support", { conversationRef })).messages &&
         !(await invoke(staff, "preview_manage_support", { change: { operation: "reply", conversationRef, body: "Wrong organisation" } })).approvalRef &&
         await blocked(staff, "get_business_settings"));
+      check("A progression owner has no agency script to read or edit",
+        !(await teamScript(ownerToken)) && !(await invoke(ownerToken, "preview_change_business_settings",
+          { change: teamInput })).approvalRef && (await myScript(ownerToken)).source === "TSP default");
       const ownerView = await invoke(ownerToken, "get_business_settings");
       check("Owner reads only this business team", ownerView.team.length === 2 &&
         !JSON.stringify(ownerView).includes(FIC.emailBDirector) && !JSON.stringify(ownerView).includes(id));

@@ -1,9 +1,18 @@
 import { z } from "zod";
+import { MAX_WELCOME_CALL_POINTS } from "@/lib/intro-call/script";
 
 const id = z.string().min(1).max(128);
 const name = z.string().trim().min(1).max(120);
 const message = z.string().trim().min(1).max(8000);
+const welcomeCall = z.object({
+  operation: z.literal("welcomeCall"),
+  points: z.array(z.object({ title: z.string().trim().max(120), body: z.string().trim().max(600),
+    note: z.string().trim().max(600) }).strict().refine(point => !!(point.title || point.body), "Include a title or wording"))
+    .min(1).max(MAX_WELCOME_CALL_POINTS).nullable().describe("Ordered talking points. Use empty strings for unused fields and null for the whole list to reset."),
+}).strict();
+
 export const personalChange = z.discriminatedUnion("operation", [
+  welcomeCall,
   z.object({ operation: z.literal("profile"), field: z.enum(["name", "phone", "directMobile", "jobTitle"]),
     value: z.string().trim().max(200) }).strict(),
   z.object({ operation: z.literal("careFrequency"), workingDays: z.number().int().min(1).max(90) }).strict(),
@@ -15,6 +24,7 @@ export const personalChange = z.discriminatedUnion("operation", [
   z.object({ operation: z.literal("retentionEmails"), enabled: z.boolean() }).strict(),
 ]);
 export const businessChange = z.discriminatedUnion("operation", [
+  welcomeCall,
   z.object({ operation: z.literal("rename"), name, shortName: z.string().trim().max(40).optional() }).strict(),
   z.object({ operation: z.literal("memberAccess"), memberRef: id, seeAllFiles: z.boolean() }).strict(),
   z.object({ operation: z.literal("portal"), field: z.enum(["showPortalKeyDates", "showPortalCosts",

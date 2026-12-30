@@ -27,13 +27,16 @@ export interface Membership {
 
 // A reconnect is required to use a different role or organisation. Never infer
 // administration from wider file visibility or a sales write grant.
+// Reconnect when the account consent text introduces new data. Sales-only
+// grants do not carry this binding and keep their original permissions.
+const CONSENT_VERSION = 2;
 export function membershipKey(user: Membership) {
   if (user.agencyId && !user.progressionBusinessId && ["director","negotiator"].includes(user.role)) {
-    return JSON.stringify(["agency", user.agencyId, user.role]);
+    return JSON.stringify(["agency", user.agencyId, user.role, CONSENT_VERSION]);
   }
   if (user.role === "sales_progressor" && user.progressionBusinessId && !user.agencyId &&
       (user.progressionBusinessRole === "owner" || user.progressionBusinessRole === "progressor")) {
-    return JSON.stringify(["business", user.progressionBusinessId, user.progressionBusinessRole]);
+    return JSON.stringify(["business", user.progressionBusinessId, user.progressionBusinessRole, CONSENT_VERSION]);
   }
   return null;
 }

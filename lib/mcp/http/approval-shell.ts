@@ -117,8 +117,8 @@ export interface ConnectionReview {
 export function connectionReviewPage(data: ConnectionReview, submit?: { grantId: string; csrf: string }) {
   const heading = data.write ? "Allow access to read and change sales?" : "Allow read-only access to sales?";
   const choices = [
-    [PERSONAL, "Personal settings", "Your profile and alert choices"],
-    [BUSINESS, "Business administration", "Your organisation’s settings and team"],
+    [PERSONAL, "Personal settings", "Your profile, alerts, Client Care reminders and welcome call script"],
+    [BUSINESS, "Business administration", "Your organisation’s settings, team and any agency welcome call script"],
     [SUPPORT, "Support", "Your organisation’s shared support conversations"],
   ].filter(([scope]) => data.options?.includes(scope));
   const extras = choices.length ? `<fieldset>

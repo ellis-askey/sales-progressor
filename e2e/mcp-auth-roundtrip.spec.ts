@@ -122,6 +122,7 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     const boxes = page.getByRole("checkbox");
     if (scope.includes("personal:settings")) {
       await expect(boxes).toHaveCount(3);
+      await expect(page.getByText(/Client Care reminders and welcome call script/)).toBeVisible();
       for (const box of await boxes.all()) await expect(box).not.toBeChecked();
       for (const choice of choices) {
         const box = page.getByRole("checkbox", { name: new RegExp(choice, "i") });
@@ -253,6 +254,31 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     expect(await readChoices()).toMatchObject({ morningDigest: false, clientConfirmationEmails: false,
       push: { clientConfirmation: false, fileAssigned: false } });
     console.log("TSP email save preserves both mobile choices. Reviewed phone change preserves email choices.");
+
+    const point = { title: "Check the plan", body: "Ask which day works for the next call.", note: "Leave time for questions." };
+    const teamChange = { operation: "welcomeCall", points: [point] };
+    const scriptReview = js<{ approvalRef: string; approvalUrl: string }>(await account.callTool({
+      name: "preview_change_business_settings", arguments: { change: teamChange },
+    }));
+    await page.goto(scriptReview.approvalUrl);
+    await expect(page.getByRole("heading", { name: "Save the agency welcome call script" })).toBeVisible();
+    for (const value of Object.values(point)) await expect(page.getByText(value, { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Approve", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Action approved" })).toBeVisible();
+    const written = js<{ executed: boolean }>(await account.callTool({ name: "change_business_settings",
+      arguments: { change: teamChange, approvalRef: scriptReview.approvalRef } }));
+    expect(written.executed).toBe(true);
+    await page.goto(BASE + "/agent/account/welcome-call", { timeout: 180000 });
+    await expect(page.getByText(point.title, { exact: true })).toBeVisible({ timeout: 60000 });
+    await expect(page.getByText(point.body, { exact: true })).toBeVisible();
+    const script = async () => js<{ welcomeCall: { points: typeof point[]; hasOverride: boolean } }>(
+      await account.callTool({ name: "get_business_settings", arguments: { section: "welcomeCall" } })).welcomeCall;
+    expect((await script()).points).toEqual([point]);
+    await page.getByRole("button", { name: "Edit script" }).click();
+    await page.getByRole("button", { name: "Reset to our default" }).click();
+    await expect.poll(async () => (await script()).hasOverride, { timeout: 30000 }).toBe(false);
+    await expect(page.getByText(point.title, { exact: true })).toHaveCount(0);
+    console.log("Signed-in team script approval, TSP settings and reset in the browser.");
   } finally { await account.close(); }
   await page.emulateMedia({ colorScheme: "light" });
   const tok = await consent("sales:read sales:write");

@@ -8,6 +8,7 @@ import { canUseClientCare, settings } from "./client-care";
 import { applyCareChange, changes } from "./client-care-changes";
 import { isMcpDeliveryLive, isMcpEnabledForUser } from "./mcp-controls";
 import { businessPlan, businessSnapshot } from "./mcp-business-settings";
+import { welcomeCallPlan, welcomeCallSettings } from "./mcp-welcome-call";
 import { getConversation, listMyConversations, markRead, sendMessage, startConversation, recordSuggestionFeedback,
   type SupportActor } from "./support/service";
 import { consumeApprovalOnTx, hashPayload } from "@/lib/mcp/actions/persistence";
@@ -56,10 +57,15 @@ async function personal(db: Tx, id: string) {
 }
 
 export async function readAccount(subject: Subject, tool: "get_personal_settings" | "get_business_settings" | "get_support",
-  conversationRef?: string): Promise<Record<string, unknown>> {
+  options: { conversationRef?: string; section?: "welcomeCall" } = {}): Promise<Record<string, unknown>> {
   if (!await isMcpEnabledForUser(subject.identity.id)) throw new Error();
   return prisma.$transaction(async db => {
     const { me, actor } = await account(db, subject, tool, false);
+    const { section, conversationRef } = options;
+    if (section === "welcomeCall") {
+      if (tool === "get_support") throw new Error();
+      return welcomeCallSettings(db, me, tool === "get_personal_settings" ? "personal" : "agency");
+    }
     if (tool === "get_personal_settings") {
       const { alerts, ...profile } = await personal(db, me.id);
       if (me.progressionBusinessId && !progressionBusinessesEnabled()) return profile;
@@ -82,7 +88,7 @@ export async function readAccount(subject: Subject, tool: "get_personal_settings
   }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
 }
 
-async function personalPlan(db: Tx, id: string, role: string, change: PersonalChange): Promise<AccountPlan> {
+async function personalPlan(db: Tx, id: string, role: string, change: Exclude<PersonalChange, { operation: "welcomeCall" }>): Promise<AccountPlan> {
   const state = await personal(db, id);
   if (change.operation === "careFrequency") {
     if (!canUseClientCare(role) || change.workingDays === state.careWorkingDays) throw new Error();
@@ -205,9 +211,11 @@ export async function reviewAccountChange(subject: Subject, request: AccountChan
   if (!await isMcpEnabledForUser(subject.identity.id)) throw new Error();
   const result = await prisma.$transaction(async db => {
     const { me, org, actor, grantId, binding } = await account(db, subject, request.action, true);
-    const plan = request.action === "change_personal_settings" ? await personalPlan(db, me.id, me.role, request.change)
-      : request.action === "change_business_settings" ? await businessPlan(db, me, request.change)
-      : await supportPlan(db, actor, request.change);
+    const plan = request.action === "manage_support" ? await supportPlan(db, actor, request.change)
+      : request.change.operation === "welcomeCall"
+        ? await welcomeCallPlan(db, me, request.action === "change_personal_settings" ? "personal" : "agency", request.change)
+        : request.action === "change_personal_settings" ? await personalPlan(db, me.id, me.role, request.change)
+        : await businessPlan(db, me, request.change);
     const display = {
       heading: plan.heading, kind: "account" as const, propertyAddress: org.name, rows: plan.rows,
       ...(plan.body ? { body: plan.body, bodyLabel: "Message to support" } : {}),
