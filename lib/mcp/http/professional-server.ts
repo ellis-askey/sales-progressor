@@ -8,7 +8,7 @@ export const readTools = new Set([
   "get_billing", "get_chain_assessment", "get_chain_checkins", "get_chain_status",
   "get_chain_workspace", "get_checkpoints", "get_connection_info", "get_correspondence",
   "get_documents", "get_enquiries", "get_evidence_log", "get_handover", "get_notifications",
-  "get_pipeline_overview", "get_portal_engagement", "get_referral", "get_reporting",
+  "get_pending_emails", "get_pipeline_overview", "get_portal_engagement", "get_referral", "get_reporting",
   "get_sale_activity", "get_sale_contacts", "get_sale_details", "get_sale_milestones",
   "get_sale_tasks", "get_work_queue", "list_client_agencies", "list_pending_approvals",
   "list_sales", "prepare_email", "search_inbound_correspondence", "search_sales",
@@ -21,7 +21,7 @@ export const approvalTools = new Set([
   "preview_change_status", "preview_checkpoint", "preview_confirm_completion", "preview_confirm_exchange",
   "preview_contact_change", "preview_create_sale", "preview_email", "preview_enquiry_chase",
   "preview_grow_chain", "preview_invite_chain_neighbour", "preview_invite_to_portal", "preview_manage_booking",
-  "preview_manage_chain_structure", "preview_milestone_confirmation", "preview_read_document", "preview_record_handover", "preview_retain_position", "preview_reverse_milestone",
+  "preview_manage_chain_structure", "preview_manage_pending_email", "preview_milestone_confirmation", "preview_read_document", "preview_record_handover", "preview_retain_position", "preview_reverse_milestone",
   "preview_set_not_required", "preview_undo_milestone",
 ]);
 
@@ -33,7 +33,7 @@ export const actionTools = new Set([
   "confirm_retain_position", "create_sale", "create_task", "grow_chain",
   "invite_chain_neighbour", "invite_to_portal", "log_chain_update", "manage_booking",
   "manage_chain_structure", "manage_chase", "manage_checkpoint", "manage_contact",
-  "manage_enquiry", "manage_task", "mark_chain_chased", "mark_chain_complete",
+  "manage_enquiry", "manage_pending_email", "manage_task", "mark_chain_chased", "mark_chain_complete",
   "read_document", "record_handover", "reschedule_task", "reverse_milestone", "save_chain_intel", "send_email",
   "send_enquiry_chase", "set_chain_progress", "set_chain_solicitor", "set_not_required",
   "snooze_task", "undo_milestone",

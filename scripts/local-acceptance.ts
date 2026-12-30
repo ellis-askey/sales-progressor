@@ -123,6 +123,9 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       CREATE TEMP TABLE "HelpRelease" (LIKE public."HelpRelease" INCLUDING ALL);
       SET LOCAL search_path TO pg_temp;
     `);
+    // Replay only the initial data. The temporary tables already exist.
+    const initial = migration("20261226093000_command_help_pilot");
+    await admin.query(initial.slice(initial.indexOf('INSERT INTO "HelpRevision"')));
     for (const name of [
       "20261226101500_command_help_library", "20261226110000_command_help_signed_checks",
       "20261226110500_command_help_key_collection", "20261226114500_help_centre_guidance",
@@ -166,6 +169,15 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     check("Help: three private handover proposals and no publication", handovers.rows.length === 3 &&
       (await count()) === original + ids.length + 5 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
 
+    const pendingDrafts = migration("20261230143500_help_mcp_pending_mail");
+    await admin.query(pendingDrafts);
+    await admin.query(pendingDrafts);
+    const mail = await admin.query(`SELECT guide FROM "HelpRevision" WHERE decision='draft' AND actor IS NULL
+      AND source='jan04-pending-mail' AND ((guide='help.w068' AND version=3) OR
+        (guide IN ('help.w113','mail.pending.move') AND version=2) OR (guide='help.w114' AND version=4))`);
+    check("Help: four pending mail proposals and no publication", mail.rows.length === 4 &&
+      (await count()) === original + ids.length + 9 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
+
     await admin.query("ROLLBACK TO SAVEPOINT seeded");
     await admin.query(`
       INSERT INTO "HelpRelease" (guide,version) VALUES ('help.w029',5);
@@ -179,16 +191,17 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       INSERT INTO "HelpRevision" (guide,version,decision,copy,reason,source,fingerprint)
         VALUES ('help.w114',1,'draft','{}','Existing draft','editor','different');
     `);
-    await admin.query(`INSERT INTO "HelpRelease" (guide,version) VALUES ('help.w033',2), ('help.w112',3)`);
+    await admin.query(`INSERT INTO "HelpRelease" (guide,version) VALUES ('help.w033',2), ('help.w112',3), ('help.w068',2), ('mail.pending.move',1), ('help.w113',1)`);
     const history = async () => (await admin.query(`SELECT
       (SELECT jsonb_agg(r ORDER BY guide,version) FROM "HelpRevision" r WHERE guide=ANY($1)) AS revisions,
-      (SELECT jsonb_agg(l ORDER BY guide) FROM "HelpRelease" l) AS releases`, [[...ids, "help.w033", "help.w112"]])).rows[0];
+      (SELECT jsonb_agg(l ORDER BY guide) FROM "HelpRelease" l) AS releases`, [[...ids, "help.w033", "help.w112", "help.w068", "mail.pending.move", "help.w113"]])).rows[0];
     const before = await history();
     await admin.query(candidate);
     const protectedCount = await count();
     await admin.query(documentDrafts);
     await admin.query(handoverDrafts);
-    check("Help: edited or released document and handover guidance is protected", (await count()) === protectedCount);
+    await admin.query(pendingDrafts);
+    check("Help: edited or released assistant guidance is protected", (await count()) === protectedCount);
     check("Help: no changes to edited, released, rejected, stale or superseded guides",
       JSON.stringify(before) === JSON.stringify(await history()));
   } finally {

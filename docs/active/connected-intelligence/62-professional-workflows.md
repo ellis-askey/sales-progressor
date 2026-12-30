@@ -6,9 +6,9 @@ Use the [pilot evidence](61-january-pilot.md) for the earlier local run. Every r
 
 | Current assessment | Guides |
 | --- | ---: |
-| D · Direct operation available for the principal step, variants need verification | 9 |
+| D · Direct operation available for the principal step, variants need verification | 11 |
 | P · Partial support or adjacent evidence only | 52 |
-| G · No matching implementation identified | 37 |
+| G · No matching implementation identified | 35 |
 | T · Current signed-in TSP, identity provider or device step | 16 |
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
@@ -87,9 +87,9 @@ Record a test reference in the relevant column only after checking the business 
 | help.w065 | Find a task or understand an alert | P | `get_sale_tasks` `amend_task` `reschedule_task` `snooze_task` | Personal queue and reminder history | — | — | — |
 | help.w066 | Follow updates across files | P | `get_sale_activity` | Cross-file updates by day | — | — | — |
 | help.w067 | Send, schedule or continue email | P | `prepare_email` `preview_email` `send_email` | Scheduled delivery and true threaded continuation | — | — | — |
-| help.w068 | Find an automated email | P | `get_automation_state` | Cross-file queue, message preview and export | — | — | — |
-| mail.pending.move | Move a pending email | G | — | Move pending email and distinguish an estimated chase | — | — | — |
-| help.w113 | Stop a pending email | G | — | Cancel eligible pending email | — | — | — |
+| help.w068 | Find an automated email | P | `get_automation_state` `get_pending_emails` | Check history, forecasts, message preview and export | [Pilot](../../../scripts/mcp-pilot-verify.ts) subset | — | — |
+| mail.pending.move | Move a pending email | D | `get_pending_emails` `preview_manage_pending_email` `manage_pending_email` | Check calendar rollover. Due, parked and MCP-controlled messages stay in TSP | [Pilot](../../../scripts/mcp-pilot-verify.ts) | — | — |
+| help.w113 | Stop a pending email | D | `get_pending_emails` `preview_manage_pending_email` `manage_pending_email` | Check cancellation against delivery. Parked and MCP-controlled messages stay in TSP | [Pilot](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w070 | Send now or diagnose failure | G | — | Send now, retry or diagnose suppression | — | — | — |
 | help.w071 | Pause the right automation | P | `manage_chase` `change_status` | Compare audience, contact, step and file-level switches | — | — | — |
 | help.w072 | File an incoming message | P | `search_inbound_correspondence` `get_correspondence` | Search connected mailbox and file inbound mail | — | — | — |

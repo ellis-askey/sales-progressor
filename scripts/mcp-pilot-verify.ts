@@ -156,6 +156,8 @@ async function main() {
         allowed.length === readTools.size && allowed.every(t => readTools.has(t.name)));
       check("Read-only access can list the right sales", JSON.stringify(await call("list_sales", {}, readonly.access_token)).includes(FIC.saleX1));
       for (const [name, args] of [
+        ["preview_manage_pending_email", { saleRef: FIC.saleX1, operation: "cancel", emailRef: "denied", reviewRef: "denied" }],
+        ["manage_pending_email", { saleRef: FIC.saleX1, operation: "cancel", emailRef: "denied", reviewRef: "denied", approvalRef: "denied" }],
         ["preview_record_handover", { saleRef: FIC.saleX1, operation: "complete_call", section: "buyer_introduction", reviewRef: "hidden" }],
         ["record_handover", { saleRef: FIC.saleX1, operation: "complete_call", section: "buyer_introduction", reviewRef: "hidden", approvalRef: "hidden" }],
         ["preview_read_document", { saleRef: FIC.saleX1, documentRef: "hidden" }],
@@ -194,13 +196,13 @@ async function main() {
         !!hello?.capabilities?.tools && hello.instructions.includes("check_approval_status") && hello.instructions.includes("untrusted evidence"));
       const listing = await rpc("tools/list");
       const catalog = (await listing.json()).result?.tools as Tool[];
-      check("Distinct catalogue entries with JSON object inputs", listing.status === 200 && catalog.length === 105 &&
+      check("Distinct catalogue entries with JSON object inputs", listing.status === 200 && catalog.length === 108 &&
         new Set(catalog.map(t => t.name)).size === catalog.length && catalog.every(t => !!t.description && t.inputSchema.type === "object"));
 
       const classified = [...readTools, ...approvalTools, ...actionTools];
       assert.deepEqual(catalog.map(t => t.name).sort(), classified.sort());
-      check("33 reads, 28 approval previews and 44 actions with conservative defaults", readTools.size === 33 &&
-        approvalTools.size === 28 && actionTools.size === 44 && catalog.every(t =>
+      check("34 reads, 29 approval previews and 45 actions with conservative defaults", readTools.size === 34 &&
+        approvalTools.size === 29 && actionTools.size === 45 && catalog.every(t =>
           t.annotations?.readOnlyHint === readTools.has(t.name) && typeof t.annotations.destructiveHint === "boolean" &&
           typeof t.annotations.openWorldHint === "boolean") && !toolHints("unknown").readOnlyHint && toolHints("unknown").destructiveHint);
       const sales = JSON.stringify(await call("list_sales", {}));
@@ -438,6 +440,71 @@ async function main() {
       check("A separate approval can correct collection without reopening the sale", (await applyChange(correction)).executed &&
         !(await section(keys)).releasedAt && (await section(keys)).status === "completed");
       await schedule("active", afterBoth.completionDate);
+      const queued = (scheduledFor: Date, emailType = "CLIENT_CHASE", recipientContactId = buyer.id) =>
+        prisma.outboundEmailQueue.create({ data: {
+          emailType, sourceId: randomUUID(), recipientContactId, recipientEmail: "test@example.invalid", scheduledFor,
+          payload: { subject: "Fixture", text: "Hidden message content", privateLink: "never-return-this" },
+        } });
+      const future = new Date(Date.now() + 86400000 * 14);
+      const movable = await queued(future);
+      const due = await queued(new Date(Date.now() - 86400000));
+      const parked = await queued(new Date("2999-12-31T00:00:00Z"));
+      const oldContact = await prisma.contact.create({ data: {
+        propertyTransactionId: FIC.saleX1, buyerRoundId: pastBuyer.id, name: "Old buyer", roleType: "purchaser",
+      } });
+      const previousBuyer = await queued(future, "CLIENT_CHASE", oldContact.id);
+      const queryMail = async (args: Record<string, unknown> = {}, token = first.access_token) =>
+        JSON.parse((await call("get_pending_emails", args, token))[1].text);
+      const visibleMail = await queryMail({ saleRef: FIC.saleX1 }, readonly.access_token);
+      type Item = { emailRef: string; reviewRef: string; canMove: boolean; canCancel: boolean };
+      const item = (list: { items: Item[] }, ref: string) => list.items.find(x => x.emailRef === ref);
+      check("Pending list omits raw payload and former buyers", !!item(visibleMail, movable.id) &&
+        !item(visibleMail, previousBuyer.id) && !JSON.stringify(visibleMail).includes("never-return-this") &&
+        !JSON.stringify(visibleMail).includes("Hidden message content"));
+      check("Queue refuses foreign files, forecasts and holds are not offered as ordinary schedules",
+        (await queryMail({ saleRef: FIC.saleB1 })).available === false &&
+        !item(visibleMail, mailResult.queueId)?.canMove && !item(visibleMail, parked.id)?.canCancel && !item(visibleMail, due.id)?.canMove);
+      const pageOne = await queryMail({ limit: 1 });
+      const pageTwo = await queryMail({ limit: 1, offset: pageOne.nextOffset });
+      check("Pending email pages advance without repeating the same message", pageOne.nextOffset === 1 && pageOne.items[0].emailRef !== pageTwo.items[0].emailRef);
+      const mailChange = async (emailRef: string, date?: string) => {
+        const request = { saleRef: FIC.saleX1, emailRef, reviewRef: item(await queryMail(), emailRef)?.reviewRef,
+          operation: date ? "move" : "cancel", ...(date ? { date } : {}) };
+        const result = JSON.parse((await call("preview_manage_pending_email", request))[1].text);
+        if (result.approvalRef) assert(await simulateReview(result.approvalRef));
+        return { ...request, approvalRef: result.approvalRef };
+      };
+      const saveMail = async (args: Record<string, unknown>, token = first.access_token) =>
+        JSON.parse((await call("manage_pending_email", args, token))[1].text);
+      const { toUKDateStr } = await import("@/lib/utils");
+      const { rollToWorkingDay } = await import("@/lib/emails/working-hours");
+      const weekend = new Date(Date.now() + 30 * 86400000);
+      weekend.setUTCHours(0,0,0,0);
+      while (weekend.getUTCDay() !== 6) weekend.setUTCDate(weekend.getUTCDate()+1);
+      const requestedDay = toUKDateStr(weekend);
+      check("UK today, parked and MCP-held messages refused", !(await mailChange(movable.id, toUKDateStr(new Date()))).approvalRef &&
+        !(await mailChange(parked.id)).approvalRef && !(await mailChange(mailResult.queueId, requestedDay)).approvalRef);
+      const shift = await mailChange(movable.id, requestedDay);
+      assert(shift.approvalRef);
+      check("A different connection or date cannot use a move approval",
+        !(await saveMail(shift, other.access_token)).executed &&
+        !(await saveMail({ ...shift, date: toUKDateStr(future) })).executed);
+      const checkMail = (id: string) => prisma.outboundEmailQueue.findUniqueOrThrow({ where: { id } });
+      check("Weekend rolls forward through the TSP calendar, once", (await saveMail(shift)).executed &&
+        (await checkMail(movable.id)).scheduledFor.getTime() === rollToWorkingDay(weekend).getTime() &&
+        !(await saveMail(shift)).executed);
+      const cancel = await mailChange(movable.id);
+      assert(cancel.approvalRef);
+      await prisma.outboundEmailQueue.update({ where: { id: movable.id }, data: { editedAt: new Date() } });
+      check("Editing the message invalidates cancellation", !(await saveMail(cancel)).executed && !(await checkMail(movable.id)).errorAt);
+      const stop = await mailChange(movable.id);
+      const cancelBoth = await Promise.all([saveMail(stop), saveMail(stop)]);
+      const stopped = await checkMail(movable.id);
+      check("Only the selected pending email is cancelled once", cancelBoth.filter(x => x.executed).length === 1 &&
+        !!stopped.errorAt && !stopped.sentAt && !!stopped.errorMessage?.startsWith("Cancelled by ") && !(await checkMail(due.id)).errorAt);
+      const sent = await mailChange(due.id);
+      await prisma.outboundEmailQueue.update({ where: { id: due.id }, data: { sentAt: new Date() } });
+      check("An email claimed by a sender cannot be cancelled", !(await saveMail(sent)).executed && !(await checkMail(due.id)).errorAt);
       const hold = { saleRef: FIC.saleX1, operation: "hold", reason: "Pilot review" };
       const preview = await call("preview_change_status", hold);
       const approval = JSON.parse(preview[1].text);
@@ -460,7 +527,7 @@ async function main() {
           failures.push(tool.name);
         }
       }
-      check(failures.length ? "Failed reads " + failures.join(", ") : "All 33 read calls returned scoped responses", failures.length === 0);
+      check(failures.length ? "Failed reads " + failures.join(", ") : "All 34 read calls returned scoped responses", failures.length === 0);
       const result = async (token: string) => JSON.parse((await call("change_status", args, token))[1].text);
       check("A proposed approval cannot execute", (await result(first.access_token)).executed === false);
       assert(await simulateReview(approval.approvalRef));

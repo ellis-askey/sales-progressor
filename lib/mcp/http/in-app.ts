@@ -14,6 +14,7 @@ import { getRealmAdapter } from "@/lib/mcp/oauth/realm";
 import { registerReadTools } from "@/lib/mcp/tools";
 import { registerCanonicalPipelineTool } from "@/lib/mcp/repo/canonical-pipeline";
 import { registerCanonicalAttentionTools } from "@/lib/mcp/repo/canonical-attention";
+import { registerPendingMailTools } from "@/lib/mcp/pending-mail-tools-canonical";
 import { registerHandoverTools } from "@/lib/mcp/handover-tools-canonical";
 import { registerDocumentTools } from "@/lib/mcp/document-tools-canonical";
 import { registerCanonicalClientTools } from "@/lib/mcp/repo/canonical-client";
@@ -85,6 +86,9 @@ export async function handleMcpRequest(
   registerCanonicalPipelineTool(server, scope, actor, mcpDb);
   registerCanonicalAttentionTools(server, scope, actor, mcpDb);
   registerCanonicalClientTools(server, scope, actor, mcpDb);
+  registerPendingMailTools(server, {
+    mcp: mcpDb, scope, actor, identity, baseUrl, canOpen: async file => !!(await canRelease(identity, file)),
+  });
   registerHandoverTools(server, {
     mcp: mcpDb, scope, actor, baseUrl, canOpen: async file => !!(await canRelease(identity, file)),
   });
