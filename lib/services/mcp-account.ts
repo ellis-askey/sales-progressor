@@ -9,6 +9,7 @@ import { applyCareChange, changes } from "./client-care-changes";
 import { isMcpDeliveryLive, isMcpEnabledForUser } from "./mcp-controls";
 import { businessPlan, businessSnapshot } from "./mcp-business-settings";
 import { readClientAgencies } from "./mcp-client-agencies";
+import { readPartners } from "./mcp-partners";
 import { readSaleDrafts, saleDraftPlan } from "./mcp-sale-drafts";
 import { welcomeCallPlan, welcomeCallSettings } from "./mcp-welcome-call";
 import { hubPlan, hubPostcode, productUpdates } from "./mcp-hub-settings";
@@ -66,7 +67,9 @@ async function personal(db: Tx, id: string) {
 
 export type AccountRead = {
   conversationRef?: string;
-  section?: "welcomeCall" | "weather" | "productUpdates" | "emailTemplates" | "clients";
+  section?: "welcomeCall" | "weather" | "productUpdates" | "emailTemplates" | "clients" | "partners";
+  solicitorRef?: string;
+  brokerRef?: string;
   clientRef?: string;
   draftRef?: string;
   templateRef?: string;
@@ -78,9 +81,10 @@ export type AccountRead = {
 export async function readAccount(subject: Subject, tool: "get_sale_drafts" | "get_personal_settings" | "get_business_settings" | "get_support",
   options: AccountRead = {}, values?: TemplateVarValues): Promise<Record<string, unknown>> {
   if (options.section !== "emailTemplates" && (options.templateRef || options.saleRef || values)) throw new Error();
+  if (options.section !== "partners" && (options.solicitorRef || options.brokerRef)) throw new Error();
   if (options.section !== "clients" && options.clientRef) throw new Error();
   if (options.draftRef && tool !== "get_sale_drafts") throw new Error();
-  if (tool !== "get_sale_drafts" && options.section !== "emailTemplates" && options.section !== "clients" &&
+  if (tool !== "get_sale_drafts" && options.section !== "emailTemplates" && options.section !== "clients" && options.section !== "partners" &&
       (options.query !== undefined || options.offset !== undefined)) throw new Error();
   if (!await isMcpEnabledForUser(subject.identity.id)) throw new Error();
   if (options.section === "weather") {
@@ -100,6 +104,10 @@ export async function readAccount(subject: Subject, tool: "get_sale_drafts" | "g
     const { me, actor } = await account(db, subject, tool, false);
     if (tool === "get_sale_drafts") return readSaleDrafts(db, me, options);
     const { section, conversationRef } = options;
+    if (section === "partners") {
+      if (tool !== "get_business_settings") throw new Error();
+      return readPartners(db, me, options);
+    }
     if (section === "clients") {
       if (tool !== "get_business_settings") throw new Error();
       return readClientAgencies(db, me, options);
@@ -278,6 +286,8 @@ export async function reviewAccountChange(subject: Subject, request: AccountChan
       heading: plan.heading, kind: "account" as const, propertyAddress: org.name, rows: plan.rows,
       ...(request.action === "change_sale_draft"
         ? { draftReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
+      ...(request.action === "change_business_settings" && request.change.operation === "partner"
+        ? { partnerReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
       ...(request.action === "change_business_settings" && "clientRef" in request.change
         ? { clientReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
       ...(plan.body ? { body: plan.body, bodyLabel: plan.bodyLabel ?? "Message to support" } : {}),

@@ -1017,6 +1017,11 @@ async function main() {
         data: { accountBinding: JSON.stringify(["agency", FIC.agencyA, "director", 5]) } });
       check("Personal access without draft consent cannot read unfinished sales",
         (await rpc("tools/list", {}, beforeDrafts.access_token)).status === 401);
+      const beforePartners = await login(id, user.sessionVersion, extraScope, ["business:admin"]);
+      await prisma.mcpOAuthGrant.update({ where: { id: beforePartners.grantId },
+        data: { accountBinding: JSON.stringify(["agency", FIC.agencyA, "director", 6]) } });
+      check("An older business permission cannot read partner fees or agency notes",
+        (await rpc("tools/list", {}, beforePartners.access_token)).status === 401);
       const optionalCatalogue = await available(extras.access_token);
       check("All three explicit opt-ins expose exactly twelve additional tools",
         optionalCatalogue.length === 133 && extraNames.every(n => optionalCatalogue.includes(n)));
@@ -1229,6 +1234,138 @@ async function main() {
         invoke(token, business ? "get_business_settings" : "get_personal_settings", { section: "emailTemplates", ...options });
       const personalTool = "change_personal_settings";
       const businessTool = "change_business_settings";
+      {
+        const director = grants.get("business:admin")!;
+        const partners = async (args = {}, token = director) =>
+          invoke(token, "get_business_settings", { section: "partners", ...args });
+        const request = (partner: object) => ({ operation: "partner", partner });
+        const review = (partner: object) => previewAccount(businessTool, request(partner), director);
+        const refused = async (partner: object) =>
+          !(await invoke(director, "preview_change_business_settings", { change: request(partner) })).approvalRef;
+        const apply = async (partner: object) => {
+          const plan = await review(partner);
+          await approve(plan.approvalRef);
+          assert((await plan.apply()).executed);
+        };
+        const contact = { name: "Example handler", phone: "07700900123", email: "partner@example.invalid" };
+        const broker = { action: "saveBroker", firmName: "Example preferred brokers", contact, feePence: 25055, vat: "inc",
+          website: "example.invalid" };
+        const none = await partners({}, readExtras.access_token);
+        const add = await review(broker);
+        check("Partner changes need business access, a fresh decision and a proper contact",
+          await blocked(colleague, "get_business_settings") && await blocked(grants.get("personal:settings")!, "get_business_settings") &&
+          none.preferredBroker === null && !(await add.apply()).executed && await refused({ ...broker, contact: { ...contact, phone: "123" } }) &&
+          await refused({ ...broker, website: "https://example.invalid/?code=omit" }) &&
+          JSON.stringify(add.details).includes("£250.55 including VAT"));
+        await approve(add.approvalRef);
+        check("Fee, VAT, firm and connection are bound to the broker approval",
+          !(await add.apply(request({ ...broker, vat: "plus" }))).executed &&
+          !(await add.apply(request({ ...broker, feePence: 1 }))).executed &&
+          !(await add.apply(request({ ...broker, firmName: "Changed" }))).executed &&
+          !(await add.apply(request(broker), extras.access_token)).executed &&
+          (await add.apply()).executed && !(await add.apply()).executed);
+        const preferred = (await partners()).preferredBroker;
+        const brokerRef = preferred.firmRef;
+        const agency = FIC.agencyA;
+        const foreign = await prisma.brokerFirm.create({ data: { name: "Outside example broker" } });
+        await prisma.agencyPreferredBroker.create({ data: { agencyId: FIC.agencyB, brokerFirmId: foreign.id } });
+        check("Private broker preference, no overwrite without naming the current firm",
+          preferred.feePence === 25055 && preferred.contact.email === contact.email && preferred.vat === "inc" &&
+          await refused(broker) && await refused({ action: "removeBroker", firmRef: foreign.id }) &&
+          (await partners({ brokerRef: foreign.id })).available === false &&
+          !JSON.stringify(await partners()).includes(foreign.id));
+        const setFee = { action: "brokerFee", firmRef: brokerRef, feePence: 15001, vat: "plus" };
+        const expired = await review({ action: "removeBroker", firmRef: brokerRef });
+        await approve(expired.approvalRef);
+        await apply(setFee);
+        check("A new fee blocks an older broker removal", !(await expired.apply()).executed &&
+          (await partners()).preferredBroker.feePence === 15001 && await refused(setFee));
+        const firm = await prisma.solicitorFirm.create({ data: { name: "Shared example firm",
+          handlers: { create: contact } }, include: { handlers: true } });
+        const otherFirm = await prisma.solicitorFirm.create({ data: { name: "Other example firm", handlers: {
+          create: { ...contact, name: "Other handler" } } }, include: { handlers: true } });
+        const demo = await prisma.solicitorFirm.create({ data: { name: "Example demo only", isDemo: true } });
+        const firmRef = firm.id;
+        const solicitor = { action: "recommendSolicitor", firmRef, handlerRef: firm.handlers[0].id, feePence: 45678, vat: "plus" };
+        const note = { action: "solicitorNote", firmRef, note: "Private note just for this agency" };
+        const details = () => partners({ solicitorRef: firmRef });
+        await prisma.agencyFirmNote.create({ data: { agencyId: FIC.agencyB, solicitorFirmId: firmRef, note: "Other agency private note" } });
+        await prisma.agencyRecommendedSolicitor.create({ data: { agencyId: FIC.agencyB, solicitorFirmId: firmRef, defaultReferralFeePence: 98765 } });
+        const directory = await details();
+        check("Shared handler is visible. No case means no access to notes, even on an existing firm",
+          directory.handlers[0].handlerRef === solicitor.handlerRef && !directory.recommendation && !("privateAgencyNote" in directory) &&
+          await refused(note) && await refused({ ...solicitor, handlerRef: otherFirm.handlers[0].id }) &&
+          await refused({ ...solicitor, handlerRef: undefined, contact }) &&
+          await refused({ ...solicitor, firmRef: demo.id, handlerRef: undefined, contact }) &&
+          (await partners({ solicitorRef: demo.id })).available === false);
+        await apply(solicitor);
+        check("Recommendation reuses the shared handler with private agency terms",
+          (await details()).recommendation.feePence === 45678 && (await details()).handlers.length === 1 &&
+          (await partners({ query: "Shared example" })).recommendedSolicitors.some((s: { firmRef: string }) => s.firmRef === firmRef));
+        const sale = (agencyId: string, agentUserId: string, propertyAddress: string) =>
+          prisma.propertyTransaction.create({ data: { agencyId, agentUserId, status: "active", serviceType: "self_managed",
+            tenure: "freehold", purchaseType: "mortgage", vendorSolicitorFirmId: firmRef, propertyAddress,
+            brokerFirmId: brokerRef, referralFee: 77700, brokerReferralFee: 22225 } });
+        const linked = await sale(agency, id, "Example partner sale");
+        const hidden = await sale(FIC.agencyB, FIC.userBDirector, "Hidden partner sale");
+        await apply(note);
+        const shared = await details();
+        check("Firm cases and notes stay inside the agency even for shared directory records",
+          shared.privateAgencyNote === note.note && shared.cases.length === 1 && shared.cases[0].saleRef === linked.id &&
+          (await partners({ brokerRef })).cases[0].saleRef === linked.id &&
+          !/Other agency private note|Hidden partner sale|98765/.test(JSON.stringify(shared)) && !JSON.stringify(shared).includes(hidden.id));
+        const minePrefs = (await prisma.user.findUniqueOrThrow({ where: { id }, select: { agentPreferences: true } })).agentPreferences;
+        const agencyChoice = await sale(agency, negotiator.id, "Colleague partner sale");
+        const theirCases = await details();
+        await prisma.user.update({ where: { id }, data: { agentPreferences: {
+          ...(minePrefs as Record<string, string> ?? {}), fileViewMode: "mine",
+        } } });
+        const mineOnly = await details();
+        await prisma.user.update({ where: { id }, data: { agentPreferences: (minePrefs as Record<string, string> | null) ?? {},
+          firmName: "Example branch" } });
+        const branchOnly = await details();
+        await prisma.user.update({ where: { id }, data: { firmName: null } });
+        check("Mine and branch filters restrict linked partner cases without widening agency access",
+          theirCases.cases.length === 2 && mineOnly.cases.length === 1 && branchOnly.cases.length === 1 &&
+          !JSON.stringify([mineOnly, branchOnly]).includes(agencyChoice.id));
+        await prisma.propertyTransaction.update({ where: { id: agencyChoice.id }, data: { status: "draft" } });
+        const clear = { ...note, note: null };
+        const openNote = await review(clear);
+        const approvedNote = await review(clear);
+        await approve(approvedNote.approvalRef);
+        const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+        const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+        const record = await loadApproval(prisma, openNote.approvalRef);
+        assert(record && await canReviewApproval(record, id));
+        await prisma.propertyTransaction.update({ where: { id: linked.id }, data: { status: "draft" } });
+        check("Losing the last linked case closes the private note and both kinds of approval",
+          !("privateAgencyNote" in await details()) && !(await canReviewApproval(record, id)) && !(await approvedNote.apply()).executed);
+        await prisma.propertyTransaction.update({ where: { id: linked.id }, data: { status: "active" } });
+        await apply(clear);
+        await apply({ action: "solicitorFee", firmRef, feePence: null, vat: "inc" });
+        const noAmount = await details();
+        await apply({ action: "removeSolicitor", firmRef });
+        const removed = await details();
+        const preserved = await prisma.agencyFirmNote.findFirstOrThrow({ where: { agencyId: FIC.agencyB, solicitorFirmId: firmRef } });
+        check("Clearing the fee and removing a recommendation keep the shared firm and other agency note",
+          noAmount.recommendation.feePence === null && noAmount.recommendation.vat === "inc" && !removed.recommendation &&
+          removed.privateAgencyNote === null && removed.handlers.length === 1 && preserved.note === "Other agency private note");
+        const create = { action: "recommendSolicitor", firmName: "New shared example solicitor", contact, feePence: 0, vat: "inc" };
+        const sharedReview = await review(create);
+        assert(JSON.stringify(sharedReview.details).includes("Other agencies can see this contact"));
+        await approve(sharedReview.approvalRef);
+        check("A new solicitor creates one shared handler after disclosure and prevents a duplicate",
+          (await sharedReview.apply()).executed && await refused(create) &&
+          (await prisma.solicitorFirm.count({ where: { name: create.firmName, handlers: { some: { email: contact.email } } } })) === 1);
+        await apply({ ...broker, replacingBrokerRef: brokerRef, firmName: "Replacement example broker" });
+        const replacement = (await partners()).preferredBroker;
+        await apply({ action: "removeBroker", firmRef: replacement.firmRef });
+        const original = await prisma.propertyTransaction.findUniqueOrThrow({ where: { id: linked.id } });
+        check("Replacing then removing a preference preserves the firm and the fees agreed on the sale",
+          replacement.firmRef !== brokerRef && !(await partners()).preferredBroker && original.brokerFirmId === brokerRef &&
+          original.referralFee === 77700 && original.brokerReferralFee === 22225 &&
+          !!(await prisma.brokerFirm.findUnique({ where: { id: brokerRef } })));
+      }
       const saveText = { operation: "saveTemplate", name: "Welcome template", description: "Basic greeting",
         subject: "Keeping in touch", message: "Hello {{buyer_name}},\n\nA note about {{property_address}}." };
       const sentBeforeTemplates = await prisma.outboundMessage.count();
@@ -1679,6 +1816,9 @@ async function main() {
       check("A progression member cannot read agency support or administer the business", !(await invoke(staff, "get_support", { conversationRef })).messages &&
         !(await invoke(staff, "preview_manage_support", { change: { operation: "reply", conversationRef, body: "Wrong organisation" } })).approvalRef &&
         await blocked(staff, "get_business_settings"));
+      check("Owners cannot read or set an agency preference", !(await invoke(ownerToken, "get_business_settings",
+        { section: "partners" })).recommendedSolicitors && !(await invoke(ownerToken, "preview_change_business_settings",
+        { change: { operation: "partner", partner: { action: "removeBroker", firmRef: "foreign" } } })).approvalRef);
       check("A progression owner has no agency script to read or edit",
         !(await teamScript(ownerToken)) && !(await invoke(ownerToken, "preview_change_business_settings",
           { change: teamInput })).approvalRef && (await myScript(ownerToken)).source === "TSP default");

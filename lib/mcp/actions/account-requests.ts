@@ -63,7 +63,35 @@ const clientActions = [
 ] as const;
 export type ClientChange = z.infer<(typeof clientActions)[number]>;
 
+const partnerFee = {
+  feePence: z.number().int().min(0).max(2147483647).nullable().describe("Pence for new referrals. Use null to leave the amount unset."),
+  vat: z.enum(["plus", "inc"]).describe("plus adds VAT. inc includes VAT in this amount."),
+};
+const newHandler = z.object({
+  name, phone: z.string().trim().min(1).max(20), email: z.string().trim().email().max(100),
+}).strict();
+const partner = z.object({
+  operation: z.literal("partner"),
+  partner: z.discriminatedUnion("action", [
+    z.object({ action: z.literal("saveBroker"), firmName: name,
+      replacingBrokerRef: id.optional().describe("Required to replace a current preference. Always creates a fresh broker and contact."),
+      website: z.string().trim().min(1).max(512).optional(), contact: newHandler, ...partnerFee }).strict(),
+    z.object({ action: z.literal("brokerFee"), firmRef: id, ...partnerFee }).strict(),
+    z.object({ action: z.literal("removeBroker"), firmRef: id }).strict(),
+    z.object({ action: z.literal("recommendSolicitor"),
+      firmRef: id.optional().describe("Existing non-demo firm from find_solicitor. Use firmName only for a new firm."),
+      firmName: name.optional(), handlerRef: id.optional().describe("Existing handler at this firm. Otherwise supply one new, shared contact."),
+      contact: newHandler.optional(), ...partnerFee }).strict(),
+    z.object({ action: z.literal("solicitorFee"), firmRef: id, ...partnerFee }).strict(),
+    z.object({ action: z.literal("removeSolicitor"), firmRef: id }).strict(),
+    z.object({ action: z.literal("solicitorNote"), firmRef: id,
+      note: z.string().trim().min(1).max(8000).nullable().describe("Private agency note for a solicitor with linked sales. Null clears it.") }).strict(),
+  ]),
+}).strict();
+export type PartnerChange = z.infer<typeof partner>;
+
 export const businessChange = z.discriminatedUnion("operation", [
+  partner,
   ...clientActions,
   welcomeCall, saveTemplate, removeTemplate, templateVisibility,
   z.object({ operation: z.literal("rename"), name, shortName: z.string().trim().max(40).optional() }).strict(),

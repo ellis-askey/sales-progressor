@@ -79,12 +79,12 @@ it.each([[], ["personal:settings"], ["business:admin"], ["support:messages"], fu
     expect(request.html).not.toContain(" checked");
     expect(request.html).toContain("reminders, welcome call script, Hub weather postcode, personal and shared email templates");
     expect(request.html).toContain("Your own New sale drafts include property and contact details.");
-    expect(request.html).toContain("agency welcome call script");
+    expect(request.html).toContain("team welcome call script, preferred partners, referral fees and private firm notes");
     expect(request.html).toContain("Owners also share client agencies, contacts and rates.");
     expect((await decide(request, "allow", base, options)).status).toBe(303);
     const grant = await prisma.mcpOAuthGrant.findUniqueOrThrow({ where: { id: request.grant } });
     expect(grant.scopes).toEqual(["sales:read", "sales:write", ...options]);
-    expect(grant.accountBinding).toEqual(options.length ? JSON.stringify(["agency", agencyId, "director", 6]) : null);
+    expect(grant.accountBinding).toEqual(options.length ? JSON.stringify(["agency", agencyId, "director", 7]) : null);
   });
 it("rejects additional, repeated, unavailable and changed-role options", async () => {
   const request = await parked("sales:read personal:settings");

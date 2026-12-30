@@ -128,6 +128,7 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
       await expect(boxes).toHaveCount(3);
       await expect(page.getByText(/reminders, welcome call script, Hub weather postcode, personal and shared email templates/)).toBeVisible();
       await expect(page.getByText(/Your own New sale drafts include property and contact details/)).toBeVisible();
+      await expect(page.getByText(/preferred partners, referral fees and private firm notes/)).toBeVisible();
       await expect(page.getByText(/Owners also share client agencies, contacts and rates/)).toBeVisible();
       for (const box of await boxes.all()) await expect(box).not.toBeChecked();
       for (const choice of choices) {
@@ -287,6 +288,26 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     await expect.poll(async () => (await script()).hasOverride, { timeout: 30000 }).toBe(false);
     await expect(page.getByText(point.title, { exact: true })).toHaveCount(0);
     console.log("Signed-in team script approval, TSP settings and reset in the browser.");
+
+    const preference = { operation: "partner", partner: {
+      action: "saveBroker", firmName: "Example mortgage office", feePence: 12550, vat: "inc",
+      contact: { name: "Example contact", phone: "07700900123", email: "broker@example.invalid" },
+    } };
+    const partnerReview = js<{ approvalRef: string; approvalUrl: string }>(await account.callTool({
+      name: "preview_change_business_settings", arguments: { change: preference },
+    }));
+    await page.goto(partnerReview.approvalUrl);
+    await expect(page.getByRole("heading", { name: "Add the preferred broker" })).toBeVisible();
+    await expect(page.getByText("£125.50 including VAT", { exact: true })).toBeVisible();
+    await expect(page.getByText(preference.partner.firmName, { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Approve", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Action approved" })).toBeVisible();
+    const changedBroker = js<{ executed: boolean }>(await account.callTool({ name: "change_business_settings",
+      arguments: { change: preference, approvalRef: partnerReview.approvalRef } }));
+    expect(changedBroker.executed).toBe(true);
+    await page.goto(BASE + "/agent/partners", { timeout: 180000 });
+    await expect(page.getByText(preference.partner.firmName, { exact: true }).first()).toBeVisible({ timeout: 60000 });
+    console.log("Signed-in director checked preferred broker, contact and fees. Partners shows the saved firm.");
 
     const template = { operation: "saveTemplate", name: "Local welcome", subject: "Next steps",
       message: "Hello {{buyer_name}},\n\nPlease call when you have a moment." };
