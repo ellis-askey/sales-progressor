@@ -46,10 +46,13 @@ process.env.DATABASE_URL ??= "postgresql://synthetic:synthetic@127.0.0.1:5999/sy
 process.env.DIRECT_URL ??= process.env.DATABASE_URL;
 
 import type { PrismaClient } from "@prisma/client";
+import { randomUUID } from "node:crypto";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const say = (s: string) => process.stdout.write(s + "\n");
 const PORT = Number(process.env.LOCAL_ACCEPTANCE_PORT ?? 5471);
-const DIR = "C:/Users/ellis/AppData/Local/Temp/claude/c--Users-ellis-Downloads-Sales-Prog-App-full/a28fc69d-2be0-4096-b157-e4435fafdcf5/scratchpad/pgdata-local-acceptance";
+const DIR = join(tmpdir(), "tsp-local-acceptance-" + randomUUID());
 
 // ── Reusable outcome capture: the full persisted effect of a sale create ──
 export interface SaleOutcome {
@@ -260,6 +263,85 @@ async function main(): Promise<void> {
 
       if (saleAId) {
         const scope = { kind: "agency" as const, agencyIds: [FIC.agencyA] };
+        const { registerCanonicalStatusTools } = await import("@/lib/mcp/status-tools-canonical");
+        const statusHandlers = new Map<string, H>();
+        registerCanonicalStatusTools({ registerTool: (name: string, _: unknown, h: H) => statusHandlers.set(name, h) } as never,
+          scope, { userId: FIC.userADirector, agency: FIC.agencyA, scopeKind: "agency", grantId: "local-status" }, mcpDb, "https://local.example");
+        const preview = statusHandlers.get("preview_change_status")!;
+        const execute = statusHandlers.get("change_status")!;
+        const hold = { saleRef: saleAId, operation: "hold", reason: "Waiting for buyer", returnDate: "2099-01-09" };
+        const resume = { saleRef: saleAId, operation: "resume" };
+        const withdraw = { saleRef: saleAId, operation: "withdraw", withdrawalReason: "BUYER_WITHDREW" };
+        const sale = () => app.propertyTransaction.findUniqueOrThrow({ where: { id: saleAId } });
+        const ready = async (args: Record<string, unknown>) => {
+          const result = await preview(args);
+          const ref = String(payloadOf(result).approvalRef ?? "");
+          if (!ref) throw new Error("Missing preview: " + txt(result));
+          await approve(ref);
+          return { ...args, approvalRef: ref };
+        };
+        check("status: rejects foreign sale and impossible return date", !payloadOf(await preview({ ...hold, saleRef: FIC.saleB1 })).approvalRef &&
+          !payloadOf(await preview({ ...hold, returnDate: "2099-02-30" })).approvalRef);
+        const holdRef = String(payloadOf(await preview(hold)).approvalRef ?? "");
+        check("status: pending approval cannot change file", !!holdRef && payloadOf(await execute({ ...hold, approvalRef: holdRef })).executed === false &&
+          (await sale()).status === "active");
+        await approve(holdRef);
+        const approvedHold = { ...hold, approvalRef: holdRef };
+        check("status: approval binds exact reason", payloadOf(await execute({ ...approvedHold, reason: "Another reason" })).executed === false &&
+          (await apprStatus(holdRef)) === "approved");
+        const held = await execute(approvedHold);
+        const period = await app.transactionHoldPeriod.findFirst({ where: { transactionId: saleAId, endedAt: null } });
+        check("status: opens only one hold with return date, reason and approving user", payloadOf(held).executed === true &&
+          (await sale()).status === "on_hold" && period?.reason === hold.reason && period.startedById === FIC.userADirector &&
+          period.plannedEndAt?.toISOString().slice(0, 10) === hold.returnDate && (await apprStatus(holdRef)) === "executed");
+        check("status: replay refused", payloadOf(await execute(approvedHold)).executed === false);
+        const stale = await ready(resume);
+        await app.propertyTransaction.update({ where: { id: saleAId }, data: { updatedAt: new Date("2026-12-25T09:30:00Z") } });
+        check("status: changed state invalidates the preview", payloadOf(await execute(stale)).executed === false &&
+          (await apprStatus(stale.approvalRef)) === "approved" && (await sale()).status === "on_hold");
+        check("status: approved resume closes hold", payloadOf(await execute(await ready(resume))).executed === true &&
+          (await sale()).status === "active" && !await app.transactionHoldPeriod.count({ where: { transactionId: saleAId, endedAt: null } }));
+        const roundId = (await sale()).activeBuyerRoundId!;
+        const rule = await app.reminderRule.create({ data: { name: "Status fixture", targetMilestoneCode: "PM9" } });
+        const log = await app.reminderLog.create({ data: { transactionId: saleAId, buyerRoundId: roundId, reminderRuleId: rule.id, nextDueDate: new Date("2099-02-04") } });
+        const getLog = () => app.reminderLog.findUniqueOrThrow({ where: { id: log.id } });
+        const chain = await app.propertyChain.create({ data: { agencyId: FIC.agencyA } });
+        const above = await app.chainLink.create({ data: { chainId: chain.id, position: 0, claimedByUserId: FIC.userBDirector } });
+        const ourLink = await app.chainLink.create({ data: { chainId: chain.id, position: 1, transactionId: saleAId, claimedByUserId: FIC.userADirector } });
+        const below = await app.chainLink.create({ data: { chainId: chain.id, position: 2, claimedByUserId: FIC.userBDirector } });
+        await app.propertyTransaction.update({ where: { id: saleAId }, data: { chainLinkId: ourLink.id } });
+        const steps = await app.milestoneCompletion.count({ where: { transactionId: saleAId } });
+        check("status: withdrawal requires chain reason", !payloadOf(await preview({ saleRef: saleAId, operation: "withdraw" })).approvalRef);
+        const disclosure = await preview(withdraw);
+        check("status: preview discloses affected positions, hides neighbour details and states no delivery",
+          /Delivery paused/.test(txt(disclosure)) && /3, 1/.test(txt(disclosure)) && !txt(disclosure).includes(FIC.emailBDirector));
+        const changedChain = await ready(withdraw);
+        await app.chainLink.update({ where: { id: above.id }, data: { claimedByUserId: null } });
+        check("status: changed neighbour invalidates withdrawal", payloadOf(await execute(changedChain)).executed === false &&
+          (await apprStatus(changedChain.approvalRef)) === "approved" && (await sale()).status === "active");
+        await app.chainLink.update({ where: { id: above.id }, data: { claimedByUserId: FIC.userBDirector } });
+        const withdrawn = await execute(await ready(withdraw));
+        check("status: withdrawal retains milestones and round, cancels buyer reminders", payloadOf(withdrawn).executed === true &&
+          (await sale()).status === "withdrawn" && (await sale()).activeBuyerRoundId === roundId && (await getLog()).status === "cancelled" &&
+          (await app.milestoneCompletion.count({ where: { transactionId: saleAId } })) === steps && steps > 0);
+        check("status: withdrawal snapshots and splits the chain with no queue entry to drain",
+          !!(await app.buyerRound.findUniqueOrThrow({ where: { id: roundId } })).chainSnapshot &&
+          (await app.chainLink.findUniqueOrThrow({ where: { id: below.id } })).chainId !== chain.id &&
+          (await app.chainLink.findUniqueOrThrow({ where: { id: ourLink.id } })).withdrawalStatus === "WITHDRAWN" &&
+          !await app.chainNotificationQueue.count({ where: { triggeringLinkId: ourLink.id } }));
+        await app.propertyTransaction.update({ where: { id: saleAId }, data: { withdrawnAt: new Date(Date.now() - 86_400_000) } });
+        const resumed = await execute(await ready(resume));
+        const restarted = await getLog();
+        check("status: same buyer returns, clock shifts by withdrawn gap, reconnect stays pending", payloadOf(resumed).executed === true &&
+          (await sale()).activeBuyerRoundId === roundId && (await sale()).chainReconnectPending && (await sale()).status === "active" &&
+          restarted.status === "active" && Math.abs(restarted.nextDueDate.getTime() - log.nextDueDate.getTime() - 86_400_000) < 30_000);
+        await app.propertyTransaction.update({ where: { id: saleAId }, data: { chainLinkId: null, chainReconnectPending: false, exchangedAt: new Date() } });
+        check("status: exchange blocks withdrawal", !payloadOf(await preview(withdraw)).approvalRef);
+        await app.propertyTransaction.update({ where: { id: saleAId }, data: { exchangedAt: null } });
+        const { changeStatusFlow } = await import("@/lib/services/sale-status");
+        await changeStatusFlow({ user: director.user, scope }, { transactionId: saleAId, status: "on_hold", holdReason: "Ordinary hold" });
+        check("status: ordinary hold writes the same period before relist", (await sale()).status === "on_hold" &&
+          await app.transactionHoldPeriod.count({ where: { transactionId: saleAId, endedAt: null, reason: "Ordinary hold" } }) === 1);
         const previous = await app.contact.findFirstOrThrow({ where: { propertyTransactionId: saleAId, roleType: "purchaser" } });
         const until = new Date("2099-03-01T00:00:00Z");
         await app.propertyTransaction.update({ where: { id: saleAId }, data: {

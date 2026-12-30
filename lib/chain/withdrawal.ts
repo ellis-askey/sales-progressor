@@ -50,6 +50,7 @@ export async function findNearestClaimedLink(
   chainId: string,
   fromPosition: number,
   direction: ChainDirection,
+  db: import("@prisma/client").Prisma.TransactionClient = prisma,
 ): Promise<NearestClaimed | null> {
   // Position convention in the codebase: dbPosition 0 = TOP of the chain
   // (confirmed by createChainV2 — "above stubs at positions 0..n-1" — and
@@ -65,7 +66,7 @@ export async function findNearestClaimedLink(
   // only one neighbour to reach. Caught in the closed-loop arc walkthrough
   // when F2's 4-link chain put the bug on screen (BUYER_WITHDREW sent
   // LOST_BUYER to the agent BELOW Emily instead of Tom above her).
-  const links = await prisma.chainLink.findMany({
+  const links = await db.chainLink.findMany({
     where: {
       chainId,
       position: direction === "UPWARD" ? { lt: fromPosition } : { gt: fromPosition },
@@ -122,35 +123,29 @@ function notificationTypeForWithdrawalDirection(direction: ChainDirection): Chai
 export async function cascadeChainWithdrawal(
   withdrawingLinkId: string,
   directions: readonly ChainDirection[] = ["UPWARD", "DOWNWARD"],
-): Promise<void> {
-  const link = await prisma.chainLink.findUnique({
+  options?: { tx: import("@prisma/client").Prisma.TransactionClient; notify: boolean },
+): Promise<boolean> {
+  const db = options?.tx ?? prisma;
+  const link = await db.chainLink.findUnique({
     where: { id: withdrawingLinkId },
     select: { id: true, chainId: true, position: true, withdrawalStatus: true },
   });
-  if (!link) return;
+  if (!link) return false;
 
   if (link.withdrawalStatus !== "WITHDRAWN") {
-    await prisma.chainLink.update({
+    await db.chainLink.update({
       where: { id: withdrawingLinkId },
       data: { withdrawalStatus: "WITHDRAWN" },
     });
-    // Onward-visibility: the seller below this link was buying it as their
-    // onward, so auto-retire their reported onward tracker. Best-effort.
-    retireOnwardTrackerForWithdrawnLink(withdrawingLinkId).catch((err) =>
-      console.error(`[onward retire] failed for withdrawn link ${withdrawingLinkId}:`, err),
-    );
-    // Related-sale twin: the buyer on the link above was selling this property as
-    // their related sale, so auto-retire their reported related-sale tracker too.
-    retireRelatedSaleTrackerForWithdrawnLink(withdrawingLinkId).catch((err) =>
-      console.error(`[related-sale retire] failed for withdrawn link ${withdrawingLinkId}:`, err),
-    );
+    if (!options) void retireWithdrawnTrackers(withdrawingLinkId);
   }
 
   for (const direction of directions) {
-    const next = await findNearestClaimedLink(link.chainId, link.position, direction);
+    if (options && !options.notify) continue;
+    const next = await findNearestClaimedLink(link.chainId, link.position, direction, db);
     if (!next) continue;
 
-    await prisma.chainNotificationQueue.create({
+    await db.chainNotificationQueue.create({
       data: {
         chainId: link.chainId,
         triggeringLinkId: withdrawingLinkId,
@@ -168,7 +163,16 @@ export async function cascadeChainWithdrawal(
   );
 
   // Best-effort synchronous fire; the daily drain cron is the fallback
-  await fireChainCascadeNotifications().catch(console.error);
+  if (!options) await fireChainCascadeNotifications().catch(console.error);
+  // A caller using its own transaction retires trackers only after commit.
+  return !!options && link.withdrawalStatus !== "WITHDRAWN";
+}
+
+export async function retireWithdrawnTrackers(linkId: string) {
+  await Promise.all([
+    retireOnwardTrackerForWithdrawnLink(linkId).catch(err => console.error("[onward retire]", err)),
+    retireRelatedSaleTrackerForWithdrawnLink(linkId).catch(err => console.error("[related-sale retire]", err)),
+  ]);
 }
 
 /**

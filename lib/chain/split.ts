@@ -24,6 +24,7 @@ import { fireChainCascadeNotifications } from "@/lib/email/chainNotifications";
 import type { Prisma, ChainDirection } from "@prisma/client";
 
 export type SplitChainArgs = {
+  holdNotifications?: boolean;
   // The link of the withdrawing transaction — the boundary at which the
   // chain breaks. Stays in the original chain. Anything strictly past it
   // in the `orphanDirection` moves to a new chain.
@@ -155,7 +156,7 @@ export async function splitChainAtBoundary(
     }));
 
   let notifiedRecipientLinkId: string | null = null;
-  if (claimedOrphanLinks.length > 0) {
+  if (claimedOrphanLinks.length > 0 && !args.holdNotifications) {
     const recipient = claimedOrphanLinks[0];
     notifiedRecipientLinkId = recipient.id;
     await db.chainNotificationQueue.create({

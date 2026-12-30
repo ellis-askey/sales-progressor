@@ -28,6 +28,7 @@ import { registerCanonicalSaleEditTools } from "@/lib/mcp/sale-edit-tools-canoni
 import { registerCanonicalMilestoneReverseTools } from "@/lib/mcp/milestone-reverse-tools-canonical";
 import { registerCanonicalExchangeTools } from "@/lib/mcp/exchange-tools-canonical";
 import { registerCanonicalBookingTools } from "@/lib/mcp/booking-tools-canonical";
+import { registerCanonicalStatusTools } from "@/lib/mcp/status-tools-canonical";
 import { registerCanonicalWriteTools } from "@/lib/mcp/write-tools-canonical";
 import { registerCanonicalCommsTools } from "@/lib/mcp/comms-tools-canonical";
 import { registerCanonicalChainTools } from "@/lib/mcp/chain-tools-canonical";
@@ -91,6 +92,7 @@ export async function handleMcpRequest(request: Request, authInfo: AuthInfo, bas
   registerCanonicalMilestoneReverseTools(server, scope, actor, mcpDb, baseUrl); // Phase 4 Batch 4A
   registerCanonicalExchangeTools(server, scope, actor, mcpDb, baseUrl); // Phase 4 Batch 4B
   registerCanonicalBookingTools(server, scope, actor, mcpDb, baseUrl); // Phase 4 Batch 4C
+  registerCanonicalStatusTools(server, scope, actor, mcpDb, baseUrl);
   registerCanonicalWriteTools(server, scope, actor, mcpDb, baseUrl);
   registerCanonicalCommsTools(server, scope, actor, mcpDb, baseUrl);
   registerCanonicalChainTools(server, scope, actor, mcpDb, baseUrl);

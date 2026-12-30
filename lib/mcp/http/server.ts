@@ -27,6 +27,7 @@ import { registerCanonicalCorrespondenceTools } from "@/lib/mcp/correspondence-t
 import { registerCanonicalMilestoneReverseTools } from "@/lib/mcp/milestone-reverse-tools-canonical";
 import { registerCanonicalExchangeTools } from "@/lib/mcp/exchange-tools-canonical";
 import { registerCanonicalBookingTools } from "@/lib/mcp/booking-tools-canonical";
+import { registerCanonicalStatusTools } from "@/lib/mcp/status-tools-canonical";
 import { handleConfirmGet, handleConfirmLogin, handleConfirmDecide } from "@/lib/mcp/http/confirm-page";
 import { registerCommsTools } from "@/lib/mcp/comms-tools";
 import { allSyntheticSales } from "@/lib/mcp/synthetic/fixtures";
@@ -171,6 +172,7 @@ export function buildApp(baseUrl: string, deps?: CanonicalDeps, opts?: { publicH
         registerCanonicalMilestoneReverseTools(server, scope, actor, deps.mcpDb, base.href); // Phase 4 Batch 4A
         registerCanonicalExchangeTools(server, scope, actor, deps.mcpDb, base.href); // Phase 4 Batch 4B
         registerCanonicalBookingTools(server, scope, actor, deps.mcpDb, base.href); // Phase 4 Batch 4C
+        registerCanonicalStatusTools(server, scope, actor, deps.mcpDb, base.href);
       } else {
         let scope;
         try {
