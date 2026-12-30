@@ -55,3 +55,6 @@ a55f0826faf2f9c0392c6074b5afdcbd268fe989:lib/command/help/decisions.jsonl:generi
 
 # Confirmed line 129 contains the first 24 hex digits of the review-access.ts checksum in this commit's Help review.
 94ca9486d039e0672b5ee9e9890fcb0e177d1daa:lib/command/help/decisions.jsonl:generic-api-key:129
+
+# Verified the review-access.ts checksum on the preferred partners Help decision.
+3a63dff071947cd91724bd36a6e0dcd4813d1896:lib/command/help/decisions.jsonl:generic-api-key:136
