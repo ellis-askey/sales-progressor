@@ -61,3 +61,6 @@ a55f0826faf2f9c0392c6074b5afdcbd268fe989:lib/command/help/decisions.jsonl:generi
 
 # Verified the review-access.ts checksum for agency requests.
 58b456bdcb4fa2ede5f9332f5f5a4a1a60f5154c:lib/command/help/decisions.jsonl:generic-api-key:142
+
+# Verified the review-access.ts checksum for historical imports.
+26cf1b5cb3418a2fd4a53c3d5eb10b0bc66a3b25:lib/command/help/decisions.jsonl:generic-api-key:144
