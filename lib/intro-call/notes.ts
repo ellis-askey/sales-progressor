@@ -7,11 +7,15 @@ export async function saveSideNotes(
   db: Prisma.TransactionClient, scope: AccessScope, transactionId: string,
   side: "vendor" | "purchaser", text: string, buyerRoundId?: string | null,
 ) {
-  const now = new Date();
-  const value = text.trim() ? text : null;
-  if (side !== "vendor" && (side !== "purchaser" || buyerRoundId === undefined)) {
+  // Server action arguments must identify exactly one sale. Older sales can
+  // have an explicitly null round, but an omitted one cannot bind a buyer.
+  const validRound = buyerRoundId === null || (typeof buyerRoundId === "string" && buyerRoundId.trim() !== "");
+  if (typeof transactionId !== "string" || !transactionId.trim() || typeof text !== "string" ||
+      (side !== "vendor" && (side !== "purchaser" || !validRound))) {
     throw new Error("Reopen the introduction before saving notes.");
   }
+  const now = new Date();
+  const value = text.trim() ? text : null;
   const result = await db.propertyTransaction.updateMany({
     where: { ...scopeOwnershipWhere(scope, transactionId),
       ...(side === "purchaser" ? { activeBuyerRoundId: buyerRoundId } : {}) },

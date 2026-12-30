@@ -2102,7 +2102,7 @@
   "lib/integrations/whatsapp/ingest.ts": "f12d9c00:c72b1782:94a2a791",
   "lib/integrations/whatsapp/match.ts": "bc02770c:729aaeec:9afc7db0",
   "lib/integrations/whatsapp/thread-bridge.ts": "41673b87:ff5da3f9:bda2611b",
-  "lib/intro-call/notes.ts": "09b3d2fb:d465000e:77274b89",
+  "lib/intro-call/notes.ts": "281631a3:90d5845a:8b5b2784",
   "lib/intro-call/script.ts": "c5549961:6106849c:2155f800",
   "lib/legal/progression-business-terms.ts": "1546c01e:79539771:81978812",
   "lib/mcp/actions/approval.ts": "0c444a92:4061fe7d:5e1bb695",
