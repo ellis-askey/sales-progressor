@@ -1,4 +1,5 @@
 import "server-only";
+import { isDeepStrictEqual } from "node:util";
 import { membershipKey, OPTIONAL_SCOPES, validPermissions } from "@/lib/mcp/oauth/permissions";
 import { reviewGrant } from "@/lib/services/mcp-controls";
 import { readPersistentApprovalStatus } from "@/lib/mcp/actions/persistence";
@@ -18,7 +19,17 @@ export async function canReviewApproval(a: ApprovalRecord, uid: string): Promise
     if (grant.scopes.some(s => OPTIONAL_SCOPES.includes(s)) &&
         (!grant.accountBinding || grant.accountBinding !== membershipKey(identity))) return false;
     const live = await readPersistentApprovalStatus(mcp, uid, a.id, { scope, grantId: a.grant_id, permissions: grant.scopes });
-    return live.status === "pending";
+    if (live.status !== "pending") return false;
+    // A pending decision can outlive the client relationship or a person's
+    // access. Rebuild with the signed-in owner before showing any client data.
+    if (a.display?.clientReview) {
+      if (live.action !== "change_business_settings") return false;
+      const { reviewAccountChange } = await import("@/lib/services/mcp-account");
+      const fresh = await reviewAccountChange({ identity, grantId: a.grant_id, permissions: grant.scopes },
+        { action: "change_business_settings", change: a.display.clientReview.change });
+      return "display" in fresh && isDeepStrictEqual(fresh.display, a.display);
+    }
+    return true;
   } catch {
     return false;
   }

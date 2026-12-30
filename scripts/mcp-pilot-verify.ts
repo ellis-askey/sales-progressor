@@ -1537,6 +1537,150 @@ async function main() {
         saved.shortName === "Example" && saved.showPortalCosts !== ownerView.settings.showPortalCosts &&
         saved.weeklyClientUpdatesEnabled !== ownerView.settings.weeklyClientUpdatesEnabled &&
         saved.autoInviteOnAgentAdd !== ownerView.settings.autoInviteOnAgentAdd && !saved.autoInviteOnOwnAdd);
+      {
+        const agency = await prisma.agency.create({ data: { name: "Client setup", mcpEnabled: true } });
+        const clientRef = agency.id;
+        const managed = await prisma.progressionBusinessClient.create({ data: {
+          progressionBusinessId: business.id, agencyId: clientRef, provisionedByBusiness: true,
+          feeModel: { type: "flat", pence: 12345 },
+        } });
+        const independent = await prisma.progressionBusinessClient.create({ data: {
+          progressionBusinessId: business.id, agencyId: FIC.agencyB, provisionedByBusiness: false,
+        } });
+        const person = (alias: string, role: "negotiator" | "director", agencyId = clientRef, active = false) =>
+          prisma.user.create({ data: { name: alias, role, agencyId, email: alias + "@client.example.invalid",
+            canViewAllFiles: false, password: active ? "synthetic-marker" : null, mcpEnabled: true } });
+        const main = await person("clientdirector", "director");
+        const invited = await person("firstinvite", "negotiator");
+        const active = await person("activated", "negotiator", clientRef, true);
+        const hidden = await person("unrelated", "negotiator", independent.agencyId);
+        const visible = await person("onfile", "negotiator", independent.agencyId);
+        await prisma.propertyTransaction.update({ where: { id: assigned.id }, data: { originalAgentUserId: visible.id } });
+        const director = (await login(main.id, main.sessionVersion, extraScope, ["business:admin"])).access_token;
+        const ownerRead = (await login(owner.id, owner.sessionVersion, "sales:read business:admin", ["business:admin"])).access_token;
+        const clients = (fields: object = {}, token = ownerToken) => invoke(token, "get_business_settings", { section: "clients", ...fields });
+        const refused = async (change: object, token = ownerToken) =>
+          !(await invoke(token, "preview_change_business_settings", { change })).approvalRef;
+        const clientPlan = (change: object) => previewAccount(businessTool, change, ownerToken);
+        const detail = () => clients({ clientRef });
+        const access = { operation: "contactAccess", clientRef, contactRef: active.id, seeAllFiles: true };
+        check("Client agencies require owner permission, separate selection and an explicit request",
+          !(await clients({}, director)).clients && !ownerView.clients && await blocked(ownerAuth.access_token, "get_business_settings") &&
+          await blocked(staff, "get_business_settings") && await blocked(ownerRead, "preview_change_business_settings") &&
+          await refused(access, director) && !(await clients({ clientRef: FIC.agencyA })).client);
+        const staleGrant = await login(owner.id, owner.sessionVersion, extraScope, ["business:admin"]);
+        await prisma.mcpOAuthGrant.update({ where: { id: staleGrant.grantId },
+          data: { accountBinding: JSON.stringify(["business", business.id, "owner", 4]) } });
+        check("Before client consent the business must reconnect",
+          (await rpc("tools/list", {}, staleGrant.access_token)).status === 401);
+        const listing = await clients({ query: "CLIENT SET" }, ownerRead);
+        const current = await detail();
+        const linked = await clients({ clientRef: independent.agencyId }, ownerRead);
+        check("Owner client search and contact views expose no credentials, payment data or unrelated staff",
+          listing.clients.length === 1 && listing.clients[0].clientRef === clientRef && current.client.canRename &&
+          current.contacts.length === 3 && current.client.rate.pence === 12345 &&
+          !/password|token|stripe|payment|synthetic-marker|totp/i.test(JSON.stringify([listing, current, linked])) &&
+          !JSON.stringify(linked).includes(hidden.id) && JSON.stringify(linked).includes(visible.id) && !linked.client.canManageContacts);
+        const rename = { operation: "renameClient", clientRef, name: "Corrected client" };
+        const remove = { operation: "removeClient", clientRef };
+        const reinstate = { operation: "reinstateClient", clientRef };
+        const manage = { operation: "mainContact", clientRef, contactRef: invited.id };
+        const unlink = { operation: "removeContact", clientRef, contactRef: invited.id };
+        const restore = { operation: "reinstateContact", clientRef, contactRef: invited.id };
+        check("Independent agencies manage their own name and contacts. Cross-client and non-colleague access changes fail",
+          await refused({ ...rename, clientRef: independent.agencyId }) && await refused({ ...access, contactRef: visible.id }) &&
+          await refused({ ...access, clientRef: independent.agencyId, contactRef: visible.id }) &&
+          await refused({ ...access, contactRef: main.id }) && await refused({ ...manage, clientRef: FIC.agencyA }) &&
+          await refused({ ...remove, clientRef: independent.agencyId }) && await refused(reinstate));
+        const fixName = await clientPlan(rename);
+        assert(!((await fixName.apply()).executed));
+        await approve(fixName.approvalRef, owner.id);
+        check("Exact pending agency rename works once only",
+          !(await fixName.apply({ ...rename, name: "Wrong client" })).executed && (await fixName.apply()).executed &&
+          !(await fixName.apply()).executed && (await detail()).client.name === rename.name);
+        const stale = await clientPlan(remove);
+        await approve(stale.approvalRef, owner.id);
+        const sale = await prisma.propertyTransaction.create({ data: {
+          agencyId: clientRef, progressionBusinessId: business.id, propertyAddress: "1 Test Close", serviceType: "outsourced",
+          tenure: "freehold", purchaseType: "mortgage", status: "on_hold", clientFeeTerms: { type: "flat", pence: 12345 },
+        } });
+        check("An on-hold file blocks new removal and invalidates the old approval",
+          !(await stale.apply()).executed && await refused(remove) && (await detail()).client.inProgress === 1);
+        const agencyToken = (await login(active.id, active.sessionVersion)).access_token;
+        await prisma.propertyTransaction.update({ where: { id: sale.id }, data: { status: "active" } });
+        assert(await refused(remove) && !(await book(agencyToken)).includes(sale.id));
+        await ownerChange(access);
+        const wider = await book(agencyToken);
+        await ownerChange({ ...access, seeAllFiles: false });
+        check("Agency colleague file access changes immediately without giving access to the owner's other clients",
+          wider.includes(sale.id) && !wider.includes(assigned.id) && !(await book(agencyToken)).includes(sale.id));
+        await ownerChange({ operation: "contactName", clientRef, contactRef: active.id, name: "Updated agency contact" });
+        check("An active name is editable while login address, active account removal and director removal are protected",
+          JSON.stringify(await detail()).includes("Updated agency contact") && await refused({ ...unlink, contactRef: active.id }) &&
+          await refused({ ...unlink, contactRef: main.id }) && await refused(restore));
+        await ownerChange(unlink);
+        const removed = await prisma.user.findUniqueOrThrow({ where: { id: invited.id } });
+        assert(removed.deactivatedAt && removed.role === "viewer" && await refused(manage) && await refused(unlink));
+        await ownerChange(restore);
+        const back = await prisma.user.findUniqueOrThrow({ where: { id: invited.id } });
+        check("Removing and restoring a pending invite preserves its identity and advances the session version twice",
+          !back.deactivatedAt && back.role === "negotiator" && back.sessionVersion === invited.sessionVersion + 2);
+        await ownerChange(manage);
+        const former = await prisma.user.findUniqueOrThrow({ where: { id: main.id } });
+        const pendingRename = await clientPlan({ ...rename, name: "Outdated name" });
+        const swap = await clientPlan({ ...manage, contactRef: main.id });
+        await approve(swap.approvalRef, owner.id);
+        const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+        const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+        const pendingRecord = await loadApproval(prisma, pendingRename.approvalRef);
+        assert(pendingRecord && await canReviewApproval(pendingRecord, owner.id));
+        await prisma.user.update({ where: { id: invited.id }, data: { password: "synthetic-marker" } });
+        check("Former main contact keeps full visibility. Setup completion protects a new director at review and execution",
+          former.role === "negotiator" && former.canViewAllFiles && !(await canReviewApproval(pendingRecord, owner.id)) &&
+          !(await swap.apply()).executed && await refused({ ...rename, name: "No longer pending" }) &&
+          await refused({ ...manage, contactRef: main.id }) && !(await detail()).client.canRename);
+        const pricing = (rate: object) => ({ operation: "clientRate", clientRef, rate });
+        const tiers = { type: "tiered", bands: [{ uptoPence: 13000000, pence: 17001 }, { uptoPence: null, pence: 29007 }] };
+        const invalid = { type: "tiered", bands: [...tiers.bands].reverse() };
+        assert(await refused(pricing(invalid)));
+        const staleRate = await clientPlan(pricing(tiers));
+        assert(/170.01/.test(JSON.stringify(staleRate.details)) && /290.07/.test(JSON.stringify(staleRate.details)));
+        await approve(staleRate.approvalRef, owner.id);
+        await ownerChange(pricing({ type: "percent", bps: 25 }));
+        check("A later agreement blocks an old price approval", !(await staleRate.apply()).executed &&
+          (await detail()).client.rate.bps === 25);
+        for (const rate of [{ type: "flat", pence: 21000 }, { type: "tenure", freeholdPence: 29000, leaseholdPence: 34000 }, tiers]) {
+          await ownerChange(pricing(rate));
+          assert.deepEqual((await detail()).client.rate, rate);
+        }
+        const assignedTerms = await prisma.propertyTransaction.findUniqueOrThrow({ where: { id: sale.id } });
+        check("All four rates use TSP validation and preserve existing sale terms",
+          JSON.stringify(assignedTerms.clientFeeTerms) === JSON.stringify(sale.clientFeeTerms));
+        await prisma.propertyTransaction.update({ where: { id: sale.id }, data: { status: "completed" } });
+        const accessReview = await clientPlan(access);
+        const accessRecord = await loadApproval(prisma, accessReview.approvalRef);
+        const openRate = await clientPlan(pricing({ type: "flat", pence: 33000 }));
+        await approve(openRate.approvalRef, owner.id);
+        await ownerChange(remove);
+        const frozen = await detail();
+        check("Removed client history survives while the link is frozen and earlier approvals are refused",
+          frozen.client.removed && !frozen.client.canManageContacts && await refused(access) &&
+          await refused(remove) && !(await openRate.apply()).executed && accessRecord && !await canReviewApproval(accessRecord, owner.id));
+        await ownerChange(reinstate);
+        const recovered = await detail();
+        assert.deepEqual(recovered.client.rate, tiers);
+        check("Reinstatement restores the original relationship without reviving an old approval",
+          !recovered.client.removed && !(await openRate.apply()).executed &&
+          !!await prisma.progressionBusinessClient.findFirst({ where: { id: managed.id, agencyId: clientRef, removedAt: null } }) &&
+          !!await prisma.propertyTransaction.findFirst({ where: { id: sale.id, status: "completed" } }));
+        const pendingAccess = await clientPlan(access);
+        await approve(pendingAccess.approvalRef, owner.id);
+        process.env.PROGRESSION_BUSINESSES_ENABLED = "false";
+        try {
+          check("The progression switch disables client discovery and pending approvals",
+            !(await detail()).client && !(await pendingAccess.apply()).executed);
+        } finally { process.env.PROGRESSION_BUSINESSES_ENABLED = "true"; }
+      }
       const outsourced = async () => (await buildChaseRuleSnapshot(FIC.agencyA, false, business.id)).PM5;
       check("A progression owner cannot change agency switches", !(await invoke(ownerToken, "preview_change_business_settings",
         { change: { operation: "agencyOption", field: "weekly", enabled: true } })).approvalRef);

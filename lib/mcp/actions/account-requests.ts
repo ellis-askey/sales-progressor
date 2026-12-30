@@ -41,7 +41,29 @@ export const personalChange = z.discriminatedUnion("operation", [
     "fileAssigned", "exchangeApproaching", "mortgageOfferExpiring", "chainEvent"]), enabled: z.boolean() }).strict(),
   z.object({ operation: z.literal("retentionEmails"), enabled: z.boolean() }).strict(),
 ]);
+const pence = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
+const clientTerms = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("flat"), pence }).strict(),
+  z.object({ type: z.literal("percent"), bps: z.number().int().min(0).max(10000).describe("100 basis points is 1%.") }).strict(),
+  z.object({ type: z.literal("tenure"), freeholdPence: pence, leaseholdPence: pence }).strict(),
+  z.object({ type: z.literal("tiered"), bands: z.array(z.object({ uptoPence: pence.nullable(), pence }).strict())
+    .min(1).describe("Ascending inclusive price limits in pence. Only the last limit may be null.") }).strict(),
+]);
+const clientActions = [
+  z.object({ operation: z.literal("renameClient"), clientRef: id, name }).strict(),
+  z.object({ operation: z.literal("removeClient"), clientRef: id }).strict(),
+  z.object({ operation: z.literal("reinstateClient"), clientRef: id }).strict(),
+  z.object({ operation: z.literal("clientRate"), clientRef: id, rate: clientTerms }).strict(),
+  z.object({ operation: z.literal("contactName"), clientRef: id, contactRef: id, name: name.max(100) }).strict(),
+  z.object({ operation: z.literal("contactAccess"), clientRef: id, contactRef: id, seeAllFiles: z.boolean() }).strict(),
+  z.object({ operation: z.literal("mainContact"), clientRef: id, contactRef: id }).strict(),
+  z.object({ operation: z.literal("removeContact"), clientRef: id, contactRef: id }).strict(),
+  z.object({ operation: z.literal("reinstateContact"), clientRef: id, contactRef: id }).strict(),
+] as const;
+export type ClientChange = z.infer<(typeof clientActions)[number]>;
+
 export const businessChange = z.discriminatedUnion("operation", [
+  ...clientActions,
   welcomeCall, saveTemplate, removeTemplate, templateVisibility,
   z.object({ operation: z.literal("rename"), name, shortName: z.string().trim().max(40).optional() }).strict(),
   z.object({ operation: z.literal("memberAccess"), memberRef: id, seeAllFiles: z.boolean() }).strict(),

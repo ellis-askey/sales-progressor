@@ -292,8 +292,17 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     check("Help: reusable email template actions leave three private proposals", templateHelp.rows.length === 3 &&
       (await count()) === original + ids.length + 56 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
 
+    const agencyDrafts = migration("20261230203300_help_mcp_client_agencies");
+    await admin.query(agencyDrafts);
+    await admin.query(agencyDrafts);
+    const agencyHelp = await admin.query(`SELECT guide FROM "HelpRevision" WHERE decision='draft' AND actor IS NULL
+      AND source='jan04-client-agencies' AND ((guide='help.w093' AND version=2) OR
+        (guide IN ('help.w094','help.w095') AND version=3) OR (guide='help.w114' AND version=14))`);
+    check("Help: owner access adds four private proposals only", agencyHelp.rows.length === 4 &&
+      (await count()) === original + ids.length + 60 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
+
     await admin.query("ROLLBACK TO SAVEPOINT seeded");
-    newGuides.push("help.w089", "help.w091", "help.w014", "help.w088", "templates.share");
+    newGuides.push("help.w089", "help.w091", "help.w014", "help.w088", "templates.share", "help.w093", "help.w094", "help.w095");
     await admin.query('UPDATE "HelpRevision" SET actor=$1 WHERE guide=ANY($2)', ["owner", newGuides]);
     await admin.query(`
       UPDATE "HelpRevision" SET actor='owner' WHERE guide IN ('help.w010','help.w015','help.w070','help.w111');
@@ -332,6 +341,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     await admin.query(scriptDrafts);
     await admin.query(hubDrafts);
     await admin.query(templateDrafts);
+    await admin.query(agencyDrafts);
     check("Help: edited or released assistant guidance is protected", (await count()) === protectedCount);
     check("Help: no changes to edited, released, rejected, stale or superseded guides",
       JSON.stringify(before) === JSON.stringify(await history()));

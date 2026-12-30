@@ -1,0 +1,206 @@
+import "server-only";
+import type { Prisma } from "@prisma/client";
+import { scopeTransactionWhere } from "@/lib/security/access-scope";
+import { progressionBusinessesEnabled } from "@/lib/progression/flags";
+import { validatedFeeTerms, type ClientFeeModel } from "@/lib/progression/client-fees";
+import type { AccountPlan, ClientChange } from "@/lib/mcp/actions/account-requests";
+import type { Membership } from "@/lib/mcp/oauth/permissions";
+
+type Tx = Prisma.TransactionClient;
+const size = 25;
+const page = (offset: number, length: number) => length > size ? offset + size : null;
+
+// account() already checked the live membership, consent, enabled organisation
+// and non-TSP status in this transaction. Wider file access never gives ownership.
+function owner(me: Membership) {
+  if (me.agencyId || me.role !== "sales_progressor" || !me.progressionBusinessId ||
+      me.progressionBusinessRole !== "owner" || !progressionBusinessesEnabled()) throw new Error();
+  return me.progressionBusinessId;
+}
+
+const person = { id: true, name: true, email: true, role: true, deactivatedAt: true,
+  canViewAllFiles: true, updatedAt: true } as const;
+const client = { id: true, removedAt: true, agencyId: true, provisionedByBusiness: true,
+  agency: { select: { name: true, updatedAt: true } } } as const;
+
+// Mirror the agency setup check without retrieving a password or a setup token.
+const pendingLogin = { OR: [{ password: null }, { password: "" }] };
+async function pendingIds(db: Tx, agencyId: string, ids: string[]) {
+  const pending = await db.user.findMany({ where: { agencyId, id: { in: ids }, ...pendingLogin }, select: { id: true } });
+  return new Set(pending.map(p => p.id));
+}
+async function relationship(db: Tx, progressionBusinessId: string, agencyId: string) {
+  const link = await db.progressionBusinessClient.findUniqueOrThrow({
+    where: { progressionBusinessId_agencyId: { progressionBusinessId, agencyId } },
+    select: { ...client, updatedAt: true, feeModel: true },
+  });
+  const files = { ...scopeTransactionWhere({ kind: "business", businessId: progressionBusinessId }), agencyId };
+  const inProgress = await db.propertyTransaction.count({ where: { ...files, status: { in: ["active", "on_hold"] } } });
+  const directors = await db.user.findMany({ where: { agencyId, role: "director" }, take: 2,
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { ...person, isDemo: true } });
+  const main = directors[0];
+  const pending = !!main && !main.deactivatedAt && !main.isDemo &&
+    (await pendingIds(db, agencyId, [main.id])).has(main.id);
+  const canManageContacts = link.provisionedByBusiness && !link.removedAt;
+  const canRename = canManageContacts && pending && directors.length === 1;
+  const rate = validatedFeeTerms(link.feeModel);
+  const view = { clientRef: agencyId, name: link.agency.name, removed: !!link.removedAt,
+    independent: !link.provisionedByBusiness, inProgress, canRemove: !link.removedAt && inProgress === 0,
+    canRename, canManageContacts, rate, invalidRate: link.feeModel !== null && !rate };
+  return { link, files, main, view };
+}
+
+export async function readClientAgencies(db: Tx, me: Membership,
+  { clientRef, query, offset = 0 }: { clientRef?: string; query?: string; offset?: number }) {
+  const progressionBusinessId = owner(me);
+  if (!clientRef) {
+    const links = await db.progressionBusinessClient.findMany({
+      where: { progressionBusinessId, ...(query ? { agency: { name: { contains: query, mode: "insensitive" } } } : {}) },
+      orderBy: [{ agency: { name: "asc" } }, { agencyId: "asc" }], select: client, skip: offset, take: size + 1,
+    });
+    return { clients: links.slice(0, size).map(l => ({
+      clientRef: l.agencyId, name: l.agency.name, removed: !!l.removedAt, independent: !l.provisionedByBusiness,
+    })), nextOffset: page(offset, links.length) };
+  }
+  if (query) throw new Error();
+  const { files, view } = await relationship(db, progressionBusinessId, clientRef);
+  // An independent agency keeps its roster. Only directors and agents on
+  // this business's own genuine, non-draft files can appear, including the
+  // original agent on a reassigned file. No removed contacts cross that boundary.
+  const visibleFile = { ...files, status: { not: "draft" } } satisfies Prisma.PropertyTransactionWhereInput;
+  const audience: Prisma.UserWhereInput[] = view.independent ? [
+    { role: "director", deactivatedAt: null },
+    { role: "negotiator", deactivatedAt: null, OR: [
+      { agentFiles: { some: visibleFile } }, { originalAgentFiles: { some: visibleFile } },
+    ] },
+  ] : [{ role: { in: ["director", "negotiator"] }, deactivatedAt: null }, { role: "viewer", deactivatedAt: { not: null } }];
+  const users = await db.user.findMany({ where: { agencyId: clientRef, isDemo: false, OR: audience },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: person, skip: offset, take: size + 1 });
+  const pending = view.independent ? null : await pendingIds(db, clientRef, users.map(u => u.id));
+  return { client: view, nextOffset: page(offset, users.length), contacts: users.slice(0, size).map(u => ({
+    contactRef: u.id, name: u.name, email: u.email, role: u.role, removed: !!u.deactivatedAt,
+    ...(pending ? { awaitingSetup: pending.has(u.id), seeAllFiles: u.role === "director" || u.canViewAllFiles } : {}),
+  })) };
+}
+
+// Show the actual pennies and every band in the signed-in decision. The short
+// summary in Clients only gives the band count. The last fee also covers overflow.
+function amount(pence: number) {
+  const digits = String(pence).padStart(3, "0");
+  return "£" + Number(digits.slice(0, -2)).toLocaleString("en-GB") + "." + digits.slice(-2);
+}
+export function rateReview(rate: ClientFeeModel) {
+  switch (rate.type) {
+    case "flat": return amount(rate.pence) + " per sale";
+    case "percent": return (rate.bps / 100).toFixed(2) + "% of sale price";
+    case "tenure": return amount(rate.freeholdPence) + " freehold, " + amount(rate.leaseholdPence) + " leasehold";
+    case "tiered": return rate.bands.map(({ uptoPence, pence }, index) => {
+      const last = index === rate.bands.length - 1;
+      const label = uptoPence === null ? "Remaining prices" : "Up to " + amount(uptoPence);
+      return label + " · " + amount(pence) + (last && uptoPence !== null ? " (also above this price)" : "");
+    }).join("\n");
+  }
+}
+
+// Every path below runs inside the serializable review/consume transaction.
+// Lock only a link owned by this business. Do not look up a supplied agency
+// or person before establishing the link and the provisioned-agency boundary.
+export async function clientPlan(db: Tx, me: Membership, change: ClientChange): Promise<AccountPlan> {
+  const progressionBusinessId = owner(me);
+  const agencyId = change.clientRef;
+  const locked = await db.$queryRaw<{ id: string }[]>`SELECT id FROM "ProgressionBusinessClient"
+    WHERE "progressionBusinessId" = ${progressionBusinessId} AND "agencyId" = ${agencyId} FOR UPDATE`;
+  if (locked.length !== 1) throw new Error();
+  const { link, main, view } = await relationship(db, progressionBusinessId, agencyId);
+  if (view.removed !== (change.operation === "reinstateClient")) throw new Error();
+  const rows = [{ label: "Client agency", value: view.name }];
+  const state = { link: link.id, changed: link.updatedAt.getTime(), view,
+    agencyChanged: link.agency.updatedAt.getTime(), main: main?.id, mainChanged: main?.updatedAt.getTime() };
+  const paths: NonNullable<Awaited<ReturnType<AccountPlan["apply"]>>["paths"]> =
+    [["/agent/clients"], ["/agent/clients/" + agencyId]];
+  const match = { id: link.id, agencyId, progressionBusinessId, updatedAt: link.updatedAt, removedAt: link.removedAt };
+  const updateLink = async (data: Prisma.ProgressionBusinessClientUpdateManyMutationInput) => {
+    const saved = await db.progressionBusinessClient.updateMany({ where: match, data });
+    if (saved.count !== 1) throw new Error();
+    return { paths };
+  };
+  if (change.operation === "removeClient" || change.operation === "reinstateClient") {
+    const remove = change.operation === "removeClient";
+    if (remove && !view.canRemove) throw new Error();
+    rows.push({ label: "In progress", value: String(view.inProgress) },
+      { label: "New sales", value: remove ? "Remove this agency from the list" : "Return this agency to the list" },
+      { label: "What stays", value: "Agreed rates, sale history and existing file assignments" });
+    return { heading: remove ? "Remove a client agency" : "Reinstate a client agency", rows, state,
+      apply: () => updateLink({ removedAt: remove ? new Date() : null }) };
+  }
+  if (change.operation === "clientRate") {
+    const rate = validatedFeeTerms(change.rate);
+    if (!rate || JSON.stringify(rate) === JSON.stringify(view.rate)) throw new Error();
+    rows.push({ label: "Current rate", value: view.rate ? rateReview(view.rate) : view.invalidRate ? "Invalid rate" : "No rate set" },
+      { label: "New rate", value: rateReview(rate) },
+      { label: "Applies to", value: "New assignments. Existing sales keep their agreed terms." });
+    return { heading: "Change the agreed client rate", rows, state,
+      apply: () => updateLink({ feeModel: rate as Prisma.InputJsonValue }) };
+  }
+  if (!view.canManageContacts) throw new Error();
+  if (change.operation === "renameClient") {
+    if (!view.canRename || view.name === change.name) throw new Error();
+    rows.push({ label: "New name", value: change.name }, { label: "Visible to", value: "The agency and its clients" });
+    return { heading: "Correct a pending agency name", rows, state, apply: async () => {
+      await db.agency.update({ where: { id: agencyId, updatedAt: link.agency.updatedAt }, data: { name: change.name } });
+      return { paths };
+    } };
+  }
+
+  const user = await db.user.findFirstOrThrow({ where: { agencyId, id: change.contactRef, isDemo: false,
+    progressionBusinessId: null, role: { in: ["director", "negotiator", "viewer"] } }, select: person });
+  const restoring = change.operation === "reinstateContact";
+  if (restoring ? (user.role !== "viewer" || !user.deactivatedAt) : (user.role === "viewer" || !!user.deactivatedAt)) {
+    throw new Error();
+  }
+  const awaitingSetup = (await pendingIds(db, agencyId, [user.id])).has(user.id);
+  rows.push({ label: "Person", value: user.name }, { label: "Email address", value: user.email });
+  const contactState = { ...state, contact: user.id, role: user.role, awaitingSetup,
+    changedAt: user.updatedAt.getTime(), seeAllFiles: user.canViewAllFiles };
+  const update = async (data: Prisma.UserUpdateManyMutationInput) => {
+    const saved = await db.user.updateMany({ where: { id: user.id, agencyId, role: user.role,
+      deactivatedAt: user.deactivatedAt, updatedAt: user.updatedAt }, data });
+    if (saved.count !== 1) throw new Error();
+    return { paths };
+  };
+  const access = (all: boolean) => all ? "All agency sales" : "Standard colleague access";
+  if (change.operation === "contactName") {
+    if (user.name === change.name) throw new Error();
+    rows.push({ label: "New name", value: change.name });
+    return { heading: "Change a client contact’s name", rows, state: contactState,
+      apply: () => update({ name: change.name }) };
+  }
+  if (change.operation === "reinstateContact") {
+    rows.push({ label: "Restored as", value: "Colleague" }, { label: "Access", value: access(user.canViewAllFiles) });
+    return { heading: "Reinstate an agency colleague", rows, state: contactState,
+      apply: () => update({ role: "negotiator", deactivatedAt: null, sessionVersion: { increment: 1 } }) };
+  }
+  if (user.role !== "negotiator") throw new Error();
+  if (change.operation === "contactAccess") {
+    if (change.seeAllFiles === user.canViewAllFiles) throw new Error();
+    rows.push({ label: "Current", value: access(user.canViewAllFiles) }, { label: "New access", value: access(change.seeAllFiles) });
+    return { heading: "Change a client colleague’s file access", rows, state: contactState,
+      apply: () => update({ canViewAllFiles: change.seeAllFiles }) };
+  }
+  if (change.operation === "removeContact") {
+    if (!awaitingSetup) throw new Error();
+    rows.push({ label: "Effect", value: "Block sign-in and keep their history. You can reinstate this colleague." });
+    return { heading: "Remove a pending agency colleague", rows, state: contactState,
+      apply: () => update({ role: "viewer", deactivatedAt: new Date(), sessionVersion: { increment: 1 } }) };
+  }
+  if (change.operation !== "mainContact" || !view.canRename || !main) throw new Error();
+  rows.push({ label: "New role", value: "Director with access to all agency sales" },
+    { label: "Previous director", value: main.name + " · " + main.email },
+    { label: "Previous director’s access", value: "Colleague with access to all agency sales" });
+  return { heading: "Change the agency’s main contact", rows, state: contactState, apply: async () => {
+    const result = await db.user.updateMany({ where: { id: main.id, agencyId, role: "director", deactivatedAt: null,
+      updatedAt: main.updatedAt, ...pendingLogin }, data: { role: "negotiator", canViewAllFiles: true } });
+    if (result.count !== 1) throw new Error();
+    return update({ role: "director" });
+  } };
+}

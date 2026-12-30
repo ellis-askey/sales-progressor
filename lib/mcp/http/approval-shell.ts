@@ -118,7 +118,7 @@ export function connectionReviewPage(data: ConnectionReview, submit?: { grantId:
   const heading = data.write ? "Allow access to read and change sales?" : "Allow read-only access to sales?";
   const choices = [
     [PERSONAL, "Personal settings", "Your profile, alerts, reminders, welcome call script, Hub weather postcode, personal and shared email templates"],
-    [BUSINESS, "Business administration", "Your organisation’s settings, team, shared email templates and any agency welcome call script"],
+    [BUSINESS, "Business administration", "Your organisation’s settings, team, shared templates and agency welcome call script. Owners also share client agencies, contacts and rates."],
     [SUPPORT, "Support", "Your organisation’s shared support conversations"],
   ].filter(([scope]) => data.options?.includes(scope));
   const extras = choices.length ? `<fieldset>

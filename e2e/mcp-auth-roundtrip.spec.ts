@@ -127,6 +127,7 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     if (scope.includes("personal:settings")) {
       await expect(boxes).toHaveCount(3);
       await expect(page.getByText(/reminders, welcome call script, Hub weather postcode, personal and shared email templates/)).toBeVisible();
+      await expect(page.getByText(/Owners also share client agencies, contacts and rates/)).toBeVisible();
       for (const box of await boxes.all()) await expect(box).not.toBeChecked();
       for (const choice of choices) {
         const box = page.getByRole("checkbox", { name: new RegExp(choice, "i") });

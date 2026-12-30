@@ -76,8 +76,9 @@ export function registerAccountTools(server: McpServer, ctx: Context) {
     inputSchema: { section: z.enum(["welcomeCall", "weather", "productUpdates", "emailTemplates"]).optional(), ...templateOptions },
   }, async args => read("get_personal_settings", args));
   server.registerTool("get_business_settings", {
-    description: "Directors and enabled business owners only. Read your own team, file visibility, portal, automation defaults and client reminder timings. Agency directors can request welcomeCall for the team script. Use emailTemplates for shared templates only. No payment details.",
-    inputSchema: { section: z.enum(["welcomeCall", "emailTemplates"]).optional(), ...templateOptions },
+    description: "Directors and enabled business owners only. Read your own team, file visibility, portal, automation defaults and client reminder timings. Agency directors can request welcomeCall for the team script. Use emailTemplates for shared templates only. Progression owners can request clients to list their client agencies, including removed ones, or give a clientRef for contacts and agreed rates. No payment details.",
+    inputSchema: { section: z.enum(["welcomeCall", "emailTemplates", "clients"]).optional(), ...templateOptions,
+      clientRef: ref.optional().describe("One agency in clients. Use offset for the next page of contacts or agencies.") },
   }, async args => read("get_business_settings", args));
   server.registerTool("get_support", {
     description: "List shared support conversations for your organisation or read a conversation by reference. Does not mark it read. Attachment contents stay in TSP.",
@@ -93,7 +94,7 @@ export function registerAccountTools(server: McpServer, ctx: Context) {
     inputSchema: { change: personalChange, approvalRef: ref },
   }, async ({ change, approvalRef }) => review({ action: "change_personal_settings", change }, approvalRef));
   server.registerTool("preview_change_business_settings", {
-    description: "Check get_business_settings first. Review one organisation name, portal default, member file access or automation change. Agency options and the welcomeCall team script are director-only. Resetting the team script preserves personal copies. Use saveTemplate or removeTemplate for a shared reusable email template. templateVisibility also needs Personal settings. This never sends email. Business options and invitation mode are owner-only. Client timings use working days. Omit a field to retain it, or set afterChases to null to inherit. A preset replaces all client timings and turns on all eligible steps.",
+    description: "Check get_business_settings first. Review one organisation name, portal default, member file access or automation change. Agency options and the welcomeCall team script are director-only. Resetting the team script preserves personal copies. Use saveTemplate or removeTemplate for a shared reusable email template. templateVisibility also needs Personal settings. This never sends email. Business options, invitation mode and managing client agencies are owner-only. Read clients first. Rates apply to new assignments. Remove keeps history. Use contact actions only for agencies your business set up. Check the exact person and file access. Client timings use working days. Omit a field to retain it, or set afterChases to null to inherit. A preset replaces all client timings and turns on all eligible steps.",
     inputSchema: { change: businessChange },
   }, async ({ change }) => review({ action: "change_business_settings", change }));
   server.registerTool("change_business_settings", {
