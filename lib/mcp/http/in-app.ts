@@ -33,6 +33,7 @@ import { registerCanonicalProfessionalTools } from "@/lib/mcp/repo/canonical-pro
 import { registerCanonicalInviteTools } from "@/lib/mcp/repo/canonical-invite";
 import { registerCanonicalFileAssignTools } from "@/lib/mcp/repo/canonical-file-assign";
 import { registerCanonicalSaleTools } from "@/lib/mcp/repo/canonical-sale";
+import { registerSaleImportTools } from "@/lib/mcp/sale-import-tools-canonical";
 import { registerCanonicalSaleEditTools } from "@/lib/mcp/sale-edit-tools-canonical";
 import { registerCanonicalMilestoneReverseTools } from "@/lib/mcp/milestone-reverse-tools-canonical";
 import { registerCanonicalExchangeTools } from "@/lib/mcp/exchange-tools-canonical";
@@ -97,6 +98,7 @@ export async function handleMcpRequest(
     canOpen: async (file: { agentUserId: string | null; assignedUserId: string | null }) => !!(await canRelease(identity, file)),
   };
   registerAccountTools(server, { ...fileContext, permissions: authInfo.scopes });
+  registerSaleImportTools(server, fileContext);
   registerCareTools(server, fileContext);
   registerStickyTools(server, fileContext);
   registerReplacementTools(server, fileContext);

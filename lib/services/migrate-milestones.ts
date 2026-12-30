@@ -24,7 +24,7 @@ import { flipReferralEarnedForMilestone } from "@/lib/services/referrals";
 // completeMilestone auto-completes the counterpart when either side is confirmed;
 // the direct-write path here must do the same, or a migrated file can show one
 // side of a pair done and the other outstanding (and chase the phantom step).
-const MIRROR_PAIRS: Record<string, string> = {
+export const MIRROR_PAIRS: Readonly<Record<string, string>> = {
   PM14: "VM10", VM10: "PM14", // enquiries raised <-> received
   VM7: "PM7", PM7: "VM7",     // contract pack issued <-> received
   PM20: "VM21", VM21: "PM20", // enquiries satisfied (both sides)

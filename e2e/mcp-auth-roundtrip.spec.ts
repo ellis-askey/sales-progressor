@@ -21,6 +21,7 @@ const env = JSON.parse(process.env.MCP_BROWSER_FIXTURE || "{}") as {
   email: string; password: string; totpSecret: string; baseUrl: string; saleRef: string; replacementRef: string;
 };
 const BASE = env.baseUrl;
+const withImport = process.env.MCP_CHECK_IMPORT === "1";
 const RES = `${BASE}/api/mcp`;
 // A connector callback belongs to the test client, outside the application router.
 const callback = createServer((req, res) => {
@@ -178,7 +179,8 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
   const reader = await mcpClient(read.access_token);
   try {
     const listed = await reader.listTools();
-    expect(listed.tools).toHaveLength(41);
+    expect(listed.tools).toHaveLength(withImport ? 42 : 41);
+    expect(listed.tools.some(tool => tool.name === "get_import_steps")).toBe(withImport);
     expect(listed.tools.some(tool => tool.name === "preview_email")).toBe(false);
     const notices = async () => js<{ unread: number; notifications: { sentence: string }[] }>(
       await reader.callTool({ name: "get_notifications", arguments: {} }));
@@ -203,7 +205,7 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     expect((await notices()).notifications[0]?.sentence).toBe(message);
     console.log("Bell matched TSP. Two chat reads kept the badge. Opening the bell cleared it and retained history.");
   } finally { await reader.close(); }
-  console.log("Read-only client listed 41 tools");
+  console.log("Read-only client listed", withImport ? 42 : 41, "tools");
   const options = " personal:settings business:admin support:messages";
   await page.setViewportSize({ width: 360, height: 780 });
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
@@ -212,7 +214,7 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
   const partial = await mcpClient(selected.access_token);
   try {
     const names = (await partial.listTools()).tools.map(t => t.name);
-    expect(names).toHaveLength(43);
+    expect(names).toHaveLength(withImport ? 44 : 43);
     expect(names).toContain("get_sale_drafts");
     expect(names).not.toContain("preview_change_sale_draft");
     expect(names).toContain("get_personal_settings");
@@ -231,7 +233,7 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
   expect(complete.scope).toBe("sales:read sales:write" + options);
   const account = await mcpClient(complete.access_token);
   try {
-    expect((await account.listTools()).tools).toHaveLength(133);
+    expect((await account.listTools()).tools).toHaveLength(withImport ? 136 : 133);
     const change = { operation: "profile", field: "jobTitle", value: "Local test role" };
     const review = js<{ approvalRef: string; approvalUrl: string }>(await account.callTool({
       name: "preview_change_personal_settings", arguments: { change },
@@ -246,7 +248,7 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     await expect(page.getByRole("heading", { name: "Action approved" })).toBeVisible();
     expect((await apply()).executed).toBe(true);
     expect((await apply()).executed).toBe(false);
-    console.log("Separate opt-ins, 43 and 133 tools, signed-in profile review, single use");
+    console.log("Separate opt-ins, personal read and complete catalogues, signed-in profile review, single use");
     checkClaudeTransport(complete.access_token);
 
     const interest = { operation: "requestCrm", crmKey: "reapit" };
@@ -415,8 +417,8 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
   // ── Bearer MCP call via the SDK (genuine resource request) ──
   const client = await mcpClient(tok.access_token);
   try {
-    expect((await client.listTools()).tools).toHaveLength(121);
-    console.log("Write client listed 121 tools");
+    expect((await client.listTools()).tools).toHaveLength(withImport ? 124 : 121);
+    console.log("Write client listed", withImport ? 124 : 121, "tools");
     const sales = js<{ sales: Array<{ ref: string }> }>(await client.callTool({ name: "list_sales", arguments: {} }));
     expect(Array.isArray(sales.sales)).toBeTruthy();
     const contacts = js<{ contacts: Array<{ ref: string; kind: string }> }>(await client.callTool({ name: "get_sale_contacts", arguments: { saleRef: env.saleRef } }));
@@ -481,6 +483,30 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     expect(archived).toContain("Former Example");
     expect(archived).not.toContain("Incoming Example");
     console.log("Replacement reviewed and executed once. Previous buyer is separate.");
+    if (withImport) {
+      const sale = { propertyAddress: "15 Historical Walk", originalCreatedAt: "2026-02-03", purchasePricePence: 18900000,
+        tenure: "freehold", purchaseType: "cash_buyer", sellers: [{ name: "Previous Owner" }], buyers: [{ name: "Proposed Owner" }],
+        history: [{ code: "VM1", date: "2026-02-04" }] };
+      const proposal = js<{ approvalRef: string; approvalUrl: string }>(await client.callTool({
+        name: "preview_import_existing_sale", arguments: { sale },
+      }));
+      expect(new URL(proposal.approvalUrl).origin).toBe(BASE);
+      await page.goto(proposal.approvalUrl);
+      for (const text of ["15 Historical Walk", "Previous Owner", "Proposed Owner", "2026-02-04", "Client emails stay paused"]) {
+        await expect(page.getByText(text, { exact: false }).first()).toBeVisible();
+      }
+      await page.getByRole("button", { name: "Approve", exact: true }).click();
+      await expect(page.getByRole("heading", { name: "Action approved" })).toBeVisible({ timeout: 30000 });
+      const execute = async () => js<{ created: boolean; saleRef?: string; setupComplete?: boolean; clientEmailsPaused?: boolean }>(
+        await client.callTool({ name: "import_existing_sale", arguments: { sale, approvalRef: proposal.approvalRef } }));
+      const imported = await execute();
+      expect(imported).toMatchObject({ created: true, setupComplete: true, clientEmailsPaused: true });
+      expect((await execute()).created).toBe(false);
+      const contacts = txt(await client.callTool({ name: "get_sale_contacts", arguments: { saleRef: imported.saleRef } }));
+      expect(contacts).toContain("Previous Owner");
+      expect(contacts).toContain("Proposed Owner");
+      console.log("Signed-in approval created an existing sale with the reviewed parties and no replay.");
+    }
     if (process.env.MCP_CHECK_CANONICAL === "1") {
       await page.goto(BASE + "/dev/canonical?view=components#mcp-connection-review", { timeout: 240000 });
       await page.setViewportSize({ width: 1920, height: 1100 });

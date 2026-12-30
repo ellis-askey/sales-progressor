@@ -75,6 +75,7 @@ async function main() {
     }
 
     const env = { ...process.env, NODE_ENV: "development", NEXT_TELEMETRY_DISABLED: "1",
+      MIGRATE_SALE_AGENCY_IDS: process.env.MCP_CHECK_IMPORT === "1" ? FIC.agencyA : "",
       NEXTAUTH_URL: baseUrl, NEXTAUTH_URL_INTERNAL: baseUrl, NEXTAUTH_SECRET: secret(), ADD_SALE_GLASS: "true",
       // Only this temporary local Next process and its disposable database.
       FUTUREGLASS_AUTHORIZED_USER_ID: process.env.MCP_CHECK_CANONICAL === "1" ? fixtureId : "",

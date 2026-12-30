@@ -7,32 +7,32 @@ Use the [pilot evidence](61-january-pilot.md) for the earlier local run. Every r
 | Current assessment | Guides |
 | --- | ---: |
 | D · Direct operation available for the principal step, variants need verification | 24 |
-| P · Partial support or adjacent evidence only | 71 |
-| G · No matching implementation identified | 3 |
+| P · Partial support or adjacent evidence only | 72 |
+| G · No matching implementation identified | 2 |
 | T · Current signed-in TSP, identity provider or device step | 16 |
 
-The table records some local evidence on 69 of 114 rows, including failed comparisons. Verified in hosted Claude on 0 rows and in ChatGPT on 0 rows. A link can describe only one step and does not certify the guide.
+The table records some local evidence on 70 of 114 rows, including failed comparisons. Verified in hosted Claude on 0 rows and in ChatGPT on 0 rows. A link can describe only one step and does not certify the guide.
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
 
 ## Local evidence and outstanding decisions
 
-**No staging or production deployment.** The sales-only catalogues have 41 and 121 tools. With New sale enabled and all three additional permissions, an eligible director or owner can request 45 reads or 133 tools including 36 previews and 52 actions. A tool can support several guides or just part of one.
+**No staging or production deployment.** The sales-only catalogues have 41 and 121 tools. With New sale enabled and all three additional permissions, an eligible director or owner can request 45 reads or 133 tools including 36 previews and 52 actions. An agency already enabled for historical migration has one additional read and two additional write tools. A tool can support several guides or just part of one.
 
 | Local run on 30 December | Verified result | Limit |
 | --- | --- | --- |
 | Jest | 2,919 passed in 266 suites on notification bell, including the two inventory checks | Includes workflow inventory, relisting and the restriction on direct application database imports. |
-| TypeScript | Passed on the notification bell candidate. | Regenerated route types after the browser test. |
+| TypeScript | Passed on the existing sale import candidate. | Regenerated route types after the browser test. |
 | Database integration | 110 passed in 15 suites on notification bell | Current account required to open approval details. Includes incorrect account and invalid form submission. |
 | Canonical MCP | 281 passed on the notification bell candidate. The 10,504-file sweep took 3,019 ms. Two earlier runs passed on the portfolio branch. | The two earlier timeouts are described in the [portfolio investigation](#portfolio-read-investigation). |
-| Local acceptance | 93 passed on notification bell | Includes private draft migration replay and unchanged edited or released history |
-| [Authenticated pilot](../../../scripts/mcp-pilot-verify.ts) | 386 checks passed on notification bell with all 41 sales reads exercised and 80 sales changes or proposals refused on a read-only grant | Includes release SQL checks. Selected writes, refusals and saved outcomes. Simulated object storage. No real messages or payments. |
+| Local acceptance | 94 passed on existing sale import | Includes private draft migration replay and unchanged edited or released history |
+| [Authenticated pilot](../../../scripts/mcp-pilot-verify.ts) | 386 checks passed on existing sale import with all 41 sales reads exercised and 80 sales changes or proposals refused on a read-only grant | Includes release SQL checks. Selected writes, refusals and saved outcomes. Simulated object storage. No real messages or payments. |
 | Separate file comparison | **8 of 8 agree on notification bell** | Initial run failed 4 scenarios. Nine comparisons per scenario plus denial tests below. |
 | Claude Code | The installed CLI connected to the local server with the temporary grant. | Connection health only. No hosted chat, prompt or model action. |
-| [Chromium with a local SDK client](../../../e2e/mcp-auth-roundtrip.spec.ts) | Passed sign-in and second factor, consent cancellation, sales catalogues of 41 and 121 tools, optional catalogues of 43 and 133, bell menu and badge, own sending address, reviewed CRM request and profile change, independent email and phone saves, agency script approval and reset, saved preferred broker and fee review, approved personal email template, reopened draft, held email, reviewed replacement, replay refusal and retrieval of the former buyer’s archive | Neither native client has been verified. Real provider storage and file rendering remain open. |
+| [Chromium with a local SDK client](../../../e2e/mcp-auth-roundtrip.spec.ts) | Passed sign-in and second factor, consent cancellation, sales catalogues of 41 and 121 tools, optional catalogues of 43 and 133, bell menu and badge, own sending address, reviewed CRM request and profile change, independent email and phone saves, agency script approval and reset, saved preferred broker and fee review, approved personal email template, reopened draft, held email, reviewed replacement, replay refusal and retrieval of the former buyer’s archive and a separate [existing sale import](#existing-sale-import) | Neither native client has been verified. Real provider storage and file rendering remain open. |
 | Help and safeguards | Help review gate and milestone authority checks passed. | Private Help proposals require owner review on the matching build. Guidance was not published. |
 
-Run the [original local checks](61-january-pilot.md) plus the file comparison, sale outcomes and bell checks. Suites overlap. Recheck the integrated candidate. The browser left stale generated route types in the disposable Next cache. Regenerate the route types before checking TypeScript if this recurs.
+Run the [original local checks](61-january-pilot.md) plus the file comparison, sale outcomes, bell checks and existing sale import. Suites overlap. Recheck the integrated candidate. The browser left stale generated route types in the disposable Next cache. Regenerate the route types before checking TypeScript if this recurs.
 
 ### Consent screen review
 
@@ -73,7 +73,8 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | sale-outcomes | `1d652cb4` | Saved outcomes for status, survey, valuation, exchange, completion and partner checks. Directory selection blocked. |
 | sender-status | `27e271f1` | Personal address checks and owner checks for default and active client senders. Setup stays in TSP. |
 | agency-requests | `58b456bd`, `385f6e88` | Agency CRM interest and director responses to incoming business requests. |
-| notification-bell | This candidate | Align the assistant with TSP’s notification bell. Retain stricter file restrictions and leave read state alone. |
+| notification-bell | `11a63d6f` | Align the assistant with TSP’s notification bell. Retain stricter file restrictions and leave read state alone. |
+| existing-sale-import | This candidate | Enabled agencies only. Review one self-managed historical import with confirmed dates and paused client emails. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -249,6 +250,20 @@ The [Chromium check](../../../e2e/mcp-auth-roundtrip.spec.ts) signed in as a syn
 
 **Help impact** covers the W013 answer. The [private proposal](../../../prisma/migrations/20261230222500_help_mcp_bell/migration.sql) requires owner review.
 
+### Existing sale import
+
+An agency on the [TSP migration list](../../../lib/agency-features/migrate-sale.ts) can read the applicable historical steps for the agreed tenure and funding. A director or negotiator with sales write access can review one self-managed sale they will manage, up to four buyers and sellers on each side and verified dates. [Review](../../../lib/services/mcp-sale-import.ts) checks each named step against the grid, paired events and the current prerequisites. The [shared migration](../../../lib/services/sale-migration.ts) keeps the start date, pauses client email and creates no invitations. It consumes approval in the same transaction as the initial file. Setup and historical dates follow that transaction. If they are interrupted, check the file in TSP before any further action.
+
+Run `node --import tsx --import ./scripts/e2e-server-only-loader.mjs scripts/mcp-pilot-verify.ts --sale-import` on the disposable fixture. All 131 local checks passed, including 23 specific to migration. These overlap with the other pilot modes. The test refused the disabled agency, a missing prerequisite, future dates, duplicate contacts, unusable steps, unsupported fields, changed terms, changed grants and a removed user's pending review. Two simultaneous calls created one sale. The active buyer, historical dates and agent were correct on the file. PM7 also recorded VM7. The email queue stayed the same.
+
+The first failure simulation tried to install a test constraint through the application role. PostgreSQL refused. The isolated fixture now installs that temporary constraint itself. A contact failure after creation reported an incomplete file with paused email. The same approval could not create another. The regular TSP service still recognised a finished import and rejected a different key for the same address.
+
+Chromium used `MCP_CHECK_IMPORT=1` in the [isolated harness](../../../scripts/mcp-inapp-serve.ts) to enable the synthetic agency only. The sales catalogues contained 42 and 124 tools. The optional runs contained 44 and 136. The review displayed the address, people, date and email hold. After approval the connector retrieved both saved contacts. Replay was refused. The browser passed in 1.6 minutes. An orphaned test database worker was closed after verifying its parent, start time and test log.
+
+The first acceptance run correctly skipped an older draft version. The proposal now builds on W020 version 2 and preserves its signed-in start instructions.
+
+Use TSP for a duplicate, another managing agent or progressor, attached memorandum, chain, fees and professional contacts at import. The [W020 finish proposal](../../../prisma/migrations/20261230223500_help_mcp_sale_import/migration.sql) is private and requires owner review. The existing authorisation list remains unchanged.
+
 ## File access release check
 
 **Stricter file access approved 30 December.** The first local retest passed all eight comparisons. From the review checkout with a generated Prisma client run the following isolated check in addition to the normal pilot.
@@ -293,7 +308,7 @@ One raw result from that run was `FILE ACCESS assignment removed deny {"list":tr
 - [ ] **Directory decision.** A [separate comparison](#sale-outcome-checks) found demo people and selections saved with the wrong firm. Decide how to enforce real matching pairs in TSP and the MCP. Leave existing records untouched for review.
 - [ ] **Completion reminder decision.** The [scheduled client email](../../../lib/progression/client-invoice-cron.ts) promises this month's invoice. The [invoice service](../../../lib/progression/business-client-invoice.ts) may use last month's exchange or a later completion. Recommendation is to remove the promise, keeping recipients, timing and billing rules.
 - [ ] **Void invoice decision.** The [ledger](../../../components/progression/BusinessInvoicesLedger.tsx) offers Mark as paid for a void invoice. The [server action](../../../app/actions/progression-clients.ts) accepts the change. Recommendation is to retain void invoices as history and limit payment status changes to outstanding or paid invoices, with fresh approval in chat. No live invoice was changed.
-- [ ] **Other sales work.** Legacy drafts, live submission of saved drafts, memorandum intake, historic sale migration, WhatsApp filing, follow-up changes after relisting and every partial variant below still need implementation or testing. Do not count a browser link or a similar read as the completed operation.
+- [ ] **Other sales work.** Legacy drafts, live submission of saved drafts, memorandum intake, further historic sale migration variants, WhatsApp filing, follow-up changes after relisting and every partial variant below still need implementation or testing. Do not count a browser link or a similar read as the completed operation.
 - [ ] **Integration.** Review the cumulative branches alongside the primary checkout’s two additional staging commits and current work. Files in common include the Canonical catalogue and discovery, guide registry and Help decisions. Reconcile by guide, rerun the gates on the integrated revision and check intended role access before any rollout.
 
 ## Guide checklist
@@ -321,7 +336,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w017 | Start work for a client | P | `list_client_agencies` `preview_create_sale` `create_sale` | Client connection and any billing intervention | [Outsourced file ownership, one fee entry and held introduction](../../../scripts/mcp-canonical-verify.ts) | — | — |
 | help.w018 | Resume or abandon a draft | P | `get_sale_drafts` `preview_change_sale_draft` `change_sale_draft` | Current private drafts only. Older drafts, removal with papers and promotion remain in TSP | [Author and revision checks](#private-new-sale-drafts) | — | — |
 | help.w019 | Use a memorandum of sale | G | — | Import and attach a memorandum, including on relist | — | — | — |
-| help.w020 | Bring in an existing sale | G | — | Migrate an existing sale with historic progress | — | — | — |
+| help.w020 | Bring in an existing sale | P | `get_import_steps` `preview_import_existing_sale` `import_existing_sale` | Enabled agencies only. Self-managed history. Other agents, documents, fees, chain and professional contacts stay in TSP at import | [Existing sale import](#existing-sale-import) | — | — |
 | files.find | Find and open a file | P | `list_sales` `search_sales` `get_sale_details` | Check visibility and pagination independently | [Local access comparison](#file-access-release-check) | — | — |
 | help.w022 | Understand the property file | P | `get_sale_details` `get_sale_activity` `get_sale_milestones` `get_evidence_log` | Compare all conditional panels and file history | — | — | — |
 | help.w023 | Finish setup | P | `amend_sale_details` | Finish setup checklist and recovery | — | — | — |
@@ -435,8 +450,8 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 149 | 31 |
-| G | 186 | 86 |
+| R | 150 | 31 |
+| G | 185 | 86 |
 | H | 58 | 35 |
 | X | 0 | 23 |
 
@@ -582,7 +597,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [join-requests](../../../app/actions/join-requests.ts) | — | — | `approveJoinRequestAction` `rejectJoinRequestAction` | — |
 | [manual-tasks](../../../app/actions/manual-tasks.ts) | `createFutureGlassManualTaskAction` `createManualTaskAction` `updateFutureGlassManualTaskAction` `updateManualTaskAction` | `deleteManualTaskAction` `dismissPossiblePromiseAction` `nudgeTaskAction` `promotePossiblePromiseAction` | — | `create_task` `amend_task` `complete_task` `manage_task` `reschedule_task` |
 | [messaging](../../../app/actions/messaging.ts) | — | `fetchStaffSideAction` `markStaffConversationReadAction` `sendStaffMessageAction` | — | — |
-| [migrate-sale](../../../app/actions/migrate-sale.ts) | — | `migrateBoardwalkSaleAction` | — | — |
+| [migrate-sale](../../../app/actions/migrate-sale.ts) | `migrateBoardwalkSaleAction` | — | — | `get_import_steps` `preview_import_existing_sale` `import_existing_sale` |
 | [milestones](../../../app/actions/milestones.ts) | `changeBookingDateAction` `confirmDiaryEventAction` `confirmExchangeReconciliationAction` `confirmMilestoneAction` `executeUndoMilestoneAction` `getExchangeReconciliationList` `getUndoImpactAction` `markNotRequiredAction` `reverseMilestoneAction` | `reconcileClaimMilestonesAction` `reinstateAsMortgageBuyerAction` `setSearchesExpectedBackAction` | — | `manage_booking` `confirm_exchange` `confirm_milestone` `undo_milestone` `set_not_required` `reverse_milestone` |
 | [nav-badges](../../../app/actions/nav-badges.ts) | — | `getNavBadgeCountsAction` | — | — |
 | [neighbour-chase](../../../app/actions/neighbour-chase.ts) | — | `draftLinkChaseAction` `draftNeighbourChaseAction` `getLinkChaseContextAction` `getNeighbourChaseContextAction` `openLinkChaseInEmailAction` `openNeighbourChaseInEmailAction` `sendLinkChaseAction` `sendNeighbourChaseAction` `setNeighbourAgentAction` | — | — |
@@ -915,6 +930,7 @@ After access correction, branch review and staging approval, use two separate di
 | Ask the assistant | Confirm independently in TSP | Claude | ChatGPT |
 | --- | --- | --- | --- |
 | “Show my sales needing attention and explain the evidence for each.” | Count the same files and sides in the Hub. Repeat after removing an assignment. No address, name, search result or count from a hidden file. | — | — |
+| “We already started this sale. Can you bring it in with the original dates?” | Check only allowlisted agencies see the tools. Review the original start, people, amount and dates. Check the buyer round, paired steps, held messages, no new invitations and duplicate protection in TSP. | — | — |
 | “What’s new since I last opened the bell?” | Compare the badge before asking and after. Check one confirmation by a colleague, one of your own, a pending appointment, a completed task and a sale you can no longer open. Read in TSP and compare again. | — | — |
 | “We’d like TSP to support Reapit.” | As a negotiator, check the Support permission and approve once. As a director, repeat the request. Check the original person and date. No integration or import. | — | — |
 | “Which progression companies want to work with us? Accept the first request.” | Confirm the named request on the Hub and compare the rate before accepting. Ensure no sale moves. Repeat with a cancelled request, a changed rate, a decline and a non-director. | — | — |

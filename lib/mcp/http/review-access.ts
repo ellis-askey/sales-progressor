@@ -20,6 +20,13 @@ export async function canReviewApproval(a: ApprovalRecord, uid: string): Promise
         (!grant.accountBinding || grant.accountBinding !== membershipKey(identity))) return false;
     const live = await readPersistentApprovalStatus(mcp, uid, a.id, { scope, grantId: a.grant_id, permissions: grant.scopes });
     if (live.status !== "pending") return false;
+    if (live.action === "import_existing_sale") {
+      if (!a.display?.importReview) return false;
+      const { prepareImport } = await import("@/lib/services/mcp-sale-import");
+      const { saleImport } = await import("@/lib/mcp/actions/sale-import");
+      const fresh = await prepareImport({ identity, grantId: a.grant_id }, saleImport.parse(a.display.importReview.change));
+      return !!fresh.display && isDeepStrictEqual(fresh.display, a.display);
+    }
     if (live.action === "change_sale_draft") {
       if (!a.display?.draftReview) return false;
       const { reviewAccountChange } = await import("@/lib/services/mcp-account");

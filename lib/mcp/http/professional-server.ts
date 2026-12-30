@@ -39,9 +39,9 @@ export const salesActionTools = new Set([
   "snooze_task", "undo_milestone",
 ]);
 
-export const readTools = new Set([...salesReadTools, ...Object.keys(accountReads)]);
-export const actionTools = new Set([...salesActionTools, ...Object.keys(accountActions)]);
-export const approvalTools = new Set([...salesApprovalTools, ...Object.keys(accountActions).map(name => "preview_" + name)]);
+export const readTools = new Set([...salesReadTools, "get_import_steps", ...Object.keys(accountReads)]);
+export const actionTools = new Set([...salesActionTools, "import_existing_sale", ...Object.keys(accountActions)]);
+export const approvalTools = new Set([...salesApprovalTools, "preview_import_existing_sale", ...Object.keys(accountActions).map(name => "preview_" + name)]);
 
 const localChanges = new Set([
   "add_sale_note", "amend_task", "complete_task", "create_task", "manage_sticky_note", "reschedule_task", "snooze_task", "change_sale_draft",

@@ -15,6 +15,7 @@ import { Prisma } from "@prisma/client";
 import type { AccessScope } from "@/lib/security/access-scope";
 import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
 import { accountActions, WRITE } from "@/lib/mcp/oauth/permissions";
+import { migrateSaleAgencyIds } from "@/lib/agency-features/migrate-sale";
 import { hashPayload } from "@/lib/mcp/actions/approval";
 
 export class PersistApprovalError extends Error {}
@@ -107,12 +108,15 @@ function approvalAccess(access?: ApprovalAccess) {
   const { scope, grantId, permissions = [] } = access;
   const permitted = grantId && permissions.includes(WRITE)
     ? Object.keys(accountActions).filter(action => permissions.includes(accountActions[action])) : [];
+  const eligibleImports = scope.kind === "agency" && grantId && permissions.includes(WRITE)
+    ? scope.agencyIds.filter(id => migrateSaleAgencyIds().has(id)) : [];
   const creation = scope.kind === "agency"
     ? Prisma.sql`agency_id = ANY(${scope.agencyIds}::text[])`
     : Prisma.sql`${scope.kind === "business"}`;
   return Prisma.sql` AND grant_id IS NOT DISTINCT FROM ${grantId ?? null}::text
     AND ((action = ANY(${permitted}::text[]) AND sale_id = 'account:' || action)
       OR (action = 'create_sale' AND sale_id LIKE 'create:%' AND ${creation})
+      OR (action = 'import_existing_sale' AND sale_id LIKE 'import:%' AND agency_id = ANY(${eligibleImports}::text[]))
       OR EXISTS (SELECT 1 FROM "PropertyTransaction" file WHERE file.id = "McpApproval".sale_id))`;
 }
 

@@ -14,6 +14,7 @@ process.env.MCP_TOKEN_SECRET = randomUUID();
 process.env.MCP_DELIVERY_MODE = "intercept";
 process.env.MCP_GLOBAL_DISABLE = "true";
 process.env.PROGRESSION_BUSINESSES_ENABLED = "true";
+process.env.MIGRATE_SALE_AGENCY_IDS = "";
 process.env.DEV_EMAIL_REDIRECT = "sink@example.invalid";
 process.env.SENDGRID_API_KEY = "";
 process.env.STRIPE_SECRET_KEY = "";
@@ -329,6 +330,150 @@ async function main() {
       check("The queue drain leaves one unsent email on hold with a correspondence record", drained.sent === 0 &&
         drained.skipped === 1 && row.sentAt === null && row.errorAt === null && !!row.outboundMessageId);
       const other = await login();
+      if (process.argv.includes("--sale-import")) {
+        const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+        const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+        const read = (await login(id, user.sessionVersion, "sales:read")).access_token;
+        const tools = async (token = first.access_token) =>
+          ((await (await rpc("tools/list", {}, token)).json()).result.tools as Tool[]).map(t => t.name);
+        const hidden = async (token: string, name: string, args: object = {}) => /disabled|not found/i.test(
+          JSON.stringify(await (await rpc("tools/call", { name, arguments: args }, token)).json()));
+        const invoke = async (name: string, args: Record<string, unknown>, token = first.access_token) =>
+          JSON.parse((await call(name, args, token))[1].text);
+        const preview = "preview_import_existing_sale";
+        const save = "import_existing_sale";
+        const list = "get_import_steps";
+        const sale = { propertyAddress: "31 Fictional Import Way, Test Town, AB1 2CD",
+          originalCreatedAt: "2026-03-01", purchasePricePence: 32827000, tenure: "freehold", purchaseType: "mortgage",
+          sellers: [{ name: "Synthetic Seller", email: "seller@import.example.invalid" }],
+          buyers: [{ name: "Synthetic Buyer", phone: "07700900115" }],
+          history: [{ code: "VM1", date: "2026-03-02" }, { code: "VM3", date: "2026-03-04" }, { code: "PM7", date: "2026-03-07" }],
+        };
+        const prepare = (data: object, token = first.access_token) => invoke(preview, { sale: data }, token);
+        const apply = (approvalRef: string, data: object, token = first.access_token) =>
+          invoke(save, { sale: data, approvalRef }, token);
+        const review = async (ref: string, uid = id) => {
+          const stored = await loadApproval(prisma, ref);
+          return !!stored && await canReviewApproval(stored, uid);
+        };
+        const type = { tenure: sale.tenure, purchaseType: sale.purchaseType };
+        process.env.MIGRATE_SALE_AGENCY_IDS = FIC.agencyB;
+        check("Existing sale import is invisible outside the allowlist, including direct calls",
+          !(await tools()).includes(list) && await hidden(first.access_token, preview, { sale }) && await hidden(read, list, type));
+        process.env.MIGRATE_SALE_AGENCY_IDS = "  " + FIC.agencyA + ", ";
+        const rw = await tools();
+        const ro = await tools(read);
+        check("Enabled agency can see the two import actions only with write access",
+          rw.length === 124 && [list, preview, save].every(n => rw.includes(n)) &&
+          ro.length === 42 && ro.includes(list) && !ro.includes(preview) && !ro.includes(save) &&
+          await hidden(read, preview, { sale }));
+        const all = (await invoke(list, type, read)).steps as { code: string; prerequisites: string[]; paired: string | null }[];
+        const cash = (await invoke(list, { ...type, purchaseType: "cash_buyer" })).steps as typeof all;
+        check("Live import steps expose actual prerequisites, paired events and purchase method exclusions",
+          !!all.find(s => s.code === "VM3")?.prerequisites.includes("VM1") &&
+          all.find(s => s.code === "PM7")?.paired === "VM7" && all.some(s => s.code === "PM6") &&
+          !cash.some(s => s.code === "PM6" || s.code === "PM11"));
+        for (const [label, invalid] of Object.entries({
+          "future start": { originalCreatedAt: "2999-01-01" }, "future step": { history: [{ code: "VM1", date: "2999-01-01" }] },
+          "missing prerequisite": { history: [sale.history[1]] }, "duplicate step": { history: [sale.history[0], sale.history[0]] },
+          "duplicate person": { buyers: sale.sellers }, "wrong tenure": { isShareOfFreehold: true },
+          "unavailable step": { history: [{ code: "VM111", date: "2026-03-07" }] },
+          "excluded mortgage step": { purchaseType: "cash_buyer", history: [{ code: "PM6", date: "2026-03-08" }] },
+        })) check("No import approval with " + label, !(await prepare({ ...sale, ...invalid })).approvalRef);
+        const injected = await rpc("tools/call", { name: preview, arguments: { sale: { ...sale, agencyId: FIC.agencyB, forceCreate: true } } });
+        check("Agency, storage and force-create fields cannot be supplied",
+          !JSON.stringify(await injected.json()).includes("approvalUrl") &&
+          !JSON.stringify(await (await rpc("tools/call", { name: preview, arguments: { sale: { ...sale, mosStoragePath: "unreviewed" } } })).json()).includes("approvalUrl"));
+        const pending = await prepare(sale);
+        const ref = pending.approvalRef as string;
+        const match = () => prisma.propertyTransaction.findMany({ where: { agencyId: FIC.agencyA, propertyAddress: sale.propertyAddress } });
+        check("A review is required and bound to this account, property, people and historical dates",
+          !!ref && await review(ref) && !await review(ref, FIC.userBDirector) && !(await apply(ref, sale)).created && !(await match()).length);
+        process.env.MIGRATE_SALE_AGENCY_IDS = "";
+        check("Disabling migration closes a pending review and direct execution on the same connection",
+          !await review(ref) && await hidden(first.access_token, save, { sale, approvalRef: ref }) &&
+          JSON.stringify(await call("check_approval_status", { approvalRef: ref })).includes("unknown"));
+        process.env.MIGRATE_SALE_AGENCY_IDS = FIC.agencyA;
+        assert(await simulateReview(ref));
+        check("Changing a date or the grant cannot consume approval or create a sale",
+          !(await apply(ref, { ...sale, originalCreatedAt: "2026-03-02" })).created &&
+          !(await apply(ref, sale, other.access_token)).created && !(await match()).length);
+        const before = await prisma.outboundEmailQueue.count();
+        const results = await Promise.all([apply(ref, sale), apply(ref, sale)]);
+        const [file] = await match();
+        check("One approved historical import lands once under concurrent submission",
+          results.filter(r => r.created && r.setupComplete && r.recorded === 3 && r.saleRef === file?.id).length === 1 &&
+          (await match()).length === 1 && !!file.migrationFinalizedAt && !!file.migratedAt && file.isMigrated &&
+          file.createdAt.toISOString().slice(0, 10) === sale.originalCreatedAt && file.agentUserId === id &&
+          file.clientEmailsPaused && file.purchasePrice === sale.purchasePricePence);
+        const contacts = await prisma.contact.findMany({ where: { propertyTransactionId: file.id } });
+        const milestones = await prisma.milestoneCompletion.findMany({ where: { transactionId: file.id, state: "complete" },
+          include: { milestoneDefinition: { select: { code: true } } } });
+        const confirmed = (code: string, date: string) => milestones.some(m => m.milestoneDefinition.code === code &&
+          m.completedById === id && m.completedAt?.toISOString().slice(0, 10) === date);
+        check("Historical dates, agent, paired pack handover and active buyer are preserved without email or invites",
+          contacts.length === 2 && !!file.activeBuyerRoundId && contacts.find(c => c.roleType === "purchaser")?.buyerRoundId === file.activeBuyerRoundId &&
+          sale.history.every(h => confirmed(h.code, h.date)) && confirmed("VM7", "2026-03-07") &&
+          (await prisma.outboundEmailQueue.count()) === before &&
+          !(await prisma.outboundMessage.count({ where: { transactionId: file.id } })));
+        check("Replay and equivalent address proposals cannot create another file",
+          !(await apply(ref, sale)).created && !(await prepare({ ...sale, propertyAddress: "31 Fictional Import Way, AB12CD" })).approvalRef &&
+          (await match()).length === 1);
+        const { importSale } = await import("@/lib/services/sale-migration");
+        const { sessionForIdentity } = await import("@/lib/mcp/oauth/identity");
+        const actor = await getMcpDb().readIdentity(id);
+        assert(actor);
+        const session = sessionForIdentity(actor);
+        const fromApp = { idempotencyKey: file.migrationIdempotencyKey!, propertyAddress: sale.propertyAddress,
+          originalCreatedAt: sale.originalCreatedAt, purchasePrice: sale.purchasePricePence, tenure: "freehold" as const,
+          purchaseType: "mortgage" as const, contacts: [{ name: "One seller", roleType: "vendor" as const },
+            { name: "One buyer", roleType: "purchaser" as const }], completions: [] };
+        process.env.MIGRATE_SALE_AGENCY_IDS = "";
+        check("TSP shared import also refuses a disabled agency even for an existing key",
+          !(await importSale(session, fromApp)).ok);
+        process.env.MIGRATE_SALE_AGENCY_IDS = FIC.agencyA;
+        const retry = await importSale(session, fromApp);
+        const another = await importSale(session, { ...fromApp, idempotencyKey: randomUUID() });
+        check("The existing TSP path still recognises a completed key and reports a different duplicate",
+          retry.ok && !!retry.deduped && retry.id === file.id && !another.ok && another.kind === "duplicate_address");
+        const partial = { ...sale, propertyAddress: "32 Fictional Import Way", buyers: [{ name: "Simulate interrupted import" }] };
+        const interrupted = await prepare(partial);
+        assert(await simulateReview(interrupted.approvalRef));
+        // Disposable cluster only. Fail after the core file and approval
+        // commit, at the start of the setup that follows that transaction.
+        const { Client } = await import("pg");
+        const fixture = new Client({ connectionString: pg.superuserUrl });
+        await fixture.connect();
+        await fixture.query(`ALTER TABLE "Contact" ADD CONSTRAINT "test_interrupted_import"
+          CHECK ("name" <> 'Simulate interrupted import')`);
+        try {
+          const saved = await apply(interrupted.approvalRef, partial);
+          const started = await prisma.propertyTransaction.findMany({
+            where: { agencyId: FIC.agencyA, propertyAddress: partial.propertyAddress },
+          });
+          check("A setup failure reports one incomplete, paused file and consumes the approval without retry",
+            saved.created && !saved.setupComplete && saved.recorded === null && started.length === 1 &&
+            started[0].id === saved.saleRef && !started[0].migrationFinalizedAt && started[0].clientEmailsPaused &&
+            !(await apply(interrupted.approvalRef, partial)).created &&
+            JSON.stringify(await call("check_approval_status", { approvalRef: interrupted.approvalRef })).includes("executed"));
+        } finally {
+          try { await fixture.query('ALTER TABLE "Contact" DROP CONSTRAINT "test_interrupted_import"'); }
+          finally { await fixture.end(); }
+        }
+        const colleague = await prisma.user.create({ data: { agencyId: FIC.agencyA, name: "Importing colleague",
+          email: "colleague@import.example.invalid", role: "negotiator", mcpEnabled: true, canViewAllFiles: false } });
+        const token = (await login(colleague.id, colleague.sessionVersion)).access_token;
+        const duplicate = await prepare(sale, token);
+        const next = { ...sale, propertyAddress: "33 Fictional Import Way", history: [] };
+        const own = await prepare(next, token);
+        check("An eligible negotiator may propose their own import without discovering another agent’s duplicate",
+          !duplicate.approvalRef && !JSON.stringify(duplicate).includes(file.id) && !!own.approvalRef &&
+          await review(own.approvalRef, colleague.id));
+        await prisma.user.update({ where: { id: colleague.id }, data: { mcpEnabled: false } });
+        check("Removing the importing user’s access closes the signed-in review", !await review(own.approvalRef, colleague.id));
+        console.log("SALE IMPORT CHECKS PASSED", passed);
+        return;
+      }
       if (process.argv.includes("--bell")) {
         const agency = await prisma.agency.create({ data: { name: "Synthetic bell office", mcpEnabled: true } });
         const add = (name: string) => prisma.user.create({ data: {
