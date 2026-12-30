@@ -25,6 +25,14 @@ const say = (s: string) => process.stdout.write(s + "\n");
 
 async function main(): Promise<void> {
   const { startCanonicalPg } = await import("@/lib/mcp/db/canonical-harness");
+  // Load services that capture the app singleton only after the disposable
+  // database exists. Tool reads still use the restricted connection below.
+  say("\nBringing up the isolated dev DB (real TSP schema, embedded-postgres)...");
+  const pg = await startCanonicalPg({ log: (s) => say("  " + s) });
+  process.env.DATABASE_URL = pg.appUrl;
+  process.env.DIRECT_URL = pg.superuserUrl;
+  process.env.MCP_DATABASE_URL = pg.mcpUrl;
+  process.env.MCP_DELIVERY_MODE = "intercept";
   const { McpPrisma } = await import("@/lib/mcp/db/canonical-client");
   const { CanonicalSaleReader } = await import("@/lib/mcp/repo/sale-reader");
   const { registerReadTools } = await import("@/lib/mcp/tools");
@@ -43,8 +51,6 @@ async function main(): Promise<void> {
     if (!ok) failures++;
   };
 
-  say("\nBringing up the isolated dev DB (real TSP schema, embedded-postgres)...");
-  const pg = await startCanonicalPg({ log: (s) => say("  " + s) });
   const mcp = new McpPrisma(pg.mcpUrl);
   const admin = new Client({ connectionString: pg.superuserUrl });
   await admin.connect();
@@ -1747,13 +1753,12 @@ async function main(): Promise<void> {
     const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
     const dnorm = (a: string) => a.toLowerCase().replace(/\s+/g, " ").trim();
     try {
-      // UNGUARDED (the OLD behaviour): scan OUTSIDE any tx, pause, then insert — the TOCTOU.
-      const unguardedCreate = async (agencyId: string, addr: string, id: string): Promise<string> => {
+      // Control only. Complete both stale reads before either insert. A sleep
+      // cannot guarantee that ordering on a slow or cold connection pool.
+      const unguardedScan = async (agencyId: string, addr: string, id: string) => {
         const rows = await epc.propertyTransaction.findMany({ where: { agencyId, status: { in: ["active", "on_hold", "withdrawn"] } }, select: { id: true, propertyAddress: true } });
         if (rows.find((t) => dnorm(t.propertyAddress) === dnorm(addr))) throw new Error("DUPLICATE");
-        await sleep(60); // widen the window so two simultaneous requests genuinely interleave
-        await epc.propertyTransaction.create({ data: { id, propertyAddress: addr, agencyId, status: "active", isDemo: false } });
-        return id;
+        return () => epc.propertyTransaction.create({ data: { id, propertyAddress: addr, agencyId, status: "active", isDemo: false } });
       };
       // GUARDED (the fix): advisory lock FIRST, then scan + insert in ONE transaction — the exact
       // SQL + logic createTransaction's dedupeGuard runs.
@@ -1776,7 +1781,8 @@ async function main(): Promise<void> {
 
       // CONTROL — two SIMULTANEOUS unguarded creates at the same address: BOTH land (race is real).
       const ctrlAddr = "9 Raceway Terrace, Alderford";
-      const ctrl = await Promise.allSettled([unguardedCreate(FIC.agencyA, ctrlAddr, "fic-conc-u1"), unguardedCreate(FIC.agencyA, ctrlAddr, "fic-conc-u2")]);
+      const scanned = await Promise.all([unguardedScan(FIC.agencyA, ctrlAddr, "fic-conc-u1"), unguardedScan(FIC.agencyA, ctrlAddr, "fic-conc-u2")]);
+      const ctrl = await Promise.allSettled(scanned.map(insert => insert()));
       const ctrlLanded = await countAt(ctrlAddr);
       check("3E CONTROL: two SIMULTANEOUS unguarded same-address creates BOTH succeed (TOCTOU is real)", ctrlLanded === 2 && ctrl.every((r) => r.status === "fulfilled"), `landed=${ctrlLanded}`);
 
@@ -1802,6 +1808,8 @@ async function main(): Promise<void> {
   } finally {
     await admin.end();
     await mcp.end();
+    const { prisma } = await import("@/lib/prisma");
+    await prisma.$disconnect();
     await pg.stop();
   }
   process.exit(failures === 0 ? 0 : 1);

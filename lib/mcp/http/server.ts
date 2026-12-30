@@ -8,7 +8,7 @@
 // TSP identity — no hand-pasted tokens, no edited config files.
 
 import express from "express";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { ProfessionalMcpServer } from "@/lib/mcp/http/professional-server";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { mcpAuthRouter, getOAuthProtectedResourceMetadataUrl } from "@modelcontextprotocol/sdk/server/auth/router.js";
 import { requireBearerAuth } from "@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js";
@@ -147,7 +147,7 @@ export function buildApp(baseUrl: string, deps?: CanonicalDeps, opts?: { publicH
         return;
       }
 
-      const server = new McpServer({ name: "tsp-connected-intelligence-synthetic", version: "0.1.0" }, { instructions: SERVER_INSTRUCTIONS });
+      const server = new ProfessionalMcpServer({ name: "tsp-connected-intelligence-synthetic", version: "0.1.0" }, { instructions: SERVER_INSTRUCTIONS });
 
       if (deps) {
         // REAL identity: re-resolve from the live User row via the restricted role on

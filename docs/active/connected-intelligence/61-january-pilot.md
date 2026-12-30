@@ -44,3 +44,77 @@ All 25 store checks passed on disposable Postgres, including concurrent renewal,
 The first integration run passed 82 of 97 tests. The test buyer now references the active round. Web approval tests assert the rendered different-account refusal. Email tests check the absence of the actual recipient address, allow the authorised sender and assert the structured delivery fields. No customer data is used. A rerun passed 92 of 97 in 13 of 14 suites. All five remaining cases fail creating a task. The service asks for the creator's profile image using a restricted database account. Do not expand the database grant. First resolve the difference between agency and internal tasks in the app and MCP, including who can read internal notes on an outsourced file.
 
 Help impact: investigate — the existing reconnection path remains. No dedicated guide for professional connectors was found. Verify the intended audience, consent text and reconnect instructions after the scope decision. The disposable harness and synthetic buyer fixture have no customer steps.
+
+## Shared client catalogue and release evidence
+
+**Hold production.** Starting from 96 distinct tools, the proposed branches register 100. The [catalogue](../../../lib/mcp/http/professional-server.ts) names 32 reads, 26 previews that can store a pending approval and 42 actions. Registered tools measure reach. They do not give a percentage of app screens or a count of passing workflows. A single tool may cover several operations and one workflow may use several tools. Four of the five Phase 4 batches have implementation candidates. The fifth is the relist action. None of these numbers certifies production readiness.
+
+| Professional workflow | Evidence on the candidate branches | Still to verify or build |
+| --- | --- | --- |
+| Pipeline and file review | An enabled agency director received data from all 32 reads over the authenticated route. One synthetic sale had buyer contacts, chain links and an inbound email. | Check real-world completeness and pagination, then repeat for each eligible role. Test archived buyer history and private progressor tasks on shared files. |
+| Create a sale | Duplicate checks, mapped party details, approval and retries tested for agency and outsourced paths. | Compare intake drafts, client setup, handover, stored memorandum, invitations and assignment against the final staging form. |
+| Milestones, exchange and completion | 44 service parity cases, 14 exchange cases, 52 transaction checks and 21 concurrency and integrity checks passed. | Signed-in review of evidence, reversals, reconciliation and billing on staging. |
+| Survey and valuation | 47 booking checks passed with external delivery intercepted. | Test with the buyer and professional web flows and both connectors. |
+| Hold, withdraw and resume | 59 combined local acceptance checks including status, billing, intake and relist isolation. | Validate chain, reminders, approvals and post-commit behaviour from the ordinary UI and both clients. |
+| Replacement buyer | Six controls reset, pre-existing seller settings retained. Previous buyer refused on recipient selection. | Resolve the buyer-specific notes, timestamps, outstanding reminders and other fields in the registry. No MCP relist execution. |
+| Email, invitations and chasing | Held email recorded once. Simulated queue drain sent nothing. Other-agency correspondence withheld. | Review outstanding test mail, consent, delivery mode, suppression and follow-ups before any real send. A held bespoke email can become eligible on a later live drain. |
+| Tasks | List endpoint responded. Five integration cases fail during creation. | Decide the permitted task types and visibility, minimise the write response, test agency and progressor permissions, creation, edits, snooze, rescheduling, completion and reassignment. |
+| Documents and reporting | Scoped metadata, client engagement, reporting, billing and evidence queries exist. | No document contents, upload or sharing through these tools. Test weekly brief accuracy, dependency reasoning, sender matching and follow-up quality on representative scenarios. The connector now suggests how to combine existing tools. |
+
+### Repeatable local checks
+
+Start each command in the project root on an isolated worktree with test credentials and no outgoing integrations. The database harness uses fictitious data and a separate local Postgres cluster per run. Only the synthetic message queue is exercised. The pilot script dispatches requests to the Next handler in process. It simulates the signed-in OAuth handoff and the human decision. It never submits to an AI provider or authorises a real account.
+
+```powershell
+npx.cmd tsc --noEmit
+npm.cmd test -- __tests__/mcp/ --runInBand
+npm.cmd run local:acceptance
+npm.cmd run mcp:confirm-jest
+node --import tsx --import ./scripts/e2e-server-only-loader.mjs scripts/mcp-pilot-verify.ts
+node --import tsx --import ./scripts/e2e-server-only-loader.mjs scripts/mcp-canonical-verify.ts
+node --import tsx --import ./scripts/e2e-server-only-loader.mjs scripts/mcp-oauthstore-verify.ts
+node --import tsx --import ./scripts/e2e-server-only-loader.mjs scripts/phase4a-ui-parity-verify.ts
+node --import tsx --import ./scripts/e2e-server-only-loader.mjs scripts/phase4b-exchange-verify.ts
+node --import tsx --import ./scripts/e2e-server-only-loader.mjs scripts/phase4b-f4b1-verify.ts
+node --import tsx --import ./scripts/e2e-server-only-loader.mjs scripts/phase4-d8-verify.ts
+node --import tsx --import ./scripts/e2e-server-only-loader.mjs scripts/phase4-d8-concurrency.ts
+node --import tsx --import ./scripts/e2e-server-only-loader.mjs scripts/phase4-4c-verify.ts
+```
+
+The 24 pilot checks cover discovery, client registration, PKCE, global and tenant switches, catalogue hints, restricted reads, a held email, independent approval, wrong connection, renewal, replay, revocation, a business owner, an assigned team member, reassignment and admin exclusion. The standard MCP unit suite passed 152 tests. The integration suite has the five outstanding failures above. The explicit catalogue and the authenticated tools/list response are checked for a one-to-one match. An unknown name defaults to a write in the client hints. Hints confer no authority.
+
+The wider canonical verification passed 271 of 275 checks. All four failures follow the same task creation problem. A task could not be created, read back, used to verify last activity or used to exercise reopening and assignment. The unguarded duplicate control now finishes both reads before inserting. With the app's lock in place, exactly one same-address sale landed. Two distinct addresses both succeeded. The separate billing disclosure suite passed 15 checks across five access scopes. These checks overlap other suites. Do not combine them into an app coverage percentage.
+
+### Decisions and trial order
+
+1. Confirm how to handle viewers, scope consent, the agency and progressor task split, and purchaser introduction notes. The current grant advertises only sales:read while write tools are registered. A scope change needs an explicit decision and reconnection plan. The viewer role and task boundaries need to match agreed professional access before any pilot.
+2. Resolve outstanding code review and privacy findings, the Help evidence and access review, and the deployment prerequisites in [59](59-batch4b-d8-closure.md). Repeat tests against integrated staging. Do not activate a pilot on the strength of tool discovery alone.
+3. After approval to use staging, verify a synthetic professional account per connector with delivery intercepted. Start with an agency director and separate business identities. Do not rely on a founder, administrator or unscoped internal account. Check the displayed account, tenant and environment. Try a weekly brief, one inbound email, a booking, a single hold and resume, then a disposable chain withdrawal. Check the timeline, due dates, buyer details, approval expiry, rejection and retry in the app after each operation. Revoke one connector and verify the other continues to work.
+4. Require a separate production go-ahead. Keep test data out of production. Review every outstanding MCP email before switching delivery to live. Keep collection settings unchanged. Stop on any unexpected recipient, hidden client information, fee, duplicate action or approval mismatch. Use the existing suspension and connection controls, preserve the audit trail and review queue state separately.
+
+### Private Help review notes
+
+No Help articles have been created, approved or published in Command. Retrieve current copy, audience and evidence for the matching release before opening private drafts. The registry now tracks the named sources. All proposed wording below is for enabled professional users only.
+
+| Guide and keys | Audience | Proposed addition and reason |
+| --- | --- | --- |
+| help.w016 and help.w017, finish and retry | Agency or progression business as applicable | “Check every buyer, seller, phone number and fee before approving. If the address is already in use, open the existing file before deciding whether a second sale is needed.” The mapped details and duplicate decision are bound to approval. |
+| help.w025, help.w029, help.w031 and help.w032, finish and retry | Eligible file editors and senders | “Choose the current buyer again after a replacement. Check the recipient before sending an invitation or message. A held message has not been delivered.” The active round controls recipient selection. |
+| help.w039, finish and retry | File editor with booking access | “Review the existing booking and date. Confirm, change the date or release the booking. Check which notifications are held and record a reason if the step is no longer required.” The booking service checks the current appointment before applying an approval. |
+
+Status and replacement buyer proposals are above. Consent, access and reconnection instructions still require their own audience decision and a private owner review. Check the published text and linked evidence again after rollout or rollback.
+
+### Independent review order
+
+Each branch includes the previous one. Review the difference from its immediate parent so earlier work is reviewed once. Published staging was still `25cea00e` at the last comparison. No deployment or merge was performed.
+
+| Branch | Revision | Scope |
+| --- | --- | --- |
+| mcp/jan04-approvals | 4bbb9dd1 | Bind all sale parties, contact details, duplicate choice and delivery mode |
+| mcp/jan04-bookings | ab372d3d | Manage existing survey and valuation appointments |
+| mcp/jan04-current-buyer | 8f916aa7 | Separate buyer rounds and review reset fields |
+| mcp/jan04-status | 46df7a9b | Shared hold, withdrawal, chain and resumption workflow |
+| mcp/jan04-connections | 4f38ea63 | Connection renewal and test fixtures |
+| mcp/jan04-client-compatibility | Branch tip | Tool annotations, cross-workflow instructions, verification and Help evidence |
+
+The Help check covered 113 guides and found no automatic label proposals. The gate remains open on `lib/mcp/http/professional-server.ts`, `lib/mcp/oauth/db-store.ts` and `lib/mcp/oauth/flow.ts`. Check the confirmation prompts each client actually shows and agree the roles and consent wording before recording the remaining decisions. The owner must review and publish any guidance separately.

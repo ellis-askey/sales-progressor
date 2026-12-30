@@ -6,7 +6,7 @@
 // the token's realm — realm confusion is structurally impossible), and the CONNECTION
 // (grant) must still be active (connection-specific revocation). No synthetic fallback.
 
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { ProfessionalMcpServer } from "@/lib/mcp/http/professional-server";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
 import { McpPrisma } from "@/lib/mcp/db/canonical-client";
@@ -74,7 +74,7 @@ export async function handleMcpRequest(request: Request, authInfo: AuthInfo, bas
   // refused from a different / revoked connection. The route layer already verified the grant is active.
   actor = { ...actor, grantId: extra.grantId ?? null };
 
-  const server = new McpServer({ name: "tsp-connected-intelligence", version: "1.0.0" }, { instructions: SERVER_INSTRUCTIONS });
+  const server = new ProfessionalMcpServer({ name: "tsp-connected-intelligence", version: "1.0.0" }, { instructions: SERVER_INSTRUCTIONS });
   registerReadTools(server, scope, [], actor, new CanonicalSaleReader(mcpDb, scope));
   registerCanonicalPipelineTool(server, scope, actor, mcpDb);
   registerCanonicalAttentionTools(server, scope, actor, mcpDb);

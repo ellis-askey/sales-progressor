@@ -9,7 +9,8 @@
 
 import { spawnSync } from "node:child_process";
 import { createServer } from "node:net";
-import { rmSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { tmpdir } from "node:os";
 import { rmdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
@@ -28,8 +29,6 @@ export interface CanonicalPg {
   stop: () => Promise<void>;
 }
 
-const DEFAULT_DIR = "C:/Users/ellis/AppData/Local/Temp/claude/c--Users-ellis-Downloads-Sales-Prog-App-full/2d38740a-a500-4aaf-aee9-142b2656c1f3/scratchpad/pgdata-canonical";
-
 async function freeLocalPort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const listener = createServer();
@@ -45,12 +44,10 @@ async function freeLocalPort(): Promise<number> {
 }
 
 export async function startCanonicalPg(opts?: { port?: number; dir?: string; log?: (s: string) => void }): Promise<CanonicalPg> {
-  const port = opts?.port === 0 ? await freeLocalPort() : opts?.port ?? 5457;
-  const dir = opts?.dir ?? DEFAULT_DIR;
+  const port = opts?.port || await freeLocalPort();
+  // A test run never reuses or removes another process's database directory.
+  const dir = (opts?.dir ?? resolve(tmpdir(), "tsp-canonical")) + "-" + randomUUID();
   const log = opts?.log ?? (() => {});
-  // Disposable: start from a clean cluster dir every run (a prior crash can leave it
-  // populated, which embedded-postgres' initialise() refuses).
-  rmSync(dir, { recursive: true, force: true });
   const pg = new EmbeddedPostgres({ databaseDir: dir, user: "postgres", password: "postgres", port, persistent: false });
   await pg.initialise();
   await pg.start();

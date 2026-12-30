@@ -1,0 +1,236 @@
+// SCRIPTS_REGISTRY: Private MCP release verification against disposable local Postgres.
+// node --import tsx --import ./scripts/e2e-server-only-loader.mjs scripts/mcp-pilot-verify.ts
+// Dispatch actual Next requests in process. No browser, network service or customer accounts.
+import { randomUUID, createHash } from "node:crypto";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { strict as assert } from "node:assert";
+
+const origin = "https://pilot.example.invalid";
+const resource = origin + "/api/mcp";
+process.env.MCP_PUBLIC_BASE_URL = origin;
+process.env.NEXTAUTH_SECRET = randomUUID();
+process.env.MCP_TOKEN_SECRET = randomUUID();
+process.env.MCP_DELIVERY_MODE = "intercept";
+process.env.MCP_GLOBAL_DISABLE = "true";
+process.env.PROGRESSION_BUSINESSES_ENABLED = "true";
+process.env.DEV_EMAIL_REDIRECT = "sink@example.invalid";
+process.env.SENDGRID_API_KEY = "";
+process.env.STRIPE_SECRET_KEY = "";
+process.env.VAPID_PRIVATE_KEY = "";
+process.env.WHATSAPP_ACCESS_TOKEN = "";
+process.env.PROGRESSION_BILLING_COLLECT = "false";
+process.env.DATABASE_URL = process.env.DIRECT_URL = "postgresql://synthetic@127.0.0.1:5999/synthetic";
+
+type Tool = { name: string; description: string; inputSchema: { type: string; properties?: Record<string,unknown> }; annotations?: Record<string,boolean> };
+let passed = 0;
+function check(label: string, result: boolean) {
+  assert(result, label);
+  console.log("PASS", label);
+  passed++;
+}
+async function main() {
+  const { startCanonicalPg } = await import("@/lib/mcp/db/canonical-harness");
+  const pg = await startCanonicalPg({ port: 0, dir: join(tmpdir(), "tsp-pilot-" + randomUUID()), log: () => {} });
+  try {
+    assert([pg.appUrl, pg.mcpUrl, pg.superuserUrl].every(value => new URL(value).hostname === "127.0.0.1"));
+    process.env.DATABASE_URL = pg.appUrl;
+    process.env.DIRECT_URL = pg.superuserUrl;
+    process.env.MCP_DATABASE_URL = pg.mcpUrl;
+    const { prisma } = await import("@/lib/prisma");
+    const { FIC } = await import("@/lib/mcp/db/seed-canonical");
+    const { NextRequest } = await import("next/server");
+    const { POST } = await import("@/app/api/mcp/route");
+    const { getMcpDb } = await import("@/lib/mcp/http/in-app");
+    const flow = await import("@/lib/mcp/oauth/flow");
+    const { revokeConnection } = await import("@/lib/mcp/oauth/db-store");
+    const { invalidateMcpControlsCache } = await import("@/lib/services/mcp-controls");
+
+    try {
+      const id = FIC.userADirector;
+      const user = await prisma.user.findUniqueOrThrow({ where: { id }, select: { sessionVersion: true } });
+      const redirectUri = "https://connector.example.invalid/oauth/callback";
+      const registration = await flow.handleRegister(prisma, {
+        redirect_uris: [redirectUri], token_endpoint_auth_method: "none", client_name: "Synthetic pilot connector",
+      });
+      const clientId = registration.client_id;
+      const login = async (userId: string = id, sessionVersion: number = user.sessionVersion) => {
+        const verifier = randomUUID() + randomUUID();
+        const { grantId } = await flow.startAuthorization(prisma, {
+          clientId, redirectUri, codeChallengeMethod: "S256", resource, state: "test-only",
+          codeChallenge: createHash("sha256").update(verifier).digest("base64url"),
+        });
+        const auth = await flow.completeAuthorization(prisma, grantId, { userId, sessionVersion });
+        assert.equal(auth.redirectUri, redirectUri);
+        assert.equal(auth.state, "test-only");
+        const token = await flow.exchangeToken(prisma, { grant_type: "authorization_code", client_id: clientId,
+          redirect_uri: redirectUri, code: auth.code, code_verifier: verifier, resource });
+        return { grantId, ...token };
+      };
+      const first = await login();
+      let requestId = 0;
+      const rpc = async (method: string, params: object = {}, token = first.access_token) => {
+        const req = new NextRequest(resource, {
+          method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream",
+            ...(token ? { Authorization: "Bearer " + token } : {}) },
+          body: JSON.stringify({ jsonrpc: "2.0", id: ++requestId, method, params }),
+        });
+        return POST(req);
+      };
+      const call = async (name: string, args: Record<string, unknown>, token?: string) => {
+        const response = await rpc("tools/call", { name, arguments: args }, token);
+        assert.equal(response.status, 200);
+        const json = await response.json();
+        assert(!json.error && !json.result?.isError, "JSON-RPC call failed for " + name);
+        return json.result.content as Array<{ text: string }>;
+      };
+      const noBearer = await rpc("tools/list", {}, "");
+      check("Unauthenticated request points to discovery metadata", noBearer.status === 401 &&
+        !!noBearer.headers.get("www-authenticate")?.includes(origin + "/.well-known/oauth-protected-resource"));
+      check("Suspension refuses an authenticated request", (await rpc("tools/list")).status === 503);
+      await prisma.systemSetting.upsert({ where: { id: "singleton" }, create: { id: "singleton", mcpEnabled: true, mcpDeliveryMode: "intercept" },
+        update: { mcpEnabled: true, mcpDeliveryMode: "intercept" } });
+      process.env.MCP_GLOBAL_DISABLE = "false";
+      invalidateMcpControlsCache();
+      await prisma.user.update({ where: { id }, data: { mcpEnabled: true } });
+      await prisma.agency.update({ where: { id: FIC.agencyA }, data: { mcpEnabled: false } });
+      check("Disabled tenant refuses the user", (await rpc("tools/list")).status === 403);
+      await prisma.agency.update({ where: { id: FIC.agencyA }, data: { mcpEnabled: true } });
+      const init = await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "local-test", version: "1" } });
+      const hello = (await init.json()).result;
+      check("Authenticated initialize advertises tools and independent approval instructions", init.status === 200 &&
+        !!hello?.capabilities?.tools && hello.instructions.includes("check_approval_status") && hello.instructions.includes("untrusted evidence"));
+      const listing = await rpc("tools/list");
+      const catalog = (await listing.json()).result?.tools as Tool[];
+      check("Distinct catalogue entries with JSON object inputs", listing.status === 200 && catalog.length === 100 &&
+        new Set(catalog.map(t => t.name)).size === catalog.length && catalog.every(t => !!t.description && t.inputSchema.type === "object"));
+      const { readTools, approvalTools, actionTools, toolHints } = await import("@/lib/mcp/http/professional-server");
+      const classified = [...readTools, ...approvalTools, ...actionTools];
+      assert.deepEqual(catalog.map(t => t.name).sort(), classified.sort());
+      check("32 reads, 26 approval previews and 42 actions with conservative defaults", readTools.size === 32 &&
+        approvalTools.size === 26 && actionTools.size === 42 && catalog.every(t =>
+          t.annotations?.readOnlyHint === readTools.has(t.name) && typeof t.annotations.destructiveHint === "boolean" &&
+          typeof t.annotations.openWorldHint === "boolean") && !toolHints("unknown").readOnlyHint && toolHints("unknown").destructiveHint);
+      const sales = JSON.stringify(await call("list_sales", {}));
+      check("List returns only the actor's book", sales.includes(FIC.saleX1) && !sales.includes(FIC.saleB1));
+      const link = await prisma.chainLink.findFirstOrThrow({ where: { transactionId: FIC.saleX1 } });
+      await prisma.propertyTransaction.update({ where: { id: FIC.saleX1 }, data: { chainLinkId: link.id } });
+      const incoming = (transactionId: string, agencyId: string, content: string) => prisma.outboundMessage.create({
+        data: { type: "inbound", agencyId, transactionId, content, contactIds: [], subject: "Test progress",
+          recipientEmail: "synthetic@example.invalid", recipientName: "Test solicitor" },
+        select: { id: true },
+      });
+      const ownMail = await incoming(FIC.saleX1, FIC.agencyA, "Example progress update for review.");
+      const otherMail = await incoming(FIC.saleB1, FIC.agencyB, "Excluded test correspondence.");
+      const received = JSON.stringify(await call("search_inbound_correspondence", { saleRef: FIC.saleX1 }));
+      check("An inbox search finds the filed email and refuses a foreign message",
+        received.includes(ownMail.id) && !received.includes(otherMail.id) &&
+        !JSON.stringify(await call("get_correspondence", { correspondenceRef: otherMail.id })).includes("Excluded test correspondence"));
+      const { activatePersistentApproval } = await import("@/lib/mcp/actions/persistence");
+      const simulateReview = (ref: string) => activatePersistentApproval((sql, params) => prisma.$queryRawUnsafe(sql, ...params), ref, id);
+      const buyer = await prisma.contact.findFirstOrThrow({
+        where: { propertyTransactionId: FIC.saleX1, roleType: "purchaser", buyerRoundId: FIC.roundX1 }, select: { id: true },
+      });
+      const email = { saleRef: FIC.saleX1, recipientContactId: buyer.id, subject: "Pilot check", body: "Here is the agreed test update." };
+      const mailPreview = JSON.parse((await call("preview_email", email))[1].text);
+      assert(await simulateReview(mailPreview.approvalRef));
+      const mailArgs = { ...email, approvalRef: mailPreview.approvalRef };
+      const mailResult = JSON.parse((await call("send_email", mailArgs))[1].text);
+      check("Approved email reports a hold and no delivery", mailResult.delivery === "intercepted_held" &&
+        !mailResult.delivered && !mailResult.sentExternally && !!mailResult.queueId);
+      await call("send_email", mailArgs);
+      assert.equal(await prisma.outboundEmailQueue.count(), 1);
+      const { drainOutboundQueue } = await import("@/lib/email/outboundQueue");
+      const drained = await drainOutboundQueue();
+      const row = await prisma.outboundEmailQueue.findUniqueOrThrow({ where: { id: mailResult.queueId } });
+      check("The queue drain leaves one unsent email on hold with a correspondence record", drained.sent === 0 &&
+        drained.skipped === 1 && row.sentAt === null && row.errorAt === null && !!row.outboundMessageId);
+      const hold = { saleRef: FIC.saleX1, operation: "hold", reason: "Pilot review" };
+      const preview = await call("preview_change_status", hold);
+      const approval = JSON.parse(preview[1].text);
+      check("Independent link for the authenticated origin", !!approval.approvalRef &&
+        approval.approvalUrl === origin + "/confirm-action?ref=" + approval.approvalRef);
+      const args = { ...hold, approvalRef: approval.approvalRef };
+      const samples = { saleRef: FIC.saleX1, query: "Baseline", recipientContactId: buyer.id,
+        approvalRef: approval.approvalRef, correspondenceRef: ownMail.id };
+      const failures = [];
+      for (const tool of catalog.filter(t => readTools.has(t.name))) {
+        const input = Object.fromEntries(Object.entries(samples).filter(([key]) => Object.hasOwn(tool.inputSchema.properties ?? {}, key)));
+        try {
+          const response = await call(tool.name, input);
+          const text = response.map(row => row.text).join("\n");
+          if (tool.name === "get_correspondence" && !text.includes("Example progress update for review")) failures.push(tool.name);
+          if (!text || /prisma|permission denied|unexpected error|failed to|could not load|couldn't load|internal server error/i.test(text) ||
+              text.includes(FIC.saleB1) || text.includes(FIC.emailBDirector)) failures.push(tool.name);
+          console.log("READ", tool.name, response.length > 1 ? "data" : "message");
+        } catch {
+          failures.push(tool.name);
+        }
+      }
+      check(failures.length ? "Failed reads " + failures.join(", ") : "All 32 read calls returned scoped responses", failures.length === 0);
+      const result = async (token: string) => JSON.parse((await call("change_status", args, token))[1].text);
+      check("A proposed approval cannot execute", (await result(first.access_token)).executed === false);
+      assert(await simulateReview(approval.approvalRef));
+      const other = await login();
+      check("A second connection of the same user cannot spend the approval", (await result(other.access_token)).executed === false);
+      const renewed = await flow.exchangeToken(prisma, { grant_type: "refresh_token", refresh_token: first.refresh_token!, client_id: clientId, resource });
+      const changed = await result(renewed.access_token);
+      const file = await prisma.propertyTransaction.findUniqueOrThrow({ where: { id: FIC.saleX1 } });
+      check("Refresh preserves the approval and the hold commits once", changed.executed === true && file.status === "on_hold" &&
+        (await result(renewed.access_token)).executed === false);
+      await revokeConnection(prisma, first.grantId);
+      check("Revocation blocks the renewed token immediately", (await rpc("tools/list", {}, renewed.access_token)).status === 401);
+      check("An independent connection still works", (await rpc("tools/list", {}, other.access_token)).status === 200);
+      await prisma.user.update({ where: { id }, data: { mcpEnabled: false } });
+      check("Disabling the user takes effect immediately", (await rpc("tools/list", {}, other.access_token)).status === 403);
+      const business = await prisma.progressionBusiness.create({
+        data: { name: "Synthetic Professional Business", isTsp: false, mcpEnabled: true },
+      });
+      const member = (role: "owner" | "progressor") => prisma.user.create({ data: {
+        name: "Synthetic " + role, email: role + "@business.example.invalid", role: "sales_progressor",
+        progressionBusinessId: business.id, progressionBusinessRole: role, canViewAllFiles: false, mcpEnabled: true,
+      } });
+      const owner = await member("owner");
+      const progressor = await member("progressor");
+      const assigned = await prisma.propertyTransaction.create({ data: {
+        propertyAddress: "1 Fictional Lane", agencyId: FIC.agencyB, progressionBusinessId: business.id, serviceType: "outsourced",
+        assignedUserId: progressor.id, status: "active", tenure: "freehold", purchaseType: "mortgage",
+      } });
+      const unassigned = await prisma.propertyTransaction.create({ data: {
+        propertyAddress: "2 Fictional Lane", agencyId: FIC.agencyB, progressionBusinessId: business.id, serviceType: "outsourced",
+        status: "active", tenure: "freehold", purchaseType: "mortgage",
+      } });
+      const ownerAuth = await login(owner.id, owner.sessionVersion);
+      const staffAuth = await login(progressor.id, progressor.sessionVersion);
+      const book = async (token: string) => JSON.stringify(await call("list_sales", {}, token));
+      const full = await book(ownerAuth.access_token);
+      const own = await book(staffAuth.access_token);
+      check("External owner sees tagged files only, even at the same client agency", full.includes(assigned.id) &&
+        full.includes(unassigned.id) && !full.includes(FIC.saleB1) && !full.includes(FIC.saleX1));
+      check("See-own team member sees just the assigned file", own.includes(assigned.id) &&
+        !own.includes(unassigned.id) && !own.includes(FIC.saleB1) && !own.includes(FIC.saleX1));
+      await prisma.propertyTransaction.update({ where: { id: assigned.id }, data: { assignedUserId: null } });
+      check("Removal from a file takes effect without reconnecting", !(await book(staffAuth.access_token)).includes(assigned.id));
+      await prisma.user.update({ where: { id: progressor.id }, data: { sessionVersion: { increment: 1 } } });
+      check("Session revocation rejects the existing token", (await rpc("tools/list", {}, staffAuth.access_token)).status === 403);
+      await prisma.progressionBusiness.update({ where: { id: business.id }, data: { mcpEnabled: false } });
+      check("Disabling a business also blocks the owner", (await rpc("tools/list", {}, ownerAuth.access_token)).status === 403);
+      const elevated = await prisma.user.create({ data: {
+        role: "admin", agencyId: FIC.agencyA, name: "Synthetic admin", email: "synthetic-admin@example.invalid", mcpEnabled: true,
+      } });
+      const adminAuth = await login(elevated.id, elevated.sessionVersion);
+      check("A privileged identity cannot use the connector", (await rpc("tools/list", {}, adminAuth.access_token)).status === 403);
+      console.log("PILOT CHECKS PASSED", passed);
+    } finally {
+      await getMcpDb().end();
+      await prisma.$disconnect();
+    }
+  } finally {
+    await pg.stop();
+  }
+}
+
+main().catch(error => {
+  console.error(error instanceof Error ? error.message : "Test setup failed");
+  process.exitCode = 1;
+});
