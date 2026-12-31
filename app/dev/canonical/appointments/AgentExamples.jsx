@@ -75,6 +75,9 @@ function SampleContact({ call, onVideo, onIntro, notify, introDone }) {
   );
 }
 
+const property = { address: address + ", Bristol, BS9 3PL", photoUrl: "/dev/workspace-lab/house-b.jpg" };
+const reminderCards = ["hub-needs-your-attention", "hub-coming-up", "hub-snoozed", "hub-on-autopilot"];
+
 export function AgentExamples({ id, index, option, layout = false }) {
   const diary = id.startsWith("hub-");
   const contacts = id === "sale-contact-rows";
@@ -216,7 +219,7 @@ export function AgentExamples({ id, index, option, layout = false }) {
     .map((c) => ({
       id: c.party,
       call: c,
-      address,
+      ...property,
       joinable: c.status === "Appointment booked" && c.scheduled.id === first.id,
       caption:
         c.status === "Appointment booked"
@@ -226,6 +229,13 @@ export function AgentExamples({ id, index, option, layout = false }) {
           : c.status,
     }));
   const daily = entries.filter((e) => e.call.scheduled.id.startsWith(day));
+  // "Coming up" starts before the reminder is due. The other examples start
+  // 15 minutes before the call. Client email has its own preview.
+  const personalSection = snoozed
+    ? "hub-snoozed"
+    : id === "hub-coming-up" || reminder < 15
+      ? "hub-coming-up"
+      : "hub-needs-your-attention";
   const title = new Date(day).toLocaleDateString("en-GB", {
     day: "numeric",
     month: "short",
@@ -437,7 +447,7 @@ export function AgentExamples({ id, index, option, layout = false }) {
           v = calls.Vendor;
         const active =
           v.status === "Appointment booked" &&
-          (client || (reminder && (paused ? snoozed : !snoozed && (next || reminder >= 15))));
+          (client || (reminder && id === personalSection));
         const time = new Date(
           Date.parse(v.scheduled?.id + "Z") - 60000 * (client ? 60 : snoozed ? 10 : reminder || 0),
         );
@@ -445,8 +455,9 @@ export function AgentExamples({ id, index, option, layout = false }) {
           ? [
               {
                 id: "Vendor",
-                heading: (client ? "Client reminder · " : "Video call · ") + v.name,
-                address,
+                name: v.name,
+                side: "vendor",
+                heading: (client ? "Call reminder for " : "Video call with ") + v.name,
                 detail: v.medium + " · " + v.scheduled.day + " at " + v.scheduled.time,
                 client,
                 when: time.toISOString().slice(11, 16),
@@ -455,8 +466,9 @@ export function AgentExamples({ id, index, option, layout = false }) {
           : [];
         return (
           <AppointmentReminders
+            key={id}
             variant={client ? "autopilot" : next ? "upcoming" : paused ? "snoozed" : "attention"}
-            items={items}
+            files={active ? [{ id: "sample-sale", property, items }] : []}
             onOpen={open}
             empty={
               client
@@ -470,24 +482,30 @@ export function AgentExamples({ id, index, option, layout = false }) {
       }
     }
   }
+  function surface() {
+    if (reminderCards.includes(id)) {
+      const moved = layout && id !== "hub-on-autopilot" && id !== personalSection &&
+        reminder && calls.Vendor.status === "Appointment booked";
+      return (
+        <div className="rem">
+          {content(id)}
+          {moved ? content(personalSection) : null}
+        </div>
+      );
+    }
+    if (!layout || !diary || id === "hub-to-dos") return content(id);
+    if (id === "hub-calendar" || id === "hub-daily-schedule") return content("hub-calendar");
+    return (
+      <div className="appointmentHub">
+        {id === "hub-call-details" && content(id)}
+        {content("hub-today-s-diary")}
+        {content("hub-today-s-to-dos")}
+      </div>
+    );
+  }
   return (
     <>
-      {layout && diary ? (
-        <div className="appointmentContext">
-          <div>
-            {id === "hub-call-details" && content(id)}
-            {content(["hub-calendar", "hub-daily-schedule"].includes(id) ? id : "hub-today-s-diary")}
-            {content(id === "hub-to-dos" ? id : "hub-today-s-to-dos")}
-          </div>
-          <div>
-            {content(id === "hub-coming-up" ? id : "hub-needs-your-attention")}
-            {content("hub-snoozed")}
-            {content("hub-on-autopilot")}
-          </div>
-        </div>
-      ) : (
-        content(id)
-      )}
+      {surface()}
       {message && !intro && <p role="status">{message}</p>}
       {panel && !intro && (
         <AppointmentDrawer

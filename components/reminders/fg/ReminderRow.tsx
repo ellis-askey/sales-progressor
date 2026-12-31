@@ -30,6 +30,7 @@ export type ReminderRowModel = {
   urgency?: { u: ReminderUrg; label: string } | null;
   context?: string | null;
   recipient?: Recipient | null;
+  participantName?: string; // Appointment identity only. A participant is not a chase recipient.
   chaseHistory?: string | null;   // "Chased twice" / "Not chased yet"
   lastChased?: string | null;     // "Last chased 3 days ago by you / Autopilot / <name>"
   reply?: string | null;          // "No reply yet"
@@ -116,7 +117,7 @@ export function ReminderRow({ model, actions, onViewAutomation, grouped }: {
 
         <span className="rem-task-avatar" aria-hidden>
           {r?.people && r.people.length > 1 ? <AvatarStack people={r.people} size={28} /> :
-            <ContactAvatar contact={{ name: r?.name || role || "Reminder", roleType: r?.roleType ?? m.side }}
+            <ContactAvatar contact={{ name: r?.name || m.participantName || role || "Reminder", roleType: r?.roleType ?? m.side }}
               sideTint={m.side} size={30} art={false} image={r?.image} />}
         </span>
         <div className="rem-task-copy">

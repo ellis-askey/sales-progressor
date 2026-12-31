@@ -44,6 +44,7 @@ const dependencies: Record<string, string[]> = {
   BookingHost: ["contact-avatar"],
   BookingReview: ["shared-resizable-textarea"],
   BookingResult: ["calendar-date-tile", "hub-operational-accordion", "shared-action-buttons"],
+  BookingNotice: ["calendar-date-tile", "shared-action-buttons"],
   WeeklyHours: [
     "shared-future-glass-switch",
     "shared-checkbox",
@@ -64,7 +65,7 @@ const dependencies: Record<string, string[]> = {
   ProviderSettings: ["shared-action-buttons", "shared-checkbox"],
   FutureGlassTodo: ["todo-card-collection", "todo-view-tabs", "shared-checkbox"],
   AppointmentDiary: ["hub-card-diary", "shared-action-buttons"],
-  AppointmentReminders: ["reminders-expanded-row", "shared-action-buttons"],
+  AppointmentReminders: ["reminders-property-header", "reminders-expanded-row", "contact-avatar", "shared-action-buttons"],
   AppointmentCalendar: ["completion-schedule-board"],
 };
 

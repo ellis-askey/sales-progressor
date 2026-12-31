@@ -4,3 +4,50 @@
 .appointment-calendar.fgc .fgc-schedule {
   min-width: 0;
 }
+.hw-diary .appointmentRow .hw-row-main {
+  grid-template-columns: minmax(0, 1fr) minmax(0, .85fr) minmax(132px, auto);
+}
+.hw-diary .appointmentRow .hw-diary-status {
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+}
+.hw-diary .appointmentRow :is(.hw-req-line, .hw-status) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.hw-diary .appointmentRow .hw-actions {
+  gap: 6px;
+  flex-wrap: wrap;
+}
+@container diary (max-width: 515px) {
+  .hw-diary .appointmentRow .hw-row-main {
+    grid-template-columns: minmax(0, 1fr) minmax(112px, auto);
+    row-gap: 6px;
+  }
+  .hw-diary .appointmentRow .hw-actions {
+    max-width: 136px;
+  }
+}
+@container diary (max-width: 370px) {
+  .hw-diary .appointmentRow .hw-row-main {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "prop prop" "status act";
+  }
+  .hw-diary .appointmentRow .hw-prop-thumb {
+    transform: none;
+  }
+  .hw-diary .appointmentRow .hw-diary-status {
+    margin-inline-start: 0;
+  }
+}
+@container diary (max-width: 275px) {
+  .hw-diary .appointmentRow .hw-row-main {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "prop" "status" "act";
+  }
+  .hw-diary .appointmentRow :is(.hw-diary-status, .hw-actions) {
+    margin-inline-start: 44px;
+    max-width: none;
+    justify-content: flex-start;
+  }
+}

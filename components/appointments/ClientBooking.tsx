@@ -1,6 +1,15 @@
 "use client";
 import { extractFirstName } from "@/lib/contacts/displayName";
-import { CalendarBlank, Clock, VideoCamera, CaretLeft, CaretRight } from "@phosphor-icons/react";
+import {
+  ArrowsClockwise,
+  Clock,
+  Hourglass,
+  LinkBreak,
+  PaperPlaneTilt,
+  VideoCamera,
+  CaretLeft,
+  CaretRight,
+} from "@phosphor-icons/react";
 import { CalendarDateTile } from "@/app/dev/components/align/hub/CalendarDateTile";
 import { PortalGlassCard } from "@/components/portal/PortalGlassCard";
 import { PortalButton } from "@/components/portal/PortalButton";
@@ -13,9 +22,32 @@ import type { Slot } from "./Appointment";
 import "./client.css";
 export type Host = { name: string; medium: string; duration: number; agency: string };
 export type Day = { date: string; label: string; slots: Slot[] };
+export function BookingLayout({
+  property,
+  recovery,
+  children,
+}: {
+  property: ReactNode;
+  recovery: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <div className="appointment-booking-layout">
+      <div data-recovery={recovery || undefined}>
+        <div>{property}</div>
+        <div>{children}</div>
+      </div>
+    </div>
+  );
+}
 function Step({ children, name }: { children: ReactNode; name: string }) {
   return (
-    <PortalGlassCard glassId="call-booking" radius={20} label={name} className="bookingStep agent-reveal-in">
+    <PortalGlassCard
+      glassId="call-booking"
+      radius={20}
+      label={name}
+      className="bookingStep agent-reveal-in"
+    >
       {children}
     </PortalGlassCard>
   );
@@ -89,6 +121,7 @@ export function AvailableTimes({
   side,
   current,
   conflict,
+  hasQuestion,
   onSelect,
   onDay,
   onNext,
@@ -101,6 +134,7 @@ export function AvailableTimes({
   client: string;
   side: string;
   conflict: boolean;
+  hasQuestion?: boolean;
   onSelect: (s: Slot) => void;
   onDay: (date: string) => void;
   onNext: () => void;
@@ -120,12 +154,16 @@ export function AvailableTimes({
         <h1>{current ? "Choose a new time" : "Book your " + host.medium + " call"}</h1>
         <p>
           {current
-            ? "Your booking for " + current.day + " at " + current.time + " stays in place until you confirm."
+            ? "Your booking for " +
+              current.day +
+              " at " +
+              current.time +
+              " stays in place until you confirm."
             : `Hi ${client}, choose a time to discuss your ${side} with ${extractFirstName(host.name)}.`}
         </p>
         {conflict && (
-          <p role="alert" className="notice9 agent-reveal-in">
-            That time has just been taken. Choose another slot. Your question has been kept.
+          <p role="alert" className="bookingAlert agent-reveal-in">
+            That time has just been taken. Choose another time.{hasQuestion && " We’ve kept your question."}
           </p>
         )}
         {day && (
@@ -239,7 +277,7 @@ export function BookingReview({
         </label>
         <p className="fine">{extractFirstName(host.name)} will see your question before the call.</p>
         {error && (
-          <p className="notice9" role="alert">
+          <p className="bookingAlert" role="alert">
             {error}
           </p>
         )}
@@ -258,13 +296,27 @@ export function BookingReview({
 function Question({ name, note }: { name: string; note: string }) {
   return (
     <Accordion className="savedQuestion">
-      <Accordion.Header className="questionTrigger">
-        Your question for {name}
-      </Accordion.Header>
+      <Accordion.Header className="questionTrigger">Your question for {name}</Accordion.Header>
       <Accordion.Body>
         <p>{note}</p>
       </Accordion.Body>
     </Accordion>
+  );
+}
+function BookingSummary({ title, slot }: { title: string; slot: Slot }) {
+  return (
+    <div className="bookingSummary">
+      <div aria-hidden="true">
+        <CalendarDateTile dateISO={slot.id.slice(0, 10)} size="lg" />
+      </div>
+      <div>
+        <h1>{title}</h1>
+        <div className="bookingDay">{slot.day}</div>
+        <div className="bookingTime">
+          {slot.time}–{slot.end} · UK&nbsp;time
+        </div>
+      </div>
+    </div>
   );
 }
 export function BookingResult({
@@ -309,18 +361,7 @@ export function BookingResult({
           </>
         ) : (
           <>
-            <div className="bookingSummary">
-              <div aria-hidden="true">
-                <CalendarDateTile dateISO={slot.id.slice(0, 10)} size="lg" />
-              </div>
-              <div>
-                <h1>{title}</h1>
-                <div className="bookingDay">{slot.day}</div>
-                <div className="bookingTime">
-                  {slot.time}–{slot.end} · UK&nbsp;time
-                </div>
-              </div>
-            </div>
+            <BookingSummary title={title} slot={slot} />
             {stage === "cancel" ? (
               <>
                 <p>We’ll let {host.name} know and make this time available again.</p>
@@ -352,26 +393,111 @@ export function BookingResult({
     </div>
   );
 }
-export function BookingNotice({
-  title,
-  detail,
-  label,
-  onAction,
-}: {
-  title: string;
-  detail: string;
-  label?: string;
-  onAction: () => void;
-}) {
+const notices = (name: string) => ({
+  expired: {
+    title: "This link has expired",
+    detail: "We can send a new link to the email address that received the invitation.",
+    action: "Request a new link",
+    mark: Hourglass,
+  },
+  withdrawn: {
+    title: "This invitation is closed",
+    detail: "If you still need a call, reply to your invitation to arrange a time.",
+    action: null,
+    mark: LinkBreak,
+  },
+  requested: {
+    title: "New link requested",
+    detail: "Check the inbox where you received your invitation.",
+    action: null,
+    mark: PaperPlaneTilt,
+  },
+  unavailable: {
+    title: "No times available",
+    detail: `${name} can help you find a time that works for you.`,
+    action: `Ask ${name} to contact me`,
+    mark: Clock,
+  },
+  contact: {
+    title: "Call requested",
+    detail: `${name} will get in touch to arrange a time with you.`,
+    action: null,
+    mark: PaperPlaneTilt,
+  },
+  offline: {
+    title: "We can’t check the calendar",
+    detail: "You haven’t booked a time yet. Try again in a moment.",
+    action: "Check again",
+    mark: ArrowsClockwise,
+  },
+});
+
+type Notice = keyof ReturnType<typeof notices>;
+
+// A letter for invitations, an undated calendar for availability. Only a
+// confirmed appointment gets a date tile.
+function NoticeArtwork({ issue, mark: Mark }: { issue: Notice; mark: typeof Clock }) {
+  const calendar = issue === "unavailable" || issue === "offline";
   return (
-    <div className="appointment-booking">
-      <Step key={title} name="Booking help">
-        <div className="success">
-          <CalendarBlank />
+    <svg aria-hidden="true" className="bookingPaper" viewBox="0 0 72 72" fill="none">
+      {calendar ? (
+        <>
+          <rect x="6" y="10" width="60" height="56" rx="10" fill="var(--paper)" stroke="var(--line)" />
+          <path d="M6 27v-7a10 10 0 0 1 10-10h40a10 10 0 0 1 10 10v7Z" fill="var(--brand)" />
+          <path d="M21 6v10M51 6v10" stroke="var(--accentInk)" strokeWidth="5" strokeLinecap="round" />
+          <Mark x="22" y="32" size={28} weight="bold" />
+        </>
+      ) : (
+        <>
+          <path d="M3 31 31 9q5-4 10 0l28 22v28H3Z" fill="var(--accentInk)" />
+          <rect x="11" y="5" width="50" height="53" rx="6" fill="var(--paper)" stroke="var(--line)" />
+          <Mark x="23" y="12" size={26} weight="bold" />
+          <path d="m3 30 33 20 33-20v29a7 7 0 0 1-7 7H10a7 7 0 0 1-7-7Z" fill="currentColor" />
+          <path d="M3 30v29a7 7 0 0 0 7 7h52a7 7 0 0 0 6-4L40 44a8 8 0 0 0-8 0l-8 5Z" fill="var(--brand)" />
+          <path
+            d="m4 62 28-18q4-2.5 8 0l28 18a7 7 0 0 1-6 4H10a7 7 0 0 1-6-4Z"
+            fill="white"
+            fillOpacity=".18"
+          />
+        </>
+      )}
+    </svg>
+  );
+}
+
+type BookingNoticeProps =
+  | { issue: "duplicate"; slot: Slot; onAction: () => void }
+  | { issue: Notice; host: Host; onAction: () => void };
+
+function NoticeContent(props: BookingNoticeProps) {
+  if (props.issue === "duplicate") {
+    return (
+      <>
+        <BookingSummary title="You’re already booked in" slot={props.slot} />
+        <PortalButton onClick={props.onAction}>Manage booking</PortalButton>
+      </>
+    );
+  }
+  const notice = notices(extractFirstName(props.host.name))[props.issue];
+  return (
+    <>
+      <div className="bookingSummary bookingHelp">
+        <NoticeArtwork issue={props.issue} mark={notice.mark} />
+        <div>
+          <h1>{notice.title}</h1>
+          <p>{notice.detail}</p>
         </div>
-        <h1>{title}</h1>
-        <p>{detail}</p>
-        {label && <PortalButton onClick={onAction}>{label}</PortalButton>}
+      </div>
+      {notice.action && <PortalButton onClick={props.onAction}>{notice.action}</PortalButton>}
+    </>
+  );
+}
+
+export function BookingNotice(props: BookingNoticeProps) {
+  return (
+    <div className="appointment-booking bookingResult" aria-live="polite">
+      <Step key={props.issue} name="Booking help">
+        <NoticeContent {...props} />
       </Step>
     </div>
   );

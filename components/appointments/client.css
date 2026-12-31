@@ -1,3 +1,22 @@
+.appointment-booking-layout {
+  container: booking-layout / inline-size;
+}
+.appointment-booking-layout > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+@container booking-layout (min-width: 760px) {
+  .appointment-booking-layout > div {
+    grid-template-columns: minmax(0, 0.84fr) minmax(0, 1.16fr);
+  }
+}
+@container booking-layout (width < 760px) {
+  .appointment-booking-layout > [data-recovery] > div:last-child {
+    grid-row: 1;
+  }
+}
 .appointment-booking,
 .appointment-portal {
   --ink: var(--portal-textPrimary, #1a1d29);
@@ -12,7 +31,7 @@
   line-height: 1.45;
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
-  & :is(.dateBadge, .dateBlock, .success) {
+  & :is(.dateBadge, .dateBlock) {
     display: grid;
     place-items: center;
     background: var(--tint);
@@ -259,21 +278,14 @@
   & .recap b {
     font-size: 16px;
   }
-  & .success {
-    margin-bottom: 15px;
-    border-radius: 50%;
-    width: 48px;
-    min-width: 0;
-    height: 48px;
-    font-size: 24px;
-  }
-  & .notice9 {
+  & .bookingAlert {
     font-size: 14px;
     background: var(--wash);
-    border-radius: 13px;
-    padding: 12px;
+    border-inline-start: 3px solid var(--accentInk);
+    border-radius: 3px 10px 10px 3px;
+    padding: 10px 14px;
     color: var(--ink);
-    margin-top: 16px;
+    margin-top: 18px;
   }
   @container (max-width:350px) {
     & .host {
@@ -298,6 +310,31 @@
     align-items: center;
     gap: clamp(10px, 4cqi, 18px);
     margin-bottom: 18px;
+  }
+  & .bookingSummary:has(+ .pbtn),
+  & .bookingHelp {
+    margin-bottom: 0;
+  }
+  & .bookingHelp {
+    gap: 18px;
+  }
+  & .bookingHelp p {
+    margin-top: 6px;
+    max-width: 50ch;
+  }
+  & .bookingPaper {
+    --paper: color-mix(in srgb, var(--brand) 4%, white);
+    color: var(--accentInk);
+    width: clamp(54px, 14cqi, 72px);
+    flex: none;
+    filter: drop-shadow(0 3px 3px var(--line));
+  }
+  @container (max-width: 415px) {
+    & .bookingHelp {
+      gap: 10px;
+      flex-direction: column;
+      text-align: center;
+    }
   }
   & .hw-cal-month {
     color: var(--accentInk);

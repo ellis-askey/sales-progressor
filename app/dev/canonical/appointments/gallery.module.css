@@ -180,8 +180,19 @@ body:has(.gallery):has(button[aria-label="Fire a critique note"]) :global(.gdw-p
   margin-left: 4px;
 }
 .gallery[data-context="true"] [id^="appointment-emails"] .sample,
-.gallery[data-context="true"] [id^="appointment-hub"] .sample:not(:has(:global(.appointmentContext))) {
+.gallery[data-context="true"] [id^="appointment-hub"] .sample:has(:global(.appointmentHub), :global(.appointmentCalendarPair)) {
   max-width: 665px;
+}
+.sample :global(.appointmentHub) {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+}
+.sample :global(.appointmentHub) > button {
+  justify-self: start;
+}
+.gallery[data-context="true"] [id^="appointment-hub"] .sample:has(:global(.rem)) {
+  max-width: 840px;
 }
 .sample :global(.appointmentContext) {
   display: grid;
@@ -198,9 +209,6 @@ body:has(.gallery):has(button[aria-label="Fire a critique note"]) :global(.gdw-p
 @container (min-width:760px) {
   .sample :global(.appointmentContext) {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  }
-  .sample :global(.appointmentContext.clientLayout) {
-    grid-template-columns: minmax(0, 0.84fr) minmax(0, 1.16fr);
   }
 }
 .sample :global(.appointmentContext) > div > h3 {

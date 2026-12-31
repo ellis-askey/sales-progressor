@@ -3,6 +3,7 @@ import { extractFirstName } from "@/lib/contacts/displayName";
 import { useState } from "react";
 import { Button } from "@/components/arc/button/button";
 import {
+  BookingLayout,
   BookingHost,
   AvailableTimes,
   BookingReview,
@@ -29,34 +30,6 @@ const tiles = ["Draft pack", "Searches", "Enquiries", "Contracts", "Exchange", "
     locked: i === 5,
   }),
 );
-const issues = {
-  expired: [
-    "This link has expired",
-    "Request a fresh link to be sent to the original email address.",
-    "Request a new link",
-  ],
-  withdrawn: [
-    "This invitation is closed",
-    "If you still need a call, reply to your invitation to contact the team.",
-    "",
-  ],
-  unavailable: [
-    "No times available",
-    "Alex has no free times in the booking window. Ask Alex to get in touch to arrange a call.",
-    "Ask Alex to contact me",
-  ],
-  offline: [
-    "We can’t check the calendar",
-    "No booking has been made. Please try again in a moment.",
-    "Check again",
-  ],
-  requested: ["Request noted", "This preview won’t send a message.", ""],
-  duplicate: [
-    "You already have a booking",
-    "You can check the time or change your existing call.",
-    "Manage booking",
-  ],
-};
 export function ClientExamples({ id, index, option, layout = false }) {
   const vendor = option.startsWith("Vendor") || id === "emails-vendor-email";
   const accent = vendor ? "#2E6DB4" : "#147557";
@@ -154,31 +127,34 @@ export function ClientExamples({ id, index, option, layout = false }) {
     setStatus(moved ? "moved" : "booked");
     go(portal ? "portal" : moved ? "moved" : "confirmed");
   };
+  const property = (
+    <BookingHost
+      host={host}
+      address={address}
+      locality="Bristol, BS9 3PL"
+      photo="/dev/workspace-lab/house-b.jpg"
+      side={vendor ? "sale" : "purchase"}
+    />
+  );
   function content() {
-    if (issues[stage]) {
-      const [title, detail, label] = issues[stage];
-      return (
-        <BookingNotice
-          title={title}
-          detail={detail}
-          label={label}
-          onAction={() =>
-            go(stage === "offline" ? "pick" : stage === "duplicate" ? "confirmed" : "requested")
-          }
-        />
-      );
-    }
     switch (stage) {
-      case "host":
+      case "duplicate":
+        return <BookingNotice issue={stage} slot={current} onAction={() => go("confirmed")} />;
+      case "expired":
+      case "withdrawn":
+      case "offline":
+      case "unavailable":
+      case "requested":
+      case "contact":
         return (
-          <BookingHost
+          <BookingNotice
+            issue={stage}
             host={host}
-            address={address}
-            locality="Bristol, BS9 3PL"
-            photo="/dev/workspace-lab/house-b.jpg"
-            side={vendor ? "sale" : "purchase"}
+            onAction={() => go(stage === "offline" ? "pick" : stage === "unavailable" ? "contact" : "requested")}
           />
         );
+      case "host":
+        return property;
       case "pick":
         return (
           <AvailableTimes
@@ -195,6 +171,7 @@ export function ClientExamples({ id, index, option, layout = false }) {
             current={current}
             selected={selected}
             conflict={conflict}
+            hasQuestion={!!note.trim()}
             onSelect={(slot) => {
               alert(false);
               select(slot);
@@ -345,18 +322,9 @@ export function ClientExamples({ id, index, option, layout = false }) {
           )}
         </div>
       ) : layout && stage !== "email" ? (
-        <div className="appointmentContext clientLayout">
-          <div>
-            <BookingHost
-              host={host}
-              address={address}
-              locality="Bristol, BS9 3PL"
-              photo="/dev/workspace-lab/house-b.jpg"
-              side={vendor ? "sale" : "purchase"}
-            />
-          </div>
-          <div>{content()}</div>
-        </div>
+        <BookingLayout property={property} recovery={id.startsWith("exceptions-")}>
+          {content()}
+        </BookingLayout>
       ) : (
         content()
       )}

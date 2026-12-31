@@ -2,7 +2,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const {
-  activityEntries, appointment, changeCall, first, moved, introFixture,
+  activityEntries, appointment, changeCall, first, moved, host, introFixture,
 } = require("../app/dev/canonical/appointments/fixtures.js");
 
 for (const party of ["Vendor", "Purchaser"]) {
@@ -49,5 +49,56 @@ test("a fresh booking after cancellation or non-attendance is distinct from resc
     assert.equal(next.events[0].label, "Appointment booked");
     assert.equal(next.events[1].label, status);
     assert.equal(next.scheduled, moved);
+  }
+});
+
+// Render the real cards without loading CSS in Node. The full gallery mounts
+// the invited state immediately, before there is a date to display.
+const { createElement } = require("react");
+const { renderToStaticMarkup } = require("react-dom/server");
+function renderCard(Component, props) {
+  return renderToStaticMarkup(createElement(Component, { host, ...props }));
+}
+function loadCards() {
+  const css = require.extensions[".css"];
+  require.extensions[".css"] = () => {};
+  try {
+    const { ClientAppointment } = require("../components/appointments/ClientPortal.tsx");
+    const { BookingNotice } = require("../components/appointments/ClientBooking.tsx");
+    return { ClientAppointment, BookingNotice };
+  } finally {
+    if (css) require.extensions[".css"] = css;
+    else delete require.extensions[".css"];
+  }
+}
+const { ClientAppointment, BookingNotice } = loadCards();
+
+test("portal states without a booking render without a slot or a made-up date", () => {
+  for (const status of ["hidden", "finished"]) {
+    assert.equal(renderCard(ClientAppointment, { status, slot: null }), "");
+  }
+  for (const [status, action] of [["invited", "Choose a time"], ["cancelled", "Book again"]]) {
+    const html = renderCard(ClientAppointment, { status, slot: null });
+    assert.ok(html.includes(action));
+    assert.doesNotMatch(html, /Join Zoom|Manage|undefined/);
+  }
+});
+
+test("only the existing booking shows an appointment date and management action", () => {
+  const html = renderCard(BookingNotice, { issue: "duplicate", slot: moved });
+  assert.ok(html.includes(moved.day) && html.includes(moved.time));
+  assert.match(html, /Manage booking/);
+  assert.doesNotMatch(html, /Request a new link/);
+  for (const issue of ["expired", "withdrawn", "requested", "offline", "unavailable", "contact"]) {
+    assert.doesNotMatch(renderCard(BookingNotice, { issue }), /Manage booking|hw-cal-month/);
+  }
+});
+
+test("link and availability problems offer distinct recovery actions", () => {
+  assert.match(renderCard(BookingNotice, { issue: "expired" }), /Request a new link/);
+  assert.match(renderCard(BookingNotice, { issue: "offline" }), /Check again/);
+  assert.match(renderCard(BookingNotice, { issue: "unavailable" }), /Ask Alex to contact me/);
+  for (const issue of ["requested", "contact", "withdrawn"]) {
+    assert.doesNotMatch(renderCard(BookingNotice, { issue }), /<button/);
   }
 });

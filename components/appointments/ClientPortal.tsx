@@ -27,6 +27,10 @@ import "./client.css";
 export type ClientStatus = "invited" | "booked" | "moved" | "cancelled" | "hidden" | "finished";
 export type ClientPanel = "manage" | "cancel" | "join";
 type Details = { host: Host; slot: Slot };
+// Only booked and rescheduled calls require a time. Cancelling releases it.
+type PortalAppointment = {
+  [S in ClientStatus]: { status: S; host: Host; slot: S extends "booked" | "moved" ? Slot : Slot | null };
+}[ClientStatus];
 export function ClientAppointment({
   host,
   slot,
@@ -34,9 +38,9 @@ export function ClientAppointment({
   onBook,
   onManage,
   onJoin,
-}: Details & { status: ClientStatus; onBook: () => void; onManage: () => void; onJoin: () => void }) {
+}: PortalAppointment & { onBook: () => void; onManage: () => void; onJoin: () => void }) {
   if (status === "hidden" || status === "finished") return null;
-  const [weekday, dayOfMonth, month] = slot.day.split(" ");
+  const [weekday, dayOfMonth, month] = slot?.day.split(" ") ?? [];
   return (
     <div className="appointment-portal">
       <Card glassId="appointment" label="Video appointment" className="callCard agent-reveal-in" key={status}>
@@ -115,7 +119,7 @@ export function OtherAppointment({
     </div>
   );
 }
-type Update = (Details & { status: ClientStatus }) | { party: "Seller" | "Buyer"; date?: string };
+type Update = PortalAppointment | { party: "Seller" | "Buyer"; date?: string };
 
 export function AppointmentUpdate(props: Update & { createdAt: string; onSeeAll: () => void }) {
   if ("status" in props && props.status === "hidden") return null;

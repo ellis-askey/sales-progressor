@@ -85,13 +85,13 @@ function remindersEvidence(
 
 export const PAGE_REVIEWS: Readonly<Record<string, Review>> = {
   appointments: {
-    revision: "Appointments · contact spacing and booking confirmation · 2026-12-31",
+    revision: "Appointments · diary and booking issues · 2026-12-31",
     requirements: [{
       state: "not_verified", component: "appointments", requirement: "page.manual-evidence",
-      revision: "Appointments · contact spacing and booking confirmation · 2026-12-31", variant: "Gallery and grouped layouts",
+      revision: "Appointments · diary and booking issues · 2026-12-31", variant: "Gallery and grouped layouts",
       theme: "both", viewport: { width: 1280, height: 720 }, accountRole: "Canonical reviewer with sample data",
       evidence: ["browser", "responsive", "static"], artifacts: ["app/dev/canonical/appointments/README.md"],
-      note: "Reviewed direct booking in both drawers, preserving introduction notes, both parties, pending link, separate completion and mobile layout. Checked light contact spacing at desktop, 320, 360 and 390 CSS pixels. Reviewed client confirmation, question expansion, cancellation, rebooking and the new time in Canonical. See the review notes for per-state widths and themes. Dark contact rows, physical touch, reduced motion, accessibility and destination layouts still need review.",
+      note: "Reviewed diary actions, date selection, grouped reminders, booking issues, retry and the portal states without a date. Checked all 48 card widths at 1280 and 390 CSS pixels. The review notes include the earlier drawer, contact and confirmation evidence and the themes and sizes sampled. Dark contact rows, physical touch, reduced motion, accessibility and destination layouts still need review.",
     }],
     blockers: [{ description: "UI review and destination checks outstanding", artifact: "app/dev/canonical/appointments/README.md", resolved: false }],
   },

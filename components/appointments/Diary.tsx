@@ -6,13 +6,15 @@ import { CompletionScheduleBoard } from "@/components/completions/FutureGlassCom
 import { TodaysDiaryCard } from "@/app/dev/components/align/hub/TodaysDiaryCard";
 import { AttentionPropertyLink } from "@/app/dev/components/align/hub/rows";
 import { ReminderRow } from "@/components/reminders/fg/ReminderRow";
-import { SectionCard } from "@/components/reminders/fg/RemindersCards";
+import { ReminderPropertyHeader, SectionCard } from "@/components/reminders/fg/RemindersCards";
+import { Collapse } from "@/components/ui/Collapse";
 import { NeutralEmpty } from "@/components/futureglass/states";
 import type { Appointment, Panel } from "./Appointment";
 import "@/components/reminders/fg/reminders-fg.css";
 import "./diary.css";
 
-type Entry = { id: string; call: Appointment; address: string; caption: string; joinable: boolean };
+type Property = { address: string; photoUrl: string | null };
+type Entry = Property & { id: string; call: Appointment; caption: string; joinable: boolean };
 type Open = (id: string, panel: Panel) => void;
 
 function AppointmentRow({ entry, first, onOpen }: { entry: Entry; first: boolean; onOpen: Open }) {
@@ -20,14 +22,16 @@ function AppointmentRow({ entry, first, onOpen }: { entry: Entry; first: boolean
   const due = call.status === "Outcome required";
   const booked = call.status === "Appointment booked";
   return (
-    <div className="hw-row hw-diary-row" data-first={first || undefined}>
+    <div className="hw-row hw-diary-row appointmentRow" data-first={first || undefined}>
       <div className="hw-row-main">
-        <AttentionPropertyLink
-          address={entry.address + ", " + call.name + " · " + call.medium}
-          photoUrl={null}
-        />
+        <AttentionPropertyLink address={entry.address} photoUrl={entry.photoUrl} />
         <span className="hw-diary-status">
-          {call.scheduled?.time} · {due ? "Outcome due" : booked && !joinable ? "Booked" : entry.caption}
+          <span className="hw-req-line">{call.name}</span>
+          <span className="hw-status">
+            <time dateTime={call.scheduled?.id}>{call.scheduled?.time}</time>
+            {" · "}
+            {due || (booked && !joinable) ? call.medium : entry.caption}
+          </span>
         </span>
         <div className="hw-actions">
           <Button
@@ -41,7 +45,14 @@ function AppointmentRow({ entry, first, onOpen }: { entry: Entry; first: boolean
             {due ? "Record outcome" : "View"}
           </Button>
           {joinable && booked && (
-            <Button type="button" size="xs" variant="accountPrimary" onClick={() => onOpen(id, "join")}>
+            <Button
+              type="button"
+              size="xs"
+              variant="accountPrimary"
+              className="hw-diary-confirm"
+              aria-label={"Join " + call.medium + " with " + call.name}
+              onClick={() => onOpen(id, "join")}
+            >
               Join {call.medium}
             </Button>
           )}
@@ -124,52 +135,106 @@ const buckets = {
   snoozed: { tone: "neutral", icon: <MoonStars size={15} />, title: "Snoozed", sub: "Deferred for later" },
 } as const;
 
+type Reminder = {
+  id: string;
+  name: string;
+  side: "vendor" | "purchaser";
+  heading: string;
+  detail: string;
+  when: string;
+  client: boolean;
+};
+
+function ReminderFile({
+  property,
+  items,
+  variant,
+  onOpen,
+}: {
+  property: Property;
+  items: Reminder[];
+  variant: keyof typeof buckets;
+  onOpen: Open;
+}) {
+  const [open, setOpen] = useState(true);
+  return (
+    <article className="rem-file is-grouped">
+      <ReminderPropertyHeader
+        {...property}
+        count={items.length}
+        status=""
+        open={open}
+        toggle={() => setOpen(!open)}
+      />
+      <Collapse className="rem-secbody rem-property-body" open={open}>
+        <div className="rem-property-inner" inert={!open}>
+          {items.map((r) => (
+            <div key={r.id} className="rem-row-slot">
+              <ReminderRow
+                grouped
+                model={{
+                  id: r.id,
+                  variant,
+                  side: r.side,
+                  participantName: r.name,
+                  requirement: r.heading,
+                  urgency:
+                    variant === "snoozed"
+                      ? null
+                      : {
+                          u: variant === "attention" ? "attention" : "neutral",
+                          label: (r.client ? "Email at " : "Reminder at ") + r.when,
+                        },
+                  context: r.detail,
+                  wake: variant === "snoozed" ? "Returns at " + r.when : null,
+                }}
+                actions={
+                  <Button
+                    size="xs"
+                    variant="secondary"
+                    onClick={() => onOpen(r.id, r.client ? "details" : "reminder")}
+                  >
+                    {r.client ? "View appointment" : "Edit reminder"}
+                  </Button>
+                }
+              />
+            </div>
+          ))}
+        </div>
+      </Collapse>
+    </article>
+  );
+}
+
 export function AppointmentReminders({
   variant,
-  items,
+  files,
   onOpen,
   empty,
 }: {
   variant: keyof typeof buckets;
-  items: { id: string; heading: string; address: string; detail: string; when: string; client: boolean }[];
+  files: { id: string; property: Property; items: Reminder[] }[];
   onOpen: Open;
   empty: string;
 }) {
   const [expanded, expand] = useState(true);
   return (
-    <div className="rem">
-      <SectionCard
-        {...buckets[variant]}
-        count={items.length}
-        open={expanded}
-        onToggle={() => expand(!expanded)}
-      >
-        {items.map((r) => (
-          <ReminderRow
-            key={r.id}
-            model={{
-              id: r.id,
-              variant,
-              property: { line: r.address, location: "", photoUrl: null },
-              side: r.id === "Vendor" ? "vendor" : "purchaser",
-              requirement: r.heading,
-              urgency: { u: variant === "attention" ? "attention" : "neutral", label: r.when },
-              context: r.detail,
-              wake: variant === "snoozed" ? "Returns at " + r.when : null,
-            }}
-            actions={
-              <Button
-                size="xs"
-                variant="secondary"
-                onClick={() => onOpen(r.id, r.client ? "details" : "reminder")}
-              >
-                {r.client ? "View appointment" : "Reminder"}
-              </Button>
-            }
-          />
-        ))}
-        {!items.length && <NeutralEmpty text={empty} />}
-      </SectionCard>
-    </div>
+    <SectionCard
+      {...buckets[variant]}
+      count={files.reduce((total, file) => total + file.items.length, 0)}
+      open={expanded}
+      onToggle={() => expand(!expanded)}
+    >
+      {files.map((file) => (
+        <ReminderFile
+          key={file.id}
+          property={file.property}
+          items={file.items}
+          variant={variant}
+          onOpen={onOpen}
+        />
+      ))}
+      {!files.length && <NeutralEmpty text={empty} />}
+    </SectionCard>
   );
 }
