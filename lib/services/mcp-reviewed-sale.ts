@@ -21,7 +21,7 @@ export type SaleReview = {
   bodyLabel?: string;
   state: unknown;
   personMatch?: import("./mcp-linked-people").PersonMatch;
-  save: (approvalRef: string) => Promise<{ note: string; result: Record<string, unknown> }>;
+  save: (approvalRef: string, auditCorrelationId: string) => Promise<{ note: string; result: Record<string, unknown> }>;
 };
 
 // For app services that need data unavailable to the restricted role. The
@@ -98,7 +98,7 @@ export async function reviewSaleChange<T extends { saleRef: string }>(
     const result = await prisma.$transaction(async db => {
       const { expected, save } = await plan(db);
       return consumeApprovalOnTx(db, { ref: approvalRef, expected, executingGrantId: actor.grantId,
-        actorUserId: actor.userId, idempotencyKey: action + ":" + approvalRef }, () => save(approvalRef));
+        actorUserId: actor.userId, idempotencyKey: action + ":" + approvalRef }, () => save(approvalRef, correlationId));
     }, { isolationLevel: "Serializable", timeout: 15_000 });
     await audit("completed").catch(() => {});
     if ("replay" in result) return fileReply("That approval has already been used. Check the saved result.", { duplicate: true });

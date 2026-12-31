@@ -187,7 +187,7 @@ it("applying a mixed plan: purchaser SHORT (brief queued), vendor FULL (shipped 
 it("held notification: webhook-confirm shortens; window-expiry delegates full; opt-out-while-held suppresses on revalidation", async () => {
   const mkHeld = async (code: string, contactId: string, heldUntil: number) => {
     await prisma.outboundEmailQueue.deleteMany({ where: { emailType: "MCP_MILESTONE_NOTIFY", sourceId: `${SALE}:${code}`, recipientContactId: contactId } });
-    await prisma.outboundEmailQueue.create({ data: { emailType: "MCP_MILESTONE_NOTIFY", sourceId: `${SALE}:${code}`, recipientEmail: "h@fic.example", recipientContactId: contactId, payload: { mcp: true, notify: true, held: true, heldUntil, side: "purchaser", milestoneCode: code, saleId: SALE, contactId }, scheduledFor: new Date(heldUntil) } });
+    await prisma.outboundEmailQueue.create({ data: { emailType: "MCP_MILESTONE_NOTIFY", sourceId: `${SALE}:${code}`, recipientEmail: "sfxb@fic.example", recipientContactId: contactId, payload: { mcp: true, notify: true, held: true, heldUntil, side: "purchaser", milestoneCode: code, saleId: SALE, contactId }, scheduledFor: new Date(heldUntil) } });
   };
   // (a) webhook confirms the bespoke -> shorten.
   await mkHeld("VM1", buyerC, Date.now() + 9_000_000);

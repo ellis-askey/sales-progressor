@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { stepConfirmFileEmailsAllowed } from "@/lib/email/step-confirm-emails";
 import { isActiveRoundContact } from "@/lib/contacts/round-scope";
 import { getProviderLogoUrl } from "@/lib/supabase-storage";
+import { bookingAudience, type BookingAudience } from "@/lib/services/booking-details";
 import { getBookedSurveyorName } from "@/lib/services/survey-booking";
 import { preheader } from "@/lib/email/preheader";
 import { extractPostcode } from "@/lib/services/property-intel";
@@ -1558,15 +1559,15 @@ opts?: {
   });
   if (!def) throw new Error("Milestone definition not found");
 
-  const bookingFile = opts?.approvalHook ? await prisma.propertyTransaction.findUniqueOrThrow({
+  const bookingFile = await prisma.propertyTransaction.findUniqueOrThrow({
     where: { id: input.transactionId }, select: { activeBuyerRoundId: true },
-  }) : undefined;
+  });
   const row = await prisma.milestoneCompletion.findFirst({
     where: {
       transactionId: input.transactionId,
       milestoneDefinitionId: input.milestoneDefinitionId,
       awaitingBookingConfirmation: true,
-      buyerRoundId: bookingFile?.activeBuyerRoundId,
+      buyerRoundId: bookingFile.activeBuyerRoundId,
     },
     select: { id: true, eventDate: true, confirmedByContactId: true },
   });
@@ -1619,7 +1620,7 @@ opts?: {
   // record the step but send nothing to clients — one internal note explains why.
   // State-based, not time-based: correct for any gap between the two.
   if (def.code === "PM6") {
-    const offerDone = await isMortgageOfferConfirmed(input.transactionId, bookingFile?.activeBuyerRoundId);
+    const offerDone = await isMortgageOfferConfirmed(input.transactionId, bookingFile.activeBuyerRoundId);
     if (offerDone) {
       await prisma.outboundMessage.create({
         data: {
@@ -1658,6 +1659,8 @@ opts?: {
   // Attribution for the released client emails — the client who logged it.
   let contactName = "your client";
   if (opts?.holdNotifications) return { ok: true };
+  const audience = await bookingAudience(prisma, input.transactionId, bookingFile.activeBuyerRoundId);
+  if (!audience || (row.confirmedByContactId && !audience.recipientIds.includes(row.confirmedByContactId))) return { ok: true };
   if (row.confirmedByContactId) {
     const c = await prisma.contact.findUnique({
       where: { id: row.confirmedByContactId },
@@ -1683,6 +1686,7 @@ opts?: {
     def.name,
     def.code,
     eventDateStr,
+    audience,
   ).catch(() => {});
 
   // Outsourced-progressor ping held at provisional time.
@@ -1701,11 +1705,13 @@ opts?: {
   const pushBody = effectiveEventDate
     ? `${short} · Scheduled for ${effectiveEventDate.toLocaleDateString("en-GB", { day: "numeric", month: "long" })}`
     : `${short} · Confirmation received`;
-  pushToTransaction(input.transactionId, {
-    title: `${label} confirmed`,
-    body: pushBody,
-    urlPath: "/progress",
-  }).catch(() => {});
+  if (audience.recipientIds.length) {
+    pushToTransaction(input.transactionId, {
+      title: `${label} confirmed`,
+      body: pushBody,
+      urlPath: "/progress",
+    }, audience.recipientIds).catch(() => {});
+  }
 
   // Booking-day "diary" email to the agency agent (outsourced + keys-from-us
   // only — the helper enforces it). This is the buyer-provisional path: the
@@ -1728,10 +1734,11 @@ export async function logPortalMilestoneConfirm(
   contactName: string,
   milestoneLabel: string,
   milestoneCode?: string,
-  eventDate?: string | null
+  eventDate?: string | null,
+  booking?: BookingAudience,
 ): Promise<void> {
   const tx = await prisma.propertyTransaction.findUnique({
-    where: { id: transactionId },
+    where: { id: transactionId, ...(booking && { AND: { activeBuyerRoundId: booking.buyerRoundId } }) },
     select: {
       propertyAddress: true,
       serviceType: true,
@@ -1756,6 +1763,7 @@ export async function logPortalMilestoneConfirm(
       assignedUser: { select: { id: true, name: true, email: true } },
       agentUser: { select: { id: true, name: true, email: true } },
       contacts: {
+        ...(booking && { where: { id: { in: booking.recipientIds } } }),
         select: { id: true, name: true, email: true, roleType: true, portalToken: true, portalEligible: true, stepConfirmPausedAt: true, buyerRoundId: true },
       },
     },
@@ -1917,7 +1925,7 @@ export async function logPortalMilestoneConfirm(
     // who was booked (our quoted firm or a client-typed outside firm), else "".
     let surveyorClause = "";
     if (milestoneCode === "PM9") {
-      const n = await getBookedSurveyorName(transactionId);
+      const n = await getBookedSurveyorName(transactionId, tx.activeBuyerRoundId);
       if (n) surveyorClause = ` with ${n}`;
     }
     // {valuationNote} — mortgage-only paragraph on the buyer's survey-booked
@@ -2149,7 +2157,11 @@ export async function sendAdminMilestoneNotificationToPortal(
   // Slice 3: per-recipient skip set, threaded to sendRichMilestoneEmails. Default
   // undefined => unchanged for every existing (agent + portal) caller.
   skipRecipientContactIds?: string[],
+  reviewedBooking?: BookingAudience,
 ): Promise<void> {
+  const booking = reviewedBooking ?? ((milestoneCode === "PM6" || milestoneCode === "PM9")
+    ? await bookingAudience(prisma, transactionId) : undefined);
+  if (booking === null) return;
   // 2026-05-29: delegation to sendExchangeCompletionPack removed. The
   // FINAL VM19/PM26 skeletons were dead code under the old delegation.
   // Now VM19/PM26 take the normal sendRichMilestoneEmails path (which
@@ -2159,7 +2171,7 @@ export async function sendAdminMilestoneNotificationToPortal(
   // scheduleOrSendCompletionPack from the agent and portal call sites.
 
   const tx = await prisma.propertyTransaction.findUnique({
-    where: { id: transactionId },
+    where: { id: transactionId, ...(booking && { AND: { activeBuyerRoundId: booking.buyerRoundId } }) },
     select: {
       propertyAddress: true,
       completionDate: true,
@@ -2168,7 +2180,8 @@ export async function sendAdminMilestoneNotificationToPortal(
       assignedUser: { select: { name: true } },
       agentUser: { select: { name: true } },
       contacts: {
-        where: { roleType: { in: ["vendor", "purchaser"] }, portalEligible: true },
+        where: { roleType: { in: ["vendor", "purchaser"] }, portalEligible: true,
+          ...(booking && { id: { in: booking.recipientIds } }) },
         select: { id: true, name: true, email: true, roleType: true, portalToken: true, portalEligible: true },
       },
     },
@@ -2191,7 +2204,7 @@ export async function sendAdminMilestoneNotificationToPortal(
       const v = CONTRACT_SIGNED_IN_PERSON[milestoneCode];
       effectiveCopy = { ...milestoneCopy.emailCopy, vendor: v.vendor, purchaser: v.purchaser };
     }
-    await sendRichMilestoneEmails(transactionId, milestoneCode, effectiveCopy, confirmerId, eventDate, confirmerRoute, handoffDirection, skipRecipientContactIds);
+    await sendRichMilestoneEmails(transactionId, milestoneCode, effectiveCopy, confirmerId, eventDate, confirmerRoute, handoffDirection, skipRecipientContactIds, booking);
     return;
   }
 
@@ -2210,6 +2223,7 @@ export async function sendAdminMilestoneNotificationToPortal(
   const sideLog = new Map<string, { ids: string[]; subject: string; text: string; html: string }>();
 
   for (const c of tx.contacts) {
+    if (booking && skipRecipientContactIds?.includes(c.id)) continue;
     if (!c.email || !c.portalToken) continue;
 
     const saleWord = c.roleType === "vendor" ? "sale" : "purchase";
@@ -2614,12 +2628,13 @@ async function sendRichMilestoneEmails(
   // they must NOT receive the full template. Default undefined => no skip => every
   // existing caller (agent + portal + Reminders) is unchanged.
   skipRecipientContactIds?: string[],
+  booking?: BookingAudience,
 ): Promise<boolean> {
   // Out-of-order guard (agent-direct confirm path — mirrors releaseProvisionalBooking
   // for the tray path): if the mortgage offer (PM11) is already confirmed, a lender
   // valuation (PM6) email now would land AFTER the offer email and contradict it, so
   // record the step (done by completeMilestone) but send NO client emails.
-  if (milestoneCode === "PM6" && (await isMortgageOfferConfirmed(transactionId))) {
+  if (milestoneCode === "PM6" && (await isMortgageOfferConfirmed(transactionId, booking?.buyerRoundId))) {
     await prisma.outboundMessage.create({
       data: {
         transactionId,
@@ -2633,7 +2648,7 @@ async function sendRichMilestoneEmails(
   }
 
   const tx = await prisma.propertyTransaction.findUnique({
-    where: { id: transactionId },
+    where: { id: transactionId, ...(booking && { AND: { activeBuyerRoundId: booking.buyerRoundId } }) },
     select: {
       propertyAddress: true,
       serviceType: true,
@@ -2659,7 +2674,8 @@ async function sendRichMilestoneEmails(
       assignedUser: { select: { id: true, name: true, email: true } },
       agentUser: { select: { id: true, name: true, email: true } },
       contacts: {
-        where: { roleType: { in: ["vendor", "purchaser"] }, portalEligible: true },
+        where: { roleType: { in: ["vendor", "purchaser"] }, portalEligible: true,
+          ...(booking && { id: { in: booking.recipientIds } }) },
         select: { id: true, name: true, email: true, roleType: true, portalToken: true, portalEligible: true, stepConfirmPausedAt: true },
       },
     },
@@ -2724,7 +2740,7 @@ async function sendRichMilestoneEmails(
   // {surveyorClause} — " with <firm>" on the survey-booked email, else "".
   let surveyorClause = "";
   if (milestoneCode === "PM9") {
-    const n = await getBookedSurveyorName(transactionId);
+    const n = await getBookedSurveyorName(transactionId, booking?.buyerRoundId);
     if (n) surveyorClause = ` with ${n}`;
   }
   // {valuationNote} — mortgage-only paragraph on the buyer's survey-booked email.

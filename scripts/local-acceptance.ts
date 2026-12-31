@@ -610,7 +610,15 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       AND source='jan04-mortgage-steps' AND ((guide='help.w037' AND version=2))`)).rows.length === 1 &&
       (await count()) === original + ids.length + 132 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
 
+    const directBookingDraft = migration("20261231150000_help_direct_bookings");
+    await admin.query(directBookingDraft);
+    await admin.query(directBookingDraft);
+    check("Help: new appointments and firm choices stay private", (await admin.query(`SELECT guide FROM "HelpRevision" WHERE decision='draft' AND actor IS NULL
+      AND source='jan04-direct-bookings' AND ((guide='help.w039' AND version=3))`)).rows.length === 1 &&
+      (await count()) === original + ids.length + 133 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
+
     await admin.query("ROLLBACK TO SAVEPOINT seeded");
+    newGuides.push("help.w039");
     newGuides.push("help.w037");
     newGuides.push("help.w038");
     newGuides.push("help.w036", "help.w038");
@@ -702,6 +710,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     await admin.query(searchDatesDraft);
     await admin.query(fileProgressDraft);
     await admin.query(mortgageStepsDraft);
+    await admin.query(directBookingDraft);
     check("Help: edited or released assistant guidance is protected", (await count()) === protectedCount);
     check("Help: no changes to edited, released, rejected, stale or superseded guides",
       JSON.stringify(before) === JSON.stringify(await history()));

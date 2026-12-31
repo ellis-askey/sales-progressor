@@ -9,6 +9,7 @@
 // stays the default for the synthetic transports/tests).
 
 import { toUKDateStr } from "@/lib/utils";
+import { directBooking } from "./direct-booking";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -44,6 +45,7 @@ function out(note: string, payload?: unknown): ToolOutput {
 export function registerCanonicalWriteTools(server: McpServer, scope: AccessScope, actor: McpActor, mcp: McpPrisma, baseUrl?: string): void {
   const saleRef = { saleRef: z.string().min(1).describe("The sale id") };
   const reminderFields = {
+    booking: directBooking.optional().describe("New PM9 survey or PM6 valuation only. Include eventDate separately unless a desktop valuation. Confirm access arrangements. For a provisional booking use preview_manage_booking."),
     chaseTaskId: z.string().min(1).optional().describe("To complete a reminder, use its pending chase id from get_sale_tasks and its matching milestoneCode. Use the same id for approval and execution."),
     confirmationDate: z.string().optional().describe("Only with chaseTaskId. Day confirmed, YYYY-MM-DD, defaults to today in the UK. Separate from the required eventDate for a booking."),
   };
@@ -154,10 +156,14 @@ export function registerCanonicalWriteTools(server: McpServer, scope: AccessScop
     "preview_milestone_confirmation",
     {
       title: "Preview a milestone confirmation",
-      description: "Show the real consequences of confirming a milestone, WITHOUT changing anything. To mark a specific reminder done, include chaseTaskId. Use get_sale_tasks first. Do not drop a rejected selection or date. Grounded in the canonical rules: the step being confirmed, the matching step on the other side (if any), which next steps become available, the reminder/chase that will be completed or cancelled, which clients will be notified (and who won't, and why), the client-portal effect, and any exchange/completion/billing effect. Each is marked guaranteed, conditional or not-yet-determinable. If confirmable, mints a bound, persistent approval requiring the user's independent confirmation. Optionally pass correspondenceRef (from search_inbound_correspondence) to base this on an inbound email; the evidence is shown on the approval page and BOUND into the approval, so confirm_milestone must cite the same email and it cannot be swapped after the human approves.",
+      description: "For a new survey or lender valuation, check the date, key collection, firm and level in booking. For PM9 use preview_manage_booking with operation options first. Show the real consequences of confirming a milestone, WITHOUT changing anything. To mark a specific reminder done, include chaseTaskId. Use get_sale_tasks first. Do not drop a rejected selection or date. Grounded in the canonical rules: the step being confirmed, the matching step on the other side (if any), which next steps become available, the reminder/chase that will be completed or cancelled, which clients will be notified (and who won't, and why), the client-portal effect, and any exchange/completion/billing effect. Each is marked guaranteed, conditional or not-yet-determinable. If confirmable, mints a bound, persistent approval requiring the user's independent confirmation. Optionally pass correspondenceRef (from search_inbound_correspondence) to base this on an inbound email; the evidence is shown on the approval page and BOUND into the approval, so confirm_milestone must cite the same email and it cannot be swapped after the human approves.",
       inputSchema: { ...saleRef, ...reminderFields, milestoneCode: z.string().min(1).describe("e.g. VM12 / PM20"), eventDate: z.string().optional(), correspondenceRef: z.string().optional().describe("The source inbound email this confirmation is based on (from search_inbound_correspondence)") },
     },
     async (a) => {
+      if (a.booking !== undefined || a.milestoneCode === "PM9" || a.milestoneCode === "PM6") {
+        const { reviewDirectBooking } = await import("@/lib/services/mcp-direct-booking");
+        return reviewDirectBooking({ mcp, scope, actor, baseUrl }, a, false);
+      }
       // D-3 cap mirrored at preview so the AI is routed to the dedicated tool BEFORE an approval is
       // ever minted (not just refused at execute).
       const previewCode = String(a.milestoneCode);
@@ -179,10 +185,14 @@ export function registerCanonicalWriteTools(server: McpServer, scope: AccessScop
     "confirm_milestone",
     {
       title: "Confirm a milestone",
-      description: "Execute a user-approved milestone confirmation through the canonical confirmation operation (completeMilestone + bilateral counterpart + exchange-date + the in-transaction consequences: reminders/chase, billing stamp, trackers, reflections), run on the restricted DB connection inside the one-time, bound, human-confirmed approval. For a reminder keep the exact approved chaseTaskId and confirmationDate. Succeeds only if the user independently confirmed this exact action. Post-commit system effects (client notifications, completion status-flip, onward-chain cascade, chain + internal activity log) are dispatched immediately after commit and reported back per effect with their actual outcome (completed / held / suppressed / pending / failed); an intercepted notification is reported as held, never as sent or delivered. Optionally pass correspondenceRef (from search_inbound_correspondence) to record that this confirmation was evidenced by that inbound email; the attribution is written atomically with the confirmation. The human approval is still required regardless; correspondence only grounds an action you're already entitled and approved to take, never authorises it.",
+      description: "Repeat the exact approved booking and date for a new survey or valuation. Execute a user-approved milestone confirmation through the canonical confirmation operation (completeMilestone + bilateral counterpart + exchange-date + the in-transaction consequences: reminders/chase, billing stamp, trackers, reflections), run on the restricted DB connection inside the one-time, bound, human-confirmed approval. For a reminder keep the exact approved chaseTaskId and confirmationDate. Succeeds only if the user independently confirmed this exact action. Post-commit system effects (client notifications, completion status-flip, onward-chain cascade, chain + internal activity log) are dispatched immediately after commit and reported back per effect with their actual outcome (completed / held / suppressed / pending / failed); an intercepted notification is reported as held, never as sent or delivered. Optionally pass correspondenceRef (from search_inbound_correspondence) to record that this confirmation was evidenced by that inbound email; the attribution is written atomically with the confirmation. The human approval is still required regardless; correspondence only grounds an action you're already entitled and approved to take, never authorises it.",
       inputSchema: { ...saleRef, ...reminderFields, milestoneCode: z.string().min(1), approvalRef: z.string().min(1), eventDate: z.string().optional(), correspondenceRef: z.string().optional().describe("The source inbound email that evidenced this confirmation (from search_inbound_correspondence)") },
     },
     async (a) => {
+      if (a.booking !== undefined || a.milestoneCode === "PM9" || a.milestoneCode === "PM6") {
+        const { reviewDirectBooking } = await import("@/lib/services/mcp-direct-booking");
+        return reviewDirectBooking({ mcp, scope, actor, baseUrl }, a, true);
+      }
       const saleId = String(a.saleRef);
       const code = String(a.milestoneCode);
       const eventDate = a.eventDate ? String(a.eventDate) : undefined;

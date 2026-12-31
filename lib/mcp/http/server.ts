@@ -44,6 +44,9 @@ import { READ, WRITE } from "@/lib/mcp/oauth/permissions";
 export interface CanonicalDeps {
   authDb: PrismaClient; // authentication-server credential-store reader (login only)
   mcpDb: McpPrisma; // restricted role — per-request identity + canonical data
+  // Isolated credential-login tests may persist the local SDK registration.
+  // Never infer a grant from a user alone or from a tool argument.
+  testConnections?: ReadonlyMap<string, { userId: string; grantId: string }>;
 }
 
 export function buildApp(baseUrl: string, deps?: CanonicalDeps, opts?: { publicHardening?: boolean }): express.Express {
@@ -155,6 +158,11 @@ export function buildApp(baseUrl: string, deps?: CanonicalDeps, opts?: { publicH
         let scope, actor;
         try {
           ({ scope, actor } = await resolveMcpIdentity(deps.mcpDb, principal.userId, principal.sessionVersion));
+          if (deps.testConnections) {
+            const link = deps.testConnections.get(req.auth!.clientId);
+            if (!link || link.userId !== principal.userId) throw new Error("Missing test connection");
+            actor = { ...actor, grantId: link.grantId };
+          }
         } catch (err) {
           const forbidden = err instanceof McpIdentityError;
           res.status(forbidden ? 403 : 401).json({ jsonrpc: "2.0", error: { code: forbidden ? -32003 : -32001, message: forbidden ? (err as Error).message : "Identity verification failed" }, id: null });

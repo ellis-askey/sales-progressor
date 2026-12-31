@@ -35,6 +35,8 @@ import { notifyOutsourcedMilestoneConfirmed } from "@/lib/services/notifications
 import { maybeSendReadyToExchangeEmail } from "@/lib/email/ready-to-exchange";
 import { EXCHANGE_COMPLETION_CODES } from "@/lib/services/exchange-completion-rules";
 
+import { bookingAudience, type BookingAudience } from "./booking-details";
+
 export async function sendMilestoneConfirmationNotifications(input: {
   transactionId: string;
   milestoneCode: string;
@@ -56,6 +58,8 @@ export async function sendMilestoneConfirmationNotifications(input: {
   // not also get the full template. Default undefined => no skip => the existing
   // (Reminders "Done") caller is unchanged; only the MCP runner passes this.
   skipRecipientContactIds?: string[];
+  // The MCP appointment snapshot restricts a delayed notice to the reviewed audience.
+  booking?: BookingAudience | null;
 }): Promise<void> {
   const {
     transactionId,
@@ -66,10 +70,13 @@ export async function sendMilestoneConfirmationNotifications(input: {
     confirmerRole,
     includeCounterpartEmail,
     skipRecipientContactIds,
+    booking: reviewedBooking,
   } = input;
+  const booking = reviewedBooking ?? ((code === "PM6" || code === "PM9") ? await bookingAudience(prisma, transactionId) : undefined);
+  if (booking === null) return;
 
   const tx = await prisma.propertyTransaction.findUnique({
-    where: { id: transactionId },
+    where: { id: transactionId, ...(booking && { AND: { activeBuyerRoundId: booking.buyerRoundId } }) },
     select: {
       propertyAddress: true,
       serviceType: true,
@@ -113,8 +120,8 @@ export async function sendMilestoneConfirmationNotifications(input: {
     startOfToday.setHours(0, 0, 0, 0);
     return d.getTime() < startOfToday.getTime();
   })();
-  if (!eventBeforeToday) {
-    pushToTransaction(transactionId, { title, body, urlPath: "/progress" }).catch(() => {});
+  if (!eventBeforeToday && (!booking || booking.recipientIds.length)) {
+    pushToTransaction(transactionId, { title, body, urlPath: "/progress" }, booking?.recipientIds).catch(() => {});
   }
 
   // Ready-to-exchange email: fires only when BOTH gates are now cleared (the
@@ -140,6 +147,7 @@ export async function sendMilestoneConfirmationNotifications(input: {
       handoffDirection,
       undefined, // signedInPerson
       skipRecipientContactIds,
+      booking ?? undefined,
     ).catch(() => {});
 
     if (includeCounterpartEmail) {

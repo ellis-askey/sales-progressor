@@ -25,7 +25,7 @@ export async function selectReminder(
   scope: AccessScope,
   saleId: string,
   code: string,
-  args: { chaseTaskId?: string; confirmationDate?: string; eventDate?: string },
+  args: { chaseTaskId?: string; confirmationDate?: string; eventDate?: string; desktop?: boolean },
 ): Promise<{ error: string } | { selected: Selection | null }> {
   if (args.chaseTaskId === undefined) {
     return args.confirmationDate === undefined
@@ -53,7 +53,7 @@ export async function selectReminder(
   if ([task.buyerRoundId, log.buyerRoundId].some(id => id !== null && id !== currentRound)) return { error: unavailable };
   const definition = await tx.milestoneDefinition.findUnique({ where: { code }, select: { eventDateRequired: true } });
   if (!definition) return { error: unavailable };
-  if (definition.eventDateRequired && (!args.eventDate || !calendarDay(args.eventDate))) {
+  if (definition.eventDateRequired && !(code === "PM6" && args.desktop && !args.eventDate) && (!args.eventDate || !calendarDay(args.eventDate))) {
     return { error: "Check the actual event date and supply it separately as eventDate in YYYY-MM-DD format." };
   }
   if (!definition.eventDateRequired && args.eventDate !== undefined) {
@@ -74,12 +74,12 @@ export function confirmationHash(code: string, eventDate: string | undefined, co
 // cancels pending tasks) and turns just the chosen task into a genuine completion.
 // A concurrent action must never leave the reminder half-closed.
 export async function lockReminder(
-  tx: Prisma.TransactionClient, scope: AccessScope, saleId: string, code: string, selected: Selection, eventDate?: string,
+  tx: Prisma.TransactionClient, scope: AccessScope, saleId: string, code: string, selected: Selection, eventDate?: string, desktop?: boolean,
 ) {
   await tx.$queryRaw`SELECT id FROM "PropertyTransaction" WHERE id = ${saleId} FOR UPDATE`;
   await tx.$queryRaw`SELECT id FROM "ReminderLog" WHERE id = ${selected.logId} AND "transactionId" = ${saleId} FOR UPDATE`;
   await tx.$queryRaw`SELECT id FROM "ChaseTask" WHERE id = ${selected.id} AND "transactionId" = ${saleId} FOR UPDATE`;
-  const fresh = await selectReminder(tx, scope, saleId, code, { chaseTaskId: selected.id, confirmationDate: selected.confirmationDate, eventDate });
+  const fresh = await selectReminder(tx, scope, saleId, code, { chaseTaskId: selected.id, confirmationDate: selected.confirmationDate, eventDate, desktop });
   if ("error" in fresh || fresh.selected?.version !== selected.version) throw new Error(unavailable);
 }
 

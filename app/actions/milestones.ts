@@ -22,7 +22,7 @@ import { requireSession } from "@/lib/session";
 import { applyMortgagePlan, mortgagePlan, refreshMortgageFile } from "@/lib/services/mortgage-steps";
 import { getAccessScope, scopeOwnershipWhere } from "@/lib/security/access-scope";
 import { prisma } from "@/lib/prisma";
-import { normalizePhone, cleanEmail } from "@/lib/utils";
+import { bookingAudience, saveBookingDetails } from "@/lib/services/booking-details";
 import { saveCompletionDateAction } from "@/app/actions/transactions";
 import type { PurchaseType, Prisma } from "@prisma/client";
 import {
@@ -115,7 +115,7 @@ export async function confirmMilestoneAction(input: {
   const [tx, def] = await Promise.all([
     prisma.propertyTransaction.findFirst({
       where: scopeOwnershipWhere(scope, input.transactionId),
-      select: { id: true, propertyAddress: true, serviceType: true, assignedUserId: true, suppressPortalConfirmEmails: true, isDemo: true },
+      select: { id: true, propertyAddress: true, serviceType: true, assignedUserId: true, suppressPortalConfirmEmails: true, isDemo: true, activeBuyerRoundId: true },
     }),
     prisma.milestoneDefinition.findUnique({
       where: { id: input.milestoneDefinitionId },
@@ -172,6 +172,9 @@ export async function confirmMilestoneAction(input: {
       select: { activeBuyerRoundId: true },
     });
     const activeBuyerRoundId = txRowForScope?.activeBuyerRoundId ?? null;
+    if ((def?.code === "PM6" || def?.code === "PM9") && activeBuyerRoundId !== tx.activeBuyerRoundId) {
+      throw new Error("The buyer changed. Check the current booking before confirming.");
+    }
 
     const primary = await completeMilestone({
       transactionId: input.transactionId,
@@ -182,51 +185,7 @@ export async function confirmMilestoneAction(input: {
       signedInPerson: input.signedInPerson,
     }, ptx, { def: def ?? undefined, activeBuyerRoundId });
 
-    // PM9: persist the inline survey details so the completed panel shows them
-    // and the surveyor email can pre-fill. bookedSurveyorName is the "booked
-    // outside our network" slot; surveyLevel + bookedSurveyorEmail are new
-    // (critiques #211/#212).
-    if (def?.code === "PM9" && (input.surveyorName || input.surveyLevel || input.surveyorEmail !== undefined || input.surveyorPhone !== undefined)) {
-      await ptx.propertyTransaction.update({
-        where: { id: input.transactionId },
-        data: {
-          ...(input.surveyorName ? { bookedSurveyorName: input.surveyorName } : {}),
-          ...(input.surveyLevel ? { surveyLevel: input.surveyLevel } : {}),
-          ...(input.surveyorEmail !== undefined ? { bookedSurveyorEmail: cleanEmail(input.surveyorEmail) } : {}),
-          ...(input.surveyorPhone !== undefined ? { bookedSurveyorPhone: input.surveyorPhone?.trim() ? normalizePhone(input.surveyorPhone) : null } : {}),
-        },
-      });
-
-      // Save the surveyor as a reusable company kept off referrals (critique
-      // #211, phase 5). ProviderFirm is a shared directory (also read by the
-      // public quote route via `prisma`), so this agent-side write is
-      // legitimate — the normal client, not commandDb — and the firm is
-      // `listed: false` so it never surfaces on the buyer quote picker. Deduped
-      // by email so repeat confirms don't pile up rows.
-      const sEmail = input.surveyorEmail?.trim().toLowerCase();
-      const sPhone = input.surveyorPhone?.trim() || null;
-      if (input.surveyorName?.trim() && sEmail) {
-        const existing = await ptx.providerFirm.findFirst({
-          where: { kind: "surveyor", email: sEmail },
-          select: { id: true, phone: true },
-        });
-        if (!existing) {
-          await ptx.providerFirm.create({
-            data: { kind: "surveyor", name: input.surveyorName.trim(), email: sEmail, phone: sPhone, listed: false, active: true },
-          });
-        } else if (sPhone && !existing.phone) {
-          // A later booking supplied a number the saved firm was missing —
-          // quietly fill the gap so the next pick carries it.
-          await ptx.providerFirm.update({ where: { id: existing.id }, data: { phone: sPhone } });
-        }
-      }
-    }
-    if (def?.code === "PM6" && input.valuerName) {
-      await ptx.propertyTransaction.update({
-        where: { id: input.transactionId },
-        data: { bookedValuerName: input.valuerName },
-      });
-    }
+    await saveBookingDetails(ptx, def?.code, input);
 
     if (counterDefId) {
       const scope = forRound(activeBuyerRoundId, input.transactionId);
@@ -395,11 +354,13 @@ export async function confirmMilestoneAction(input: {
         body  = `${short} · Scheduled for ${fmtDate}`;
       }
 
-      await pushToTransaction(input.transactionId, {
-        title,
-        body,
-        urlPath: "/progress",
-      }).catch(() => {});
+      const visit = code === "PM6" || code === "PM9";
+      const audience = visit ? await bookingAudience(prisma, input.transactionId, tx.activeBuyerRoundId) : undefined;
+      if (visit && !audience) return;
+      // An empty list means all contacts to the push service.
+      if (!audience || audience.recipientIds.length) {
+        await pushToTransaction(input.transactionId, { title, body, urlPath: "/progress" }, audience?.recipientIds).catch(() => {});
+      }
 
       // Ready-to-exchange email (audit #10): when this confirm was an exchange
       // gate, check whether BOTH sides are now cleared and, if so, send the
@@ -449,6 +410,7 @@ export async function confirmMilestoneAction(input: {
             session.user.id,
             confirmerRoute_self,
             handoffDirection_self,
+            undefined, undefined, audience ?? undefined,
           ).catch(() => {});
 
           // Auto-counterpart fan-out for the four exchange/completion codes

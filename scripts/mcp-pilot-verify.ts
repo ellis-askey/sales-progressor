@@ -330,6 +330,152 @@ async function main() {
       check("The queue drain leaves one unsent email on hold with a correspondence record", drained.sent === 0 &&
         drained.skipped === 1 && row.sentAt === null && row.errorAt === null && !!row.outboundMessageId);
       const other = await login();
+      if (process.argv.includes("--direct-bookings")) {
+        const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+        const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+        const saleRef = FIC.saleX1;
+        const day = "2030-06-12";
+        const callResult = async (name: string, args: object, token?: string) => {
+          const r = await call(name, { ...args }, token);
+          return { text: r[0].text, ...JSON.parse(r[1]?.text ?? "{}") };
+        };
+        const options = (ref: string = saleRef) => callResult("preview_manage_booking", { saleRef: ref, milestoneCode: "PM9", operation: "options" });
+        const preview = (a: object) => callResult("preview_milestone_confirmation", a);
+        const confirm = (a: object, approvalRef: string, token?: string) => callResult("confirm_milestone", { ...a, approvalRef }, token);
+        const approve = async (a: object) => {
+          const p = await preview(a);
+          assert(p.approvalRef && p.confirmable, p.text);
+          const d = await loadApproval(prisma, p.approvalRef);
+          assert(d && await canReviewApproval(d, id) && !await canReviewApproval(d, FIC.userBDirector));
+          assert(await simulateReview(d.id));
+          return d;
+        };
+        const field = () => prisma.propertyTransaction.findUniqueOrThrow({ where: { id: saleRef } });
+        const allMail = await prisma.outboundEmailQueue.count();
+        const defs = await prisma.milestoneDefinition.findMany();
+        const def = (code: string) => defs.find(d => d.code === code)!.id;
+        await prisma.milestoneDefinition.updateMany({ where: { code: { in: ["PM9", "PM6"] } }, data: { eventDateRequired: true } });
+        const seedStep = async (buyerRoundId: string, code: string, done = false) => prisma.milestoneCompletion.create({
+          data: { transactionId: saleRef, buyerRoundId, milestoneDefinitionId: def(code),
+            state: done ? "complete" : "available", completedAt: done ? new Date() : null },
+        });
+        const step = (rowId: string) => prisma.milestoneCompletion.findUniqueOrThrow({ where: { id: rowId } });
+        const round = async (roundNumber: number) => {
+          const buyer = await prisma.buyerRound.create({ data: { transactionId: saleRef, roundNumber } });
+          await prisma.propertyTransaction.update({ where: { id: saleRef }, data: {
+            activeBuyerRoundId: buyer.id, bookedSurveyorName: null, bookedSurveyorEmail: null, bookedSurveyorPhone: null,
+            surveyLevel: null, bookedValuerName: null, purchaseType: "mortgage",
+          } });
+          const contact = await prisma.contact.create({ data: { propertyTransactionId: saleRef, buyerRoundId: buyer.id,
+            name: "Buyer " + roundNumber, roleType: "purchaser", email: "buyer" + roundNumber + "@fic.example", portalEligible: true } });
+          await seedStep(buyer.id, "PM5", true);
+          const survey = await seedStep(buyer.id, "PM9");
+          const valuation = await seedStep(buyer.id, "PM6");
+          return { survey, valuation, id: buyer.id, contact };
+        };
+        const firm = (name: string, active = true) => prisma.providerFirm.create({ data: {
+          kind: "surveyor", name: name + " Surveyors", email: name.toLowerCase() + "@fic.example", phone: "01933 123456", listed: false, active,
+        } });
+        const own = await firm("Known"), foreign = await firm("Other"), inactive = await firm("Inactive", false);
+        await prisma.propertyTransaction.update({ where: { id: FIC.saleA1 }, data: { bookedSurveyorEmail: own.email.toUpperCase() } });
+        await prisma.propertyTransaction.update({ where: { id: FIC.saleB1 }, data: { bookedSurveyorEmail: foreign.email } });
+        await prisma.propertyTransaction.update({ where: { id: FIC.saleX2 }, data: { bookedSurveyorEmail: inactive.email } });
+        const first = await round(2);
+        const saved = (firmRef: string) => ({ saleRef, milestoneCode: "PM9", eventDate: day, booking: {
+          keyCollectionRequired: true, surveyLevel: "level_3", surveyor: { kind: "saved", firmRef },
+        } });
+        const survey = saved(own.id);
+        const choices = await options();
+        check("Firm choices follow own booking history and omit phone, email, inactive and other agencies' firms",
+          choices.saved?.length === 1 && choices.saved[0].firmRef === own.id && !JSON.stringify(choices).includes(own.email) &&
+          !JSON.stringify(choices).includes(own.phone!) && !(await options(FIC.saleB1)).saved &&
+          !(await preview(saved(foreign.id))).approvalRef && !(await preview(saved(inactive.id))).approvalRef);
+        const desktop = { saleRef, milestoneCode: "PM6", booking: { desktop: true, keyCollectionRequired: false, valuerName: "Bank Valuations" } };
+        check("Impossible, missing and mixed appointments cannot reach approval",
+          !(await preview({ ...survey, eventDate: "2029-02-29" })).approvalRef &&
+          !(await preview({ ...survey, eventDate: undefined })).approvalRef &&
+          !(await preview({ ...desktop, eventDate: day })).approvalRef &&
+          !(await preview({ ...desktop, booking: { ...desktop.booking, keyCollectionRequired: true } })).approvalRef &&
+          !(await preview({ ...survey, milestoneCode: "PM6" })).approvalRef &&
+          !(await preview({ ...survey, milestoneCode: "PM26" })).approvalRef);
+        const stale = await approve(survey);
+        await prisma.providerFirm.update({ where: { id: own.id }, data: { phone: "01933 654321" } });
+        check("A firm phone change needs fresh approval", !(await confirm(survey, stale.id)).executed);
+        const current = await approve(survey);
+        check("The signed-in approval names the saved firm, visit, level and keys. Altering keys or changing connection fails",
+          ["Known Surveyors", day, "Level 3", "keys", "01933 654321"].every(v => JSON.stringify(current.display).includes(v)) &&
+          !(await confirm({ ...survey, booking: { ...survey.booking, keyCollectionRequired: false } }, current.id)).executed &&
+          !(await confirm(survey, current.id, other.access_token)).executed && (await step(first.survey.id)).state === "available");
+        const booked = await confirm(survey, current.id);
+        assert(booked.executed, booked.text);
+        const actual = await field(), confirmed = await step(first.survey.id);
+        check("PM9 saves the firm's details, level, keys and date once. Test delivery stays held",
+          actual.bookedSurveyorName === own.name && actual.bookedSurveyorEmail === own.email &&
+          actual.bookedSurveyorPhone?.replace(/\s/g, "") === "01933654321" && actual.surveyLevel === "level_3" &&
+          confirmed.state === "complete" && confirmed.keyCollectionRequired && confirmed.eventDate?.toISOString().slice(0, 10) === day &&
+          booked.notifications?.delivery === "intercepted_held" && !(await confirm(survey, current.id)).executed);
+        const late = await approve(desktop);
+        const second = await round(3);
+        check("A changed buyer invalidates a desktop valuation", !(await confirm(desktop, late.id)).executed &&
+          (await step(second.valuation.id)).state === "available" && (await step(first.valuation.id)).state === "available");
+        const desk = await confirm(desktop, (await approve(desktop)).id);
+        const desktopStep = await step(second.valuation.id);
+        check("Desktop valuation stores the valuer without a visit, keys or diary email", desk.executed &&
+          desktopStep.state === "complete" && desktopStep.eventDate === null && desktopStep.keyCollectionRequired === false &&
+          (await field()).bookedValuerName === "Bank Valuations" && desk.diaryOutcome === "not_applicable");
+        const typed = { saleRef, milestoneCode: "PM9", eventDate: day, booking: { keyCollectionRequired: false, surveyLevel: "level_2",
+          surveyor: { kind: "outside", name: "Synthetic RICS", phone: "01234 123456", email: "TYPED@fic.example" } } };
+        const typedApproval = await approve(typed);
+        const savedTyped = await confirm(typed, typedApproval.id);
+        const firms = await prisma.providerFirm.findMany({ where: { email: "typed@fic.example" } });
+        check("A typed surveyor is reusable and kept off the public quote list",
+          savedTyped.executed && firms.length === 1 && firms[0].active && !firms[0].listed && (await field()).surveyLevel === "level_2");
+        const service = await prisma.providerServiceType.create({ data: { kind: "surveyor", label: "Level 2" } });
+        const quote = (contactId: string, providerId: string, status: "pending" | "expired" = "pending") =>
+          prisma.quoteRequest.create({ data: { transactionId: saleRef, contactId, providerId, serviceTypeId: service.id,
+            kind: "surveyor", contactMethod: "email", contactWindow: "anytime", urgency: "flexible", clientName: "Example",
+            clientEmail: "fake@fic.example", propertyAddress: "Test", propertyPostcode: "AB1 2CD", propertyOutwardCode: "AB1", status } });
+        const otherFile = await options(FIC.saleX2);
+        check("Another file at the same agency can pick the typed firm while the booking is recorded",
+          otherFile.saved.some((f: { firmRef: string }) => f.firmRef === firms[0].id));
+        const prior = await quote(second.contact.id, own.id);
+        const third = await round(4);
+        const available = await options();
+        check("The old quote is absent. Clearing a former buyer's typed details also removes that sole directory link",
+          !available.quoteFlow && !available.saved.some((f: { firmRef: string }) => f.firmRef === firms[0].id));
+        const requested = await quote(third.contact.id, own.id);
+        const successor = await quote(third.contact.id, firms[0].id);
+        const expired = await quote(third.contact.id, (await firm("Expired")).id, "expired");
+        const selectQuote = (quoteRef: string) => ({ ...survey, booking: { ...survey.booking, surveyor: { kind: "quote", quoteRef } } });
+        const quoteOptions = await options();
+        check("Quotes replace the no-quote picker. Cannot substitute an expired or previous quote",
+          quoteOptions.saved.length === 0 && quoteOptions.quotes.length === 2 && !(await preview(survey)).approvalRef &&
+          !(await preview(selectQuote(prior.id))).approvalRef && !(await preview(selectQuote(expired.id))).approvalRef);
+        const chosen = selectQuote(requested.id);
+        const old = await approve(chosen);
+        await prisma.quoteRequest.update({ where: { id: successor.id }, data: { status: "not_chosen" } });
+        check("A changed competing quote invalidates the decision", !(await confirm(chosen, old.id)).executed);
+        const pick = await approve(chosen);
+        const paid = await confirm(chosen, pick.id);
+        const quoteStatus = async (ref: string) => (await prisma.quoteRequest.findUniqueOrThrow({ where: { id: ref } })).status;
+        check("Only the chosen quote is booked. Earlier and terminal quotes stay unchanged",
+          paid.executed && JSON.stringify(pick.display).includes("Mark not chosen") && await quoteStatus(requested.id) === "booked" &&
+          await quoteStatus(successor.id) === "not_chosen" && await quoteStatus(prior.id) === "pending" && await quoteStatus(expired.id) === "expired");
+        const final = await round(5);
+        const outside = await quote(final.contact.id, own.id);
+        check("Outside booking marks just this buyer's open quotes lost",
+          (await confirm(typed, (await approve(typed)).id)).executed && await quoteStatus(outside.id) === "lost" &&
+          await quoteStatus(requested.id) === "booked" && await quoteStatus(prior.id) === "pending");
+        const visit = { saleRef, milestoneCode: "PM6", eventDate: day, booking: { keyCollectionRequired: true, valuerName: "Local Valuer" } };
+        const val = await confirm(visit, (await approve(visit)).id);
+        const visitRow = await step(final.valuation.id);
+        check("A visit records the actual appointment and the valuer. No supplier email or outgoing mail",
+          val.executed && visitRow.keyCollectionRequired && visitRow.eventDate?.toISOString().slice(0, 10) === day &&
+          (await field()).bookedValuerName === "Local Valuer" && await prisma.outboundEmailQueue.count() === allMail);
+        console.log("DIRECT BOOKING CHECKS PASSED", passed);
+        return;
+      }
+
       if (process.argv.includes("--mortgage-steps")) {
         const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
         const { loadApproval } = await import("@/lib/mcp/http/confirm-page");

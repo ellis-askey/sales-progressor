@@ -17,6 +17,8 @@
 //                                      on bounce / window expiry — bounded fallback)
 //   opted-out / suppressed   -> nothing
 
+import { hashPayload } from "@/lib/mcp/actions/approval";
+import { liveContacts } from "@/lib/mcp/repo/current-buyer";
 import { withheldReason } from "@/lib/email/queue-delivery";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { extractFirstName } from "@/lib/contacts/displayName";
@@ -60,26 +62,61 @@ async function privilegedCoverageState(db: PrismaClient | Prisma.TransactionClie
   return "accepted";
 }
 
+// A delayed appointment effect is valid only for this buyer, this
+// confirmation and these recipients. The key stores a digest only.
+export async function bookingNotice(db: Prisma.TransactionClient, saleId: string, code: string) {
+  if (code !== "PM6" && code !== "PM9") return null;
+  const sale = await db.propertyTransaction.findUnique({
+    where: { id: saleId }, select: { activeBuyerRoundId: true, status: true, isDemo: true },
+  });
+  if (!sale || sale.isDemo || !["active", "on_hold"].includes(sale.status)) return null;
+  const row = await db.milestoneCompletion.findFirst({
+    where: { transactionId: saleId, milestoneDefinition: { code }, buyerRoundId: sale.activeBuyerRoundId,
+      state: "complete", awaitingBookingConfirmation: false },
+    select: { id: true, completedAt: true, eventDate: true, keyCollectionRequired: true, buyerRoundId: true },
+  });
+  if (!row || (code === "PM9" && !row.eventDate)) return null;
+  const recipients = await db.contact.findMany({
+    where: { propertyTransactionId: saleId, roleType: { in: ["vendor", "purchaser"] }, portalEligible: true,
+      ...liveContacts(sale.activeBuyerRoundId) }, orderBy: { id: "asc" }, select: { id: true, email: true },
+  });
+  return { eventDate: row.eventDate?.toISOString().slice(0, 10) ?? null, buyerRoundId: row.buyerRoundId,
+    recipientIds: recipients.map(c => c.id), fingerprint: hashPayload({ row, recipients }) };
+}
+
+const isAppointment = (code: string) => code === "PM6" || code === "PM9";
+export async function offerAlreadyConfirmed(db: Prisma.TransactionClient, transactionId: string, buyerRoundId: string | null) {
+  return !!await db.milestoneCompletion.findFirst({
+    where: { transactionId, buyerRoundId, state: "complete", milestoneDefinition: { code: "PM11" } },
+    select: { id: true },
+  });
+}
+
 /** Decide the per-recipient plan, revalidating recipient prefs + transaction state. */
 export async function resolveClientNotificationPlan(db: PrismaClient, transactionId: string, code: string): Promise<ClientNotificationPlan> {
   const tx = await db.propertyTransaction.findUnique({
     where: { id: transactionId },
-    select: { isDemo: true, suppressPortalConfirmEmails: true, agency: { select: { stepConfirmEmailsEnabled: true } } },
+    select: { activeBuyerRoundId: true, isDemo: true, suppressPortalConfirmEmails: true, agency: { select: { stepConfirmEmailsEnabled: true } } },
   });
   if (!tx || tx.isDemo) return { recipients: [], skipFullContactIds: [], anyFull: false };
 
   const contacts = await db.contact.findMany({
     where: { propertyTransactionId: transactionId, roleType: { in: ["vendor", "purchaser"] }, portalEligible: true },
-    select: { id: true, name: true, email: true, roleType: true, unsubscribedAt: true, emailBouncedAt: true, stepConfirmPausedAt: true },
+    select: { id: true, name: true, email: true, roleType: true, buyerRoundId: true, unsubscribedAt: true, emailBouncedAt: true, stepConfirmPausedAt: true },
   });
 
   const recipients: PlanRecipient[] = [];
   const skipFullContactIds: string[] = [];
+  const hasOffer = code === "PM6" && await offerAlreadyConfirmed(db, transactionId, tx.activeBuyerRoundId);
   for (const c of contacts) {
+    if (c.roleType === "purchaser" && c.buyerRoundId !== tx.activeBuyerRoundId) {
+      skipFullContactIds.push(c.id);
+      continue;
+    }
     const side: Side = c.roleType === "vendor" ? "vendor" : "purchaser";
     // Revalidated opt-out / pause state (file-wide OR per-contact) => suppressed. Reason via the SHARED
     // precedence helper so it matches the preview (buildConsequences) wording exactly.
-    const suppressionReason = suppressionReasonFor(c, !stepConfirmFileEmailsAllowed(tx));
+    const suppressionReason = hasOffer ? "Mortgage offer already confirmed" : suppressionReasonFor(c, !stepConfirmFileEmailsAllowed(tx));
     const suppressed = suppressionReason !== null;
     const cov = suppressed ? "none" : await privilegedCoverageState(db, transactionId, c.id, code);
     const decision = decideFromCoverage(cov, suppressed);
@@ -89,11 +126,14 @@ export async function resolveClientNotificationPlan(db: PrismaClient, transactio
   return { recipients, skipFullContactIds, anyFull: recipients.some((r) => r.decision === "full") };
 }
 
-type EffectRowLite = { transaction_id: string; milestone_code: string; side: string; actor_user_id: string };
+type EffectRowLite = { confirmation_key?: string; transaction_id: string; milestone_code: string; side: string; actor_user_id: string };
 
 /** Execute the plan: FULL via the shipped service (skip set) + SHORT/HELD queued. */
 export async function applyClientNotificationPlan(db: PrismaClient, row: EffectRowLite, plan: ClientNotificationPlan): Promise<void> {
   if (plan.recipients.length === 0) return;
+  const booking = await bookingNotice(db, row.transaction_id, row.milestone_code);
+  if (isAppointment(row.milestone_code) && (!booking || (row.confirmation_key &&
+      !row.confirmation_key.endsWith(":visit:" + booking.fingerprint)))) return;
 
   // FULL template + the rest of the shipped "tell people" set (push / SP bell /
   // retention / completion pack), with the non-full recipients skipped so they are
@@ -107,7 +147,8 @@ export async function applyClientNotificationPlan(db: PrismaClient, row: EffectR
   await sendMilestoneConfirmationNotifications({
     transactionId: row.transaction_id,
     milestoneCode: row.milestone_code,
-    eventDate: null,
+    eventDate: booking?.eventDate ?? null,
+    booking,
     confirmerUserId: row.actor_user_id,
     confirmerName: actor?.name ?? null,
     confirmerRole: actor?.role ?? "director",
@@ -120,7 +161,7 @@ export async function applyClientNotificationPlan(db: PrismaClient, row: EffectR
   // the drain resolver.
   for (const r of plan.recipients) {
     if (r.decision === "short") await enqueueShort(db, row.transaction_id, row.milestone_code, r);
-    else if (r.decision === "deferred") await enqueueHeld(db, row.transaction_id, row.milestone_code, r);
+    else if (r.decision === "deferred") await enqueueHeld(db, row.transaction_id, row.milestone_code, r, booking?.fingerprint);
   }
 }
 
@@ -153,11 +194,11 @@ async function enqueueShort(db: PrismaClient, saleId: string, code: string, r: P
   });
 }
 
-async function enqueueHeld(db: PrismaClient, saleId: string, code: string, r: PlanRecipient): Promise<void> {
+async function enqueueHeld(db: PrismaClient, saleId: string, code: string, r: PlanRecipient, bookingFingerprint?: string): Promise<void> {
   const heldUntil = Date.now() + NOTIFY_DEFER_MS;
   await idempotentCreate(db, {
     emailType: NOTIFY_EMAIL_TYPE, sourceId: `${saleId}:${code}`, recipientEmail: r.email, recipientContactId: r.contactId,
-    payload: { mcp: true, notify: true, held: true, heldUntil, side: r.side, milestoneCode: code, saleId, contactId: r.contactId } as Prisma.InputJsonValue,
+    payload: { mcp: true, notify: true, held: true, heldUntil, ...(bookingFingerprint && { bookingFingerprint }), side: r.side, milestoneCode: code, saleId, contactId: r.contactId } as Prisma.InputJsonValue,
     scheduledFor: new Date(heldUntil),
   });
 }
@@ -194,6 +235,26 @@ export async function resolveHeldMilestoneNotifications(db: PrismaClient, limit 
     const contactId = rowH.recipientContactId ?? String(p.contactId ?? "");
     const side: Side = p.side === "vendor" ? "vendor" : "purchaser";
     if (!contactId) continue;
+    // Recheck before both the short and full paths. A retired buyer, a
+    // changed address or a different appointment invalidates this notice.
+    const [contact, txNow, booking] = await Promise.all([
+      db.contact.findUnique({ where: { id: contactId }, select: { propertyTransactionId: true, roleType: true,
+        buyerRoundId: true, portalEligible: true, unsubscribedAt: true, emailBouncedAt: true, stepConfirmPausedAt: true, email: true } }),
+      db.propertyTransaction.findUnique({ where: { id: saleId }, select: { activeBuyerRoundId: true,
+        isDemo: true, suppressPortalConfirmEmails: true, status: true, agency: { select: { stepConfirmEmailsEnabled: true } } } }),
+      bookingNotice(db, saleId, code),
+    ]);
+    if (!contact?.email || contact.propertyTransactionId !== saleId || !contact.portalEligible || contact.roleType !== side ||
+        contact.email.trim().toLowerCase() !== rowH.recipientEmail.trim().toLowerCase() ||
+        contact.unsubscribedAt || contact.emailBouncedAt || contact.stepConfirmPausedAt ||
+        !txNow || txNow.isDemo || !stepConfirmFileEmailsAllowed(txNow) || txNow.status === "withdrawn" || txNow.status === "completed" ||
+        (side === "purchaser" && contact.buyerRoundId !== txNow.activeBuyerRoundId) ||
+        (isAppointment(code) && (!booking || booking.fingerprint !== p.bookingFingerprint)) ||
+        (code === "PM6" && await offerAlreadyConfirmed(db, saleId, txNow.activeBuyerRoundId))) {
+      await db.outboundEmailQueue.update({ where: { id: rowH.id }, data: { errorAt: new Date(), errorMessage: "notify:suppressed-on-revalidation" } });
+      out.fullDelegated++;
+      continue;
+    }
     const cov = await privilegedCoverageState(db, saleId, contactId, code);
     const heldUntil = typeof p.heldUntil === "number" ? p.heldUntil : 0;
 
@@ -201,26 +262,12 @@ export async function resolveHeldMilestoneNotifications(db: PrismaClient, limit 
       await db.outboundEmailQueue.update({ where: { id: rowH.id }, data: { payload: { ...p, held: false, variant: "short", subject: shortSubject(side), text: shortBody("") } as Prisma.InputJsonValue, scheduledFor: new Date() } });
       out.shortened++;
     } else if (cov === "failed" || Date.now() >= heldUntil) {
-      // Revalidate the recipient's prefs + the transaction BEFORE this deferred send:
-      // an opt-out / pause / bounce / dead file that arrived while the notice was held
-      // must suppress it (consume the placeholder, send nothing).
-      const [contact, txNow] = await Promise.all([
-        db.contact.findUnique({ where: { id: contactId }, select: { unsubscribedAt: true, emailBouncedAt: true, stepConfirmPausedAt: true, email: true } }),
-        db.propertyTransaction.findUnique({ where: { id: saleId }, select: { isDemo: true, suppressPortalConfirmEmails: true, status: true, agency: { select: { stepConfirmEmailsEnabled: true } } } }),
-      ]);
-      const suppressedNow = !contact || !contact.email || !!contact.unsubscribedAt || !!contact.emailBouncedAt || !!contact.stepConfirmPausedAt
-        || !txNow || txNow.isDemo || !stepConfirmFileEmailsAllowed(txNow) || txNow.status === "withdrawn" || txNow.status === "completed";
-      if (suppressedNow) {
-        await db.outboundEmailQueue.update({ where: { id: rowH.id }, data: { errorAt: new Date(), errorMessage: "notify:suppressed-on-revalidation" } });
-        out.fullDelegated++; // resolved (to nothing) — no longer held
-        continue;
-      }
       // Consume the held placeholder + delegate the FULL notification for this one recipient.
       await db.outboundEmailQueue.update({ where: { id: rowH.id }, data: { errorAt: new Date(), errorMessage: cov === "failed" ? "notify:bespoke-failed->full" : "notify:window-expired->full" } });
       const { sendMilestoneConfirmationNotifications } = await import("@/lib/services/milestone-confirm-notify");
       const otherContacts = await db.contact.findMany({ where: { propertyTransactionId: saleId, roleType: { in: ["vendor", "purchaser"] } }, select: { id: true } });
       await sendMilestoneConfirmationNotifications({
-        transactionId: saleId, milestoneCode: code, eventDate: null, confirmerUserId: "", confirmerName: null, confirmerRole: "director",
+        transactionId: saleId, milestoneCode: code, eventDate: booking?.eventDate ?? null, booking, confirmerUserId: "", confirmerName: null, confirmerRole: "director",
         includeCounterpartEmail: false,
         // Full to ONLY this recipient: skip every other contact.
         skipRecipientContactIds: otherContacts.map((c) => c.id).filter((id) => id !== contactId),

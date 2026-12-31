@@ -221,6 +221,11 @@ async function markFailed(db: PrismaClient, id: string, error: string): Promise<
 }
 
 async function validateConfirmation(db: PrismaClient, row: EffectRow): Promise<boolean> {
+  if (row.milestone_code === "PM6" || row.milestone_code === "PM9") {
+    const { bookingNotice } = await import("./client-notification");
+    const notice = await bookingNotice(db, row.transaction_id, row.milestone_code);
+    return !!notice && row.confirmation_key.endsWith(":visit:" + notice.fingerprint);
+  }
   const t = await db.propertyTransaction.findUnique({ where: { id: row.transaction_id }, select: { id: true, isDemo: true } });
   if (!t || t.isDemo) return false;
   const done = await db.milestoneCompletion.findFirst({
@@ -341,7 +346,9 @@ export async function describeConfirmationEffects(confirmationKey: string, db: P
       const first = extractFirstName(r.name) || party;
       if (r.decision === "suppressed") return { party, name: first, outcome: "suppressed" as const, reason: r.suppressionReason ?? "opted out or paused" };
       // Held wholesale when delivery isn't live (staging / intercept) — never reported as sent.
-      if (!deliveryLive) return { party, name: first, outcome: "held" as const, reason: "intercepted on this environment (generated, held, not sent)" };
+      if (notif.status === "failed") return { party, name: first, outcome: "suppressed" as const, reason: "Confirmation delivery failed" };
+      if (!deliveryLive || notif.status === "held") return { party, name: first, outcome: "held" as const, reason: "intercepted on this environment (generated, held, not sent)" };
+      if (notif.status !== "done") return { party, name: first, outcome: "pending" as const, reason: "Delivery still pending" };
       return { party, name: first, outcome: (r.decision === "deferred" ? "pending" : "notified") as "pending" | "notified" };
     });
     notifications = { delivery: deliveryLive ? "live" : "intercepted_held", recipients };

@@ -263,12 +263,14 @@ export async function sendBookingMorningReminders(): Promise<number> {
       transaction: { status: "active" },
     },
     select: {
+      buyerRoundId: true,
       eventDate: true,
       keyCollectionRequired: true,
       milestoneDefinition: { select: { code: true } },
       transaction: {
         select: {
           id: true,
+          activeBuyerRoundId: true,
           propertyAddress: true,
           agencyId: true,
           serviceType: true,
@@ -284,6 +286,7 @@ export async function sendBookingMorningReminders(): Promise<number> {
   let sent = 0;
   for (const r of rows) {
     const tx = r.transaction;
+    if (r.buyerRoundId !== tx.activeBuyerRoundId) continue;
     const code = (r.milestoneDefinition.code === "PM6" ? "PM6" : "PM9") as BookingCode;
     // Recipient — two deliberate rules (founder, 2026-11-10):
     //  - OUTSOURCED: the agency's own agent (they hold keys / are local); the

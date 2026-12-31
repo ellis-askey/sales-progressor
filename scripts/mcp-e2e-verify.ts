@@ -47,7 +47,7 @@ const jsonOf = <T>(r: { content?: Array<{ type: string; text?: string }> }): T =
 
 interface Creds { email: string; password: string; totp?: string }
 
-async function oauthLogin(creds: Creds): Promise<string> {
+async function oauthLogin(creds: Creds, record?: (clientId: string, challenge: string) => Promise<void>): Promise<string> {
   const asm = (await (await fetch(`${BASE}/.well-known/oauth-authorization-server`)).json()) as { authorization_endpoint: string; token_endpoint: string; registration_endpoint: string };
   const reg = (await (await fetch(asm.registration_endpoint, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ redirect_uris: [REDIRECT], token_endpoint_auth_method: "none", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], client_name: "e2e" }) })).json()) as { client_id: string };
   const verifier = randomBytes(32).toString("base64url");
@@ -65,6 +65,7 @@ async function oauthLogin(creds: Creds): Promise<string> {
   if (!code) throw new Error("no code");
   const tok = (await (await fetch(asm.token_endpoint, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ grant_type: "authorization_code", code, code_verifier: verifier, client_id: reg.client_id, redirect_uri: REDIRECT, resource: RESOURCE }).toString() })).json()) as { access_token?: string };
   if (!tok.access_token) throw new Error("no access token");
+  await record?.(reg.client_id, challenge);
   return tok.access_token;
 }
 
@@ -129,7 +130,22 @@ async function main(): Promise<void> {
   // Purchaser has a webhook-confirmed bespoke on VM1 => purchaser SHORT, vendor FULL.
   await authDb.outboundEmailQueue.create({ data: { emailType: "MCP_MILESTONE_COMM", sourceId: `${SALE}:VM1`, recipientEmail: "e2eb@fic.example", recipientContactId: buyerCt, payload: {}, scheduledFor: new Date(), deliveredAt: new Date() } });
 
-  const server: HttpServer = await new Promise((resolve) => { const s = buildApp(BASE, { authDb, mcpDb }).listen(PORT, "127.0.0.1", () => resolve(s)); });
+  // The SDK's local credential-login provider normally retains registration
+  // in memory. Mirror each successful test login into this disposable database
+  // so grant-bound operations can recheck the actual signed-in connection.
+  const testConnections = new Map<string, { userId: string; grantId: string }>();
+  const connect = (userId: string) => async (clientId: string, codeChallenge: string) => {
+    const u = await authDb.user.update({ where: { id: userId }, data: { mcpEnabled: true } });
+    await authDb.agency.update({ where: { id: u.agencyId! }, data: { mcpEnabled: true } });
+    const grant = await authDb.mcpOAuthGrant.create({ data: { status: "consumed", userId, sessionVersion: u.sessionVersion,
+      client: { create: { id: clientId, redirectUris: [REDIRECT], grantTypes: ["authorization_code", "refresh_token"],
+        responseTypes: ["code"], clientName: "e2e" } },
+      redirectUri: REDIRECT, resource: RESOURCE, codeChallenge, scopes: ["sales:read", "sales:write"],
+      consumedAt: new Date(), expiresAt: new Date(Date.now() + 600_000),
+    } });
+    testConnections.set(clientId, { userId, grantId: grant.id });
+  };
+  const server: HttpServer = await new Promise((resolve) => { const s = buildApp(BASE, { authDb, mcpDb, testConnections }).listen(PORT, "127.0.0.1", () => resolve(s)); });
 
   let failures = 0;
   const check = (label: string, ok: boolean, d = "") => { say(`  ${ok ? "PASS" : "FAIL"}  ${label}${d ? ` — ${d}` : ""}`); if (!ok) failures++; };
@@ -141,9 +157,9 @@ async function main(): Promise<void> {
     check("unauthenticated /mcp POST => 401", noTok.status === 401);
     let adminRefused = false; try { await oauthLogin({ email: FIC.emailAdmin, password: DEV_PASSWORD }); } catch { adminRefused = true; }
     check("admin/privileged identity refused at login (floor)", adminRefused);
-    const dana = await oauthLogin({ email: FIC.emailADirector, password: DEV_PASSWORD });
+    const dana = await oauthLogin({ email: FIC.emailADirector, password: DEV_PASSWORD }, connect(FIC.userADirector));
     check("agency-A director obtains a token", dana.length > 0);
-    const bruno = await oauthLogin({ email: FIC.emailBDirector, password: DEV_PASSWORD });
+    const bruno = await oauthLogin({ email: FIC.emailBDirector, password: DEV_PASSWORD }, connect(FIC.userBDirector));
 
     say("\n=== 2. Tenant isolation + restricted reads (sales / milestones / chain / correspondence) ===");
     const list = textOf(await call(dana, "list_sales"));

@@ -2,6 +2,7 @@
 // (app/actions/survey-booking.ts, session-scoped) and the portal action
 // (app/actions/portal.ts, token-scoped). Keeps the status rules in one place.
 
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { titleCaseKeepAcronyms, normalizePhone, cleanEmail } from "@/lib/utils";
 
@@ -23,6 +24,7 @@ export type SurveyBookingChoice =
 // Non-terminal statuses we're allowed to move. Never touch a `won` (fee settled)
 // or `expired` quote.
 const MOVABLE = new Set(["pending", "booked", "not_chosen", "lost"]);
+export const canChooseSurveyQuote = (status: string) => MOVABLE.has(status);
 
 // "cameron   surveyors ltd" → "Cameron Surveyors Ltd". Tidies a typed firm name
 // so it reads cleanly in the portal, the file and the email. Preserves acronyms
@@ -34,15 +36,16 @@ export function titleCaseFirm(raw: string): string {
 
 // The surveyor booked for a file: the chosen quote's firm (still booked or
 // already won), else the free-text name captured for an out-of-network booking.
-export async function getBookedSurveyorName(transactionId: string): Promise<string | null> {
+export async function getBookedSurveyorName(transactionId: string, buyerRoundId?: string | null): Promise<string | null> {
   const booked = await prisma.quoteRequest.findFirst({
-    where: { transactionId, status: { in: ["booked", "won"] } },
+    where: { transactionId, status: { in: ["booked", "won"] },
+      ...(buyerRoundId !== undefined && { kind: "surveyor", contact: { propertyTransactionId: transactionId, roleType: "purchaser", buyerRoundId } }) },
     orderBy: { bookedAt: "desc" },
     select: { provider: { select: { name: true } } },
   });
   if (booked?.provider.name) return booked.provider.name;
   const tx = await prisma.propertyTransaction.findUnique({
-    where: { id: transactionId },
+    where: { id: transactionId, ...(buyerRoundId !== undefined && { AND: { activeBuyerRoundId: buyerRoundId } }) },
     select: { bookedSurveyorName: true },
   });
   return tx?.bookedSurveyorName ?? null;
@@ -68,14 +71,17 @@ export async function applySurveyBooking(
   transactionId: string,
   choice: SurveyBookingChoice,
   actorUserId: string | null,
+  db: Prisma.TransactionClient = prisma,
+  reviewedQuoteIds?: string[],
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   if (choice.kind === "unknown") return { ok: true };
 
-  const quotes = await prisma.quoteRequest.findMany({
-    where: { transactionId },
+  const quotes = await db.quoteRequest.findMany({
+    where: { transactionId, ...(reviewedQuoteIds && { id: { in: reviewedQuoteIds }, kind: "surveyor" }) },
     select: { id: true, status: true },
   });
-  const movable = quotes.filter((q) => MOVABLE.has(q.status));
+  if (reviewedQuoteIds && quotes.length !== reviewedQuoteIds.length) return { ok: false, error: "Check the quotes again." };
+  const movable = quotes.filter((q) => canChooseSurveyQuote(q.status));
   const now = new Date();
 
   if (choice.kind === "someone_else") {
@@ -86,12 +92,12 @@ export async function applySurveyBooking(
     const cleanedEmail = cleanEmail(choice.email);
     await Promise.all([
       ...movable.map((q) =>
-        prisma.quoteRequest.update({
+        db.quoteRequest.update({
           where: { id: q.id },
           data: { status: "lost", statusReason: "Booked outside our network", statusChangedAt: now, statusChangedById: actorUserId },
         }),
       ),
-      prisma.propertyTransaction.update({
+      db.propertyTransaction.update({
         where: { id: transactionId },
         data: {
           bookedSurveyorName: typed,
@@ -112,14 +118,14 @@ export async function applySurveyBooking(
   }
 
   // Booked one of ours — clear any stale out-of-network name.
-  await prisma.propertyTransaction.update({
+  await db.propertyTransaction.update({
     where: { id: transactionId },
     data: { bookedSurveyorName: null },
   });
 
   await Promise.all(
     movable.map((q) =>
-      prisma.quoteRequest.update({
+      db.quoteRequest.update({
         where: { id: q.id },
         data:
           q.id === chosenId

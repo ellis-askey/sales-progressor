@@ -137,8 +137,8 @@ export function registerCanonicalBookingTools(server: McpServer, scope: AccessSc
   }
 
   const operationArg = {
-    operation: z.enum(["confirm", "reschedule", "release", "expect_searches", "clear_searches"]).describe(
-      "expect_searches = set the date search results are expected (PM13 only), clear_searches = remove that date (PM13 only), confirm = confirm a buyer-logged provisional booking (releases the held client emails); reschedule = move a confirmed booking's date; release = resolve a provisional booking WITHOUT client emails (silent log, or not_required if it was never a genuine booking)",
+    operation: z.enum(["confirm", "reschedule", "release", "expect_searches", "clear_searches", "options"]).describe(
+      "options = preview only for PM9, list saved firms or current buyer quotes before preview_milestone_confirmation. No change or approval. expect_searches = set the date search results are expected (PM13 only), clear_searches = remove that date (PM13 only), confirm = confirm a buyer-logged provisional booking (releases the held client emails); reschedule = move a confirmed booking's date; release = resolve a provisional booking WITHOUT client emails (silent log, or not_required if it was never a genuine booking)",
     ),
   };
   const inputShape = {
@@ -211,10 +211,14 @@ export function registerCanonicalBookingTools(server: McpServer, scope: AccessSc
     {
       title: "Preview an appointment change or expected search results date",
       description:
-        "For PM13 only, use expect_searches with newDate or clear_searches with no date. This changes the portal date and rechecks chase timing without confirming receipt. Approve separately in TSP. Preview a survey (PM9) or lender-valuation (PM6) BOOKING action and, if it is applicable, mint a bound approval the user must confirm (you cannot approve it yourself). Three operations: confirm a buyer-logged provisional booking (releases the held buyer/seller confirmation emails and, for an outsourced file where keys come from the branch, the agent's booking-day diary email); reschedule a confirmed booking's date (moves the appointment, no client email, only the agency agent's rescheduled diary note); or release a provisional booking without client emails (silent log, or not_required when it was never a genuine booking — which also marks any dependent step, e.g. the survey report, not required). The preview states exactly which notifications will be released, held or suppressed (including the PM6 desktop-valuation wording, the PM6 mortgage-offer-already-confirmed suppression, and the past-date suppression) and whether a decision is recorded. If the action does not apply (nothing awaiting confirmation, or an unconfirmed booking you tried to reschedule) NO approval is minted. Nothing changes until approved and manage_booking is called.",
+        "Use options with PM9 for firms and quotes. For a new appointment use preview_milestone_confirmation with booking. For PM13 only, use expect_searches with newDate or clear_searches with no date. This changes the portal date and rechecks chase timing without confirming receipt. Approve separately in TSP. Preview a survey (PM9) or lender-valuation (PM6) BOOKING action and, if it is applicable, mint a bound approval the user must confirm (you cannot approve it yourself). Three operations: confirm a buyer-logged provisional booking (releases the held buyer/seller confirmation emails and, for an outsourced file where keys come from the branch, the agent's booking-day diary email); reschedule a confirmed booking's date (moves the appointment, no client email, only the agency agent's rescheduled diary note); or release a provisional booking without client emails (silent log, or not_required when it was never a genuine booking — which also marks any dependent step, e.g. the survey report, not required). The preview states exactly which notifications will be released, held or suppressed (including the PM6 desktop-valuation wording, the PM6 mortgage-offer-already-confirmed suppression, and the past-date suppression) and whether a decision is recorded. If the action does not apply (nothing awaiting confirmation, or an unconfirmed booking you tried to reschedule) NO approval is minted. Nothing changes until approved and manage_booking is called.",
       inputSchema: inputShape,
     },
     async (a) => {
+      if (a.operation === "options") {
+        const { surveyOptions } = await import("@/lib/services/mcp-direct-booking");
+        return surveyOptions({ mcp, scope, actor, baseUrl }, a);
+      }
       if (a.operation === "expect_searches" || a.operation === "clear_searches") {
         return reviewSearchDate({ mcp, scope, actor, baseUrl }, a, false);
       }
@@ -301,6 +305,7 @@ export function registerCanonicalBookingTools(server: McpServer, scope: AccessSc
       inputSchema: { ...inputShape, approvalRef: z.string().min(1).describe("From preview_manage_booking (must be user-confirmed)") },
     },
     async (a) => {
+      if (a.operation === "options") return out("Options are read-only. Use preview_manage_booking.", { executed: false });
       if (a.operation === "expect_searches" || a.operation === "clear_searches") {
         return reviewSearchDate({ mcp, scope, actor, baseUrl }, a, true);
       }

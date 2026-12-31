@@ -160,7 +160,7 @@ const ENQUIRY_OPEN_CODES = new Set(["PM14", "VM10"]);
  * and exchange/completion/billing code sets the engine itself uses) — no MCP-specific rules engine.
  * Each consequence is tagged guaranteed / conditional / undetermined. Nothing is executed.
  */
-async function buildConsequences(
+export async function buildConsequences(
   tx: Prisma.TransactionClient,
   saleId: string,
   code: string,
@@ -264,7 +264,7 @@ function firstNameOf(name: string): string {
 }
 
 // Plain-English, code-free summary of the consequences for the human-facing note + approval page.
-function consequenceProse(c: MilestoneConsequences): string {
+export function consequenceProse(c: MilestoneConsequences): string {
   const lines: string[] = [];
   lines.push(`Confirming "${c.milestone.name}"${c.milestone.eventDate ? ` dated ${c.milestone.eventDate}` : ""} will:`);
   if (c.counterpart) lines.push(`• also complete "${c.counterpart.name}" (the matching step on the other side)`);
