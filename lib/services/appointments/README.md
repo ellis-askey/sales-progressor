@@ -1,0 +1,47 @@
+# Appointment data and access · Phase 2
+
+The booking service is dormant. The existing pages, Canonical fixtures, introduction completion fields, milestone engine, provider credentials and outbound queue have no new callers or configuration. No data import or backfill. The work follows the Phase 2 schema review and the [Phase 1 states](../../../app/dev/canonical/appointments/README.md).
+
+## Storage and ownership
+
+The [migration](../../../prisma/migrations/20261231112811_appointment_foundation/migration.sql) adds five private tables. The only edits to existing Prisma models are reverse relations. The installation requires existing Supabase roles and an approved `btree_gist` installation in public or extensions. Missing prerequisites stop the transaction. No extension installation, global grant changes, public policies or changes to existing table triggers are included.
+
+- `IntroductionSideState` stores the optional skip separately for each side. Original completion stays on the sale. New replacement purchaser notes use the active round and an encrypted envelope. Null replacement text always displays blank. Preserve existing unassigned historical notes.
+- `Appointment` identifies the operating team and one principal per side and purpose. Vendor uniqueness is separate because the round is null. Direct booking starts with a reservation. A video skip blocks another offer until restore.
+- `AppointmentOccurrence` preserves each attempt. Half-open buffered ranges prevent host overlap. The host lock serialises cap checks across sales. A single pending move can overlap its own existing slot. Keep the current time on failure and retain capacity on an ambiguous provider response. Date attended, actual time if supplied, outcome recording time, scheduled time and confirmation time are independent.
+- `AppointmentGrant` holds a 32-byte digest only. Call `newGrant` once at the trusted delivery boundary. Preserve the same digest on retry and revoke the previous generation on explicit replacement. Expiry is enforced when acting, even before a cleanup command runs. Client exchange, management sessions and dispatch are later work.
+- `AppointmentEvent` records one event per version with a scoped request key and a keyed digest. Use the same request ID and identical command for retries. Reject changed input. A retry returns a receipt, never authority to act. Application-visible history must use a filtered projection. No free text or joining details in events.
+
+## Integration contract
+
+1. Callers must authenticate first. Build `Context` on the server with the session, trusted feature decision and resolved schedule. Pass explicit target side, sale and expected buyer round. Never bind client JSON to a context, internal command or source. Resolve the active file with the shared access helpers. Restrict write roles to operators, their assigned hosts and eligible agency owners. Broad visibility alone is insufficient. Hold the sale lock and then the user locks in ID order. Check recipient and version again before acting.
+2. Use `submit` for one command or `execute` inside the caller's transaction. `current` returns the active projection. `introduction` returns the extra side fields and **only** the replacement note source. Original notes and completion remain with the existing drawer. Keep every read, save and delayed autosave bound to the same round before enabling that drawer. Do not expose these staff functions to clients.
+3. Call `retire` within the same transaction **before** relisting the purchaser, changing the host, recipient or operator, holding or closing a sale. Scope the purchaser separately. On relist never retire the vendor. Recheck outstanding holds before releasing any capacity. Handle review flags before detaching a user or contact. A host or contact deletion must close active work first. Sale purge cascades without touching other sales. All existing lifecycle call sites are unchanged while the feature is off. Connecting these hooks, including account removal and offboarding, is a prerequisite to enabling the first writer.
+4. Time values reaching the service must be unambiguous instants selected by the server. Phase 3 must supply valid future slots, including notice, breaks, holiday rules, daily limits and DST checks. Use the verified time zone of the host. Phase 4 will bind direct/manual booking. Phase 5 must reconcile unknown provider results before releasing or confirming, including events affected by transfers and deletion. Do not enable real providers using the test-only workflow. Phase 6 must validate grants and manage client access before any real sends.
+
+## Verification and release
+
+Run `node --test --test-force-exit --import tsx e2e/appointments-db.mts` with a generated Prisma client. The explicit parent test awaits all subtests and database shutdown before the runner exits. This uses a fresh loopback-only cluster, a random password, disposable encryption material and synthetic data. It assembles the prior schema from the Prisma datamodel without the new tables, runs the actual migration, tests rollback, and exercises the service. It does not replay the entire historic migration chain or contact Supabase.
+
+Run `node --import tsx --test __tests__/canonical-appointment-booking.test.cjs` and the access-scope, business and seller round tests. Run TypeScript and the Help impact gate.
+
+Before any separately approved staging run, compare migration history and drift, verify extension placement, check the runtime database role and server access, exercise row protections under the actual pooler and test deletion and retention paths. A reference to an existing table can briefly acquire a lock. The migration times out at five seconds waiting on locks. Rehearse rollback on staging. Production requires a later decision.
+
+For rollback, turn off new callers, reconcile any pending external work and preserve the additive tables. Never drop a shared extension. Keep the replacement note boundary even when rolling back UI. No destructive down script.
+
+Help impact is none. The change adds a dormant internal service, schema and disposable tests. No user workflow, wording, navigation or permission has changed in the running product.
+
+### Local evidence · 31 December 2026
+
+On the embedded PostgreSQL database, the failure before commit left zero appointment tables. The successful installation added five tables with zero rows. The existing synthetic sale and its milestone records were identical before and after. These are the permission results for the test roles.
+
+```text
+relation                 relrowsecurity  anon_read  browser_write
+Appointment              true            false      false
+AppointmentEvent         true            false      false
+AppointmentGrant         true            false      false
+AppointmentOccurrence    true            false      false
+IntroductionSideState    true            false      false
+```
+
+The database runner reported 26/26 including its parent test. It explicitly closed both clients and stopped the disposable cluster before finishing. The Node runner uses force-exit because the app session imports keep a background handle alive. The Canonical booking suite passed 11/11. The business, demo, scope coverage and seller round suites passed 134/134. These results cover synthetic fixtures only.

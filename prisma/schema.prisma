@@ -22,6 +22,7 @@ model AgencyExchangeOffer {
 }
 
 model Agency {
+  operatedAppointments Appointment[]
   saleIntakes SaleIntake[]
   exchangeOffer AgencyExchangeOffer?
   id        String   @id @default(cuid())
@@ -281,6 +282,7 @@ enum AgencyModeProfile {
 // progressionBusinessId on a transaction means TSP (no backfill of existing
 // files) — see lib/progression/business.ts. See docs/active/progression-businesses/.
 model ProgressionBusiness {
+  operatedAppointments Appointment[]
   id               String    @id @default(cuid())
   name             String
   // Optional shortened label for tight UI (e.g. the agent file's "Managed by …"
@@ -591,6 +593,9 @@ enum ProgressionBusinessRole {
 }
 
 model User {
+  hostedAppointments Appointment[]
+  appointmentSlots   AppointmentOccurrence[]
+  appointmentActions AppointmentEvent[]
   saleIntakes SaleIntake[]
   id                       String                   @id @default(cuid())
   name                     String
@@ -874,6 +879,8 @@ model ClientCarePlan {
 }
 
 model PropertyTransaction {
+  introductionSideStates IntroductionSideState[]
+  appointments           Appointment[]
   saleIntake SaleIntake?
   clientCarePlans ClientCarePlan[]
   id                              String            @id @default(cuid())
@@ -1405,6 +1412,8 @@ model PropertyTransaction {
 // (carrying over PropertyTransaction.fallThroughReason) BEFORE round
 // status drives any behaviour. Status must not go live unreconciled.
 model BuyerRound {
+  introductionSideStates IntroductionSideState[]
+  appointments           Appointment[]
   id            String              @id @default(cuid())
   transactionId String
   transaction   PropertyTransaction @relation("TransactionBuyerRounds", fields: [transactionId], references: [id], onDelete: Cascade)
@@ -1576,6 +1585,7 @@ model PriceHistory {
 }
 
 model Contact {
+  appointments Appointment[]
   id                        String      @id @default(cuid())
   propertyTransactionId     String
   // `name` always holds the PERSON we address (what every greeting uses). For a
@@ -8859,4 +8869,232 @@ model SaleIntake {
   updatedAt DateTime @default(now()) @updatedAt
 
   @@index([authorId, workspace, updatedAt])
+}
+
+// Optional video follow-up. Introduction completion stays on PropertyTransaction.
+// The migration adds partial uniqueness, same-file constraints and host exclusions.
+enum AppointmentKind {
+  follow_up_video
+}
+
+enum AppointmentOperator {
+  agency
+  tsp
+  independent
+}
+
+enum AppointmentStatus {
+  invited
+  reserving
+  booked
+  completed
+  no_show
+  cancelled
+  not_required
+  withdrawn
+  abandoned
+}
+
+enum AppointmentSlotState {
+  held
+  confirmed
+  releasing
+  superseded
+  cancelled
+  expired
+  failed
+  closed
+}
+
+enum AppointmentPlatform {
+  manual
+  teams
+  meet
+  zoom
+}
+
+enum AppointmentGrantPurpose {
+  book
+  manage
+}
+
+enum AppointmentActor {
+  staff
+  client
+  system
+}
+
+enum AppointmentSource {
+  sale
+  introduction
+  hub
+  portal
+  booking_link
+  worker
+  lifecycle
+}
+
+enum AppointmentAction {
+  intro_skipped
+  intro_restored
+  round_notes_updated
+  invitation_created
+  invitation_reissued
+  invitation_withdrawn
+  invitation_expired
+  delivery_accepted
+  delivery_failed
+  hold_placed
+  hold_expired
+  hold_failed
+  booked
+  rescheduled
+  cancelled
+  release_completed
+  completed
+  no_show
+  outcome_corrected
+  video_skipped
+  video_restored
+  access_revoked
+  review_required
+}
+
+model IntroductionSideState {
+  id            String    @id @default(cuid())
+  transactionId String
+  side          MilestoneSide
+  buyerRoundId  String?
+  skippedAt     DateTime? @db.Timestamptz(3)
+  roundNotesCiphertext Bytes?
+  roundNotesUpdatedAt  DateTime? @db.Timestamptz(3)
+  version       Int       @default(1)
+  createdAt     DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime  @updatedAt @db.Timestamptz(3)
+
+  transaction PropertyTransaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  buyerRound  BuyerRound? @relation(fields: [buyerRoundId], references: [id], onDelete: NoAction)
+  events      AppointmentEvent[]
+
+  @@index([buyerRoundId])
+}
+
+model Appointment {
+  id                 String              @id @default(cuid())
+  transactionId      String
+  side               MilestoneSide
+  buyerRoundId       String?
+  kind               AppointmentKind
+  operator           AppointmentOperator
+  operatorAgencyId   String?
+  operatorBusinessId String?
+  contactId          String?
+  hostUserId         String?
+  status             AppointmentStatus
+  version            Int                 @default(1)
+  policySnapshot     Json?
+  questionCiphertext Bytes?
+  reviewRequiredAt   DateTime?           @db.Timestamptz(3)
+  createdAt          DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime            @updatedAt @db.Timestamptz(3)
+
+  transaction      PropertyTransaction  @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  buyerRound       BuyerRound?          @relation(fields: [buyerRoundId], references: [id], onDelete: NoAction)
+  operatorAgency   Agency?              @relation(fields: [operatorAgencyId], references: [id], onDelete: SetNull)
+  operatorBusiness ProgressionBusiness? @relation(fields: [operatorBusinessId], references: [id], onDelete: SetNull)
+  contact          Contact?             @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  host             User?                @relation(fields: [hostUserId], references: [id], onDelete: SetNull)
+  occurrences      AppointmentOccurrence[]
+  grants           AppointmentGrant[]
+  events           AppointmentEvent[]
+
+  @@index([transactionId, side, buyerRoundId, kind, createdAt])
+  @@index([buyerRoundId])
+  @@index([contactId])
+  @@index([hostUserId, status])
+  @@index([operatorAgencyId])
+  @@index([operatorBusinessId])
+}
+
+model AppointmentOccurrence {
+  id                 String               @id @default(cuid())
+  appointmentId      String
+  sequence           Int
+  hostUserId         String?
+  state              AppointmentSlotState
+  platform           AppointmentPlatform
+  zone               String
+  startsAt           DateTime             @db.Timestamptz(3)
+  endsAt             DateTime             @db.Timestamptz(3)
+  bufferBeforeMin    Int
+  bufferAfterMin     Int
+  blockedFrom        DateTime             @db.Timestamptz(3)
+  blockedUntil       DateTime             @db.Timestamptz(3)
+  holdExpiresAt      DateTime             @db.Timestamptz(3)
+  confirmedAt        DateTime?            @db.Timestamptz(3)
+  attendedOn         DateTime?            @db.Date
+  actualStartAt      DateTime?            @db.Timestamptz(3)
+  outcomeRecordedAt  DateTime?            @db.Timestamptz(3)
+  joinLinkCiphertext Bytes?
+  createdAt          DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime             @updatedAt @db.Timestamptz(3)
+
+  appointment Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  host        User?       @relation(fields: [hostUserId], references: [id], onDelete: SetNull)
+  events      AppointmentEvent[]
+
+  @@unique([appointmentId, sequence])
+  @@index([hostUserId, startsAt])
+  @@index([state, holdExpiresAt])
+}
+
+model AppointmentGrant {
+  id             String                  @id @default(cuid())
+  appointmentId  String
+  purpose        AppointmentGrantPurpose
+  generation     Int
+  tokenDigest    Bytes                   @unique
+  issuedAt       DateTime                @default(now()) @db.Timestamptz(3)
+  expiresAt      DateTime                @db.Timestamptz(3)
+  firstSentAt    DateTime?               @db.Timestamptz(3)
+  consumedAt     DateTime?               @db.Timestamptz(3)
+  revokedAt      DateTime?               @db.Timestamptz(3)
+
+  appointment Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  events      AppointmentEvent[]
+
+  @@unique([appointmentId, purpose, generation])
+  @@index([expiresAt])
+}
+
+model AppointmentEvent {
+  id              String            @id @default(cuid())
+  appointmentId   String?
+  introStateId    String?
+  occurrenceId    String?
+  grantId         String?
+  revision        Int
+  requestKey      String            @unique
+  requestDigest   Bytes
+  actor           AppointmentActor
+  source          AppointmentSource
+  actorUserId     String?
+  action          AppointmentAction
+  statusAfter     AppointmentStatus?
+  attendedOn      DateTime?         @db.Date
+  actualStartAt   DateTime?         @db.Timestamptz(3)
+  reasonCode      String?           @db.VarChar(48)
+  recordedAt      DateTime          @default(now()) @db.Timestamptz(3)
+
+  appointment Appointment?            @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  introState  IntroductionSideState?   @relation(fields: [introStateId], references: [id], onDelete: Cascade)
+  occurrence  AppointmentOccurrence?   @relation(fields: [occurrenceId], references: [id], onDelete: NoAction)
+  grant       AppointmentGrant?        @relation(fields: [grantId], references: [id], onDelete: NoAction)
+  actorUser   User?                    @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@unique([appointmentId, revision])
+  @@unique([introStateId, revision])
+  @@index([occurrenceId])
+  @@index([grantId])
+  @@index([actorUserId])
 }

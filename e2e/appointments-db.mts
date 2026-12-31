@@ -1,0 +1,709 @@
+// Run with node --test --test-force-exit --import tsx e2e/appointments-db.mts.
+// All checks and cluster teardown belong to one awaited parent test.
+import assert from "node:assert/strict";
+import { test as suite } from "node:test";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { randomBytes } from "node:crypto";
+import { createServer } from "node:net";
+import { execFileSync } from "node:child_process";
+import EmbeddedPostgres from "embedded-postgres";
+import { Client } from "pg";
+import { PrismaClient } from "@prisma/client";
+
+await suite("Isolated appointments database", async (t) => {
+  const test = t.test.bind(t);
+  const port = await new Promise<number>((resolve, reject) => {
+    const server = createServer();
+    server.on("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      if (address && typeof address !== "string") server.close(() => resolve(address.port));
+    });
+  });
+  const databaseDir = mkdtempSync(join(tmpdir(), "tsp-appointments-"));
+  const password = randomBytes(24).toString("hex");
+  const url = `postgresql://postgres:${password}@127.0.0.1:${port}/postgres`;
+  process.env.DATABASE_URL = process.env.DIRECT_URL = url;
+  process.env.ADMIN_TOTP_ENCRYPTION_KEY = randomBytes(32).toString("hex");
+  process.env.CHECKPOINT_DISABLE = "1";
+  const pg = new EmbeddedPostgres({
+    databaseDir,
+    user: "postgres",
+    password,
+    port,
+    persistent: false,
+    postgresFlags: ["-c", "listen_addresses=127.0.0.1"],
+    onLog: () => {},
+  });
+  const admin = new Client({ connectionString: url });
+  const client = new PrismaClient({ datasourceUrl: url });
+  const migration = readFileSync("prisma/migrations/20261231112811_appointment_foundation/migration.sql", "utf8");
+  const query = (sql: string) => admin.query(sql);
+  const signature = async () =>
+    (
+      await query(`
+  SELECT c.relname, c.relrowsecurity, has_table_privilege('anon',c.oid,'SELECT') AS anon_read,
+    has_table_privilege('authenticated',c.oid,'INSERT') AS browser_write
+  FROM pg_class c JOIN pg_namespace n ON c.relnamespace=n.oid
+  WHERE n.nspname='public' AND c.relkind='r'
+    AND (c.relname LIKE 'Appointment%' OR c.relname='IntroductionSideState') ORDER BY 1`)
+    ).rows;
+  async function denied(sql: string, code = "23514") {
+    await assert.rejects(query(sql), { code });
+  }
+  await pg.initialise();
+  await pg.start();
+  try {
+    await admin.connect();
+    const location = (await query("SHOW data_directory")).rows[0].data_directory;
+    assert.equal(location.replaceAll("\\", "/").toLowerCase(), databaseDir.replaceAll("\\", "/").toLowerCase());
+    // Reconstruct the pre-feature tables from the checked-in schema, omitting
+    // only these additions. No db push, reset, migration history or shared target.
+    const ddl = execFileSync(
+      process.execPath,
+      [
+        "node_modules/prisma/build/index.js",
+        "migrate",
+        "diff",
+        "--from-empty",
+        "--to-schema-datamodel",
+        "prisma/schema.prisma",
+        "--script",
+      ],
+      { encoding: "utf8", maxBuffer: 8_000_000 },
+    );
+    const base = ddl
+      .split(/;\s*(?:\r?\n|$)/)
+      .filter((s) => !/"(?:Appointment[A-Za-z_]*|IntroductionSideState)[^"]*"/.test(s));
+    await query(base.join(";\n"));
+    await query(
+      "CREATE ROLE anon; CREATE ROLE authenticated; ALTER DEFAULT PRIVILEGES GRANT ALL ON TABLES TO anon, authenticated",
+    );
+    assert.deepEqual(await signature(), []);
+    await client.agency.create({ data: { id: "agency", name: "Example" } });
+    await client.propertyTransaction.create({
+      data: {
+        id: "existing",
+        agencyId: "agency",
+        propertyAddress: "Example",
+        introCallVendorCompletedAt: new Date(),
+        introCallPurchaserNotes: "Historic",
+        milestoneCompletions: {
+          create: {
+            milestoneDefinition: { create: { code: "VM1", name: "Existing step", side: "vendor", orderIndex: 1 } },
+          },
+        },
+      },
+    });
+    const history = () =>
+      client.propertyTransaction.findUniqueOrThrow({
+        where: { id: "existing" },
+        include: { milestoneCompletions: true },
+      });
+    const before = await history();
+    await test("missing extension fails closed and rolls back", async () => {
+      await assert.rejects(query(migration), /btree_gist required/);
+      await query("ROLLBACK");
+      assert.deepEqual(await signature(), []);
+    });
+    await query("CREATE SCHEMA extensions; CREATE EXTENSION btree_gist WITH SCHEMA extensions");
+    await test("failure immediately before commit leaves no objects", async () => {
+      await denied(migration.replace(/COMMIT;\s*$/, "SELECT 1/0; COMMIT;"), "22012");
+      await query("ROLLBACK");
+      assert.deepEqual(await signature(), []);
+    });
+    await query(migration);
+    await test("installation preserves the sale and milestone history with zero backfill", async () => {
+      assert.deepEqual(await history(), before);
+      assert.deepEqual(
+        await Promise.all([
+          client.appointment.count(),
+          client.appointmentGrant.count(),
+          client.appointmentOccurrence.count(),
+          client.appointmentEvent.count(),
+          client.introductionSideState.count(),
+        ]),
+        [0, 0, 0, 0, 0],
+      );
+    });
+    await test("new relations are private even with permissive default grants", async () => {
+      const rows = await signature();
+      console.table(rows);
+      assert.equal(rows.length, 5);
+      for (const row of rows) assert.ok(row.relrowsecurity && !row.anon_read && !row.browser_write);
+      for (const role of ["anon", "authenticated"]) {
+        await query("SET ROLE " + role);
+        try {
+          await denied('SELECT * FROM "Appointment"', "42501");
+        } finally {
+          await query("RESET ROLE");
+        }
+      }
+    });
+    const { submit, current, introduction } = await import("../lib/services/appointments/index.ts");
+    const { retire } = await import("../lib/services/appointments/lifecycle.ts");
+    const { newGrant } = await import("../lib/services/appointments/records.ts");
+    const { attendance } = await import("../lib/services/appointments/slots.ts");
+    const rules = {
+      zone: "Europe/London",
+      dailyLimit: 20,
+      beforeMin: 0,
+      afterMin: 10,
+      durationMin: 30,
+      holdMin: 5,
+      linkMin: 1440,
+    };
+    const people = [
+      ["host", "director", "agency"],
+      ["other", "negotiator", "agency"],
+      ["rival", "director", "agency2"],
+      ["viewer", "viewer", "agency"],
+      ["tsp", "sales_progressor"],
+      ["admin", "admin"],
+      ["ghost", "superadmin"],
+      ["external", "sales_progressor", null, "business"],
+      ["competitor", "sales_progressor", null, "second"],
+    ] as const;
+    await client.agency.create({ data: { id: "agency2", name: "Other" } });
+    await client.progressionBusiness.createMany({
+      data: [
+        { id: "business", name: "One" },
+        { id: "second", name: "Two" },
+      ],
+    });
+    const users = people.map(([id, role, agencyId, progressionBusinessId]) => ({
+      id,
+      role,
+      agencyId: agencyId ?? null,
+      progressionBusinessId: progressionBusinessId ?? null,
+      name: id,
+      email: id + "@example.invalid",
+    }));
+    await client.user.createMany({ data: users });
+    const as = (id: string) => ({ enabled: true, rules, session: { user: users.find((u) => u.id === id)! } });
+    const staff = as("host");
+    const makeSale = async (
+      id: string,
+      assignedUserId: string | null = null,
+      progressionBusinessId: string | null = null,
+    ) => {
+      await client.propertyTransaction.create({
+        data: {
+          id,
+          agencyId: "agency",
+          agentUserId: "host",
+          propertyAddress: id,
+          assignedUserId,
+          progressionBusinessId,
+          serviceType: assignedUserId ? "outsourced" : "self_managed",
+          progressedBy: assignedUserId ? "progressor" : "agent",
+          introCallPurchaserNotes: "Previous free text",
+        },
+      });
+      await client.buyerRound.create({ data: { id: id + "-1", transactionId: id, roundNumber: 1 } });
+      await client.propertyTransaction.update({ where: { id }, data: { activeBuyerRoundId: id + "-1" } });
+      await client.contact.createMany({
+        data: [
+          {
+            id: id + "-v",
+            roleType: "vendor",
+            name: "Vendor",
+            propertyTransactionId: id,
+            email: "v@example.invalid",
+          },
+          {
+            id: id + "-p",
+            roleType: "purchaser",
+            name: "Buyer",
+            propertyTransactionId: id,
+            email: "p@example.invalid",
+            buyerRoundId: id + "-1",
+          },
+          {
+            id: id + "-h",
+            roleType: "purchaser",
+            name: "Helper",
+            propertyTransactionId: id,
+            isPrincipal: false,
+            buyerRoundId: id + "-1",
+          },
+        ],
+      });
+      return { transactionId: id, side: "vendor", buyerRoundId: null } as const;
+    };
+    const sale = await makeSale("one");
+    const buyer = { ...sale, side: "purchaser", buyerRoundId: "one-1" } as const;
+    const other = await makeSale("two");
+    const independent = await makeSale("out", "external", "business");
+    const tsp = await makeSale("internal", "tsp");
+    let next = 0;
+    const command = (target: any, data: any) => ({
+      ...target,
+      requestId: String(++next),
+      source: "sale",
+      version: 0,
+      ...data,
+    });
+    const run = (target: any, data: any, ctx = staff) => submit(client, ctx as any, command(target, data));
+    const after = (receipt: any) => ({ appointmentId: receipt.id, version: receipt.version });
+    const act = (target: any, receipt: any, action: string, extra = {}) =>
+      run(target, { ...after(receipt), action, ...extra });
+    const invite = (contactId: string) => ({ action: "invite", contactId, digest: newGrant().digest });
+    const hold = (contactId: string, start: Date) => ({ action: "hold", start, contactId, platform: "manual" });
+    const confirm = (target: any, row: any) =>
+      act(target, row, "confirm", { slot: row.occurrenceId, link: "https://example.invalid/participant" });
+    const day = new Date(Date.now() + 7 * 86400000);
+    day.setUTCHours(10, 0, 0, 0);
+    const at = (minutes: number) => new Date(day.getTime() + minutes * 60000);
+    await test("off switch and reads produce no records", async () => {
+      await assert.rejects(run(sale, { action: "skip" }, { ...staff, enabled: false }), { code: "disabled" });
+      assert.equal(await current(client, staff as any, sale), null);
+      assert.equal(await client.appointment.count(), 0);
+    });
+    await test("reject wrong agency, unauthorised colleague, ghost, demo, view-as and viewer", async () => {
+      for (const id of ["rival", "other", "ghost", "viewer", "external", "admin"]) {
+        await assert.rejects(run(sale, { action: "skip" }, as(id)), { code: "denied" });
+      }
+      for (const patch of [{ viewAsOperatorId: "ghost" }, { demoSandboxTransactionIds: ["one"] }]) {
+        await assert.rejects(
+          run(sale, { action: "skip" }, { ...staff, session: { user: { ...staff.session.user, ...patch } } }),
+          { code: "denied" },
+        );
+      }
+    });
+    await test("outsourced files stay in the assigned operator's book", async () => {
+      for (const id of ["tsp", "admin", "competitor", "host"])
+        await assert.rejects(run(independent, invite("out-v"), as(id)), { code: "denied" });
+      assert.equal((await run(independent, invite("out-v"), as("external"))).status, "invited");
+      assert.equal((await run(tsp, invite("internal-v"), as("tsp"))).status, "invited");
+      await assert.rejects(run(tsp, { action: "skip" }, as("external")), { code: "denied" });
+    });
+    await test("require an exact side, sale, principal and buyer round", async () => {
+      for (const id of ["one-h", "one-v", "two-p"])
+        await assert.rejects(run(buyer, invite(id)), { code: "recipient" });
+      await assert.rejects(run({ ...buyer, buyerRoundId: "two-1" }, invite("two-p")), { code: "stale" });
+      await assert.rejects(run({ ...buyer, buyerRoundId: null }, invite("one-p")), { code: "invalid" });
+    });
+    await test("skip and restore phone introduction separately with stale-write protection", async () => {
+      await run(sale, { action: "intro_skipped" });
+      assert.ok((await introduction(client, staff as any, sale)).skippedAt);
+      assert.equal((await introduction(client, staff as any, buyer)).skippedAt, null);
+      await assert.rejects(run(sale, { action: "intro_restored" }), { code: "stale" });
+      await run(sale, { action: "intro_restored", version: 1 });
+      assert.equal(await current(client, staff as any, sale), null);
+    });
+    await test("parallel invitations, idempotent replay, scoped digest, reissue and delivery retry", async () => {
+      const request = command(buyer, invite("one-p"));
+      const [one, two] = await Promise.all([
+        submit(client, staff as any, request),
+        submit(client, staff as any, request),
+      ]);
+      assert.equal(one.id, two.id);
+      assert.notEqual(one.replay, two.replay);
+      await assert.rejects(submit(client, staff as any, { ...request, digest: newGrant().digest }), {
+        code: "stale",
+      });
+      await assert.rejects(run(buyer, invite("one-p")), { code: "busy" });
+      const reissued = await act(buyer, one, "reissue", { digest: newGrant().digest });
+      const grants = await client.appointmentGrant.findMany({
+        where: { appointmentId: one.id },
+        orderBy: { generation: "asc" },
+      });
+      assert.equal(grants.length, 2);
+      assert.ok(grants[0].revokedAt);
+      assert.equal(grants[1].firstSentAt, null);
+      await assert.rejects(act(buyer, reissued, "delivery", { grantId: grants[0].id, accepted: true }), {
+        code: "stale",
+      });
+      const failed = await act(buyer, reissued, "delivery", { grantId: grants[1].id, accepted: false });
+      await act(buyer, failed, "delivery", { grantId: grants[1].id, accepted: true });
+      assert.ok((await client.appointmentGrant.findUniqueOrThrow({ where: { id: grants[1].id } })).firstSentAt);
+    });
+    await test("direct booking has no invented invitation, notes or attendance", async () => {
+      const held = await run(sale, hold("one-v", at(0)));
+      assert.equal((await current(client, staff as any, sale))?.scheduled, null);
+      const booked = await confirm(sale, held);
+      await assert.rejects(confirm(sale, held), { code: "stale" });
+      const row = await client.appointment.findUniqueOrThrow({
+        where: { id: booked.id },
+        include: { grants: true, occurrences: true },
+      });
+      assert.equal(row.grants.length, 0);
+      assert.equal(row.questionCiphertext, null);
+      assert.ok(row.occurrences[0].confirmedAt);
+      assert.equal(row.occurrences[0].attendedOn, null);
+      assert.ok(!row.occurrences[0].joinLinkCiphertext?.toString().includes("participant"));
+      assert.equal((await introduction(client, staff as any, sale)).completedAt, null);
+      assert.equal((await current(client, staff as any, buyer))?.status, "invited");
+      await assert.rejects(act(sale, booked, "outcome", { day: null }), { code: "invalid" });
+    });
+    await test("buffered overlap rejected, adjacent interval allowed and cancellation releases it", async () => {
+      await assert.rejects(run(other, hold("two-v", at(39))), { code: "busy" });
+      const candidate = await run(other, hold("two-v", at(40)));
+      const booked = await confirm(other, candidate);
+      await act(other, booked, "cancel");
+      assert.equal(await current(client, staff as any, other), null);
+    });
+    await test("pending, unknown and failed moves retain the old booking, success swaps once", async () => {
+      const old = await current(client, staff as any, sale);
+      const pending = await run(sale, { ...after(old), ...hold("one-v", at(10)) });
+      assert.equal(+(await current(client, staff as any, sale))!.scheduled!.startsAt, +at(0));
+      const review = await act(sale, pending, "unknown", { slot: pending.occurrenceId });
+      await assert.rejects(act(sale, review, "expire_hold", { slot: pending.occurrenceId }), { code: "review" });
+      const failed = await act(sale, review, "fail_hold", { slot: pending.occurrenceId });
+      assert.equal(+(await current(client, staff as any, sale))!.scheduled!.startsAt, +at(0));
+      const retry = await run(sale, { ...after(failed), ...hold("one-v", at(10)) });
+      await confirm(sale, retry);
+      assert.equal(+(await current(client, staff as any, sale))!.scheduled!.startsAt, +at(10));
+      assert.equal(
+        await client.appointmentOccurrence.count({ where: { appointmentId: failed.id, state: "superseded" } }),
+        1,
+      );
+    });
+    await test("two connections for different sales, one winner per slot and daily cap", async () => {
+      const left = await makeSale("left"),
+        right = await makeSale("right");
+      for (const [index, limit] of [20, 3].entries()) {
+        const ctx = { ...staff, rules: { ...rules, dailyLimit: limit } };
+        const a = at(90 + index * 60),
+          b = index ? at(210) : a;
+        const both = await Promise.allSettled([
+          run(left, hold(left.transactionId + "-v", a), ctx),
+          run(right, hold(right.transactionId + "-v", b), ctx),
+        ]);
+        assert.equal(both.filter((x) => x.status === "fulfilled").length, 1);
+        const loss = both.find((x) => x.status === "rejected")!;
+        assert.equal(loss.reason.code, index ? "limit" : "busy");
+        const winner = both.find((x) => x.status === "fulfilled")!.value;
+        // Continue the cap race on a fresh file even if the first side won.
+        if (!index) {
+          const winnerTarget = both[0].status === "fulfilled" ? left : right;
+          const booked = await confirm(winnerTarget, winner);
+          assert.equal(booked.status, "booked");
+          const extra = await makeSale(winnerTarget.transactionId + "-next");
+          if (winnerTarget === left) Object.assign(left, extra);
+          else Object.assign(right, extra);
+        }
+      }
+    });
+    await test("GiST rejects bypassing the app's buffered check, immutable event and immutable recipient", async () => {
+      const file = await makeSale("guard");
+      const reserved = await run(file, hold("guard-v", at(360)));
+      const raw = await client.appointmentOccurrence.findUniqueOrThrow({ where: { id: reserved.occurrenceId! } });
+      await assert.rejects(
+        admin.query(
+          `
+      INSERT INTO "AppointmentOccurrence" (id,"appointmentId",sequence,"hostUserId",state,platform,zone,
+        "startsAt","endsAt","bufferBeforeMin","bufferAfterMin","blockedFrom","blockedUntil","holdExpiresAt","updatedAt")
+        SELECT 'bad-overlap',"appointmentId",sequence+1,"hostUserId",'held',platform,zone,
+          $1::timestamptz,$1::timestamptz+interval '30 minutes',0,0,$1::timestamptz,
+          $1::timestamptz+interval '30 minutes',"holdExpiresAt",now()
+        FROM "AppointmentOccurrence" WHERE state='confirmed' AND "startsAt"=$2`,
+          [raw.startsAt, at(10)],
+        ),
+        { code: "23P01" },
+      );
+      await denied(`UPDATE "AppointmentEvent" SET "reasonCode"='tampered' WHERE "appointmentId"='${reserved.id}'`);
+      await denied(`UPDATE "Appointment" SET "contactId"='two-v' WHERE id='${reserved.id}'`);
+      await denied(`DELETE FROM "Contact" WHERE id='guard-v'`);
+      await act(file, reserved, "fail_hold", { slot: reserved.occurrenceId });
+      await client.contact.delete({ where: { id: "guard-v" } });
+      assert.equal((await client.appointment.findUniqueOrThrow({ where: { id: reserved.id } })).contactId, null);
+    });
+    await test("direct booking from an existing invitation removes its booking authority", async () => {
+      const file = await makeSale("direct");
+      const invited = await run(file, invite("direct-v"));
+      const held = await run(file, { ...after(invited), ...hold("direct-v", at(400)) });
+      const result = await confirm(file, held);
+      const token = await client.appointmentGrant.findFirstOrThrow({ where: { appointmentId: result.id } });
+      assert.ok(token.consumedAt);
+      await denied(`UPDATE "AppointmentGrant" SET "consumedAt"=NULL WHERE id='${token.id}'`);
+      await assert.rejects(act(file, result, "reissue", { digest: newGrant().digest }), { code: "invalid" });
+    });
+    await test("relist abort restores old grant, committed relist isolates notes and denies delayed autosave", async () => {
+      const swap = async (db: any) => {
+        await retire(db, staff as any, buyer, "relist");
+        await db.buyerRound.update({ where: { id: "one-1" }, data: { status: "superseded" } });
+        await db.buyerRound.create({ data: { id: "one-2", transactionId: "one", roundNumber: 2 } });
+        await db.propertyTransaction.update({
+          where: { id: "one" },
+          data: { activeBuyerRoundId: "one-2", introCallPurchaserCompletedAt: null },
+        });
+        await db.contact.create({
+          data: {
+            id: "one-new",
+            name: "New",
+            propertyTransactionId: "one",
+            roleType: "purchaser",
+            buyerRoundId: "one-2",
+          },
+        });
+      };
+      const prior = await current(client, staff as any, buyer);
+      await assert.rejects(
+        client.$transaction(async (db) => {
+          await swap(db);
+          throw Error("rollback");
+        }),
+        /rollback/,
+      );
+      assert.equal(
+        await client.appointmentGrant.count({ where: { appointmentId: prior!.id, revokedAt: null } }),
+        1,
+      );
+      await client.$transaction(swap);
+      assert.equal(
+        await client.appointmentGrant.count({ where: { appointmentId: prior!.id, revokedAt: null } }),
+        0,
+      );
+      assert.equal((await current(client, staff as any, sale))!.status, "booked");
+      await assert.rejects(run(buyer, { action: "round_notes_updated", text: "late" }), { code: "stale" });
+      const replacement = { ...buyer, buyerRoundId: "one-2" };
+      assert.equal((await introduction(client, staff as any, replacement)).replacementNotes?.text, "");
+      await assert.rejects(run(replacement, invite("one-p")), { code: "recipient" });
+      const saved = await run(replacement, { action: "round_notes_updated", text: "new private text" });
+      assert.equal(
+        (await introduction(client, staff as any, replacement)).replacementNotes?.text,
+        "new private text",
+      );
+      const stored = await client.introductionSideState.findUniqueOrThrow({ where: { id: saved.id } });
+      assert.ok(!stored.roundNotesCiphertext?.toString().includes("new private text"));
+      await run(replacement, { action: "round_notes_updated", text: "", version: 1 });
+      assert.equal((await introduction(client, staff as any, replacement)).replacementNotes?.text, "");
+      assert.equal(
+        (await client.propertyTransaction.findUniqueOrThrow({ where: { id: "one" } })).introCallPurchaserNotes,
+        "Previous free text",
+      );
+    });
+    await test("skipping video suppresses duplicate offers until explicit restore", async () => {
+      const file = await makeSale("skip");
+      const skip = await run(file, { action: "skip" });
+      await assert.rejects(run(file, invite("skip-v")), { code: "busy" });
+      await act(file, skip, "restore");
+      assert.equal((await run(file, invite("skip-v"))).status, "invited");
+      assert.equal((await introduction(client, staff as any, file)).skippedAt, null);
+    });
+    await test("past times require explicit attendance, correction keeps the first outcome", async () => {
+      const file = await makeSale("past");
+      await client.$transaction(async (db) => {
+        const data = {
+          id: "past-call",
+          transactionId: "past",
+          contactId: "past-v",
+          side: "vendor",
+          kind: "follow_up_video",
+          operator: "agency",
+          operatorAgencyId: "agency",
+          hostUserId: "host",
+          status: "booked",
+        } as const;
+        await db.appointment.create({ data });
+        const start = at(-14 * 1440),
+          end = new Date(+start + 1800000);
+        await db.appointmentOccurrence.create({
+          data: {
+            id: "past-slot",
+            appointmentId: "past-call",
+            sequence: 1,
+            hostUserId: "host",
+            state: "confirmed",
+            zone: rules.zone,
+            startsAt: start,
+            endsAt: end,
+            bufferBeforeMin: 0,
+            bufferAfterMin: 0,
+            blockedFrom: start,
+            blockedUntil: end,
+            platform: "manual",
+            createdAt: new Date(+start - 900000),
+            confirmedAt: new Date(+start - 800000),
+            holdExpiresAt: start,
+          },
+        });
+        await db.appointmentEvent.create({
+          data: {
+            appointmentId: data.id,
+            occurrenceId: "past-slot",
+            revision: 1,
+            actor: "system",
+            action: "booked",
+            source: "worker",
+            statusAfter: "booked",
+            requestDigest: randomBytes(32),
+            requestKey: "past-event",
+          },
+        });
+      });
+      const due = await current(client, staff as any, file);
+      assert.ok(due?.outcomeRequired);
+      assert.equal(due.status, "booked");
+      const missed = await act(file, due, "outcome", { day: null });
+      assert.equal(missed.status, "no_show");
+      const date = at(-14 * 1440)
+        .toISOString()
+        .slice(0, 10);
+      const corrected = await act(file, missed, "outcome", { day: date });
+      assert.equal(corrected.status, "completed");
+      const call = await client.appointmentOccurrence.findUniqueOrThrow({ where: { id: "past-slot" } });
+      assert.equal(call.attendedOn?.toISOString().slice(0, 10), date);
+      assert.equal(call.actualStartAt, null);
+      const events = await client.appointmentEvent.findMany({
+        where: { appointmentId: "past-call" },
+        orderBy: { revision: "asc" },
+      });
+      assert.deepEqual(
+        events.map((x) => x.action),
+        ["booked", "no_show", "outcome_corrected"],
+      );
+    });
+    await test("summer time and repeated autumn times keep distinct instants and the local date", () => {
+      const end = new Date("2026-11-05T18:00Z");
+      for (const [date, stamp] of [
+        ["2026-06-02", "2026-06-01T23:30Z"],
+        ["2026-10-25", "2026-10-25T00:30Z"],
+        ["2026-10-25", "2026-10-25T01:30Z"],
+      ]) {
+        const instant = new Date(stamp);
+        assert.equal(+attendance(date, instant, rules.zone, end).actualStartAt!, +instant);
+      }
+      assert.throws(() => attendance("2026-02-30", undefined, rules.zone, end));
+    });
+    await test("stale session roles and deactivated hosts cannot change a sale", async () => {
+      const file = await makeSale("inactive");
+      await client.user.update({ where: { id: "host" }, data: { deactivatedAt: new Date() } });
+      try {
+        await assert.rejects(run(file, { action: "skip" }), { code: "denied" });
+      } finally {
+        await client.user.update({ where: { id: "host" }, data: { deactivatedAt: null } });
+      }
+      await assert.rejects(
+        run(
+          file,
+          { action: "skip" },
+          { ...staff, session: { user: { ...staff.session.user, role: "negotiator" } } },
+        ),
+        { code: "denied" },
+      );
+      await client.propertyTransaction.update({ where: { id: file.transactionId }, data: { status: "on_hold" } });
+      await assert.rejects(run(file, invite("inactive-v")), { code: "denied" });
+    });
+    await test("a lapsed reservation can expire without losing an invitation or manufacturing attendance", async () => {
+      const file = await makeSale("timeout");
+      await client.$transaction(async (db) => {
+        const time = at(510);
+        await db.appointment.create({
+          data: {
+            id: "timed-out",
+            transactionId: "timeout",
+            contactId: "timeout-v",
+            side: "vendor",
+            kind: "follow_up_video",
+            operator: "agency",
+            operatorAgencyId: "agency",
+            hostUserId: "host",
+            status: "reserving",
+          },
+        });
+        await db.appointmentGrant.create({
+          data: {
+            id: "unused",
+            appointmentId: "timed-out",
+            purpose: "book",
+            generation: 1,
+            tokenDigest: randomBytes(32),
+            expiresAt: time,
+          },
+        });
+        await db.appointmentOccurrence.create({
+          data: {
+            id: "expired-slot",
+            appointmentId: "timed-out",
+            sequence: 1,
+            hostUserId: "host",
+            state: "held",
+            zone: rules.zone,
+            platform: "manual",
+            startsAt: time,
+            endsAt: at(540),
+            bufferBeforeMin: 0,
+            bufferAfterMin: 0,
+            blockedFrom: time,
+            blockedUntil: at(540),
+            createdAt: new Date(Date.now() - 120000),
+            holdExpiresAt: new Date(Date.now() - 60000),
+          },
+        });
+        await db.appointmentEvent.create({
+          data: {
+            appointmentId: "timed-out",
+            revision: 1,
+            actor: "system",
+            source: "worker",
+            statusAfter: "reserving",
+            action: "hold_placed",
+            requestKey: "expiry-fixture",
+            requestDigest: randomBytes(32),
+          },
+        });
+      });
+      const due = await current(client, staff as any, file);
+      await assert.rejects(act(file, due, "confirm", { slot: "expired-slot", link: "https://example.invalid/" }), {
+        code: "expired",
+      });
+      const reverted = await act(file, due, "expire_hold", { slot: "expired-slot" });
+      assert.equal(reverted.status, "invited");
+      assert.equal((await client.appointmentGrant.findUniqueOrThrow({ where: { id: "unused" } })).revokedAt, null);
+      await act(file, reverted, "withdraw");
+      assert.ok((await client.appointmentGrant.findUniqueOrThrow({ where: { id: "unused" } })).revokedAt);
+    });
+    await test("sale closure cancels the reservation and releases host capacity", async () => {
+      const file = await makeSale("closing");
+      const held = await run(file, hold("closing-v", at(600)));
+      await confirm(file, held);
+      await client.$transaction(async (db) => {
+        await retire(db, staff as any, file, "closed");
+        await db.propertyTransaction.update({ where: { id: file.transactionId }, data: { status: "completed" } });
+      });
+      assert.equal(
+        (await client.appointmentOccurrence.findUniqueOrThrow({ where: { id: held.occurrenceId! } })).state,
+        "cancelled",
+      );
+      await assert.rejects(run(file, invite("closing-v")), { code: "denied" });
+      const next = await makeSale("subsequent");
+      const second = await run(next, hold("subsequent-v", at(600)));
+      assert.equal(second.status, "reserving");
+    });
+    await test("independent host reassignment cannot silently transfer booking rights", async () => {
+      const file = await makeSale("transfer", "external", "business");
+      const operator = as("external");
+      const offer = await run(file, invite("transfer-v"), operator);
+      await client.$transaction(async (db) => {
+        await retire(db, operator as any, file, "transfer");
+        await db.propertyTransaction.update({
+          where: { id: file.transactionId },
+          data: { assignedUserId: "competitor", progressionBusinessId: "second" },
+        });
+      });
+      const original = await client.appointment.findUniqueOrThrow({
+        where: { id: offer.id },
+        include: { grants: true },
+      });
+      assert.ok(original.grants[0].revokedAt);
+      assert.equal(original.operatorBusinessId, "business");
+      await assert.rejects(run(file, invite("transfer-v"), operator), { code: "denied" });
+      assert.equal(await current(client, as("competitor") as any, file), null);
+    });
+    await test("sale offboarding cascades only its own records and leaves previous sales untouched", async () => {
+      await client.propertyTransaction.delete({ where: { id: "one" } });
+      assert.equal(await client.appointment.count({ where: { transactionId: "one" } }), 0);
+      assert.equal(await client.introductionSideState.count({ where: { transactionId: "one" } }), 0);
+      assert.deepEqual(await history(), before);
+    });
+  } finally {
+    await client.$disconnect();
+    await admin.end();
+    await pg.stop();
+  }
+});
