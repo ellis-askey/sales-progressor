@@ -58,6 +58,7 @@ describe("cancelQueuedEmailsForReversedMilestones", () => {
         emailType: { in: ["MILESTONE_CONFIRMATION", "COMPLETION_PACK"] },
         sourceId: { in: ["t1:PM10"] },
         sentAt: null,
+        scheduledFor: { not: new Date("2999-12-31T00:00:00.000Z") },
       },
     });
     // Non-exchange code: no chain lookups, no chain-mate deletions.

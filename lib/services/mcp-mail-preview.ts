@@ -34,7 +34,7 @@ async function checkDate(file: File, createdAt: Date) {
 const links = /(?:https?:\/\/|www\.|\/(?:portal|respond|unsubscribe|pause|s|verify|invite|claim)\/)\S+/gi;
 const clean = (value: string) => value.replace(links, "[link kept in TSP]");
 const secure = /(?:\b(?:password|passcode|one.time code|verification code|sort code|account number|card number|security code)\b|(?:\d[ -]?){13,19}\b)/i;
-function plain(value: string) {
+export function plainMailCopy(value: string) {
   const withoutStyle = value.replace(/<(style|script|head)\b[^>]*>[\s\S]*?<\/\1>/gi, "");
   const text = clean(htmlToText(withoutStyle));
   if (secure.test(text)) throw refused();
@@ -89,11 +89,11 @@ async function queued(db: SaleDb, file: File, who: Pick<McpIdentityRow, "id" | "
     typeof payload.agencyName === "string" && !!payload.agencyName.trim() &&
     actionLinks.every(url => typeof url === "string" && /^https?:\/\//i.test(url)) &&
     clean(prose) === prose && clean(payload.subject) === payload.subject;
-  const preview = { subject: plain(payload.subject), text: plain(payload.text),
+  const preview = { subject: plainMailCopy(payload.subject), text: plainMailCopy(payload.text),
     type: row.emailType, recipient: contact.name, recipientEmail: row.recipientEmail, scheduledFor: row.scheduledFor,
     editedAt: row.editedAt, sentAt: row.sentAt, status: status === "Sent" ? row.deferredAt ? "Deferred" : "Delivery unconfirmed" : status,
     copy: row.emailType === "MILESTONE_CONFIRMATION" ? "Individual update. Several updates can share a digest." : "Stored text",
-    canEdit: !!canEdit, ...(canEdit ? { editableText: plain(prose), reviewRef: hashPayload({ row, actor: who.id, file: file.id }) } : {}),
+    canEdit: !!canEdit, ...(canEdit ? { editableText: plainMailCopy(prose), reviewRef: hashPayload({ row, actor: who.id, file: file.id }) } : {}),
   };
   return { preview, row, contact, payload, controls, prose };
 }
@@ -111,14 +111,14 @@ export async function readMailPreview(db: SaleDb, file: File, who: McpIdentityRo
   const status = msg.failedAt || msg.status === "failed" ? "Failed" : msg.status === "bounced" ? "Bounced" :
     msg.deliveredAt || ["delivered", "opened", "clicked"].includes(msg.status) ? "Delivered" : "Delivery unconfirmed";
   return { type: "SOLICITOR_CHASE", recipient: msg.recipientName, recipientEmail: msg.recipientEmail,
-    subject: plain(msg.subject ?? "(no subject)"), text: plain(msg.sentEmailHtml || msg.content || ""),
+    subject: plainMailCopy(msg.subject ?? "(no subject)"), text: plainMailCopy(msg.sentEmailHtml || msg.content || ""),
     copy: msg.sentEmailHtml ? "Text from the stored email" : "Stored summary only. Original wording unavailable.",
     canEdit: false, status, sentAt: msg.sentAt };
 }
 
-export type QueueEdit = z.infer<typeof editSchema>;
+export type QueueEdit = z.infer<typeof editSchema> | import("./mcp-send-now").SendNowRequest;
 
-async function planEdit(db: SaleDb, fresh: SaleClient, request: QueueEdit) {
+async function planEdit(db: SaleDb, fresh: SaleClient, request: z.infer<typeof editSchema>) {
   const { sale, who } = await currentSale(db, fresh, request.saleRef);
   const role = who.role;
   if (role !== "director" && role !== "negotiator" && role !== "sales_progressor") throw refused();
@@ -167,6 +167,10 @@ async function planEdit(db: SaleDb, fresh: SaleClient, request: QueueEdit) {
 }
 
 export async function currentEditReview(ctx: SaleClient, request: QueueEdit) {
+  if (request.operation === "send_now") {
+    const { currentSendNowReview } = await import("./mcp-send-now");
+    return currentSendNowReview(ctx, request);
+  }
   const plan = await planEdit(prisma, ctx, editSchema.parse(request));
   return reviewedState(plan).display;
 }

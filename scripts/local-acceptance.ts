@@ -645,7 +645,15 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       AND source='jan04-mail-preview' AND ((guide='help.w068' AND version=6))`)).rows.length === 1 &&
       (await count()) === original + ids.length + 138 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
 
+    const immediateMailDraft = migration("20261231171000_help_send_now");
+    await admin.query(immediateMailDraft);
+    await admin.query(immediateMailDraft);
+    check("Help: immediate send and cancellation instructions stay private", (await admin.query(`SELECT guide FROM "HelpRevision" WHERE decision='draft' AND actor IS NULL
+      AND source='jan04-immediate-mail' AND ((guide='help.w070' AND version=6) OR (guide='mail.pending.move' AND version=3) OR (guide='help.w113' AND version=4))`)).rows.length === 3 &&
+      (await count()) === original + ids.length + 141 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
+
     await admin.query("ROLLBACK TO SAVEPOINT seeded");
+    newGuides.push("help.w070", "mail.pending.move", "help.w113");
     newGuides.push("help.w068");
     newGuides.push("help.w076");
     newGuides.push("help.w070");
@@ -747,6 +755,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     await admin.query(mailRetryDraft);
     await admin.query(forecastTargetDraft);
     await admin.query(mailPreviewDraft);
+    await admin.query(immediateMailDraft);
     check("Help: edited or released assistant guidance is protected", (await count()) === protectedCount);
     check("Help: no changes to edited, released, rejected, stale or superseded guides",
       JSON.stringify(before) === JSON.stringify(await history()));

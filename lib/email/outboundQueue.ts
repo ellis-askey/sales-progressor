@@ -5,6 +5,7 @@
 import type { Prisma } from "@prisma/client";
 import * as Sentry from "@sentry/nextjs";
 import { prisma } from "@/lib/prisma";
+import { PARKED, pendingSnapshot } from "@/lib/email/pending-claim";
 import { sendChainEmail, sendEmail, isUserEmailSuppressed, isContactEmailSuppressed, buildOutboundMessageId, isTransientSendError, isSenderIdentityError, MAX_SEND_RETRY_MS } from "@/lib/email";
 import { recordEvent } from "@/lib/command/events/write";
 import { AGENT_COMPOSE_TYPE, type ComposeQueuePayload } from "@/lib/email/compose-queue";
@@ -204,8 +205,9 @@ export async function cancelQueuedEmailsForReversedMilestones(
 
   // 1. Per-milestone client emails (portal confirmations, completion pack).
   const sourceIds = codes.map((c) => `${transactionId}:${c}`);
+  // A Send now handoff may still be waiting for the provider receipt.
   await db.outboundEmailQueue.deleteMany({
-    where: { emailType: { in: PER_MILESTONE_EMAIL_TYPES }, sourceId: { in: sourceIds }, sentAt: null },
+    where: { emailType: { in: PER_MILESTONE_EMAIL_TYPES }, sourceId: { in: sourceIds }, sentAt: null, scheduledFor: { not: PARKED } },
   });
 
   // 2. Onward-neighbour chain updates batched for the undone steps.
@@ -324,8 +326,8 @@ export async function drainOutboundQueue(): Promise<{
     // Measuring from scheduledFor gives every row a full MAX_SEND_RETRY_MS of
     // real retries from the moment it was actually due. (2026-10-19)
     if (record.scheduledFor.getTime() < now.getTime() - MAX_SEND_RETRY_MS) {
-      await prisma.outboundEmailQueue.update({
-        where: { id: record.id },
+      await prisma.outboundEmailQueue.updateMany({
+        where: pendingSnapshot(record),
         data: { errorAt: now, errorMessage: "retry_age_exceeded" },
       });
       failed++;
@@ -455,8 +457,8 @@ export async function drainOutboundQueue(): Promise<{
       console.error(
         `[EMAIL_FAIL] type=${record.emailType} id=${record.id} reason=no_recipient_columns_set`,
       );
-      await prisma.outboundEmailQueue.update({
-        where: { id: record.id },
+      await prisma.outboundEmailQueue.updateMany({
+        where: pendingSnapshot(record),
         data: { errorAt: new Date(), errorMessage: "no_recipient_columns_set" },
       });
       failed++;
@@ -464,8 +466,8 @@ export async function drainOutboundQueue(): Promise<{
     }
 
     if (suppressed) {
-      await prisma.outboundEmailQueue.update({
-        where: { id: record.id },
+      await prisma.outboundEmailQueue.updateMany({
+        where: pendingSnapshot(record),
         data: { sentAt: new Date(), errorMessage: "suppressed:unsubscribed" },
       });
       console.log(
@@ -517,8 +519,8 @@ export async function drainOutboundQueue(): Promise<{
         recipientContact.buyerRoundId !== null &&
         recipientContact.buyerRoundId !== recipientContact.transaction.activeBuyerRoundId
       ) {
-        await prisma.outboundEmailQueue.update({
-          where: { id: record.id },
+        await prisma.outboundEmailQueue.updateMany({
+          where: pendingSnapshot(record),
           data: { errorAt: new Date(), errorMessage: "recipient_round_archived" },
         });
         console.log(
@@ -540,8 +542,8 @@ export async function drainOutboundQueue(): Promise<{
         recipientContact.emailsPausedAt !== null ||
         (recipientContact.chasesPausedUntil !== null && recipientContact.chasesPausedUntil > new Date()))
     ) {
-      await prisma.outboundEmailQueue.update({
-        where: { id: record.id },
+      await prisma.outboundEmailQueue.updateMany({
+        where: pendingSnapshot(record),
         data: { sentAt: new Date(), errorMessage: "suppressed:paused" },
       });
       console.log(`[EMAIL_SKIP] type=${record.emailType} ${recipientLogId} reason=paused`);
@@ -567,7 +569,7 @@ export async function drainOutboundQueue(): Promise<{
     // recipient can't receive the same email twice. Released back to sentAt=null
     // in the catch below if the send fails.
     const claim = await prisma.outboundEmailQueue.updateMany({
-      where: { id: record.id, sentAt: null, errorAt: null },
+      where: pendingSnapshot(record),
       data: { sentAt: now },
     });
     if (claim.count === 0) {

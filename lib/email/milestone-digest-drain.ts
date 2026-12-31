@@ -17,6 +17,8 @@
 
 import * as Sentry from "@sentry/nextjs";
 import { prisma } from "@/lib/prisma";
+import { claimDigest, pendingSnapshot, waitingMail } from "@/lib/email/pending-claim";
+import { checkNow } from "@/lib/services/pending-email";
 import { releasableMessages } from "@/lib/email/reviewed-retry";
 import { stepConfirmFileEmailsAllowed } from "@/lib/email/step-confirm-emails";
 import { sendEmail } from "@/lib/email";
@@ -169,7 +171,7 @@ export async function drainMilestoneDigests(): Promise<DrainResult> {
   let failed = 0;
   if (aged.length > 0) {
     await prisma.outboundEmailQueue.updateMany({
-      where: { id: { in: aged.map((r) => r.id) } },
+      where: { OR: aged.map(pendingSnapshot) },
       data: { errorAt: now, errorMessage: "retry_age_exceeded" },
     });
     failed += aged.length;
@@ -195,7 +197,7 @@ export async function drainMilestoneDigests(): Promise<DrainResult> {
     }
     if (isSuppressed) {
       await prisma.outboundEmailQueue.updateMany({
-        where: { id: { in: rows.map((r) => r.id) } },
+        where: { OR: rows.map(pendingSnapshot) },
         data: { sentAt: now, errorMessage: "suppressed:unsubscribed" },
       });
       suppressed += rows.length;
@@ -226,7 +228,7 @@ export async function drainMilestoneDigests(): Promise<DrainResult> {
     // errorMessage keeps the suppression auditable, same as unsubscribes.
     if (recipientContact && (recipientContact.stepConfirmPausedAt || !stepConfirmFileEmailsAllowed(recipientContact.transaction))) {
       await prisma.outboundEmailQueue.updateMany({
-        where: { id: { in: rows.map((r) => r.id) } },
+        where: { OR: rows.map(pendingSnapshot) },
         data: { sentAt: now, errorMessage: "suppressed:step_confirm_paused" },
       });
       continue;
@@ -238,7 +240,7 @@ export async function drainMilestoneDigests(): Promise<DrainResult> {
       recipientContact.buyerRoundId !== recipientContact.transaction.activeBuyerRoundId
     ) {
       await prisma.outboundEmailQueue.updateMany({
-        where: { id: { in: rows.map((r) => r.id) } },
+        where: { OR: rows.map(pendingSnapshot) },
         data: { errorAt: now, errorMessage: "recipient_round_archived" },
       });
       failed += rows.length;
@@ -254,7 +256,7 @@ export async function drainMilestoneDigests(): Promise<DrainResult> {
       // errored — don't crash the whole drain.
       const message = err instanceof Error ? err.message : "decide error";
       await prisma.outboundEmailQueue.updateMany({
-        where: { id: { in: rows.map((r) => r.id) } },
+        where: { OR: rows.map(pendingSnapshot) },
         data: { errorAt: now, errorMessage: message },
       });
       failed += rows.length;
@@ -268,11 +270,7 @@ export async function drainMilestoneDigests(): Promise<DrainResult> {
     // an overlapping cron run or the "Send now" button that races it matches 0
     // rows and skips — so the recipient can't receive the same confirmation
     // twice. On send failure the catch releases the claim (sentAt→null).
-    const claim = await prisma.outboundEmailQueue.updateMany({
-      where: { id: { in: rows.map((r) => r.id) }, sentAt: null, errorAt: null },
-      data: { sentAt: now },
-    });
-    if (claim.count === 0) continue; // lost the race — another drain owns this group
+    if (!await claimDigest(prisma, rows, now)) continue;
 
     try {
       if (decision.mode === "single") {
@@ -398,10 +396,7 @@ export async function drainMilestoneDigestsForFile(transactionId: string): Promi
   const due = await prisma.outboundEmailQueue.findMany({
     where: {
       emailType: "MILESTONE_CONFIRMATION",
-      sentAt: null,
-      errorAt: null,
-      // Deliberately NO scheduledFor gate — "send now" overrides the
-      // countdown. Row still has to be for THIS file.
+      ...waitingMail, // Flush any date, excluding messages already claimed for Send now.
       recipientContact: { propertyTransactionId: transactionId },
     },
     orderBy: { scheduledFor: "asc" },
@@ -411,51 +406,17 @@ export async function drainMilestoneDigestsForFile(transactionId: string): Promi
   let handedOff = 0;
 
   for (const [contactId, rows] of grouped) {
-    // Same suppression + dead-round gates as the cron path.
-    let isSuppressed = false;
-    try {
-      isSuppressed = await isContactEmailSuppressed(contactId);
-    } catch {
-      isSuppressed = false;
+    // Never send only part of an edited digest to a changed address.
+    // Repeat the individual Send now checks for every row in this group.
+    let withheld: string | undefined;
+    for (const row of rows) {
+      const outcome = await checkNow(prisma, row, transactionId);
+      if (!outcome.ok) { withheld = outcome.code; break; }
     }
-    if (isSuppressed) {
+    if (withheld) {
       await prisma.outboundEmailQueue.updateMany({
-        where: { id: { in: rows.map((r) => r.id) } },
-        data: { sentAt: now, errorMessage: "suppressed:unsubscribed" },
-      });
-      continue;
-    }
-
-    const recipientContact = await prisma.contact.findUnique({
-      where: { id: contactId },
-      select: {
-        roleType: true,
-        buyerRoundId: true,
-        stepConfirmPausedAt: true,
-        transaction: { select: { activeBuyerRoundId: true, suppressPortalConfirmEmails: true, agency: { select: { stepConfirmEmailsEnabled: true } } } },
-      },
-    });
-    // Step-confirmation toggles re-checked at send time (belt-and-braces —
-    // enqueue already skips paused recipients). Catches rows that were already
-    // queued when the agent flipped the switch inside the batching window.
-    // sentAt is stamped (not errorAt) so the row never retries; the structured
-    // errorMessage keeps the suppression auditable, same as unsubscribes.
-    if (recipientContact && (recipientContact.stepConfirmPausedAt || !stepConfirmFileEmailsAllowed(recipientContact.transaction))) {
-      await prisma.outboundEmailQueue.updateMany({
-        where: { id: { in: rows.map((r) => r.id) } },
-        data: { sentAt: now, errorMessage: "suppressed:step_confirm_paused" },
-      });
-      continue;
-    }
-    if (
-      recipientContact &&
-      recipientContact.roleType === "purchaser" &&
-      recipientContact.buyerRoundId !== null &&
-      recipientContact.buyerRoundId !== recipientContact.transaction.activeBuyerRoundId
-    ) {
-      await prisma.outboundEmailQueue.updateMany({
-        where: { id: { in: rows.map((r) => r.id) } },
-        data: { errorAt: now, errorMessage: "recipient_round_archived" },
+        where: { OR: rows.map(pendingSnapshot) },
+        data: { errorAt: now, errorMessage: withheld },
       });
       continue;
     }
@@ -467,7 +428,7 @@ export async function drainMilestoneDigestsForFile(transactionId: string): Promi
     } catch (err) {
       const message = err instanceof Error ? err.message : "decide error";
       await prisma.outboundEmailQueue.updateMany({
-        where: { id: { in: rows.map((r) => r.id) } },
+        where: { OR: rows.map(pendingSnapshot) },
         data: { errorAt: now, errorMessage: message },
       });
       continue;
@@ -477,11 +438,7 @@ export async function drainMilestoneDigestsForFile(transactionId: string): Promi
 
     // Atomic claim (P1-6): see drainMilestoneDigests. Wins the group or skips, so
     // "Send now" can't double-send a group the cron is already draining.
-    const claim = await prisma.outboundEmailQueue.updateMany({
-      where: { id: { in: rows.map((r) => r.id) }, sentAt: null, errorAt: null },
-      data: { sentAt: now },
-    });
-    if (claim.count === 0) continue; // lost the race — another drain owns this group
+    if (!await claimDigest(prisma, rows, now)) continue;
 
     try {
       if (decision.mode === "single") {

@@ -22,6 +22,7 @@ import { hasAdminPowers } from "@/lib/agent-session";
 import { getAccessScope, scopeOwnershipWhere } from "@/lib/security/access-scope";
 import { prisma } from "@/lib/prisma";
 import { setFileClientEmailsPaused, setAudienceEmailsPaused, setContactChaseEmailsPaused, type EmailAudience } from "@/lib/services/chase-automation";
+import { PARKED, waitingMail } from "@/lib/email/pending-claim";
 import { rebuildEmailHtml } from "@/lib/email/queued-edit";
 import { getMilestoneCopy } from "@/lib/portal-copy";
 import { applyChasePolicy, validateChasePolicyInput, type UpdateAgencyChasePolicyInput } from "@/lib/services/chase-cadence";
@@ -650,6 +651,7 @@ async function loadEditableEmail(
       emailType: true,
       sentAt: true,
       errorAt: true,
+      scheduledFor: true, editedAt: true,
       payload: true,
       recipientContact: {
         select: {
@@ -663,8 +665,8 @@ async function loadEditableEmail(
   if (email.emailType !== "CLIENT_CHASE" && email.emailType !== "MILESTONE_CONFIRMATION") {
     return { ok: false as const, error: "This email type can't be edited." };
   }
-  if (email.sentAt || email.errorAt) {
-    return { ok: false as const, error: "This email has already been sent and can't be edited." };
+  if (email.sentAt || email.errorAt || email.scheduledFor >= PARKED) {
+    return { ok: false as const, error: "This email is being sent or is no longer pending." };
   }
   const tx = email.recipientContact?.transaction;
   if (!tx) return { ok: false as const, error: "Email's transaction not found." };
@@ -741,15 +743,16 @@ export async function updateEmailPayload(
     ...(rebuiltHtml ? { html: rebuiltHtml } : {}),
   };
 
-  await prisma.outboundEmailQueue.update({
-    where: { id: email.id },
+  const saved = await prisma.outboundEmailQueue.updateMany({
+    where: { id: email.id, ...waitingMail, editedAt: email.editedAt,
+      scheduledFor: { equals: email.scheduledFor, lt: PARKED }, payload: { equals: currentPayload as import("@prisma/client").Prisma.InputJsonValue } },
     data: {
       payload: nextPayload,
       editedAt: new Date(),
       editedById: session.user.id,
     },
   });
-
+  if (saved.count !== 1) return { ok: false, error: "This email changed or is being sent. Refresh Auto emails." };
   revalidatePath("/agent/automated-emails");
   if (email.recipientContact?.propertyTransactionId) {
     revalidatePath(`/agent/transactions/${email.recipientContact.propertyTransactionId}`);
@@ -843,7 +846,7 @@ export async function getEmailForPreview(emailId: string): Promise<{
   // editable in principle (chase + pending). Mirrors updateEmailPayload.
   const canEdit =
     inScope &&
-    email.emailType === "CLIENT_CHASE" &&
+    email.emailType === "CLIENT_CHASE" && email.scheduledFor < PARKED &&
     email.sentAt === null &&
     email.errorAt === null;
 

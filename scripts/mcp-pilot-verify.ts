@@ -451,6 +451,76 @@ async function main() {
         console.log("FORECAST TARGET CHECKS PASSED", passed);
         return;
       }
+      if (process.argv.includes("--send-now")) {
+        const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+        const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+        const saleRef = FIC.saleX1;
+        const request = async (tool: string, args: Record<string, unknown>, token?: string) => {
+          const reply = await call(tool, { saleRef, ...args }, token);
+          return { note: reply[0].text, ...JSON.parse(reply[1]?.text ?? "{}") };
+        };
+        const future = new Date(Date.now() + 4 * 86400000);
+        const payload = { subject: "Our next step", text: "Please confirm your application.\n\nReply https://example.invalid/respond/response-secret",
+          html: "<p>Internal artwork</p>", agencyName: "Example agency", respondUrl: "https://example.invalid/respond/response-secret",
+          pauseUrl: "https://example.invalid/pause/pause-secret", unsubscribeUrl: "https://example.invalid/unsubscribe/unsubscribe-secret" };
+        const queued = await prisma.outboundEmailQueue.create({ data: {
+          emailType: "CLIENT_CHASE", sourceId: saleRef + ":" + buyer.id + ":2026-12-15",
+          recipientContactId: buyer.id, recipientEmail: "buyer-x1@fic.example", scheduledFor: future, payload,
+        } });
+        const where = { id: queued.id };
+        const update = (data: import("@prisma/client").Prisma.OutboundEmailQueueUpdateInput) =>
+          prisma.outboundEmailQueue.update({ where, data });
+        const read = () => prisma.outboundEmailQueue.findUniqueOrThrow({ where });
+        const pending = await request("get_pending_emails", {}, readonly.access_token);
+        const item = pending.items.find((r: { emailRef: string }) => r.emailRef === queued.id);
+        assert(item?.reviewRef);
+        const change = { operation: "send_now", emailRef: queued.id, reviewRef: item.reviewRef };
+        const propose = (extra: object = {}) => request("preview_manage_pending_email", { ...change, ...extra });
+        const apply = (approvalRef: string, extra: object = {}, token?: string) =>
+          request("manage_pending_email", { ...change, ...extra, approvalRef }, token);
+        check("Send now needs an exact queue entry. No other sale, holds, edits, moves or fabricated references",
+          !(await propose({ saleRef: FIC.saleB1 })).approvalRef && !(await propose({ emailRef: mailResult.queueId })).approvalRef &&
+          !(await propose({ text: "Override" })).approvalRef && !(await propose({ date: "2027-02-02" })).approvalRef &&
+          !(await propose({ reviewRef: "missing" })).approvalRef && !JSON.stringify(pending).includes(payload.subject));
+        const plan = await propose();
+        assert(plan.approvalRef, plan.note);
+        const review = await loadApproval(prisma, plan.approvalRef);
+        assert(review);
+        const shown = JSON.stringify(review.display);
+        check("Only the sender can review. Testing status, address and message are visible without private links",
+          await canReviewApproval(review, id) && !await canReviewApproval(review, FIC.userBDirector) &&
+          shown.includes("Testing only") && shown.includes(payload.subject) && shown.includes(queued.recipientEmail) &&
+          shown.includes("Please confirm") && !/response-secret|pause-secret|unsubscribe-secret|Internal artwork/.test(shown));
+        check("Preview alone cannot send", !(await apply(plan.approvalRef)).executed);
+        const pendingReview = await loadApproval(prisma, (await propose()).approvalRef);
+        assert(pendingReview && await canReviewApproval(pendingReview, id));
+        assert(await simulateReview(plan.approvalRef));
+        const contact = (data: import("@prisma/client").Prisma.ContactUpdateInput) =>
+          prisma.contact.update({ where: { id: buyer.id }, data });
+        await contact({ emailsPausedAt: new Date() });
+        check("A pause blocks the approval page, a new preview and the confirmed write",
+          !await canReviewApproval(pendingReview, id) && !(await propose()).approvalRef && !(await apply(plan.approvalRef)).executed);
+        await contact({ emailsPausedAt: null, email: "new-recipient@fic.example" });
+        check("A different email address cannot inherit an old send", !(await propose()).approvalRef && !(await apply(plan.approvalRef)).executed);
+        await contact({ email: queued.recipientEmail });
+        await update({ payload: { ...payload, text: "Unreviewed message" } });
+        check("A change to the text alone invalidates the list and the original review",
+          !await canReviewApproval(pendingReview, id) && !(await propose()).approvalRef && !(await apply(plan.approvalRef)).executed);
+        await update({ payload });
+        const fresh = await propose();
+        assert(fresh.approvalRef && await simulateReview(fresh.approvalRef));
+        check("No other connection or different operation can use a send approval",
+          !(await apply(fresh.approvalRef, {}, other.access_token)).executed && !(await apply(fresh.approvalRef, { operation: "cancel" })).executed);
+        const result = await apply(fresh.approvalRef);
+        check("Intercepted approval is single-use. No handoff, queue change or delivery claim",
+          result.executed && result.delivery === "intercepted_held" && result.sent === false && !result.delivered &&
+          !(await apply(fresh.approvalRef)).executed);
+        assert.deepEqual(await read(), queued);
+        await update({ sentAt: new Date() });
+        check("A worker winning first blocks a second send", !(await propose()).approvalRef);
+        console.log("SEND NOW CHECKS PASSED", passed);
+        return;
+      }
       if (process.argv.includes("--mail-preview")) {
         const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
         const { loadApproval } = await import("@/lib/mcp/http/confirm-page");

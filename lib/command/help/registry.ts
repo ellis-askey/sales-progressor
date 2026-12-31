@@ -31,7 +31,7 @@ const pilot: Guide[] = [
   {
     id:"mail.pending.move", area:"Auto emails",path:"/agent/automated-emails",
     aliases:["scheduled","move","reschedule","send later","outbox","queued"],
-    evidence:["components/automated-emails/EmailDetailDrawer.tsx","app/actions/automated-emails.ts","lib/emails/working-hours.ts","lib/agent/self-managed-nav.ts","app/agent/automated-emails/page.tsx","lib/mcp/pending-mail-tools-canonical.ts","lib/services/automated-emails-scope.ts"],
+    evidence:["lib/email/pending-claim.ts","components/automated-emails/EmailDetailDrawer.tsx","app/actions/automated-emails.ts","lib/emails/working-hours.ts","lib/agent/self-managed-nav.ts","app/agent/automated-emails/page.tsx","lib/mcp/pending-mail-tools-canonical.ts","lib/services/automated-emails-scope.ts"],
     reason:"A queued email has a stored send date. An estimated future chase can have different controls.",
     access:"Requires access to the file and an editable queued email. Agency queue availability depends on self-managed sales.",
     parts:[...steps,{key:"select",label:"Find the message"},{key:"earliest",label:"Change the date"},recovery],

@@ -3,6 +3,7 @@ import type { Prisma } from "@prisma/client";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { readMailPreview, requestMailEdit } from "@/lib/services/mcp-mail-preview";
+import { pendingReference, requestSendNow } from "@/lib/services/mcp-send-now";
 import { requestRetry, retryReference } from "@/lib/services/mcp-mail-retry";
 import { cancelComposition, scheduledCompositions } from "@/lib/services/mcp-composed-mail";
 import { deliveryFields, queueDelivery } from "@/lib/email/queue-delivery";
@@ -18,8 +19,8 @@ type MailContext = FileContext & { identity: McpIdentityRow };
 type Tx = Prisma.TransactionClient;
 const ref = z.string().min(1).max(128);
 const changeShape = {
-  saleRef: ref, emailRef: ref, reviewRef: ref.describe("Use get_pending_emails to move or cancel. Use get_email_activity with view preview to edit or Problems to retry."),
-  operation: z.enum(["move", "cancel", "cancel_composed", "retry", "edit"]),
+  saleRef: ref, emailRef: ref, reviewRef: ref.describe("Use get_pending_emails to move, cancel or send now. Use get_email_activity with view preview to edit or Problems to retry."),
+  operation: z.enum(["move", "cancel", "cancel_composed", "retry", "edit", "send_now"]),
   subject: z.string().trim().min(1).max(240).optional().describe("Edit only. The proposed client chase subject."),
   text: z.string().trim().min(1).max(12000).optional().describe("Edit only. The complete new plain text. Keep link lines in TSP."),
   date: z.string().date().optional().describe("Move only. UK date from tomorrow onwards. TSP rolls forward to a working day."),
@@ -57,6 +58,7 @@ function pendingWhere(files: Files): Prisma.OutboundEmailQueueWhereInput {
 }
 
 const selection = {
+  payload: true,
   id: true, emailType: true, recipientEmail: true, scheduledFor: true, editedAt: true, createdAt: true,
   recipientContact: { select: { id: true, name: true, roleType: true, buyerRoundId: true, propertyTransactionId: true } },
 } as const;
@@ -71,7 +73,7 @@ function describe(row: Queued, file: Files[number] | undefined) {
   return {
     emailRef: row.id, saleRef: file.id, address: file.propertyAddress,
     category: row.emailType, recipient: contact.name, email: row.recipientEmail, scheduledFor: row.scheduledFor.toISOString(),
-    scheduledDay: toUKDateStr(row.scheduledFor), reviewRef: hashPayload({ row, file }),
+    scheduledDay: toUKDateStr(row.scheduledFor), reviewRef: pendingReference(row, contact, file),
     canMove: !claimed && !controlled && row.scheduledFor.getTime() > Date.now(),
     canCancel: !claimed && !controlled,
     restriction: controlled ? "Check the assistant delivery hold in TSP." : claimed ? "Check sending status in TSP." : null,
@@ -84,10 +86,11 @@ async function prepare(tx: Tx, ctx: MailContext, request: Change) {
   const file = files[0];
   if (!await ctx.canOpen(file)) throw unavailable();
   const record = await tx.outboundEmailQueue.findFirst({
-    where: { ...pendingWhere(files), id: emailRef }, select: { ...selection, payload: true },
+    where: { ...pendingWhere(files), id: emailRef }, select: selection,
   });
   if (!record) throw unavailable();
-  const { payload, ...row } = record;
+  const row = record;
+  const { payload } = row;
   const summary = describe(row, file);
   if (!row || !summary || summary.reviewRef !== request.reviewRef) throw unavailable();
   const moving = operation === "move";
@@ -275,19 +278,21 @@ export function registerPendingMailTools(server: McpServer, ctx: MailContext) {
   }, approvalRef);
   server.registerTool("preview_manage_pending_email", {
     description: "Review moving a future queued email to another working day or cancelling a pending one. " +
-      "Use get_email_activity view preview for edit. Only edit if canEdit is true. Supply its reviewRef and replacement subject and plain text based on editableText. TSP preserves action links and schedule. Use get_pending_emails first for move or cancel. Use cancel_composed for your own scheduled mail. For a failed queue item with reviewRef from get_email_activity problems, use retry without a date. Review the original message and recipient in TSP. No immediate send.",
+      "Use get_email_activity view preview for edit. Only edit if canEdit is true. Supply its reviewRef and replacement subject and plain text based on editableText. TSP preserves action links and schedule. Use get_pending_emails for move, cancel or send_now. Only use send_now when the user asks to send that one queued client message immediately. Leave out dates and edits. Each send needs fresh approval in TSP. Use cancel_composed for your own scheduled mail. For a failed queue item with reviewRef from get_email_activity problems, use retry without a date. Review the original message and recipient in TSP.",
     inputSchema: changeShape,
   }, async args => {
     if (args.operation === "edit") return requestMailEdit(ctx, args);
+    if (args.operation === "send_now") return requestSendNow(ctx, args);
     if (args.subject !== undefined || args.text !== undefined) return fileReply("Wording is only for an edit.", { applicable: false });
     if (args.operation === "retry") return requestRetry(ctx, args);
     return args.operation === "cancel_composed" ? cancelComposition(ctx, args) : run({ ...args, operation: args.operation });
   });
   server.registerTool("manage_pending_email", {
-    description: "Apply the unchanged preview_manage_pending_email request once after human approval in TSP. Retry queues a failed message in the working window. Check delivery separately.",
+    description: "Apply the unchanged preview_manage_pending_email request once after human approval in TSP. Send_now requests one immediate provider handoff. Retry queues a failed message in the working window. Check delivery separately.",
     inputSchema: { ...changeShape, approvalRef: ref },
   }, async ({ approvalRef, ...request }) => {
     if (request.operation === "edit") return requestMailEdit(ctx, request, approvalRef);
+    if (request.operation === "send_now") return requestSendNow(ctx, request, approvalRef);
     if (request.subject !== undefined || request.text !== undefined) return fileReply("Wording is only for an edit.", { executed: false });
     if (request.operation === "retry") return requestRetry(ctx, request, approvalRef);
     return request.operation === "cancel_composed" ? cancelComposition(ctx, request, approvalRef)
