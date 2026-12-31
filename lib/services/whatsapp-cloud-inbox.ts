@@ -92,36 +92,6 @@ export async function getFileThreads(session: Session, transactionId: string): P
   return threads.map(toSummary);
 }
 
-// The connector has no access to the WhatsApp tables. Only return headers
-// for mapped chats with visible ledger rows. Never load a number, preview,
-// invitation, provider record, signed media link or internal task here.
-export async function getMappedWhatsAppHeaders(
-  scope: import("@/lib/security/access-scope").AccessScope, saleRef: string,
-  buyerRoundId: string | null, threadRef: string | undefined, offset: number,
-) {
-  if (!scope.mcpFile || scope.kind === "demo") throw new Error("Unavailable");
-  return prisma.whatsAppThread.findMany({
-    where: {
-      ...(threadRef ? { id: threadRef } : {}),
-      transactionId: saleRef, assignmentState: { in: ["manual", "auto"] },
-      transaction: { is: { ...scopeOwnershipWhere(scope, saleRef), isDemo: false, status: { not: "draft" },
-        activeBuyerRoundId: buyerRoundId } },
-      messages: { some: visibleWhatsAppMessages(saleRef, buyerRoundId) },
-    },
-    select: { id: true, kind: true, displayName: true, side: true, unreadCount: true,
-      lastInboundAt: true, lastOutboundAt: true, updatedAt: true },
-    orderBy: [{ lastInboundAt: { sort: "desc", nulls: "last" } }, { id: "asc" }],
-    take: threadRef ? 1 : 26, skip: threadRef ? 0 : offset,
-  });
-}
-
-export function visibleWhatsAppMessages(transactionId: string, buyerRoundId: string | null) {
-  return {
-    transactionId, channel: "whatsapp", method: "whatsapp", type: { in: ["inbound", "outbound"] },
-    OR: [{ buyerRoundId: null }, ...(buyerRoundId ? [{ buyerRoundId }] : [])],
-  } satisfies import("@prisma/client").Prisma.OutboundMessageWhereInput;
-}
-
 // The central inbox: every mapped conversation across the caller's permitted
 // sales, busiest first.
 export async function listInboxThreads(session: Session): Promise<ThreadSummary[]> {

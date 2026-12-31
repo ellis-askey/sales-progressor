@@ -192,7 +192,8 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
   const reader = await mcpClient(read.access_token);
   try {
     const listed = await reader.listTools();
-    expect(listed.tools).toHaveLength(withImport ? 42 : 41);
+    expect(listed.tools).toHaveLength(withImport ? 41 : 40);
+    expect(listed.tools.some(t => /whatsapp/i.test(t.name))).toBe(false);
     expect(listed.tools.some(tool => tool.name === "get_import_steps")).toBe(withImport);
     expect(listed.tools.some(tool => tool.name === "preview_email")).toBe(false);
     const notices = async () => js<{ unread: number; notifications: { sentence: string }[] }>(
@@ -241,7 +242,7 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     expect(JSON.stringify(menu)).not.toContain("Inaccessible sale alert fixture");
     console.log("TSP bell and Updates omitted a hidden file alert. Chat kept the badge. Opening the bell cleared it.");
   } finally { await reader.close(); }
-  console.log("Read-only client listed", withImport ? 42 : 41, "tools");
+  console.log("Read-only client listed", withImport ? 41 : 40, "tools");
   const options = " personal:settings business:admin support:messages";
   await page.setViewportSize({ width: 360, height: 780 });
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
@@ -250,7 +251,7 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
   const partial = await mcpClient(selected.access_token);
   try {
     const names = (await partial.listTools()).tools.map(t => t.name);
-    expect(names).toHaveLength(withImport ? 44 : 43);
+    expect(names).toHaveLength(withImport ? 43 : 42);
     expect(names).toContain("get_sale_drafts");
     expect(names).not.toContain("preview_change_sale_draft");
     expect(names).toContain("get_personal_settings");
@@ -269,7 +270,7 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
   expect(complete.scope).toBe("sales:read sales:write" + options);
   const account = await mcpClient(complete.access_token);
   try {
-    expect((await account.listTools()).tools).toHaveLength(withImport ? 138 : 135);
+    expect((await account.listTools()).tools).toHaveLength(withImport ? 137 : 134);
     const change = { operation: "profile", field: "jobTitle", value: "Local test role" };
     const review = js<{ approvalRef: string; approvalUrl: string }>(await account.callTool({
       name: "preview_change_personal_settings", arguments: { change },
@@ -503,8 +504,8 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
   // ── Bearer MCP call via the SDK (genuine resource request) ──
   const client = await mcpClient(tok.access_token);
   try {
-    expect((await client.listTools()).tools).toHaveLength(withImport ? 124 : 121);
-    console.log("Write client listed", withImport ? 124 : 121, "tools");
+    expect((await client.listTools()).tools).toHaveLength(withImport ? 123 : 120);
+    console.log("Write client listed", withImport ? 123 : 120, "tools");
     type FilePage = { sales: Array<{ saleRef: string; address: string; status: string }>; nextCursor: string | null };
     const sales = js<FilePage>(await client.callTool({ name: "list_sales", arguments: {} }));
     const baseline = sales.sales.find(file => file.saleRef === env.saleRef);

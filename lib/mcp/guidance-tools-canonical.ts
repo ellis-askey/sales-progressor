@@ -79,7 +79,12 @@ export function registerGuidanceTools(server: McpServer, ctx: Context) {
     }
     const items = await readLibraryForSession(path, sessionForIdentity(ctx.identity), ctx.scope);
     if (!items) throw new Error("Unavailable");
-    const matches = searchHelp(items, query).map(({ id, version, title, answer, steps, retry, href }) => ({
+    // Keep obsolete instructions out of the connector while withdrawal is
+    // pending. Exclude whole guides before searching, counting or paging.
+    const current = items.filter(article => article.id !== "help.w035" &&
+      (article.id !== "help.w114" || ![article.title, article.answer, ...article.steps, article.retry]
+        .some(text => /whats\s*app/i.test(text))));
+    const matches = searchHelp(current, query).map(({ id, version, title, answer, steps, retry, href }) => ({
       id, version, title, answer, steps, retry,
       page: href?.startsWith("/agent/") ? new URL(href, ctx.baseUrl).href : null,
     }));

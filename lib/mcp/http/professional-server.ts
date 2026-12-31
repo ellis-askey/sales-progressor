@@ -10,7 +10,7 @@ export const salesReadTools = new Set([
   "get_documents", "get_email_activity", "get_enquiries", "get_evidence_log", "get_handover", "get_notifications",
   "get_pending_emails", "get_pipeline_overview", "get_portal_engagement", "get_recent_updates", "get_referral", "get_reporting",
   "get_sale_activity", "get_sale_contacts", "get_sale_details", "get_sale_milestones",
-  "get_sale_tasks", "get_sale_whatsapp", "get_sticky_notes", "get_work_queue", "list_client_agencies", "list_pending_approvals",
+  "get_sale_tasks", "get_sticky_notes", "get_work_queue", "list_client_agencies", "list_pending_approvals",
   "list_sales", "prepare_email", "search_help", "search_inbound_correspondence", "search_sales",
 ]);
 

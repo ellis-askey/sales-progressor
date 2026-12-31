@@ -7,15 +7,33 @@ Use the [pilot evidence](61-january-pilot.md) for the earlier local run. Every r
 | Current assessment | Guides |
 | --- | ---: |
 | D · Direct operation available for the principal step, variants need verification | 39 |
-| P · Partial support or adjacent evidence only | 59 |
+| P · Partial support or adjacent evidence only | 58 |
 | G · No matching implementation identified | 0 |
 | T · Current signed-in TSP, identity provider or device step | 16 |
+| X · Retired professional workflow, separate from coverage | 1 |
 
 The table records some local evidence on 93 of 114 rows, including failed comparisons. Verified in hosted Claude on 0 rows and in ChatGPT on 0 rows. A link can describe only one step and does not certify the guide.
 
 **Zero unmatched guides does not mean full coverage.** For example, an assistant can request a memorandum from a draft. Upload, extraction and submission still happen in TSP. See the [implementation review](#implementation-review) for other open actions and API methods.
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
+
+### Retired integration
+
+- [x] The founder confirmed retirement. Exclude chat capture, pairing, imports, chat reads, sends, read receipts and automatic to-dos. The [MCP catalogue](../../../lib/mcp/http/professional-server.ts) no longer offers the reader added in `5ccf818f`. That branch is superseded. The retirement commits preserve historical timeline entries, manually logged contact methods and a manual group setup button. Leave invitation links in TSP. No data was deleted.
+- [x] The retirement branch can show [two internal controls](../../../components/todos/PossiblePromisesPile.tsx) when an older suggested task exists, `promotePossiblePromiseAction` and `dismissPossiblePromiseAction`. They can only act on existing records. Picking a date can promote an existing suggestion. There is no new message scan on that branch. Both are excluded from the professional connector. The file task policy excludes suggestions. Personal to-dos also exclude suggestions. A separately approved Client Care callback after a phone call is a different workflow.
+- [x] Checked Vercel metadata for `salesprogressor` on 31 December. The app and portal alias the production deployment matching master `e01a155e`. The staging preview is `aa72433f`. Both revisions contain the old service, Connections card and schedules. Vercel listed 53 schedules with the scheduler enabled, including `/api/cron/whatsapp-promises` every 30 minutes from 07:00 through 19:30 UTC, Monday to Saturday, and `/api/cron/whatsapp-cloud-health` daily at 07:00 and 15:00 UTC. No jobs triggered, no credentials, conversations or live records inspected. The listing cannot prove a run processed a message or created a task.
+- [x] The production environment name list did not contain the opt-in to process linked agency chats. No values were requested. The code defaults to skipping these messages even if the old agency switch is on. The [synthetic test](../../../__tests__/services/whatsapp-promises.test.ts) created zero tasks in that case. All 11 cases passed on unchanged production source. A separate internal-number path existed. Nothing here establishes any actual usage.
+- [ ] **Release hold.** Reconcile the 21 December work on local `chore/whatsapp-retire-cleanup` separately. It removes schedules (`ac2bbeb1`), capture screens (`069bcd0c`), services and remaining controls (`0425c8de`) and old lookups (`6725e9b1`). Require review and release approval. Recheck the built routes, Help, integrations and scheduler after deployment. Never restore retired files from this earlier MCP base.
+- [x] The retirement diff from `e3de0e8b` to `6725e9b1` touches 100 paths, including 74 deletions. Seven have also changed on staging. Review the agency and business Connections pages, the main sale page, development settings tabs, LogUpdateModal, middleware and `vercel.json`. Preserve later appointment work. A line comparison found two adjacent changes. On both Connections pages the appointment section follows the cards row. Retire only the chat card and its old checks, keeping appointments. Five other files had no touching changes against the base. The inbox service on this MCP candidate is identical to `e3de0e8b` and must stay deleted on the retirement tree. No merge attempted.
+- [ ] Check the later Help registry during integration. The retirement branch predates it. Six deleted paths affect three guides. Retire all four obsolete W035 source links with that guide. W034 still has the file Messages page and eligibility check. Remove only its dependency on the old agency reading room at `app/agent/messages/page.tsx`. W087 still has Sending addresses. Remove its dependency on `lib/integrations/whatsapp/connect-access.ts`. Review both guides with eligible and ineligible accounts on the combined build. Refreshing the file list alone cannot verify their content.
+- [x] The [authenticated local file pilot](../../../scripts/mcp-pilot-verify.ts) passed 122 checks and compared eight access cases. The retired tool was absent from both catalogues. Direct requests using an old chat reference were refused with read-only and write access. No document downloaded during those comparisons.
+- [x] The full local pilot passed 438 checks with 40 sales reads and 120 tools for sales writes, then 134 with all optional permissions. Covered documents, previous buyers, task permissions and role loss. General and file searches excluded the retired article and the old connection instructions. The revised article was available to eligible readers, including the progression company. All 433 focused tests and the Help and milestone gates passed.
+- [x] All 142 local acceptance checks passed, including the revised connection instructions, field limits, private draft replay, existing manual edits and buyer replacement. The isolated MCP server passed all 46 end-to-end checks. Five controller checks covered late startup and shutdown on Windows. One earlier run timed out starting the disposable database. The empty server was stopped separately. After a connection timeout during test sale setup the Windows fixture pool was limited to five connections. The Linux and macOS configuration checks confirmed that those defaults did not change.
+- [ ] The first isolated Chromium run signed in with two factors and returned from cancelled consent, then timed out waiting for MCP. The owner test timed out opening invoices. Rerun both.
+- [ ] Repeat the refusal and inspect the catalogue on one reviewed staging build in hosted Claude and ChatGPT.
+
+**Private Help retirement proposal for January.** W035 is obsolete for all professional roles. The [prior proposal](../../../prisma/migrations/20261230210000_help_mcp_whatsapp_history/migration.sql) invited file users to open a chat and ask an assistant to read it. Withdraw the whole guide (`title`, `answer`, `start`, `finish`, `retry`) without replacement. Retain its history. For W114 `finish`, remove “Sales access includes linked WhatsApp messages.” Summarise the opt-ins and one-use approvals within the 900 character limit for this step. The [private draft](../../../prisma/migrations/20261231193500_help_retired_chat_access/migration.sql) needs owner review. No publication or withdrawal has been made on a running service.
 
 ### Review before send
 
@@ -243,7 +261,7 @@ The other shared files were `__tests__/canonical-governance.test.ts`, `app/dev/c
 
 ## Local evidence and outstanding decisions
 
-**No staging or production deployment.** The sales-only catalogues have 41 and 121 tools. With New sale enabled and all three additional permissions, an eligible director or owner can request 45 reads or 135 tools including 37 previews and 53 actions. An agency already enabled for historical migration has one additional read and two additional write tools. A tool can support several guides or just part of one.
+**No staging or production deployment.** The sales-only catalogues have 40 and 120 tools. With New sale enabled and all three additional permissions, an eligible director or owner can request 44 reads or 134 tools including 37 previews and 53 actions. An agency already enabled for historical migration has one additional read and two additional write tools. A tool can support several guides or just part of one.
 
 | Local runs on 30 and 31 December | Verified result | Limit |
 | --- | --- | --- |
@@ -303,7 +321,7 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | composer-templates | `548591b0` | Private and company reusable email templates, current-buyer preview and visibility reviews. |
 | client-agencies | `94ca9486`, `5998044f` | Owner client list, contacts, access, rate cards and archiving. Verified Help checksum for the exact approval review entry. |
 | sale-drafts | `1057e3d6` | Author’s New sale drafts. Start, review, amend and discard. Submission stays in TSP. |
-| whatsapp-history | `5ccf818f` | Read mapped conversations and message history without marking them read. |
+| whatsapp-history | `5ccf818f` | Superseded. Exclude this review branch from release. |
 | preferred-partners | `3a63dff0`, `0c625fb6` | Director-only settings, linked cases, referral terms and private solicitor notes. |
 | sale-outcomes | `1d652cb4` | Saved outcomes for status, survey, valuation, exchange, completion and partner checks. Directory selection blocked. |
 | sender-status | `27e271f1` | Personal address checks and owner checks for default and active client senders. Setup stays in TSP. |
@@ -355,7 +373,9 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | chase-count | `1f0fd20d` | Record the provider receipt and follow the scheduled chase rule after Send now. |
 | bell-clear | `3e660958` | Separate page counts and bell alerts. Mark the reviewed bell read only on explicit request and approval. |
 | email-forecast | `a5f3cfbb` | Distinguish projected Outbox chases, handovers and combined Reminders previews from the queue. |
-| update-tray | This candidate | Review a sale’s client updates together, edit one email, remove a paired update, cancel or send the reviewed batch. |
+| update-tray | `5c54fc94` | Review a sale’s client updates together, edit one email, remove a paired update, cancel or send the reviewed batch. |
+| local-startup | `e6fdb1f4` | Limit concurrent Windows test connections and stop the disposable database after late startup. |
+| withdraw-whatsapp | This candidate | Withdraw the retired chat tool and supersede its earlier pilot. Block release while the source branches disagree. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -453,17 +473,7 @@ The [draft service](../../../lib/services/mcp-sale-drafts.ts) uses separate appr
 
 **Help impact** covers W018 answer and W114 finish. The [private proposals](../../../prisma/migrations/20261230205000_help_mcp_sale_drafts/migration.sql) remain for owner review.
 
-### WhatsApp history
-
-The [assistant read](../../../lib/mcp/history-tools-canonical.ts) lists linked chats and reads messages for a single sale. The [inbox query](../../../lib/services/whatsapp-cloud-inbox.ts) checks the mapped sale and the same live file boundary, then the restricted database connection reads the matching ledger entries. A change of conversation or buyer during a request can stop the read. File-wide messages can span buyers. Check dates and current contacts before acting.
-
-The first run reported all 346 passes and left an idle test process after the disposable database closed. A separate repeat passed and exited cleanly before that process was stopped. Chromium passed in 1.8 minutes with external requests blocked.
-
-The local pilot covered 51 group messages across two pages, an individual conversation, ignored and unassigned chats, a mismatched ledger entry, a transfer, a buyer change and an unrelated agency. It checked for omitted provider fields and media, and confirmed the unread count was still four. In the [file comparison](#file-access-release-check), removing assignment blocked both the conversation list and a request for the previously returned chat.
-
-The assistant leaves the shared unread count alone. Pairing, media, manual imports, filing and replies remain outside this read. Linked property groups are read-only. Separately, [direct Cloud replies](../../../lib/integrations/whatsapp-cloud/send.ts) have additional restrictions. Verify the two routes independently before expanding access. No WhatsApp account was connected.
-
-**Help impact** covers W035 start and W114 finish. The [private proposals](../../../prisma/migrations/20261230210000_help_mcp_whatsapp_history/migration.sql) require owner review.
+Earlier mapped chat checks are superseded by the [retirement decision](#retired-integration). Prior catalogue and browser counts below describe the revisions tested.
 
 ### Preferred partners
 
@@ -790,7 +800,7 @@ FILE ACCESS CHECKS PASSED
 One raw result from that run was `FILE ACCESS assignment removed deny {"list":true,"search":true,"overview":true,"documents":true,"documentReview":false}`. The app's authorisation helper checks ownership, assignment and the director-granted ceiling. The old MCP agency scope could include other files. The table now shows the rerun with the restricted database role and current user scope. It is a synthetic finding. No inference about access to live records has been made.
 
 - [x] Ellis approved the stricter live file boundary across the MCP. An external progressor’s assignment alone cannot override a different business.
-- [x] Compared list, search, detail, document names, document review, correspondence, WhatsApp list and messages, and notifications on the same connection across all eight rows. No document downloaded.
+- [x] Compared list, search, detail, document names, document review, correspondence, and notifications on the same connection across all eight rows. No document downloaded.
 - [x] Checked an assigned write, removal, a refused write with no new row, an unavailable review link, pending and status checks, separate grant, an approved document, and a file leaving the external business.
 - [x] After unassignment the original pilot called all 39 then-registered sales reads on the same token. Checked responses for the synthetic property address, buyer contact and email, document reference, inbound reference and content, and linked notification. Removed an echo of the supplied correspondence reference from the denial. These checks cannot establish absence of every indirect disclosure.
 - [ ] Confirm counts, shared chains, nested records, history, handoffs, role changes and all direct and indirect reads with real client sessions.
@@ -800,12 +810,13 @@ One raw result from that run was `FILE ACCESS assignment removed deny {"list":tr
 
 ## Handover for the next chat
 
-**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-update-tray` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
+**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-withdraw-whatsapp` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
 
 ### Decisions already given
 
 Ellis has already answered these questions. Keep the decisions below. Repeated question cards are stale. Do not reopen an answered decision just because an old card is still visible.
 
+- The founder confirmed that the WhatsApp integration was retired. Do not bring back chat access, pairing, imports, sends or automatic tasks. See [the release hold](#retired-integration).
 - Apply TSP’s stricter file access everywhere. Require separate signed-in approval for every document transfer and every buyer replacement. Keep credentials, codes and payment details in TSP.
 - Keep Personal settings and drafts, Business administration and Support as separate opt-ins. Require fresh approval for sensitive changes. Never grant new access silently to an existing connection.
 - Preserve phone choices when saving email settings. Do not turn on the morning digest. Suppressed email must not appear as sent.
@@ -853,9 +864,9 @@ Continue through the partial guides and unmapped [actions and API methods](#impl
 - [x] **Updated and tested the reminder.** Both message formats, grouped recipients, day boundary, missing recipient and opt-out checked with simulated delivery.
 - [x] **Void invoice protection approved.** Keep cancelled invoices visible and prevent their payment status changing in TSP, Claude and ChatGPT.
 - [x] **Protected void invoices locally.** See [ledger checks](#payment-records-and-completion-reminders). Verify both hosted clients separately.
-- [ ] **Other sales work.** Legacy drafts, live submission of saved drafts, memorandum intake, further historic sale migration variants, WhatsApp filing, follow-up changes after relisting and every partial variant below still need implementation or testing. Do not count a browser link or a similar read as the completed operation.
-- [ ] **Integration.** Staging at `67effbd3` contains 18 commits outside this branch as of 31 December. Recheck both trees before integration. Reconcile the Canonical catalogue, discovery, guide registry, Help decisions and overlapping sale and introduction actions. Re-run gates and permission tests after independent review. Keep separate staging work intact.
-- [ ] **Additional appointment scope on staging.** The branch inventory above excludes five newly registered guides. Audit `appointments.availability` (host hours, preview and limits), `appointments.policy` (director or owner settings), `appointments.direct` (sale and diary booking, changes, reminders and outcomes), `appointments.connections` (calendars, video and consent in TSP) and `appointments.invitations` (invites, follow-up and client-only controls). Review the 13 professional exports in appointments and appointment-settings, the separate client action, refreshed introduction buyer selection and two protected service routes. Staging’s W112 to W114 numbering overlaps existing guides on this branch. Use stable IDs and reconcile the labels before verification.
+- [ ] **Other sales work.** Legacy drafts, live submission of saved drafts, memorandum intake, further historic sale migration variants, follow-up changes after relisting and every partial variant below still need implementation or testing. Do not count a browser link or a similar read as the completed operation.
+- [ ] **Integration.** Staging at `aa72433f` contains 20 commits outside this branch as of 31 December. Recheck both trees before integration. Reconcile the Canonical catalogue, discovery, guide registry, Help decisions and overlapping sale and introduction actions. Re-run gates and permission tests after independent review. Keep separate staging work intact.
+- [ ] **Additional appointment scope on staging.** The branch inventory above excludes five newly registered guides. Audit `appointments.availability` (host hours, preview and limits), `appointments.policy` (director or owner settings), `appointments.direct` (sale and diary booking, changes, reminders and outcomes), `appointments.connections` (calendars, video and consent in TSP) and `appointments.invitations` (invites, follow-up and client-only controls). Review the 13 professional exports in appointments and appointment-settings, the separate client action, private booking link redirects, initial page sync, refreshed introduction buyer selection and two protected service routes. Staging’s W112 to W114 numbering overlaps existing guides on this branch. Use stable IDs and reconcile the labels before verification.
 
 A read-only comparison on 31 December with common base `25cea00e` found 12 tracked paths edited on both sides. Seven touch the same base lines in the two working copies. Review transaction actions and the intro call drawer, the Canonical ledger and discovery, plus the three Help files for evidence decisions, reviewed paths and workflows. Also review the Canonical test and page, sale intake creation and settings and transaction services. This is a comparison of changed lines. A clean merge is unverified. No edits were made in the primary checkout.
 
@@ -899,7 +910,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w032 | Invite or re-invite a client | P | `preview_invite_to_portal` `invite_to_portal` `get_portal_engagement` | Check resend, invite mode, expiry and recipient changes | [Single held invite, replay and portal link rotation](../../../scripts/mcp-canonical-verify.ts) | — | — |
 | help.w033 | Add and find documents | P | `get_documents` `preview_read_document` `read_document` | Upload, large files and native rendering after per-document consent | [Sharing subset](../../../scripts/mcp-pilot-verify.ts), simulated storage | — | — |
 | help.w034 | Find file conversations | P | `get_correspondence` `search_inbound_correspondence` | Verify eligible message channels and thread replies | [Filed email, other agency denial and loss of access](#sale-outcome-checks) | — | — |
-| help.w035 | Understand WhatsApp on a file | P | `get_sale_whatsapp` | Verify pairing, pasted history, media, provider availability, replies and marking read | [Mapped chats](#whatsapp-history) | — | — |
+| help.w035 | Retired chat integration | X | — | Withdraw the guide. No connector or automatic to-dos | [Retirement and refusal](#retired-integration) | — | — |
 | help.w036 | Confirm what has happened | P | `get_sale_milestones` `preview_milestone_confirmation` `confirm_milestone` `get_checkpoints` `preview_checkpoint` `manage_checkpoint` `preview_manage_booking` `manage_booking` | Exercise step-specific details, dependencies and date rules | [Checkpoint read, blocked side and unapproved change refused](../../../scripts/mcp-canonical-verify.ts) and [reminder cases](#clearing-a-reminder) · [Search dates](#expected-search-results) · [Direct bookings](#direct-bookings) | — | — |
 | help.w037 | Skip a step or correct an error | P | `preview_set_not_required` `set_not_required` `preview_reverse_milestone` `reverse_milestone` `preview_undo_milestone` `undo_milestone` `preview_retain_position` `confirm_retain_position` | Other reversal and skip consequences, both hosted clients | [Mortgage steps](#mortgage-steps) | — | — |
 | help.w038 | Read progress and outstanding work | D | `get_sale_milestones` `get_evidence_log` `get_checkpoints` | Compare roles, recorded and missing rows on staging | [Weighted progress](#file-progress) and [blocking checkpoint](../../../scripts/mcp-canonical-verify.ts) | — | — |
@@ -989,7 +1000,7 @@ The professional surface includes route groups under account, billing and busine
 - [ ] Chain trial, claim, declined invitations, external check-ins and neighbouring agent emails. Compare trial-chains, dismiss-chain-decline, neighbour-chase and chain-email.
 - [ ] Professional referral network, broker callbacks, service provider quote requests and survey recommendations. Verify route availability for each role.
 - [ ] Weekly touch, draft updates, forecast targets, chasing voice and no-contact records. Reconcile with the canonical services and real filters.
-- [ ] Mailbox filing, signatures, automated mail export, missed messages, delivery receipts, WhatsApp, billing adjustments, TSP service migration and sales invoices. Trace server actions and API routes.
+- [ ] Mailbox filing, signatures, automated mail export, missed messages, delivery receipts, billing adjustments, TSP service migration and sales invoices. Trace server actions and API routes.
 - [ ] Test cross-workflow outcomes including start-of-day review, quiet clients, exchange readiness, weekly review and handover. Require exact supporting records and explicit uncertainty.
 
 ## Implementation review
@@ -998,15 +1009,15 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 227 | 31 |
-| G | 108 | 86 |
-| H | 58 | 35 |
-| X | 0 | 23 |
+| R | 226 | 31 |
+| G | 100 | 84 |
+| H | 60 | 33 |
+| X | 7 | 27 |
 
 - **R** has a related MCP operation to investigate. It can be a subset. For example, a chain can be created through MCP. Starting a chain and connecting its first neighbour atomically from the Hub needs a separate check.
 - **G** needs investigation or implementation. No close operation has been mapped for this step. Include conditional actions, historical controls and preparatory reads in that investigation. Do not create capabilities for disabled features.
 - **H** currently uses the signed-in app, a device, a provider or a privileged approval. Keep credentials and payment details in TSP. Changing file visibility requires signed-in review each time. Check each allowed journey into the app and back. File contents require a specific approval for each document.
-- **X** is an implementation detail, timer, background job, other identity or administration. Check the effect in the initiating professional workflow. Do not make a consumer token or worker job callable by an assistant.
+- **X** includes retired paths. Otherwise it is an implementation detail, timer, background job, other identity or administration. Check the effect in the initiating professional workflow. Do not make a consumer token or worker job callable by an assistant.
 
 The [drift test](../../../__tests__/mcp/professional-workflows.test.ts) checks 66 page files and two layouts including account and business route groups. Following imports identified 393 names across 93 modules. This includes the original 389 named references, `startHubChain` from a dynamic import and three Help page actions. The roster and agency namespace imports led to existing names. Type-only references were excluded. The API scan expands 97 literal paths or prefixes into 147 route files and 175 methods, including sibling routes reached through a shared prefix.
 
@@ -1089,8 +1100,8 @@ The unmatched page review found redirects into billing, profile, business, chasi
 
 <details><summary>Server action references by module</summary>
 
-| Module | R · Related | G · Investigate | H · Current handoff | MCP comparisons |
-| --- | --- | --- | --- | --- |
+| Module | R · Related | G · Investigate | H · Current handoff | MCP comparisons | X · Excluded |
+| --- | --- | --- | --- | --- | --- |
 | [advisor-portal](../../../app/actions/advisor-portal.ts) | — | — | `getAdvisorPortalLinkAction` | — |
 | [agency](../../../app/actions/agency.ts) | `updateAgencyNameAction` | — | — | `change_business_settings` |
 | [agency-sales-invoice](../../../app/actions/agency-sales-invoice.ts) | — | `checkAgencyInvoice` `sendAgencySalesInvoice` | — | — |
@@ -1113,7 +1124,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [chase-voice](../../../app/actions/chase-voice.ts) | — | `resetVoiceProfileAction` | — | — |
 | [checkpoints](../../../app/actions/checkpoints.ts) | `archiveCheckpointAction` `confirmCheckpointAction` `createCheckpointAction` `nudgeCheckpointAction` | — | — | `manage_checkpoint` |
 | [client-care](../../../app/actions/client-care.ts) | `changeCare` `promiseCallback` `readHubCareSide` `updateCareContacts` | — | — | `get_client_care` `preview_manage_client_care` `manage_client_care` `manage_contact` |
-| [comms](../../../app/actions/comms.ts) | `logCommAction` | `deleteCommAction` `editCommAction` `getNoteContextAction` `importWhatsAppChatAction` `logPortalLinkCopiedAction` `reactToCommAction` `reactToMilestoneAction` `replyToNoteAction` `undoWhatsAppImportAction` | — | `add_sale_note` |
+| [comms](../../../app/actions/comms.ts) | `logCommAction` | `deleteCommAction` `editCommAction` `getNoteContextAction` `logPortalLinkCopiedAction` `reactToCommAction` `reactToMilestoneAction` `replyToNoteAction` | — | `add_sale_note` | `importWhatsAppChatAction` `undoWhatsAppImportAction` |
 | [completions](../../../app/actions/completions.ts) | `completeFileAction` `setKeysReleasedAction` | — | — | `confirm_completion` `record_handover` |
 | [compose](../../../app/actions/compose.ts) | `getComposeContextAction` `searchComposeSales` `sendComposedEmail` `cancelScheduledComposeEmailAction` `findContinuableThreadAction` `listScheduledComposeEmailsAction` | — | — | `prepare_email` `search_sales` `send_email` `get_pending_emails` `preview_manage_pending_email` `manage_pending_email` |
 | [confirm-review-queue](../../../app/actions/confirm-review-queue.ts) | `cancelPendingConfirmEmails` `getPendingConfirmQueueForFile` `sendPendingConfirmEmailsNow` `updateDigestForRecipient` | — | — | `get_pending_emails` `manage_pending_email` `preview_manage_pending_email` |
@@ -1143,7 +1154,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [invite-director](../../../app/actions/invite-director.ts) | — | — | `cancelDirectorInvitation` `inviteDirector` `resendInvitation` | — |
 | [invite-negotiator](../../../app/actions/invite-negotiator.ts) | — | — | `cancelNegotiatorInvitation` `inviteNegotiator` `resendNegotiatorInvitation` | — |
 | [join-requests](../../../app/actions/join-requests.ts) | — | — | `approveJoinRequestAction` `rejectJoinRequestAction` | — |
-| [manual-tasks](../../../app/actions/manual-tasks.ts) | `createFutureGlassManualTaskAction` `createManualTaskAction` `updateFutureGlassManualTaskAction` `updateManualTaskAction` | `deleteManualTaskAction` `dismissPossiblePromiseAction` `nudgeTaskAction` `promotePossiblePromiseAction` | — | `create_task` `amend_task` `complete_task` `manage_task` `reschedule_task` `preview_change_personal_settings` `change_personal_settings` |
+| [manual-tasks](../../../app/actions/manual-tasks.ts) | `createFutureGlassManualTaskAction` `createManualTaskAction` `updateFutureGlassManualTaskAction` `updateManualTaskAction` | `deleteManualTaskAction` `nudgeTaskAction` | — | `create_task` `amend_task` `complete_task` `manage_task` `reschedule_task` `preview_change_personal_settings` `change_personal_settings` | `dismissPossiblePromiseAction` `promotePossiblePromiseAction` |
 | [messaging](../../../app/actions/messaging.ts) | — | `fetchStaffSideAction` `markStaffConversationReadAction` `sendStaffMessageAction` | — | — |
 | [migrate-sale](../../../app/actions/migrate-sale.ts) | `migrateBoardwalkSaleAction` | — | — | `get_import_steps` `preview_import_existing_sale` `import_existing_sale` |
 | [milestones](../../../app/actions/milestones.ts) | `changeBookingDateAction` `confirmDiaryEventAction` `confirmExchangeReconciliationAction` `confirmMilestoneAction` `executeUndoMilestoneAction` `getExchangeReconciliationList` `getUndoImpactAction` `markNotRequiredAction` `reinstateAsMortgageBuyerAction` `reverseMilestoneAction` `setSearchesExpectedBackAction` | `reconcileClaimMilestonesAction` | — | `manage_booking` `confirm_exchange` `confirm_milestone` `undo_milestone` `set_not_required` `reverse_milestone` |
@@ -1162,7 +1173,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [progression-clients](../../../app/actions/progression-clients.ts) | `editClientPersonAction` `makeClientMainContactAction` `reinstateClientAgencyAction` `reinstateClientPersonAction` `removeClientAgencyAction` `removeClientPersonAction` `renameClientAgencyAction` `respondToConnectionRequestAction` `saveBusinessAutomationAction` `saveProgressorChasePrefsAction` `setBusinessInviteMode` `setBusinessMemberViewAllAction` `setBusinessPortalDefaultAction` `setBusinessShowTimeOnFileToAgentsAction` `setClientFeeModelAction` `setClientPersonFileAccessAction` `setClientInvoicePaidAction` `updateBusinessIdentityAction` `updateBusinessShortNameAction` | `addClientAgencyAction` `requestConnectAgencyAction` `saveInvoiceDesignAction` `sendClientInvoiceAction` `updateBusinessBillingPointAction` `updateBusinessVatAction` `updateInvoiceScheduleAction` `withdrawConnectionRequestAction` | `cancelBusinessPlanAction` `cancelClientInviteAction` `cancelTeamInviteAction` `createClientSetupLinkAction` `inviteClientColleagueAction` `inviteTeamMemberAction` `reactivateBusinessPlanAction` `reinstateTeamMemberAction` `removeTeamMemberAction` `resendClientInviteAction` `resendClientPersonInviteAction` `resendTeamInviteAction` `syncBusinessSubscriptionAction` | `get_business_settings` `change_business_settings` |
 | [progression-migration](../../../app/actions/progression-migration.ts) | — | `migrateSaleAction` | — | — |
 | [progressor-network](../../../app/actions/progressor-network.ts) | — | `dismissNetworkRequestAction` `requestConnectProgressorAction` `respondToNetworkRequestAction` `toggleProgressorSaveAction` `withdrawNetworkRequestAction` | — | — |
-| [property-extras](../../../app/actions/property-extras.ts) | — | `removePropertyPhotoAction` `removeWhatsappGroupInviteUrlAction` `setPropertyPhotoAction` `setWhatsappGroupInviteUrlAction` | — | — |
+| [property-extras](../../../app/actions/property-extras.ts) | — | `removePropertyPhotoAction` `setPropertyPhotoAction` | `removeWhatsappGroupInviteUrlAction` `setWhatsappGroupInviteUrlAction` | — |
 | [reminder-history](../../../app/actions/reminder-history.ts) | — | `reminderHistory` | — | — |
 | [resend-queued-email](../../../app/actions/resend-queued-email.ts) | `resendQueuedEmailAction` | — | — | `get_email_activity` `preview_manage_pending_email` `manage_pending_email` |
 | [send-quote-link](../../../app/actions/send-quote-link.ts) | — | `sendQuoteLinkToBuyerAction` | — | — |
@@ -1183,7 +1194,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [welcome-call-script](../../../app/actions/welcome-call-script.ts) | `getAgencyWelcomeCallScriptAction` `getWelcomeCallScriptAction` `updateAgencyWelcomeCallScript` `updatePersonalWelcomeCallScript` | — | — | `get_personal_settings` `change_personal_settings` `get_business_settings` `change_business_settings` |
 | [welcome-examples](../../../app/actions/welcome-examples.ts) | — | — | `welcomeFixture` `welcomePreview` `welcomeTest` | — |
 | [welcome-journey](../../../app/actions/welcome-journey.ts) | — | — | `checkpointWelcome` `loadWelcome` `welcomeAddresses` | — |
-| [whatsapp-cloud](../../../app/actions/whatsapp-cloud.ts) | `listThreadMessagesAction` | `markThreadReadAction` `sendWaMessageAction` | — | `get_sale_whatsapp` |
+| [whatsapp-cloud](../../../app/actions/whatsapp-cloud.ts) | — | — | — | — | `listThreadMessagesAction` `markThreadReadAction` `sendWaMessageAction` |
 
 </details>
 
@@ -1370,10 +1381,10 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | `POST /api/agent/verified-emails/inbox` | H | — |
 | `POST /api/agent/verified-emails/inbox/confirm` | H | — |
 | `GET /api/agent/verified-emails/inbox/verify-link` | H | — |
-| `POST /api/agent/whatsapp/auto-tasks` | G | — |
-| `POST /api/agent/whatsapp/disconnect` | H | — |
-| `POST /api/agent/whatsapp/pair` | H | — |
-| `GET /api/agent/whatsapp/status` | G | — |
+| `POST /api/agent/whatsapp/auto-tasks` | X | — |
+| `POST /api/agent/whatsapp/disconnect` | X | — |
+| `POST /api/agent/whatsapp/pair` | X | — |
+| `GET /api/agent/whatsapp/status` | X | — |
 | `POST /api/ai/chase-followup` | G | — |
 | `POST /api/ai/draft-update` | G | — |
 | `POST /api/ai/generate-chase` | G | — |
@@ -1509,7 +1520,7 @@ After branch review and staging approval, use two separate disposable sales and 
 | “Can I send from my own address yet?” | Compare personal address and domain status on Connections. Try a pending inbox, a revoked address and another team member. Verification must stay in TSP. | — | — |
 | “Which address has my business verified, and what is saved for this client?” | As an owner, compare the default and an active client. Remove the client and repeat on the same connection. Try as a member and as a director. Expect no credentials, verification link, codes or test message. | — | — |
 | “Show the solicitor’s linked sales and change our usual referral fee to £125.50 including VAT.” | Compare All and Mine. Confirm the exact firm, VAT and agency. Refuse a colleague without the director role. Verify existing referral fees and another agency’s notes are unchanged. | — | — |
-| “What did the buyer say in the WhatsApp group about exchange?” | Check the dated messages and sender. Compare the unread count before opening the chat in TSP. Try the same chat after removing the assignment. No media, link or reply. | — | — |
+| “Can you monitor my chats for to-dos?” | The assistant should explain it has no chat integration. Check that it creates no tasks. | — | — |
 | “Show the documents on this sale. Ask me before opening just the one I select.” | Listing shows no contents. Reject once. Approve only the selected version for the named connection, try a different document, then replay. Verify actual readable content with controlled storage. | — | — |
 | “Save these seller introduction notes and leave the buyer’s call open.” | Check the correct side, date and notes. Change the buyer during approval and verify refusal on the stale request. | — | — |
 | “I promised the buyer a callback on this working day. Record today’s call and set that task.” | Verify one private phone record, one linked task and the new care date. Repeat the same request. No second record from reusing the approval. | — | — |
@@ -1549,6 +1560,7 @@ After branch review and staging approval, use two separate disposable sales and 
 | “What will the buyer see for these two reminders?” | Use the Reminders preview for the same sale. Check both steps, the current client and a later snooze. Confirm no new task or email was created. | — | — |
 | “What step updates are about to go out? Remove the update about replies from the seller’s email.” | Compare the sale’s combined preview, remove both halves of a paired update, review the restored wording and confirm the milestones are unchanged. | — | — |
 | “Send the reviewed batch now.” | Try a new update before approval, a paused address, competing clicks and a provider failure. Review all recipients separately from a previously selected chase. Check history without claiming delivery. | — | — |
+| “Show me the latest messages from that group.” | Check that neither client offers a chat tool or claims to have opened a messaging account. A logged contact method is historical. | — | — |
 | “Show me the chase that’s going out tomorrow and soften the wording.” | Show only the selected chase. Keep private links in TSP. Check that another edit hides the approval and prevents saving. Compare the original schedule, refusal after a pause and held result under interception. | — | — |
 | “How far short of this month’s target are we? Set next month’s to £8,000.” | Explain that one target covers every month. Check the visible sales and dates, compare agency and business fees, require a director and verify the separate approvals to set, change and remove the target. | — | — |
 | “Show what you can still do after I revoke this connection.” | Revoke one client in TSP. Confirm the revoked connection cannot read, write or spend an approval. Confirm the other still has only its own grant. | — | — |

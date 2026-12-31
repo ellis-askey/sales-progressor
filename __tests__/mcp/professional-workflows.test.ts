@@ -74,11 +74,13 @@ it("tracks each distinct guide, each registered tool and separate verification c
   const names = new Set<string>();
   for (const row of table) {
     expect(row).toHaveLength(8);
-    expect(row[2]).toMatch(/^[DPGT]$/);
+    expect(row[2]).toMatch(/^[DPGTX]$/);
     for (const tool of row[3].matchAll(/\x60(\w+)\x60/g)) names.add(tool[1]);
   }
   expect([...names].sort()).toEqual([...readTools, ...approvalTools, ...actionTools].sort());
-  for (const state of "DPGT") {
+  expect([...names].some(tool => /whatsapp/i.test(tool))).toBe(false);
+  expect(table.find(row => row[0] === "help.w035")?.slice(2, 4)).toEqual(["X","—"]);
+  for (const state of "DPGTX") {
     const summary = review.split("\n").find(line => line.startsWith("| " + state + " · "));
     expect(summary).toContain(" | " + table.filter(row => row[2] === state).length + " |");
   }
@@ -95,10 +97,12 @@ it("flags new professional routes, action imports and API prefixes for review", 
   const modules = split(review.split("Server action references by module")[1].split("</details>")[0]);
   const names = (cell: string) => [...cell.matchAll(/\x60(\w+)\x60/g)].map(hit => hit[1]);
   const tools = new Set([...readTools, ...approvalTools, ...actionTools]);
-  expect(trace.actions).toEqual(modules.map(([link, related, missing, handoff, counterparts]) => {
+  const taskModule = modules.find(([link]) => link.startsWith("[manual-tasks]"));
+  expect(names(taskModule?.[5] ?? "")).toEqual(["dismissPossiblePromiseAction", "promotePossiblePromiseAction"]);
+  expect(trace.actions).toEqual(modules.map(([link, related, missing, handoff, counterparts, excluded = ""]) => {
     expect(names(counterparts).length > 0).toBe(names(related).length > 0);
     for (const tool of names(counterparts)) expect(tools.has(tool)).toBe(true);
-    return [link.slice(1, link.indexOf("]")), [related, missing, handoff].flatMap(names).sort().join(" ")];
+    return [link.slice(1, link.indexOf("]")), [related, missing, handoff, excluded].flatMap(names).sort().join(" ")];
   }));
   expect(trace.endpoints).toEqual(paths.filter(p => p.startsWith("/api/")));
 
@@ -126,7 +130,7 @@ it("flags new professional routes, action imports and API prefixes for review", 
   const totals = split(review.split("## Implementation review")[1].split("<details>")[0]);
   for (const [i, state] of [..."RGHX"].entries()) {
     expect(totals[i]).toEqual([state,
-      String(i < 3 ? modules.flatMap(row => names(row[i + 1])).length : 0),
+      String(modules.flatMap(row => names(row[i === 3 ? 5 : i + 1] ?? "")).length),
       String(routes.filter(row => row[1] === state).length)]);
   }
 });
