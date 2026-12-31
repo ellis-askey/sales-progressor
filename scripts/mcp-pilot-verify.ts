@@ -330,6 +330,141 @@ async function main() {
       check("The queue drain leaves one unsent email on hold with a correspondence record", drained.sent === 0 &&
         drained.skipped === 1 && row.sentAt === null && row.errorAt === null && !!row.outboundMessageId);
       const other = await login();
+      if (process.argv.includes("--client-settings")) {
+        const { getPortalData, postExchangeDateUpdateToClients } = await import("@/lib/services/portal");
+        const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+        const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+        const { stepConfirmFileEmailsAllowed } = await import("@/lib/email/step-confirm-emails");
+        const saleRef = FIC.saleX1;
+        const api = async (tool: string, args: object, token?: string) =>
+          JSON.parse((await call(tool, { saleRef, ...args }, token))[1]?.text ?? "{}");
+        const state = (token?: string, file = String(saleRef)) =>
+          api("get_automation_state", { saleRef: file, view: "clientSettings" }, token);
+        const preview = (clientSetting: object, token?: string, more: object = {}) =>
+          api("preview_amend_sale_details", { clientSetting, ...more }, token);
+        const apply = (clientSetting: object, ref: string, token?: string) =>
+          api("amend_sale_details", { clientSetting, approvalRef: ref }, token);
+        const steps = (enabled: boolean, contactRef?: string) => ({ type: "stepEmails", enabled, contactRef });
+        const dates = (side: "buyer" | "seller", visibility: "show" | "hide" | "inherit") => ({ type: "keyDates", side, visibility });
+        const tx = () => prisma.propertyTransaction.findUniqueOrThrow({ where: { id: saleRef },
+          include: { agency: { select: { stepConfirmEmailsEnabled: true } } } });
+        const member = (id: string) => prisma.contact.findUniqueOrThrow({ where: { id } });
+        const approve = async (ref: string, uid = String(id)) => {
+          const decision = await loadApproval(prisma, ref);
+          assert(decision && await canReviewApproval(decision, uid) && !await canReviewApproval(decision, "unrelated"));
+          assert(await activatePersistentApproval((sql, params) => prisma.$queryRawUnsafe(sql, ...params), ref, uid));
+          return JSON.stringify(decision.display);
+        };
+        const run = async (setting: object, token?: string, uid = String(id)) => {
+          const proposal = await preview(setting, token);
+          assert(proposal.approvalRef, "Expected an independent client settings review");
+          await approve(proposal.approvalRef, uid);
+          return apply(setting, proposal.approvalRef, token);
+        };
+        const vendor = await prisma.contact.findFirstOrThrow({ where: { propertyTransactionId: saleRef, roleType: "vendor" } });
+        const old = await prisma.buyerRound.create({ data: { transactionId: saleRef, roundNumber: 2 } });
+        const past = await prisma.contact.create({ data: { propertyTransactionId: saleRef, roleType: "purchaser", name: "Archived",
+          email: "old@example.invalid", buyerRoundId: old.id } });
+        await prisma.contact.create({ data: { propertyTransactionId: saleRef, roleType: "purchaser", name: "Unattributed",
+          email: "earlier@example.invalid" } });
+        await prisma.contact.create({ data: { propertyTransactionId: saleRef, roleType: "vendor", name: "No email" } });
+        const buyerToken = randomUUID(), sellerToken = randomUUID();
+        await prisma.contact.update({ where: { id: buyer.id }, data: { portalEligible: true, portalToken: buyerToken } });
+        await prisma.contact.update({ where: { id: vendor.id }, data: { portalEligible: true, portalToken: sellerToken, emailsPausedAt: new Date() } });
+        const card = async (token: string) => {
+          const portal = await getPortalData(token);
+          assert(portal?.kind === "ok");
+          return portal.data.transaction.portalDisplay.keyDates;
+        };
+        const invitations = await prisma.outboundEmailQueue.count();
+        await prisma.agency.update({ where: { id: FIC.agencyA }, data: { showPortalKeyDates: true, stepConfirmEmailsEnabled: true } });
+        await prisma.propertyTransaction.update({ where: { id: saleRef }, data: { serviceType: "self_managed" } });
+        const initial = await state(readonly.access_token);
+        check("Client settings contain active buyers and sellers with email, separate switches and no address or token",
+          initial.contacts.length === 2 && initial.contacts.some((c: { contactRef: string; stepEmailsEnabled: boolean; chasesPaused: boolean }) => c.contactRef === buyer.id && c.stepEmailsEnabled) &&
+          initial.contacts.some((c: { contactRef: string; stepEmailsEnabled: boolean; chasesPaused: boolean }) => c.contactRef === vendor.id && c.chasesPaused && c.stepEmailsEnabled) &&
+          initial.stepEmails.fileAndAgencyAllow && initial.keyDates.buyer.shown && await card(buyerToken) &&
+          !/Archived|Unattributed|No email|@|portalToken/.test(JSON.stringify(initial)));
+        const off = steps(false, buyer.id);
+        check("Another agency, outsourced file, archived contact and combined property changes are refused",
+          !(await state(undefined, FIC.saleB1)).contacts && !(await state(undefined, FIC.saleA1)).contacts &&
+          !(await preview(steps(false), undefined, { saleRef: FIC.saleA1 })).approvalRef &&
+          !(await preview(steps(false, past.id))).approvalRef && !(await preview(off, undefined, { sharedOwnership: true })).approvalRef);
+        const firstReview = await preview(off);
+        check("Only the TSP review names the recipient address. Each contact and connection needs its own approval",
+          !!firstReview.approvalRef && !(await apply(off, firstReview.approvalRef)).executed &&
+          !JSON.stringify(firstReview).includes("@") && (await approve(firstReview.approvalRef)).includes((await member(buyer.id)).email!) &&
+          !(await apply(steps(false, vendor.id), firstReview.approvalRef)).executed &&
+          !(await apply(off, firstReview.approvalRef, other.access_token)).executed);
+        const applied = await apply(off, firstReview.approvalRef);
+        check("Only this person's step emails are paused, chase choices stay the same, replay cannot change it",
+          applied.executed && !!(await member(buyer.id)).stepConfirmPausedAt && !(await member(buyer.id)).emailsPausedAt &&
+          !!(await member(vendor.id)).emailsPausedAt && !(await member(vendor.id)).stepConfirmPausedAt &&
+          !(await apply(off, firstReview.approvalRef)).executed && !(await preview(off)).approvalRef);
+        const same = await preview(steps(true, buyer.id));
+        await approve(same.approvalRef);
+        const stopAll = await run(steps(false));
+        check("File switch blocks the real eligibility check, disables individual switches and invalidates a prior proposal",
+          stopAll.executed && (await tx()).suppressPortalConfirmEmailsSetById === id &&
+          !stepConfirmFileEmailsAllowed(await tx()) && !(await preview(steps(false, vendor.id))).approvalRef &&
+          !(await apply(steps(true, buyer.id), same.approvalRef)).executed);
+        await prisma.agency.update({ where: { id: FIC.agencyA }, data: { stepConfirmEmailsEnabled: false } });
+        const restart = await run(steps(true));
+        check("Enabling the file preserves the person's pause, and an agency block still wins",
+          restart.executed && !restart.settings.stepEmails.fileAndAgencyAllow && !(await tx()).suppressPortalConfirmEmailsSetAt &&
+          !(await tx()).suppressPortalConfirmEmailsSetById && !stepConfirmFileEmailsAllowed(await tx()) &&
+          !!(await member(buyer.id)).stepConfirmPausedAt);
+        await prisma.agency.update({ where: { id: FIC.agencyA }, data: { stepConfirmEmailsEnabled: true } });
+        check("A separate review restores the individual choice", (await run(steps(true, buyer.id))).executed &&
+          !(await member(buyer.id)).stepConfirmPausedAt && stepConfirmFileEmailsAllowed(await tx()));
+        const originalDates = await tx();
+        const hide = dates("buyer", "hide");
+        const proposed = await preview(hide);
+        await approve(proposed.approvalRef);
+        check("Approval cannot switch sides. Hiding the buyer card leaves the seller card and both dates unchanged",
+          !(await apply(dates("seller", "hide"), proposed.approvalRef)).executed &&
+          (await apply(hide, proposed.approvalRef)).executed && !(await card(buyerToken)) && await card(sellerToken) &&
+          (await tx()).portalKeyDatesOverrideSetById === id && (await tx()).portalKeyDatesOverridePurchaser === false &&
+          (await tx()).portalKeyDatesOverrideVendor === null &&
+          (await tx()).expectedExchangeDate?.getTime() === originalDates.expectedExchangeDate?.getTime() &&
+          (await tx()).twelveWeekTarget?.getTime() === originalDates.twelveWeekTarget?.getTime());
+        await postExchangeDateUpdateToClients(saleRef, new Date("2030-05-01T00:00:00.000Z"), id);
+        const notice = await prisma.outboundMessage.findFirstOrThrow({ where: { transactionId: saleRef, channel: "in_app",
+          purpose: "notification", content: { contains: "estimated exchange date" } } });
+        check("The real portal date update reaches only the visible side", notice.contactIds.length === 2 &&
+          notice.contactIds.includes(vendor.id) && !notice.contactIds.includes(buyer.id));
+        const follow = dates("buyer", "inherit");
+        const followReview = await preview(follow);
+        await approve(followReview.approvalRef);
+        await prisma.agency.update({ where: { id: FIC.agencyA }, data: { showPortalKeyDates: false } });
+        check("A new agency default invalidates inheritance approval. Explicit show and follow agree with the portal",
+          !(await apply(follow, followReview.approvalRef)).executed && (await run(dates("buyer", "show"))).executed &&
+          await card(buyerToken) && !(await card(sellerToken)) && (await run(follow)).executed &&
+          (await tx()).portalKeyDatesOverridePurchaser === null && !(await card(buyerToken)));
+        const office = await prisma.progressionBusiness.create({ data: { name: "Example progressors", isTsp: false,
+          mcpEnabled: true, showPortalKeyDates: true } });
+        const worker = await prisma.user.create({ data: { name: "Settings worker", role: "sales_progressor",
+          email: "worker@settings.example.invalid", mcpEnabled: true, progressionBusinessId: office.id,
+          progressionBusinessRole: "progressor", canViewAllFiles: false } });
+        const workerToken = (await login(worker.id, worker.sessionVersion)).access_token;
+        await prisma.propertyTransaction.update({ where: { id: saleRef }, data: { serviceType: "outsourced",
+          progressionBusinessId: office.id, assignedUserId: worker.id } });
+        const work = await state(workerToken);
+        check("An assigned progressor sees the actual business portal default and distinct agency setting",
+          !work.keyDates.agencyDefault && work.keyDates.portalDefault && work.keyDates.defaultFrom === "progression_business" &&
+          work.keyDates.buyer.shown && await card(buyerToken) && !(await state()).contacts &&
+          (await run(dates("seller", "hide"), workerToken, worker.id)).executed &&
+          !(await card(sellerToken)) && await card(buyerToken) && (await tx()).portalKeyDatesOverrideSetById === worker.id);
+        const last = await preview(off, workerToken);
+        await approve(last.approvalRef, worker.id);
+        await prisma.propertyTransaction.update({ where: { id: saleRef }, data: { assignedUserId: null } });
+        check("A removed assignment revokes settings and a previously approved write. No email was queued",
+          !(await state(workerToken)).contacts && !(await apply(off, last.approvalRef, workerToken)).executed &&
+          !(await member(buyer.id)).stepConfirmPausedAt && await prisma.outboundEmailQueue.count() === invitations);
+        console.log("CLIENT SETTINGS CHECKS PASSED", passed);
+        return;
+      }
+
       if (process.argv.includes("--unfiled-mail")) {
         const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
         const { canReviewApproval } = await import("@/lib/mcp/http/review-access");

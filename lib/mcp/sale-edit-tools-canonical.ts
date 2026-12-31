@@ -20,6 +20,7 @@ import type { AccessScope } from "@/lib/security/access-scope";
 import type { McpActor } from "@/lib/mcp/audit";
 import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
 import { createPersistentApproval, consumeAndExecute, readPersistentApprovalStatus, hashPayload } from "@/lib/mcp/actions/persistence";
+import { clientSetting, changeClientSettings } from "@/lib/services/mcp-file-settings";
 import { addressChange, feeChange, fileChangePlan } from "@/lib/services/mcp-property-edits";
 import { amendDownstreamDisclosure, commercialFeeGateMessage } from "@/lib/mcp/preview-disclosure";
 
@@ -158,6 +159,7 @@ export function registerCanonicalSaleEditTools(server: McpServer, scope: AccessS
 
   const detailArgs = {
     ...saleRef,
+    clientSetting: clientSetting.optional(),
     address: addressChange.optional(),
     agentFee: feeChange.optional(),
     tenure: tenureEnum.optional().describe("New tenure (omit to leave unchanged)"),
@@ -180,10 +182,11 @@ export function registerCanonicalSaleEditTools(server: McpServer, scope: AccessS
     "preview_amend_sale_details",
     {
       title: "Preview a change to property details, address or selling agent fee",
-      description: "Preview a full replacement property address or an agency user's selling agent fee, each separately. No referral, payment or invoice changes. For milestone changes, preview the sale's tenure, purchase method, shared-ownership or managed-development setting, and mint a bound approval the user must confirm. This is CONSEQUENTIAL: it runs the canonical milestone cascade — milestones that no longer apply become not-required (completed ones are reversed), ones that apply again return, their reminders/chases are deactivated/reactivated, and the exchange gate re-syncs. The preview discloses exactly which milestones change and the before/after progress. Pass only the setting(s) you want to change. Nothing changes here.",
+      description: "For a single Client settings change use clientSetting alone. Check get_automation_state view clientSettings first. Use stepEmails for one contact or the whole file and keyDates for one portal side. Preview a full replacement property address or an agency user's selling agent fee, each separately. No referral, payment or invoice changes. For milestone changes, preview the sale's tenure, purchase method, shared-ownership or managed-development setting, and mint a bound approval the user must confirm. This is CONSEQUENTIAL: it runs the canonical milestone cascade — milestones that no longer apply become not-required (completed ones are reversed), ones that apply again return, their reminders/chases are deactivated/reactivated, and the exchange gate re-syncs. The preview discloses exactly which milestones change and the before/after progress. Pass only the setting(s) you want to change. Nothing changes here.",
       inputSchema: detailArgs,
     },
     async (a) => {
+      if (a.clientSetting) return changeClientSettings({ mcp, actor, scope, baseUrl }, a);
       if (a.address || a.agentFee) return propertyChange(a);
       const sale = await loadSale(String(a.saleRef));
       if (!sale) return out(`No sale found for "${a.saleRef}" within your permitted scope. No approval issued.`);
@@ -241,10 +244,11 @@ export function registerCanonicalSaleEditTools(server: McpServer, scope: AccessS
     "amend_sale_details",
     {
       title: "Amend property details, address or selling agent fee (approved)",
-      description: "Apply a user-approved sale-details change using an approvalRef from preview_amend_sale_details. Use address or agentFee separately. Only milestone-related settings run the canonical confirmSaleDetailsAction cascade (milestones/reminders/exchange gate) with the approval consumed ATOMICALLY (a crash rolls back both; a replay changes nothing again). Refused if the settings changed since you previewed (re-preview).",
+      description: "Apply a user-approved sale-details change using an approvalRef from preview_amend_sale_details. Use clientSetting, address or agentFee separately. Only milestone-related settings run the canonical confirmSaleDetailsAction cascade (milestones/reminders/exchange gate) with the approval consumed ATOMICALLY (a crash rolls back both; a replay changes nothing again). Refused if the settings changed since you previewed (re-preview).",
       inputSchema: { ...detailArgs, approvalRef: z.string().min(1).describe("From preview_amend_sale_details (user-confirmed)") },
     },
     async (a) => {
+      if (a.clientSetting) return changeClientSettings({ mcp, actor, scope, baseUrl }, a, a.approvalRef);
       if (a.address || a.agentFee) return propertyChange(a, a.approvalRef);
       const sale = await loadSale(String(a.saleRef));
       if (!sale) return out(`No sale found for "${a.saleRef}" within your permitted scope.`);

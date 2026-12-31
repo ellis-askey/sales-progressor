@@ -17,6 +17,15 @@ The table records some local evidence on 92 of 114 rows, including failed compar
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
 
+### Client settings verification
+
+- [x] The [local pilot](../../../scripts/mcp-pilot-verify.ts) passed 120 checks with `--client-settings` including common access checks. Checked an agency running its own sale and an assigned progression business member. An agency on an outsourced sale, an unrelated agency and a former assignee could not change the file. The MCP uses current buyer records. An earlier buyer and an unlinked buyer on a file with a current round were unavailable.
+- [x] Checked one buyer, the file switch and the agency’s separate policy with the real email eligibility function. Turning the file switch back on preserved the individual pause and the organisation's block. The seller’s chase choice stayed unchanged. The preview in TSP showed the address. A different contact, session, combined property change, repeated approval or changed setting could not use the decision.
+- [x] Verified both sides using the real portal data service. Hiding the buyer card left the dates and the seller card untouched. A synthetic portal update addressed only seller contacts. Explicit show, hide and follow the default required separate approvals. A changed default invalidated review. Verified the audit user and that no email was queued.
+- [ ] **Founder review of the existing display** The [drawer](../../../app/actions/automation.ts) names the agency default. On an external business file the [client portal](../../../lib/services/portal.ts) actually uses the progression business default. Tested with the agency off and business on. The MCP returns both values and identifies the one the portal uses. Neither existing TSP behaviour was changed. Also compare legacy contacts with no buyer round before sign-off.
+- [x] **Help impact** W071 finish and W090 finish have [private proposals](../../../prisma/migrations/20261231125500_help_file_settings/migration.sql). File search, ordinary property edits, referral fee, timeline and task instructions remain unchanged. No separate reader steps arise from registry links, review records, test scripts or the draft migration. Owner review in Command is outstanding.
+- [ ] Check the actual consumer and professional pages on the integrated revision and both assistants.
+
 ### Needs filing verification
 
 - [x] Confirmed independent Personal settings and drafts permission with explicit disclosure in the connection screen. Earlier account consent must be renewed. Sales-only access and the default settings overview reveal no Needs filing list. A personal read grant can list the subjects, display names, dates and current suggested sales on eligible cards. Message text, provider IDs and cached suggestions stay out of that list. Changed workspace, another owner, an inaccessible sale and a negotiator losing access each prevented access or filing.
@@ -174,7 +183,8 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | trial-checks | `58d2fe7c` | Compare the reviewed details, in-file Chase screen and SDK replies in a local browser. |
 | chain-setup | `9576e77e` | Review the No chain decision and reopening, then compare the saved chain, check-ins and position. |
 | compose-mail | `9702d3a7` | Check recipients, prior conversation and send time, then review cancellation against the queue. |
-| unfiled-mail | This candidate | Review an owner’s remaining mail, the exact sales offered and the saved direction or dismissal. |
+| unfiled-mail | `0fb64fc7` and `dea09462` | Review an owner’s remaining mail, the exact sales offered and the saved direction or dismissal. |
+| client-settings | This candidate | Check step emails and the buyer and seller key dates against both sides of the portal. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -619,7 +629,7 @@ One raw result from that run was `FILE ACCESS assignment removed deny {"list":tr
 
 ## Handover for the next chat
 
-**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-unfiled-mail` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
+**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-client-settings` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
 
 ### Decisions already given
 
@@ -753,7 +763,7 @@ Record a test reference in the relevant column only after checking the business 
 | mail.pending.move | Move a pending email | D | `get_pending_emails` `preview_manage_pending_email` `manage_pending_email` | Check calendar rollover. Due, parked and MCP-controlled messages stay in TSP | [Pilot](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w113 | Stop a pending email | D | `get_pending_emails` `preview_manage_pending_email` `manage_pending_email` | Check cancellation against delivery. Check own scheduled messages separately from automatic and parked mail | [Pilot](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w070 | Send now or diagnose failure | P | `get_email_activity` | Send now, retry and provider details | [Problems and withheld emails](#auto-emails-history-and-problems) | — | — |
-| help.w071 | Pause the right automation | P | `manage_chase` `change_status` | Compare audience, contact, step and file-level switches | [File, seller and individual contact pause and resume](../../../scripts/mcp-canonical-verify.ts) | — | — |
+| help.w071 | Pause the right automation | P | `manage_chase` `change_status` `get_automation_state` `preview_amend_sale_details` `amend_sale_details` | Compare audience, contact, step and file-level switches on staging | [Client settings](#client-settings-verification) and [File, seller and individual contact pause and resume](../../../scripts/mcp-canonical-verify.ts) | — | — |
 | help.w072 | File an incoming message | P | `search_inbound_correspondence` `get_correspondence` `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Connected mailbox search, provider originals and attachments | [Needs filing](#needs-filing-verification) | — | — |
 | help.w073 | Understand background activity | P | `get_automation_state` | Explain job eligibility and latest run | — | — | — |
 | help.w074 | Find a solicitor or broker | D | `find_solicitor` `find_broker` | Verify directory results under both scopes | [Director and negotiator, demo people and firms excluded](#sale-outcome-checks) | — | — |
@@ -772,7 +782,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w087 | Set who sends emails | P | `get_personal_settings` | Complete setup and verify the address in TSP | [Personal status](#personal-sending-addresses) | — | — |
 | help.w088 | Edit or reset a template | D | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` `get_business_settings` `preview_change_business_settings` `change_business_settings` | Private copy, edit, remove and switch visibility. Rich formatting and automated copy remain open | [Template checks](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w089 | Set automatic chase rules | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Six agency switches and client timings. Preview delivery and welcome variants remain open | [Switches, isolation and saved schedules](../../../scripts/mcp-pilot-verify.ts) | — | — |
-| help.w090 | Configure the client experience | P | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Agency defaults. Verify file overrides and client rendering | [Key dates](../../../scripts/mcp-pilot-verify.ts) | — | — |
+| help.w090 | Configure the client experience | P | `get_business_settings` `preview_change_business_settings` `change_business_settings` `get_automation_state` `preview_amend_sale_details` `amend_sale_details` | Check defaults and file overrides in the integrated pages | [Key dates](#client-settings-verification) | — | — |
 | help.w091 | Prepare the welcome call | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Check personal and agency scripts and resets separately | [Director and negotiator](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | clients.first | Add a first client | P | `list_client_agencies` | Create or request a client connection | — | — | — |
 | help.w093 | Maintain a client relationship | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Pending name, removal and reinstatement. Verify the integrated Clients list | [Owner checks](#client-agencies) | — | — |
@@ -814,8 +824,8 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 171 | 31 |
-| G | 164 | 86 |
+| R | 175 | 31 |
+| G | 160 | 86 |
 | H | 58 | 35 |
 | X | 0 | 23 |
 
@@ -915,7 +925,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [archived-round](../../../app/actions/archived-round.ts) | — | — | `getArchivedDocumentUrl` | — |
 | [auto-chase-preview](../../../app/actions/auto-chase-preview.ts) | — | `getAutoChasePreview` | — | — |
 | [automated-emails](../../../app/actions/automated-emails.ts) | `cancelPendingEmail` `movePendingEmail` | `getMessageForPreview` `sendPendingEmailNow` | — | `manage_pending_email` |
-| [automation](../../../app/actions/automation.ts) | `pauseClientEmails` `putFileOnHold` `reactivateFile` `resumeClientEmails` `saveAgentChasePrefsAction` `setContactEmailsPaused` `setEmailAudiencePaused` `setEnquiryChasePaused` `updateAgencyChasePolicy` `updateBusinessChasePolicy` | `extendHoldAction` `getEmailForPreview` `loadEmailSettings` `renderEmailPreview` `setContactStepConfirmPaused` `updateEmailPayload` `updateHoldReasonAction` | — | `get_business_settings` `change_business_settings` `change_status` `manage_chase` |
+| [automation](../../../app/actions/automation.ts) | `pauseClientEmails` `putFileOnHold` `reactivateFile` `resumeClientEmails` `saveAgentChasePrefsAction` `setContactEmailsPaused` `setEmailAudiencePaused` `setEnquiryChasePaused` `updateAgencyChasePolicy` `updateBusinessChasePolicy` `loadEmailSettings` `setContactStepConfirmPaused` | `extendHoldAction` `getEmailForPreview` `renderEmailPreview` `updateEmailPayload` `updateHoldReasonAction` | — | `get_business_settings` `change_business_settings` `change_status` `manage_chase` `get_automation_state` `preview_amend_sale_details` `amend_sale_details` |
 | [billing-adjustments-agency](../../../app/actions/billing-adjustments-agency.ts) | — | `getMyBillingAdjustments` `respondToBillingAdjustmentAction` | — | — |
 | [booking-confirmation](../../../app/actions/booking-confirmation.ts) | `confirmProvisionalBookingAction` | — | — | `manage_booking` |
 | [brokers](../../../app/actions/brokers.ts) | `addBrokerForSaleAction` `addBrokerWithContactAction` `removePreferredBrokerAction` `upsertPreferredBrokerAction` | — | — | `assign_broker` `get_business_settings` `change_business_settings` |
@@ -969,7 +979,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [onward-people](../../../app/actions/onward-people.ts) | — | `getOnwardMatchContextAny` `saveOnwardPersonTiesAction` | — | — |
 | [pending-inbound](../../../app/actions/pending-inbound.ts) | `dismissPendingEmailAction` `dismissPendingEmailsAction` `filePendingEmailAction` `filePendingEmailsAction` | — | — | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` |
 | [portal](../../../app/actions/portal.ts) | — | `portalSaveCostsAction` `portalSaveSettingsAction` | — | — |
-| [portal-display](../../../app/actions/portal-display.ts) | `setAgencyAiExplainEmail` `setAgencyAutoInvite` `setAgencyPortalDisplay` | `setTransactionKeyDatesOverride` | — | `change_business_settings` |
+| [portal-display](../../../app/actions/portal-display.ts) | `setAgencyAiExplainEmail` `setAgencyAutoInvite` `setAgencyPortalDisplay` `setTransactionKeyDatesOverride` | — | — | `change_business_settings` `get_automation_state` `preview_amend_sale_details` `amend_sale_details` |
 | [portal-glass](../../../app/actions/portal-glass.ts) | — | — | `updatePortalGlassPicksAction` | — |
 | [portal-invite](../../../app/actions/portal-invite.ts) | `inviteNewClientToPortalAction` `resendPortalInviteAction` | — | — | `invite_to_portal` |
 | [portal-preview](../../../app/actions/portal-preview.ts) | — | — | `getOrCreateBusinessPreviewPortalUrl` `getOrCreatePreviewPortalUrl` `regenerateBusinessPreviewLink` `regeneratePreviewLink` | — |
@@ -993,7 +1003,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [survey-email](../../../app/actions/survey-email.ts) | — | `buildSurveyorEmailDraft` | — | — |
 | [tasks](../../../app/actions/tasks.ts) | `advanceChaseTaskAction` `completeTaskAction` `extendReminderSnoozeAction` `getTransactionReminderCountAction` `snoozeManyAction` `snoozeTaskAction` `wakeupReminderAction` | `advanceManyChaseTasksAction` `chaseNowFromLogAction` `markStepsChasedAction` `runReminderEngineAction` | — | `manage_chase` `get_sale_tasks` `preview_milestone_confirmation` `confirm_milestone` |
 | [transaction-summary](../../../app/actions/transaction-summary.ts) | — | `generateTransactionSummaryAction` | — | — |
-| [transactions](../../../app/actions/transactions.ts) | `assignUserAction` `changeStatusAction` `confirmSaleDetailsAction` `createTransactionAction` `getSaleDetailsDelta` `reassignAgentAction` `relistTransactionAction` `saveAddressAction` `saveAgentFeeAction` `saveBrokerReferralAction` `saveCompletionDateAction` `saveContactEmailAction` `saveIsShareOfFreeholdAction` `savePriceAction` `savePurchaseTypeAction` `saveSolicitorsAction` | `acknowledgeRelistAction` `applyRelistFileUpdatesAction` `attachRelistMosAction` `clearChainReconnectPendingAction` `clearChainSetupPendingAction` `discardDraftAction` `getPriorEarnedReferralAction` `recalibrateExchangeDateAction` `recoverSaleSetupAction` `reviseOverdueExchangeDateAction` `saveDraftAction` `saveHousingAssociationAction` `saveOverrideDateAction` `snoozeExchangeReminderAction` `switchServiceTypeAction` `toggleSuppressPortalConfirmEmailsAction` | `getSolicitorPortalLinkAction` | `assign_file` `change_status` `create_sale` `amend_sale_details` `manage_contact` `amend_share_of_freehold` `amend_sale_price` `get_handover` `record_handover` `assign_solicitor` `assign_broker` `preview_replace_buyer` `replace_buyer` |
+| [transactions](../../../app/actions/transactions.ts) | `assignUserAction` `changeStatusAction` `confirmSaleDetailsAction` `createTransactionAction` `getSaleDetailsDelta` `reassignAgentAction` `relistTransactionAction` `saveAddressAction` `saveAgentFeeAction` `saveBrokerReferralAction` `saveCompletionDateAction` `saveContactEmailAction` `saveIsShareOfFreeholdAction` `savePriceAction` `savePurchaseTypeAction` `saveSolicitorsAction` `toggleSuppressPortalConfirmEmailsAction` | `acknowledgeRelistAction` `applyRelistFileUpdatesAction` `attachRelistMosAction` `clearChainReconnectPendingAction` `clearChainSetupPendingAction` `discardDraftAction` `getPriorEarnedReferralAction` `recalibrateExchangeDateAction` `recoverSaleSetupAction` `reviseOverdueExchangeDateAction` `saveDraftAction` `saveHousingAssociationAction` `saveOverrideDateAction` `snoozeExchangeReminderAction` `switchServiceTypeAction` | `getSolicitorPortalLinkAction` | `get_automation_state` `assign_file` `change_status` `create_sale` `amend_sale_details` `manage_contact` `amend_share_of_freehold` `amend_sale_price` `get_handover` `record_handover` `assign_solicitor` `assign_broker` `preview_replace_buyer` `replace_buyer` |
 | [two-factor](../../../app/actions/two-factor.ts) | — | — | `disableTwoFactor` `enableTwoFactor` `getTwoFactorStatus` `startTwoFactorEnrollment` | — |
 | [user-weather](../../../app/actions/user-weather.ts) | `setUserWeatherPostcode` | — | — | `get_personal_settings` `change_personal_settings` |
 | [welcome-call-script](../../../app/actions/welcome-call-script.ts) | `getAgencyWelcomeCallScriptAction` `getWelcomeCallScriptAction` `updateAgencyWelcomeCallScript` `updatePersonalWelcomeCallScript` | — | — | `get_personal_settings` `change_personal_settings` `get_business_settings` `change_business_settings` |
@@ -1293,6 +1303,7 @@ After branch review and staging approval, use two separate disposable sales and 
 
 | Ask the assistant | Confirm independently in TSP | Claude | ChatGPT |
 | --- | --- | --- | --- |
+| “Pause step emails for just the buyer, then turn off key dates for the seller.” | Review each separately. Compare the email switches, chase choices, real buyer and seller cards and portal date notifications. Repeat as a business member and remove their assignment before saving. | — | — |
 | “Show me Needs filing. Put this conversation on the first sale.” | Ask which property first. Check the addresses, people and every subject in TSP. Confirm once and check History. Repeat with a shared subject but no common sale. A second account cannot see the original user's cards. | — | — |
 | “Dismiss this one from Needs filing.” | Approve once and check it leaves the list without changing any sale or deleting the original from the mailbox. Test read-only and revoked access. | — | — |
 | “Reply to both buyers, copy the solicitor and schedule for tomorrow morning.” | Use test recipients. Check the previous conversation, named addresses, time and message in TSP. Decline first. Approve a fresh request, then compare the scheduled list. | — | — |

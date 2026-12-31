@@ -554,7 +554,15 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       AND source='jan04-unfiled-mail' AND ((guide='help.w072' AND version=3) OR (guide='help.w114' AND version=23))`)).rows.length === 2 &&
       (await count()) === original + ids.length + 119 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
 
+    const clientSettingsDraft = migration("20261231125500_help_file_settings");
+    await admin.query(clientSettingsDraft);
+    await admin.query(clientSettingsDraft);
+    check("Help: file-level confirmation and portal date instructions stay private", (await admin.query(`SELECT guide FROM "HelpRevision" WHERE decision='draft' AND actor IS NULL
+      AND source='jan04-client-settings' AND ((guide='help.w071' AND version=2) OR (guide='help.w090' AND version=3))`)).rows.length === 2 &&
+      (await count()) === original + ids.length + 121 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
+
     await admin.query("ROLLBACK TO SAVEPOINT seeded");
+    newGuides.push("help.w071", "help.w090");
     newGuides.push("help.w072", "help.w114");
     newGuides.push("help.w067", "help.w031", "help.w113");
     newGuides.push("help.w045", "help.w046", "help.w048");
@@ -630,6 +638,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     await admin.query(chainSetupDraft);
     await admin.query(composedMailDraft);
     await admin.query(unfiledMailDraft);
+    await admin.query(clientSettingsDraft);
     check("Help: edited or released assistant guidance is protected", (await count()) === protectedCount);
     check("Help: no changes to edited, released, rejected, stale or superseded guides",
       JSON.stringify(before) === JSON.stringify(await history()));
