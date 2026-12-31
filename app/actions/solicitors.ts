@@ -21,6 +21,7 @@ export async function upsertRecommendedSolicitorAction(
   const session = await requireSession();
   requireDirector(session.user.role);
 
+  if (!await prisma.solicitorFirm.findUnique({ where: { id: solicitorFirmId, isDemo: false }, select: { id: true } })) throw new Error("Choose an available solicitor firm.");
   await db.agencyRecommendedSolicitor.upsert({
     where: { agencyId_solicitorFirmId: { agencyId: session.user.agencyId, solicitorFirmId } },
     create: { agencyId: session.user.agencyId, solicitorFirmId, defaultReferralFeePence, defaultReferralFeeVat },
@@ -64,7 +65,7 @@ export async function createAndRecommendSolicitorAction(name: string) {
   requireDirector(session.user.role);
 
   // Find or create the global firm (name is globally unique after schema change)
-  let firm = await prisma.solicitorFirm.findFirst({ where: { name: name.trim() } });
+  let firm = await prisma.solicitorFirm.findFirst({ where: { name: name.trim(), isDemo: false } });
   if (!firm) {
     firm = await prisma.solicitorFirm.create({
       data: { name: name.trim() },
@@ -87,7 +88,7 @@ export async function getSolicitorFirmHandlersAction(
   const session = await requireSession();
   requireDirector(session.user.role);
   return prisma.solicitorContact.findMany({
-    where: { firmId },
+    where: { firmId, isDemo: false, firm: { isDemo: false } },
     orderBy: { name: "asc" },
     select: { id: true, name: true, phone: true, email: true },
   });
@@ -113,7 +114,7 @@ export async function addRecommendedSolicitorWithContactAction(input: {
 
   if (!firmId) {
     // Find or create the firm
-    let firm = await prisma.solicitorFirm.findFirst({ where: { name: firmName.trim() } });
+    let firm = await prisma.solicitorFirm.findFirst({ where: { name: firmName.trim(), isDemo: false } });
     if (!firm) {
       firm = await prisma.solicitorFirm.create({
         data: { name: firmName.trim() },
@@ -122,8 +123,9 @@ export async function addRecommendedSolicitorWithContactAction(input: {
     firmId = firm.id;
     firmName = firm.name;
   } else {
-    const firm = await prisma.solicitorFirm.findUnique({ where: { id: firmId }, select: { name: true } });
-    firmName = firm?.name ?? firmName;
+    const firm = await prisma.solicitorFirm.findUnique({ where: { id: firmId, isDemo: false }, select: { name: true } });
+    if (!firm) throw new Error("Choose an available solicitor firm.");
+    firmName = firm.name;
   }
 
   // Only create a contact when a new handler was entered (not when an existing

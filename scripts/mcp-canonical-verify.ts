@@ -1347,20 +1347,22 @@ async function main(): Promise<void> {
       await admin.query(`INSERT INTO "BrokerContact"(id,"firmId",name,"createdAt","updatedAt") VALUES ('fic-p3-badviser','fic-p3-bfirm','FIC P3 Adviser',now(),now()) ON CONFLICT (id) DO NOTHING`);
       const { hashPayload, createPersistentApproval } = await import("@/lib/mcp/actions/persistence");
       const { executeBrokerAssignmentWithApproval, saveBrokerReferralForScope } = await import("@/lib/services/professional-assign");
+      const { directoryChoice } = await import("@/lib/services/professional-selection");
+      const choice = await directoryChoice("broker", "fic-p3-bfirm", "fic-p3-badviser", embeddedPrisma);
       const bData = { brokerFirmId: "fic-p3-bfirm", brokerContactId: "fic-p3-badviser", brokerReferralFee: null, brokerReferralFeeReceived: false };
       const bBinding = { action: "assign_broker", agencyId: FIC.agencyA, saleId: FIC.saleA1, payloadHash: hashPayload({ side: "purchaser", firmId: "fic-p3-bfirm", handlerId: "fic-p3-badviser" }), stateVersion: "by:/" };
       const bAppr = await createPersistentApproval(mcp, FIC.userADirector, bBinding, { kind: "test" });
       // unapproved execute refused.
       let bUnapproved = "";
-      try { await executeBrokerAssignmentWithApproval({ ref: bAppr.ref, expected: bBinding, idempotencyKey: `b:${bAppr.ref}`, actorUserId: FIC.userADirector, transactionId: FIC.saleA1, data: bData, side: "purchaser", scope: scopeAgencyA, noteContent: "Broker referral details updated." }, embeddedPrisma); } catch (e) { bUnapproved = (e as Error).message; }
+      try { await executeBrokerAssignmentWithApproval({ choice, ref: bAppr.ref, expected: bBinding, idempotencyKey: `b:${bAppr.ref}`, actorUserId: FIC.userADirector, transactionId: FIC.saleA1, data: bData, side: "purchaser", scope: scopeAgencyA, noteContent: "Broker referral details updated." }, embeddedPrisma); } catch (e) { bUnapproved = (e as Error).message; }
       check("assign_broker: UNAPPROVED approval cannot execute (no broker set)", /independent user confirmation/i.test(bUnapproved) && (await admin.query(`SELECT "brokerFirmId" f FROM "PropertyTransaction" WHERE id=$1`, [FIC.saleA1])).rows[0].f !== "fic-p3-bfirm");
       await approve(bAppr.ref);
-      const bExec = await executeBrokerAssignmentWithApproval({ ref: bAppr.ref, expected: bBinding, idempotencyKey: `b:${bAppr.ref}`, actorUserId: FIC.userADirector, transactionId: FIC.saleA1, data: bData, side: "purchaser", scope: scopeAgencyA, noteContent: "Broker referral details updated." }, embeddedPrisma);
+      const bExec = await executeBrokerAssignmentWithApproval({ choice, ref: bAppr.ref, expected: bBinding, idempotencyKey: `b:${bAppr.ref}`, actorUserId: FIC.userADirector, transactionId: FIC.saleA1, data: bData, side: "purchaser", scope: scopeAgencyA, noteContent: "Broker referral details updated." }, embeddedPrisma);
       const bRow = (await admin.query(`SELECT "brokerFirmId" f, "brokerContactId" c, "brokerReferralFee" fee FROM "PropertyTransaction" WHERE id=$1`, [FIC.saleA1])).rows[0] as { f: string | null; c: string | null; fee: number | null };
       const bLedger = (await admin.query(`SELECT count(*)::int n FROM "Referral" WHERE "transactionId"=$1 AND kind='buyer_broker' AND "brokerFirmId"='fic-p3-bfirm'`, [FIC.saleA1])).rows[0].n as number;
       check("assign_broker: APPROVED execute sets the broker identity + dual-writes the ledger, WITHOUT a fee (attach-only)", "ok" in bExec && bRow.f === "fic-p3-bfirm" && bRow.c === "fic-p3-badviser" && bRow.fee === null && bLedger === 1);
       // replay: a second execute with the same ref is a graceful no-op (single-use).
-      const bReplay = await executeBrokerAssignmentWithApproval({ ref: bAppr.ref, expected: bBinding, idempotencyKey: `b:${bAppr.ref}`, actorUserId: FIC.userADirector, transactionId: FIC.saleA1, data: bData, side: "purchaser", scope: scopeAgencyA, noteContent: "Broker referral details updated." }, embeddedPrisma);
+      const bReplay = await executeBrokerAssignmentWithApproval({ choice, ref: bAppr.ref, expected: bBinding, idempotencyKey: `b:${bAppr.ref}`, actorUserId: FIC.userADirector, transactionId: FIC.saleA1, data: bData, side: "purchaser", scope: scopeAgencyA, noteContent: "Broker referral details updated." }, embeddedPrisma);
       const bLedger2 = (await admin.query(`SELECT count(*)::int n FROM "Referral" WHERE "transactionId"=$1 AND kind='buyer_broker'`, [FIC.saleA1])).rows[0].n as number;
       check("assign_broker: replay of a consumed approval is a graceful no-op (no second ledger row)", "replay" in bReplay && bLedger2 === 1);
       // isolation: the extracted service refuses a cross-scope transactionId (scopeOwnershipWhere).

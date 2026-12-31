@@ -43,9 +43,9 @@ async function linkedCases(db: Tx, user: Operator, firmRef: string, kind: "solic
 }
 
 const currentBroker = (db: Tx, agencyId: string) => db.agencyPreferredBroker.findUnique({
-  where: { agencyId },
+  where: { agencyId, brokerFirm: { isDemo: false } },
   select: { ...terms, id: true, updatedAt: true, brokerFirmId: true, brokerFirm: {
-    select: { name: true, website: true, handlers: { take: 1, select: contactFields } },
+    select: { name: true, website: true, handlers: { where: { isDemo: false }, take: 1, select: contactFields } },
   } },
 });
 const recommendation = (db: Tx, agencyId: string, solicitorFirmId: string) =>

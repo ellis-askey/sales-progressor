@@ -128,7 +128,7 @@ async function solicitorDirectoryFromWhere(
     // in an agency's real solicitor list.
     where: { id: { in: [...firmIds] }, isDemo: false },
     orderBy: { name: "asc" },
-    include: { handlers: { orderBy: { name: "asc" } } },
+    include: { handlers: { where: { isDemo: false }, orderBy: { name: "asc" } } },
   });
 
   // Overlay each handler with this agency's own variation (name/phone/email) so
@@ -225,11 +225,12 @@ async function solicitorFirmDetailFromWhere(
 ): Promise<SolicitorFirmDetail | null> {
   const [firm, transactions] = await Promise.all([
     prisma.solicitorFirm.findUnique({
-      where: { id: firmId },
+      where: { id: firmId, isDemo: false },
       select: {
         id: true,
         name: true,
         handlers: {
+          where: { isDemo: false },
           orderBy: { name: "asc" },
           select: { id: true, name: true, phone: true, email: true, secondaryEmail: true, image: true, role: true },
         },

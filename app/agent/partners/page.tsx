@@ -132,7 +132,7 @@ export default async function AgentPartnersPage() {
     isDirector ? getBrokerReferralStats(session.user.agencyId).catch(() => []) : Promise.resolve([]),
     isDirector
       ? db.agencyRecommendedSolicitor.findMany({
-          where: { agencyId: session.user.agencyId },
+          where: { agencyId: session.user.agencyId, solicitorFirm: { isDemo: false } },
           orderBy: { solicitorFirm: { name: "asc" } },
           select: {
             id: true,
@@ -149,7 +149,7 @@ export default async function AgentPartnersPage() {
     isDirector
       ? Promise.resolve().then(() =>
           prisma.agencyPreferredBroker.findUnique({
-            where: { agencyId: session.user.agencyId },
+            where: { agencyId: session.user.agencyId, brokerFirm: { isDemo: false } },
             select: {
               defaultReferralFeePence: true,
               defaultReferralFeeVat: true,
@@ -158,7 +158,7 @@ export default async function AgentPartnersPage() {
                   id: true,
                   name: true,
                   website: true,
-                  handlers: { take: 1, select: { id: true, name: true, phone: true, email: true } },
+                  handlers: { where: { isDemo: false }, take: 1, select: { id: true, name: true, phone: true, email: true } },
                 },
               },
             },

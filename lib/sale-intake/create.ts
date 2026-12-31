@@ -51,7 +51,7 @@ export async function submitDraft(session: Session, row: SaleIntake, duplicateId
   await Promise.all(
     professionals.map(async (person, index) => {
       if (!person) return;
-      const where = { id: person.contactId, firmId: person.firmId };
+      const where = { id: person.contactId, firmId: person.firmId, isDemo: false, firm: { isDemo: false } };
       const existing =
         index < 2
           ? await prisma.solicitorContact.findFirst({ where })

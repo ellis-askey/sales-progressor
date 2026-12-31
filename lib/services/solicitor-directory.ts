@@ -42,7 +42,7 @@ export async function searchSolicitorFirmsDirectory(query: string, limit = DIREC
  */
 export async function listSolicitorHandlersDirectory(firmId: string, db: Db = prisma): Promise<DirectoryHandler[]> {
   return db.solicitorContact.findMany({
-    where: { firmId },
+    where: { firmId, isDemo: false, firm: { isDemo: false } },
     orderBy: { name: "asc" },
     take: 50,
     select: { id: true, name: true, role: true },

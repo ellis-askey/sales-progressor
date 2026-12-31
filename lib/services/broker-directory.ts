@@ -20,7 +20,7 @@ export const BROKER_DIRECTORY_LIMIT = 10;
 export async function searchBrokerFirmsDirectory(query: string, limit = BROKER_DIRECTORY_LIMIT, db: Db = prisma): Promise<DirectoryBrokerFirm[]> {
   const q = query.trim();
   return db.brokerFirm.findMany({
-    where: q ? { name: { contains: q, mode: "insensitive" } } : {},
+    where: { isDemo: false, ...(q ? { name: { contains: q, mode: "insensitive" } } : {}) },
     orderBy: { name: "asc" },
     take: Math.min(Math.max(1, limit), BROKER_DIRECTORY_LIMIT),
     select: { id: true, name: true },
@@ -30,7 +30,7 @@ export async function searchBrokerFirmsDirectory(query: string, limit = BROKER_D
 /** The handlers (advisors) on a directory broker firm — canonical shared fields only (id / name). */
 export async function listBrokerHandlersDirectory(firmId: string, db: Db = prisma): Promise<DirectoryBrokerHandler[]> {
   return db.brokerContact.findMany({
-    where: { firmId },
+    where: { firmId, isDemo: false, firm: { isDemo: false } },
     orderBy: { name: "asc" },
     take: 50,
     select: { id: true, name: true },

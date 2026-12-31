@@ -84,9 +84,9 @@ async function brokerDirectoryFromWhere(
   }
 
   const firms = await prisma.brokerFirm.findMany({
-    where: { id: { in: [...firmIds] } },
+    where: { id: { in: [...firmIds] }, isDemo: false },
     orderBy: { name: "asc" },
-    include: { handlers: { orderBy: { name: "asc" } } },
+    include: { handlers: { where: { isDemo: false }, orderBy: { name: "asc" } } },
   });
 
   return firms.map((firm) => ({
@@ -146,12 +146,12 @@ async function brokerFirmDetailFromWhere(
 ): Promise<BrokerFirmDetail | null> {
   const [firm, transactions] = await Promise.all([
     prisma.brokerFirm.findUnique({
-      where: { id: firmId },
+      where: { id: firmId, isDemo: false },
       select: {
         id: true,
         name: true,
         website: true,
-        handlers: { orderBy: { name: "asc" }, select: { id: true, name: true, phone: true, email: true } },
+        handlers: { where: { isDemo: false }, orderBy: { name: "asc" }, select: { id: true, name: true, phone: true, email: true } },
       },
     }),
     prisma.propertyTransaction.findMany({

@@ -24,10 +24,10 @@ Guide counts cannot establish a percentage of professional functionality. Use th
 | Local run on 30 December | Verified result | Limit |
 | --- | --- | --- |
 | Jest | 2,919 passed in 266 suites on notification bell, including the two inventory checks | Includes workflow inventory, relisting and the restriction on direct application database imports. |
-| TypeScript | Passed on the draft memorandum candidate. | Regenerated route types after the browser test. |
+| TypeScript | Passed on directory choices. | Checked after regenerating the Prisma client. |
 | Database integration | 110 passed in 15 suites on invoice ledger | Current account required to open approval details. Includes incorrect account and invalid form submission. |
-| Canonical MCP | 281 passed on the notification bell candidate. The 10,504-file sweep took 3,019 ms. Two earlier runs passed on the portfolio branch. | The two earlier timeouts are described in the [portfolio investigation](#portfolio-read-investigation). |
-| Local acceptance | 96 passed on draft memorandum | Includes private draft migration replay and unchanged edited or released history |
+| Canonical MCP | 281 passed on directory choices. The 10,504-file sweep took 10,435 ms. | Includes broker and solicitor assignment refusal, restricted writes and one-use approvals. See the [portfolio investigation](#portfolio-read-investigation) for earlier timeouts. |
+| Local acceptance | 97 passed on directory choices, plus both inventory tests | A first run lost its local database connection. The isolated rerun passed, including private proposal replay and protection of edited and released history. |
 | [Authenticated pilot](../../../scripts/mcp-pilot-verify.ts) | 405 checks passed on draft memorandum with all 41 sales reads exercised and 80 sales changes or proposals refused on a read-only grant | Includes release SQL checks. Selected writes, refusals and saved outcomes. Simulated object storage. No real messages or payments. |
 | Separate file comparison | **8 of 8 agree on notification bell** | Initial run failed 4 scenarios. Nine comparisons per scenario plus denial tests below. |
 | Claude Code | The installed CLI connected to the local server with the temporary grant. | Connection health only. No hosted chat, prompt or model action. |
@@ -79,6 +79,7 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | existing-sale-import | `26cf1b5c`, `2db0669c` | Enabled agencies only. Review one self-managed historical import with confirmed dates and paused client emails. |
 | invoice-ledger | `d761ee7a` | Business owners can check issued invoices, totals and schedule. Reconnect to opt in. |
 | draft-memo | `48c8e38f` | Share one current draft memorandum after approval. Check any suggested edits separately. |
+| directory-choices | This candidate | Check new solicitor and broker selections in TSP and connected assistants. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -202,15 +203,19 @@ The local browser checked the opt-ins at [360 × 780](evidence/preferred-partner
 
 ### Sale outcome checks
 
-Run `node --import tsx --import ./scripts/e2e-server-only-loader.mjs scripts/mcp-pilot-verify.ts --sale-outcomes` against the disposable fixture. The [pilot](../../../scripts/mcp-pilot-verify.ts) exercises the HTTP handler with synthetic identities. It activates the stored review in the test harness and checks the saved records. This mode passed 131 checks including 23 specific to these outcomes. It shares setup and access checks with the standard pilot. Do not add their counts together.
+Run `node --import tsx --import ./scripts/e2e-server-only-loader.mjs scripts/mcp-pilot-verify.ts --sale-outcomes` against the disposable fixture. The [pilot](../../../scripts/mcp-pilot-verify.ts) exercises the HTTP handler with synthetic identities. It activates the stored review in the test harness and checks the saved records. This mode passed 149 checks including 41 specific to these outcomes. It shares setup and access checks with the standard pilot. Do not add their counts together.
 
 - W028 checked a planned return date, hold and resume, withdrawal and restoration of an active reminder for the same buyer. A withdrawal on a chain without a reason was refused. Splitting a live chain still needs its own test.
 - W039 checked a changed appointment after approval, a provisional survey, collecting keys, rescheduling with the diary held and a desktop valuation without a visit. Another buyer’s provisional row stayed unchanged.
 - W040 and completion.confirm used a self-managed sale with prior steps ready. Exchange completed both sides and kept completion separate. A second connection, changed completion date and replay could not repeat the approved operation. Both sides and the sale closed. Outstanding steps, outsourced billing and live delivery remain open.
-- W025 and W074 checked directory search as director and negotiator, fields returned and valid buyer-side selections. The existing fees and seller side stayed untouched. **A separate comparison failed** as described below.
+- W025 and W074 checked directory search as director and negotiator, returned fields and valid buyer-side selections. See the comparison and retest below.
 - W034 used a filed inbound email in the pilot and the eight file comparisons. Separately, the [canonical integration run](../../../scripts/mcp-canonical-verify.ts) checked W046 with an unapproved attempt, one approved invitation held for delivery, replay, share link creation and revocation. Additional links to that suite in the table identify the exact subsets checked on the preferred partners build.
 
-**Directory release blocker.** A separate disposable comparison put a demo-only solicitor under an ordinary firm and another under a demo firm. Search hid the demo firm but the [handler lookup](../../../lib/services/solicitor-directory.ts) returned both demo people when given the firm references. The [assignment tools](../../../lib/mcp/repo/canonical-professional.ts) saved a demo solicitor, a solicitor belonging to a different firm and a broker adviser belonging to a different firm after individual test approvals. The approval displayed identifiers. The [TSP picker](../../../app/api/solicitor-firms/[id]/handlers/route.ts) also looks up by firm without the [schema’s demo exclusion](../../../prisma/schema.prisma). The comparison sent nothing and changed no real files. Check the named person, firm and current relationship at review and save. Ellis approved the correction for new selections in TSP and the MCP. Keep W025 and W074 open until the fix and rerun. Leave existing records alone.
+**Original directory comparison.** Before correction, a separate synthetic comparison could select a demo solicitor or a solicitor or broker who worked at another firm. Approval showed identifiers. A direct lookup could return demo people. No message was sent.
+
+**Directory retest on the review branch.** The [same save operations as TSP](../../../lib/services/professional-assign.ts) and [MCP assignments](../../../lib/mcp/repo/canonical-professional.ts) reject a demo person, a demo firm and the wrong firm. Approval shows both names. Renaming before review or moving firms after approval invalidates the proposal, even after moving back. A rejected assignment leaves the sale, fee, history and referrals alone. The [shared check](../../../lib/services/professional-selection.ts) also runs on new sales, draft submission and replacement buyer details. A buyer-side clear left the pre-existing seller selection unchanged. A broker firm without an adviser stayed available. A stale buyer assignment could not replace the new selection. Test each form separately on staging.
+
+W025 `retry` and W074 `finish` have private proposals pending owner review. Broker demo flags are new. Older unmarked people and firms remain for review before rollout. No existing records were reclassified by name. No new directory grants or changes to who can edit a sale.
 
 **Help impact** for sale outcome checks is evidence only. No customer instructions or application behaviour changed in this test run.
 
@@ -326,7 +331,7 @@ One raw result from that run was `FILE ACCESS assignment removed deny {"list":tr
 
 ## Handover for the next chat
 
-**30 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-draft-memo` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
+**30 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-directory-choices` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
 
 ### Decisions already given
 
@@ -339,16 +344,16 @@ Ellis has already answered these questions. Keep the decisions below. Repeated q
 - Agency directors and negotiators may register CRM interest with Support. Approve each request in TSP. This does not connect a CRM or send sales.
 - Agency directors with Business administration may accept or decline a named progression company from the Hub. Require approval for each response. No sales are assigned automatically. Correct the W081 private draft.
 - With Personal settings, show the user their own sending status. Verify in Account → Connections → Sending addresses. Correct the W087 private draft. The earlier question about this was already answered with option 1.
-- **W025 and W074 approved for implementation in both TSP and the MCP.** For new solicitor and broker selections on real sales, hide demo people and firms. Show the firm and person by name before approval. Confirm that the person still works at that firm at the moment of saving. Leave all existing records untouched for review.
+- **W025 and W074 implemented on the review branch in both TSP and the MCP.** For new solicitor and broker selections on real sales, hide demo people and firms. Show the firm and person by name before approval. Confirm that the person still works at that firm at the moment of saving. Leave all existing records untouched for review.
 
 - **W099 completion reminder approved for implementation.** Remove only the promise that tomorrow’s completions will be on this month’s invoice. Keep the list of sales, recipients, timing and billing rules unchanged.
 - **W099 void invoice protection approved for implementation in TSP and both assistants.** Keep void invoices visible for history. Reject changes to their payment status in both the interface and server. Owners may mark outstanding invoices as paid or reverse an incorrectly recorded payment. Require fresh signed-in approval per change through the MCP. Recording a status must never move money.
 
 ### Where to continue
 
-Start with the approved [directory correction](#sale-outcome-checks). The comparison reproduced the problem. The fix has not been implemented. Recheck valid pairs, demo and mismatched pairs, a changed relationship after approval, access restrictions and refusal without side effects.
+Continue with the two W099 corrections. The [directory comparison](#sale-outcome-checks) now passes on synthetic records. Keep existing records unchanged.
 
-All seven questions in the last decision round are answered. The first four are implemented on the review branches. The directory and the two invoice corrections are approved and still need implementation and testing. Follow the directory work with both W099 fixes. Include an already billed sale in the completion reminder test. Check a void invoice, a changed status after approval, a non-owner, replay, paid totals and the absence of any money movement. See [outstanding implementation](#open-decisions-and-remaining-work).
+All seven questions in the last decision round are answered. The first five are implemented on the review branches. Include an already billed sale in the completion reminder test. Check a void invoice, a changed status after approval, a non-owner, replay, paid totals and the absence of any money movement. See [outstanding implementation](#open-decisions-and-remaining-work).
 
 Do not repeat answered questions. If a genuinely new decision is needed, explain a typical example, recommend an option, explain the consequence in plain English and ask once. Keep working on independent items.
 
@@ -366,7 +371,7 @@ Continue through the partial guides and unmapped [actions and API methods](#impl
 - [x] **Director response approved.** Use the Hub in the W081 draft. Allow directors with Business administration to review the named company and confirm each decision separately in TSP. Access stays per assigned file. See [agency requests](#agency-requests) for local results.
 - [x] **Sending status approved.** Check individual status with Personal settings. Complete setup on Connections. The W087 correction is private pending owner review.
 - [x] **Directory decision approved.** Correct future solicitor and broker selections in both TSP and the MCP. No changes to existing records.
-- [ ] **Directory fix and retest.** See the [failed comparison](#sale-outcome-checks). Hide demo options, show names before approval and check the current relationship again at save.
+- [x] **Directory fix and local retest.** See the [new selection checks](#sale-outcome-checks). Check form and hosted client behaviour separately.
 - [x] **Completion reminder decision approved.** Keep the reminder. Remove only the statement about this month’s invoice.
 - [ ] **Update and test the reminder.** The [scheduled client email](../../../lib/progression/client-invoice-cron.ts) makes that promise. The [invoice service](../../../lib/progression/business-client-invoice.ts) may use a previous exchange or a later completion. Keep recipients, timing and billing rules unchanged.
 - [x] **Void invoice protection approved.** Keep cancelled invoices visible and prevent their payment status changing in TSP, Claude and ChatGPT.
@@ -404,7 +409,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w022 | Understand the property file | P | `get_sale_details` `get_sale_activity` `get_sale_milestones` `get_evidence_log` | Compare all conditional panels and file history | — | — | — |
 | help.w023 | Finish setup | P | `amend_sale_details` | Finish setup checklist and recovery | — | — | — |
 | help.w024 | Correct property details | P | `preview_amend_sale_details` `amend_sale_details` `preview_amend_sale_price` `amend_sale_price` `preview_amend_share_of_freehold` `amend_share_of_freehold` | Verify each address, tenure, management and purchase variant | — | — | — |
-| help.w025 | Update people or solicitors | P | `get_sale_contacts` `preview_contact_change` `manage_contact` `preview_assign_solicitor` `assign_solicitor` `preview_assign_broker` `assign_broker` | Check each contact role, partner and onward relationship | [Buyer assignments, unchanged fees. **Wrong firm and demo selection failed**](#sale-outcome-checks) | — | — |
+| help.w025 | Update people or solicitors | P | `get_sale_contacts` `preview_contact_change` `manage_contact` `preview_assign_solicitor` `assign_solicitor` `preview_assign_broker` `assign_broker` | Check each contact role, partner and onward relationship | [Named approvals, wrong firm, demo, changed person and fees](#sale-outcome-checks) | — | — |
 | help.w026 | Record fees and referrals | P | `get_referral` `preview_amend_referral_fee` `amend_referral_fee` | Agent fees and earnings locks | — | — | — |
 | help.w027 | Change who handles a sale | P | `preview_assign_file` `assign_file` | Verify transfers and service type changes | [Director transfer, changed owner, invalid agency and replay](../../../scripts/mcp-canonical-verify.ts) | — | — |
 | help.w028 | Pause or withdraw a sale | D | `preview_change_status` `change_status` | Test hold, withdraw and resume against chain and reminder effects | [Hold, resume, withdrawal and restored buyer reminder](#sale-outcome-checks) | — | — |
@@ -455,7 +460,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w071 | Pause the right automation | P | `manage_chase` `change_status` | Compare audience, contact, step and file-level switches | [File, seller and individual contact pause and resume](../../../scripts/mcp-canonical-verify.ts) | — | — |
 | help.w072 | File an incoming message | P | `search_inbound_correspondence` `get_correspondence` | Search connected mailbox and file inbound mail | — | — | — |
 | help.w073 | Understand background activity | P | `get_automation_state` | Explain job eligibility and latest run | — | — | — |
-| help.w074 | Find a solicitor or broker | D | `find_solicitor` `find_broker` | Verify directory results under both scopes | [Director and negotiator. **Demo handler filter failed**](#sale-outcome-checks) | — | — |
+| help.w074 | Find a solicitor or broker | D | `find_solicitor` `find_broker` | Verify directory results under both scopes | [Director and negotiator, demo people and firms excluded](#sale-outcome-checks) | — | — |
 | help.w075 | Maintain a preferred partner | P | `get_business_settings` `preview_change_business_settings` `change_business_settings` `find_solicitor` | Verify shared contact, file visibility, fee agreements and partner profiles in each client | [Director checks](#preferred-partners) | — | — |
 | help.w076 | Understand performance and time periods | P | `get_reporting` | Team, period and director-only referral statistics | — | — | — |
 | help.w077 | Maintain personal details | P | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Profile fields with review. Sign-in address and photos stay in TSP | [Job title](../../../scripts/mcp-pilot-verify.ts) | — | — |

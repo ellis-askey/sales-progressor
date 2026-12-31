@@ -20,6 +20,13 @@ export async function canReviewApproval(a: ApprovalRecord, uid: string): Promise
         (!grant.accountBinding || grant.accountBinding !== membershipKey(identity))) return false;
     const live = await readPersistentApprovalStatus(mcp, uid, a.id, { scope, grantId: a.grant_id, permissions: grant.scopes });
     if (live.status !== "pending") return false;
+    if (live.action === "assign_solicitor" || live.action === "assign_broker") {
+      const choice = a.display?.directoryReview;
+      if (!choice) return choice === null && live.action === "assign_solicitor";
+      if (live.action !== "assign_" + choice.kind) return false;
+      const { directoryChoice } = await import("@/lib/services/professional-selection");
+      return isDeepStrictEqual(choice, await directoryChoice(choice.kind, choice.firmId, choice.handlerId));
+    }
     if (live.action === "read_draft_memo") {
       if (!a.display?.memoReview) return false;
       const { reviewDraftMemo } = await import("@/lib/services/mcp-draft-memo");

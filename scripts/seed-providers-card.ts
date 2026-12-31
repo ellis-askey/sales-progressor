@@ -76,7 +76,7 @@ async function upsertDemoProviders() {
   await prisma.providerCoverage.upsert({ where: { providerId_outwardCode: { providerId: firm.id, outwardCode: COVERED_OUTWARD } }, update: {}, create: { providerId: firm.id, outwardCode: COVERED_OUTWARD } });
 
   let broker = await prisma.brokerFirm.findFirst({ where: { name: "Provcard Mortgages" } });
-  if (!broker) broker = await prisma.brokerFirm.create({ data: { name: "Provcard Mortgages" } });
+  if (!broker) broker = await prisma.brokerFirm.create({ data: { isDemo: true, name: "Provcard Mortgages" } });
 
   // Whether a TSP-default mortgage broker exists — drives the "defaulting to
   // ours" variant (File G). We never create/flip a tspDefault here (that could

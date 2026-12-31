@@ -11,11 +11,11 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 
   const { id } = await params;
 
-  const firm = await prisma.brokerFirm.findUnique({ where: { id } });
+  const firm = await prisma.brokerFirm.findUnique({ where: { id, isDemo: false } });
   if (!firm) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
   const handlers = await prisma.brokerContact.findMany({
-    where: { firmId: id },
+    where: { firmId: id, isDemo: false, firm: { isDemo: false } },
     orderBy: { name: "asc" },
     select: { id: true, name: true, phone: true, email: true },
   });
@@ -32,7 +32,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const { name, phone, email } = await req.json();
   if (!name?.trim()) return NextResponse.json({ error: "Name required" }, { status: 400 });
 
-  const firm = await prisma.brokerFirm.findUnique({ where: { id } });
+  const firm = await prisma.brokerFirm.findUnique({ where: { id, isDemo: false } });
   if (!firm) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
   const handler = await prisma.brokerContact.create({

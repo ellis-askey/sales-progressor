@@ -158,7 +158,7 @@ async function loadSettings(agencyId: string | null, member: BusinessMember | nu
   );
   const enrolled = !!offer && row.feeTier === "standard";
   const recommended = await prisma.agencyRecommendedSolicitor.findMany({
-    where: { agencyId },
+    where: { agencyId, solicitorFirm: { isDemo: false } },
     select: {
       defaultReferralFeePence: true,
       solicitorFirm: { select: { id: true, name: true } },

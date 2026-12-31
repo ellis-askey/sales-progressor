@@ -118,9 +118,9 @@ async function main() {
 
   // Agent's own broker (BrokerFirm + contact).
   let brokerFirm = await prisma.brokerFirm.findFirst({ where: { name: "Ashcroft Financial (demo)" }, select: { id: true } });
-  if (!brokerFirm) brokerFirm = await prisma.brokerFirm.create({ data: { name: "Ashcroft Financial (demo)" }, select: { id: true } });
+  if (!brokerFirm) brokerFirm = await prisma.brokerFirm.create({ data: { isDemo: true, name: "Ashcroft Financial (demo)" }, select: { id: true } });
   let brokerContact = await prisma.brokerContact.findFirst({ where: { firmId: brokerFirm.id }, select: { id: true } });
-  if (!brokerContact) brokerContact = await prisma.brokerContact.create({ data: { firmId: brokerFirm.id, name: "Priya Ashcroft", email: BURNER, phone: "07700 900450" }, select: { id: true } });
+  if (!brokerContact) brokerContact = await prisma.brokerContact.create({ data: { isDemo: true, firmId: brokerFirm.id, name: "Priya Ashcroft", email: BURNER, phone: "07700 900450" }, select: { id: true } });
 
   // TSP default broker (ProviderFirm). Reuse an existing default if there is one.
   let tsp = await prisma.providerFirm.findFirst({ where: { kind: "mortgage_broker", tspDefault: true }, select: { id: true } });

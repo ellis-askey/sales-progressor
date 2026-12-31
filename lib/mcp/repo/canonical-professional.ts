@@ -22,6 +22,7 @@
 // (referredFirmId/fee) is director-only in the app and is NOT exposed here.
 
 import { z } from "zod";
+import { directoryChoice, withSolicitorChoice } from "@/lib/services/professional-selection";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { AccessScope } from "@/lib/security/access-scope";
 import type { McpActor } from "@/lib/mcp/audit";
@@ -59,7 +60,7 @@ export function registerCanonicalProfessionalTools(server: McpServer, scope: Acc
   async function loadSaleSolicitors(saleId: string): Promise<SaleSolicitors | null> {
     return mcp.withScope(scope, async (tx) => {
       const t = await tx.propertyTransaction.findFirst({
-        where: scopeOwnershipWhere(scope, saleId),
+        where: { ...scopeOwnershipWhere(scope, saleId), isDemo: false, status: { not: "draft" } },
         select: { id: true, propertyAddress: true, vendorSolicitorFirmId: true, vendorSolicitorContactId: true, purchaserSolicitorFirmId: true, purchaserSolicitorContactId: true },
       });
       if (!t) return null;
@@ -132,11 +133,18 @@ export function registerCanonicalProfessionalTools(server: McpServer, scope: Acc
       const consequence = firmId
         ? `Sets the ${label} solicitor on this sale. Future conveyancing chases for this side go to the assigned handler, and handover readiness is re-checked.`
         : `Clears the ${label} solicitor on this sale (firm and handler both removed).`;
-      const payloadHash = hashPayload({ side, firmId, handlerId });
-      const display = { kind: "generic" as const, heading: `${firmId ? "Assign" : "Clear"} the ${label} solicitor`, rows: [{ label: "Property", value: s.propertyAddress }, { label: "Side", value: side }, { label: "Firm", value: firmId ?? "(clear)" }, { label: "Handler", value: handlerId ?? "(clear)" }], body: consequence, bodyLabel: "Consequence" };
+      if (!firmId && handlerId) return out("Choose the handler’s firm as well.");
+      const choice = firmId && handlerId ? await directoryChoice("solicitor", firmId, handlerId).catch(() => null) : null;
+      if (firmId && !choice) return out("Choose a current case handler at this firm.");
+      const payloadHash = hashPayload({ side, firmId, handlerId, choice, property: s.propertyAddress });
+      const display = { kind: "generic" as const, heading: `${firmId ? "Assign" : "Clear"} the ${label} solicitor`,
+        directoryReview: choice, rows: [{ label: "Property", value: s.propertyAddress },
+          { label: "Side", value: side === "vendor" ? "Seller" : "Buyer" },
+          { label: "Firm", value: choice?.firmName ?? "Remove firm" },
+          { label: "Handler", value: choice?.personName ?? "Remove handler" }], body: consequence, bodyLabel: "Consequence" };
       const appr = await createPersistentApproval(mcp, actor.userId, { action: "assign_solicitor", agencyId, saleId: s.transactionId, payloadHash, stateVersion: sideVersion(s, side) }, display, undefined, actor.grantId);
       const url = approvalUrl(appr.ref);
-      return out(`${consequence} Nothing is changed yet.${url ? `\n[Open for approval](${url})` : ""}\nThen call assign_solicitor with the same saleRef/side/firmId/handlerId and this approvalRef.`, { approvalRef: appr.ref, approvalUrl: url, requiresUserConfirmation: true });
+      return out(`${choice ? choice.personName + " at " + choice.firmName + ". " : ""}${consequence} Nothing is changed yet.${url ? `\n[Open for approval](${url})` : ""}\nThen call assign_solicitor with the same saleRef/side/firmId/handlerId and this approvalRef.`, { approvalRef: appr.ref, approvalUrl: url, requiresUserConfirmation: true });
     },
   );
 
@@ -167,23 +175,25 @@ export function registerCanonicalProfessionalTools(server: McpServer, scope: Acc
         if (firmId && !handlerId) return out("A firm must be assigned with a named case handler (firmId + handlerId).");
         const s = await loadSaleSolicitors(String(a.saleRef));
         if (!s) return out("No sale found for that saleRef within your permitted scope.");
-        const payloadHash = hashPayload({ side, firmId, handlerId });
-        const binding = { action: "assign_solicitor", agencyId, saleId: s.transactionId, payloadHash, stateVersion: sideVersion(s, side) };
-        const patch = side === "vendor"
-          ? { vendorSolicitorFirmId: firmId, vendorSolicitorContactId: handlerId }
-          : { purchaserSolicitorFirmId: firmId, purchaserSolicitorContactId: handlerId };
-        await consumeAndExecute(mcp, scope, actor.userId, { ref: approvalRef, expected: binding, idempotencyKey: `assignsol:${approvalRef}`, executingGrantId: actor.grantId }, async (tx) => {
-          const { saveSolicitorsForScope } = await import("@/lib/services/professional-assign");
-          await saveSolicitorsForScope(s.transactionId, patch, scope, tx);
-          await tx.outboundMessage.create({ data: { transactionId: s.transactionId, type: "internal_note", contactIds: [], content: "Solicitor details updated.", createdById: actor.userId, isAuditNote: true } });
-          return { result: null, summary: `assigned ${side} solicitor` };
+        await withSolicitorChoice(firmId, handlerId, async (choice, directory) => {
+          const payloadHash = hashPayload({ side, firmId, handlerId, choice, property: s.propertyAddress });
+          const binding = { action: "assign_solicitor", agencyId, saleId: s.transactionId, payloadHash, stateVersion: sideVersion(s, side) };
+          const patch = side === "vendor"
+            ? { vendorSolicitorFirmId: firmId, vendorSolicitorContactId: handlerId }
+            : { purchaserSolicitorFirmId: firmId, purchaserSolicitorContactId: handlerId };
+          await consumeAndExecute(mcp, scope, actor.userId, { ref: approvalRef, expected: binding, idempotencyKey: `assignsol:${approvalRef}`, executingGrantId: actor.grantId }, async (tx) => {
+            const { saveSolicitorsForScope } = await import("@/lib/services/professional-assign");
+            await saveSolicitorsForScope(s.transactionId, patch, scope, tx, directory, { side, version: binding.stateVersion });
+            await tx.outboundMessage.create({ data: { transactionId: s.transactionId, type: "internal_note", contactIds: [], content: "Solicitor details updated.", createdById: actor.userId, isAuditNote: true } });
+            return { result: null, summary: `assigned ${side} solicitor` };
+          });
         });
         await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "assign_solicitor", action: side, saleId: s.transactionId, outcome: "completed", resultSummary: firmId ? "assigned" : "cleared" }).catch(() => {});
         const label = side === "vendor" ? "seller's" : "buyer's";
         return out(firmId ? `Set the ${label} solicitor on this sale. Conveyancing chases for this side now go to the assigned handler.` : `Cleared the ${label} solicitor on this sale.`, { side, firmId, handlerId });
       } catch (err) {
-        await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "assign_solicitor", action: side, outcome: "failed", resultSummary: (err as Error).message }).catch(() => {});
-        return out(`Not done: ${(err as Error).message}. If the sale's solicitor changed since you previewed, preview again.`);
+        await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "assign_solicitor", action: side, outcome: "failed" }).catch(() => {});
+        return out("Not done. Check the sale, solicitor and current case handler before requesting approval again.");
       }
     },
   );
@@ -199,7 +209,7 @@ export function registerCanonicalProfessionalTools(server: McpServer, scope: Acc
   async function loadSaleBrokers(saleId: string): Promise<{ transactionId: string; propertyAddress: string; buyerBrokerFirmId: string | null; buyerBrokerContactId: string | null; onwardBrokerFirmId: string | null; onwardBrokerContactId: string | null } | null> {
     return mcp.withScope(scope, async (tx) => {
       const t = await tx.propertyTransaction.findFirst({
-        where: scopeOwnershipWhere(scope, saleId),
+        where: { ...scopeOwnershipWhere(scope, saleId), isDemo: false, status: { not: "draft" } },
         select: { id: true, propertyAddress: true, brokerFirmId: true, brokerContactId: true, onwardBrokerFirmId: true, onwardBrokerContactId: true },
       });
       if (!t) return null;
@@ -266,9 +276,13 @@ export function registerCanonicalProfessionalTools(server: McpServer, scope: Acc
       const b = await loadSaleBrokers(String(a.saleRef));
       if (!b) return out("No sale found for that saleRef within your permitted scope.");
       const label = side === "vendor" ? "seller's onward broker" : "buyer's mortgage broker";
-      const consequence = `Attaches the ${label} to this sale (identity only). It lights the broker on the portal and enables adviser chasing. It does NOT set or change the agency referral fee.`;
-      const payloadHash = hashPayload({ side, firmId, handlerId });
-      const display = { kind: "generic" as const, heading: `Attach the ${label}`, rows: [{ label: "Property", value: b.propertyAddress }, { label: "Side", value: side }, { label: "Firm", value: firmId }, { label: "Adviser", value: handlerId }], body: consequence, bodyLabel: "Consequence" };
+      const choice = await directoryChoice("broker", firmId, handlerId).catch(() => null);
+      if (!choice) return out("Choose a current adviser at this firm.");
+      const consequence = `Attaches ${choice.personName} at ${choice.firmName} as the ${label}. The broker appears on the portal and adviser chasing is enabled. The agency referral fee stays the same.`;
+      const payloadHash = hashPayload({ side, firmId, handlerId, choice, property: b.propertyAddress });
+      const display = { kind: "generic" as const, heading: `Attach the ${label}`, directoryReview: choice,
+        rows: [{ label: "Property", value: b.propertyAddress }, { label: "Side", value: side === "vendor" ? "Seller" : "Buyer" },
+          { label: "Firm", value: choice.firmName }, { label: "Adviser", value: choice.personName }], body: consequence, bodyLabel: "Consequence" };
       const appr = await createPersistentApproval(mcp, actor.userId, { action: "assign_broker", agencyId, saleId: b.transactionId, payloadHash, stateVersion: brokerSideVersion(b, side) }, display, undefined, actor.grantId);
       const url = approvalUrl(appr.ref);
       return out(`${consequence} Nothing is changed yet.${url ? `\n[Open for approval](${url})` : ""}\nThen call assign_broker with the same saleRef/side/firmId/handlerId and this approvalRef.`, { approvalRef: appr.ref, approvalUrl: url, requiresUserConfirmation: true });
@@ -300,12 +314,13 @@ export function registerCanonicalProfessionalTools(server: McpServer, scope: Acc
       try {
         const b = await loadSaleBrokers(String(a.saleRef));
         if (!b) return out("No sale found for that saleRef within your permitted scope.");
-        const payloadHash = hashPayload({ side, firmId, handlerId });
+        const choice = await directoryChoice("broker", firmId, handlerId);
+        const payloadHash = hashPayload({ side, firmId, handlerId, choice, property: b.propertyAddress });
         const binding = { action: "assign_broker", agencyId, saleId: b.transactionId, payloadHash, stateVersion: brokerSideVersion(b, side) };
         const label = side === "vendor" ? "seller's onward broker" : "buyer's mortgage broker";
         const { executeBrokerAssignmentWithApproval } = await import("@/lib/services/professional-assign");
         const res = await executeBrokerAssignmentWithApproval({
-          ref: approvalRef, expected: binding, idempotencyKey: `assignbroker:${approvalRef}`, actorUserId: actor.userId, grantId: actor.grantId,
+          choice, ref: approvalRef, expected: binding, idempotencyKey: `assignbroker:${approvalRef}`, actorUserId: actor.userId, grantId: actor.grantId,
           transactionId: b.transactionId, data: { brokerFirmId: firmId, brokerContactId: handlerId, brokerReferralFee: null, brokerReferralFeeReceived: false }, side, scope,
           noteContent: `${side === "vendor" ? "Seller's onward broker" : "Broker referral"} details updated.`,
         });
@@ -313,8 +328,8 @@ export function registerCanonicalProfessionalTools(server: McpServer, scope: Acc
         if ("replay" in res) return out("That broker was already attached - nothing changed.", { duplicate: true });
         return out(`Attached the ${label} to this sale (identity only; no fee changed). The broker now shows on the portal and adviser chasing is enabled.`, { side, firmId, handlerId });
       } catch (err) {
-        await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "assign_broker", action: side, outcome: "failed", resultSummary: (err as Error).message }).catch(() => {});
-        return out(`Not done: ${(err as Error).message}. If the sale's broker changed since you previewed, preview again.`);
+        await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "assign_broker", action: side, outcome: "failed" }).catch(() => {});
+        return out("Not done. Check the sale, broker and current adviser before requesting approval again.");
       }
     },
   );

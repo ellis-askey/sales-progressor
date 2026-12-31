@@ -1,3 +1,4 @@
+import { checkSaleSelections } from "@/lib/services/professional-selection";
 import { saleAddressKey } from "@/lib/utils/address";
 // lib/services/transactions.ts — Sprint 6: includes tenure/purchaseType/purchasePrice fields
 
@@ -1222,6 +1223,7 @@ export async function createTransaction(input: CreateTransactionInput) {
     ? await readEnrolment(input.agencyId) : null;
 
   const newTx = await prisma.$transaction(async (tx) => {
+    if (!input.isDemo) await checkSaleSelections(tx, input);
     // Concurrency guard (opt-in, ordinary create flows only). FIRST act of the transaction: take a
     // transaction-scoped advisory lock keyed on (agency, dedupe-normalised address), then re-check
     // for a live file at that address. This serialises two concurrent same-address creates (any

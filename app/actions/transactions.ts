@@ -1,5 +1,6 @@
 "use server";
 
+import { checkSaleSelections } from "@/lib/services/professional-selection";
 import { saleAddressKey } from "@/lib/utils/address";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
@@ -2198,7 +2199,13 @@ export async function saveDraftAction(data: {
     });
     if (!existing) throw new Error("Draft not found");
 
-    await prisma.propertyTransaction.update({ where: { id: data.draftId }, data: scalarData });
+    await prisma.$transaction(async db => {
+      await checkSaleSelections(db, scalarData);
+      await db.propertyTransaction.update({
+        where: { id: data.draftId!, AND: [scopeOwnershipWhere(getAccessScope(session), data.draftId!)], status: DRAFT_STATUS },
+        data: scalarData,
+      });
+    });
     await prisma.contact.deleteMany({ where: { propertyTransactionId: data.draftId } });
     if (allContacts.length > 0) {
       await prisma.contact.createMany({
@@ -2237,6 +2244,7 @@ export async function saveDraftAction(data: {
   // $transaction as the PropertyTransaction.create — every tx in the
   // database has a Round 1 from the first millisecond, even drafts.
   const tx = await prisma.$transaction(async (ptx) => {
+    await checkSaleSelections(ptx, scalarData);
     const created = await ptx.propertyTransaction.create({
       data: {
         ...scalarData,
@@ -2305,6 +2313,7 @@ export async function promoteDraftAction(
       id: true, activeBuyerRoundId: true, notes: true, agencyId: true, serviceType: true, progressionBusinessId: true, isDemo: true, isMigrated: true,
       vendorSolicitorFirmId: true, vendorSolicitorContactId: true,
       purchaserSolicitorFirmId: true, purchaserSolicitorContactId: true,
+      brokerFirmId: true, brokerContactId: true, onwardBrokerFirmId: true, onwardBrokerContactId: true,
     },
   });
   if (!draft) throw new Error("Draft not found");
@@ -2382,6 +2391,7 @@ export async function promoteDraftAction(
   const enrolment = !intake && !draft.progressionBusinessId && !draft.isMigrated && !draft.isDemo
     ? await readEnrolment(draft.agencyId) : null;
   await prisma.$transaction(async db => {
+    if (!draft.isDemo) await checkSaleSelections(db, draft);
     if (enrolment) await requireCardForAdditionalSale(db, draft.agencyId, enrolment.customer);
     // Delete existing contacts on the draft and recreate
     await db.contact.deleteMany({ where: { propertyTransactionId: draftId } });
@@ -2402,7 +2412,11 @@ export async function promoteDraftAction(
     }
 
     await db.propertyTransaction.update({
-      where: { id: draftId, agencyId: draft.agencyId, status: DRAFT_STATUS },
+      where: { id: draftId, agencyId: draft.agencyId, status: DRAFT_STATUS,
+        vendorSolicitorFirmId: draft.vendorSolicitorFirmId, vendorSolicitorContactId: draft.vendorSolicitorContactId,
+        purchaserSolicitorFirmId: draft.purchaserSolicitorFirmId, purchaserSolicitorContactId: draft.purchaserSolicitorContactId,
+        brokerFirmId: draft.brokerFirmId, brokerContactId: draft.brokerContactId, onwardBrokerFirmId: draft.onwardBrokerFirmId,
+        onwardBrokerContactId: draft.onwardBrokerContactId },
       data: {
         propertyAddress: normaliseAddressString(data.propertyAddress),
         tenure: data.tenure,
@@ -3176,7 +3190,7 @@ export async function applyRelistFileUpdatesAction(input: {
   const tx = await prisma.propertyTransaction.findFirst({
     where: scopeOwnershipWhere(scope, input.transactionId),
     select: {
-      id: true, agencyId: true, photoStoragePath: true,
+      id: true, agencyId: true, photoStoragePath: true, isDemo: true,
       tenure: true, purchaseType: true, hasManagementPack: true, isSharedOwnership: true,
     },
   });
@@ -3259,6 +3273,9 @@ export async function applyRelistFileUpdatesAction(input: {
       // Only touch the seller solicitor when the agent actually entered one —
       // never silently wipe a live vendor-solicitor instruction (audit 2026).
       if (input.vendorSolicitorFirmId !== undefined) {
+        if (!tx.isDemo) await checkSaleSelections(ptx, {
+          vendorSolicitorFirmId: input.vendorSolicitorFirmId, vendorSolicitorContactId: input.vendorSolicitorContactId,
+        });
         await ptx.propertyTransaction.update({
           where: { id: tx.id },
           data: {

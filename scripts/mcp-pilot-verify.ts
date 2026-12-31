@@ -727,6 +727,21 @@ async function main() {
             include: { handlers: true } }) },
         ];
         const demo = await prisma.solicitorFirm.create({ data: { name: "Directory example conveyancers demo", isDemo: true } });
+        const demoAdvisers = await prisma.brokerFirm.create({ data: { name: "Directory example mortgage demo", isDemo: true } });
+        const extraDirectory = async (kind: "solicitor" | "broker", firmId: string, isDemo: boolean) => {
+          const data = { firmId, isDemo, name: "Ineligible contact " + kind };
+          return kind === "solicitor" ? prisma.solicitorContact.create({ data }) : prisma.brokerContact.create({ data });
+        };
+        const ineligible = new Map<string, { demoPerson: string; hiddenFirm: string; hiddenPerson: string; wrongFirm: string; wrongPerson: string }>();
+        for (const { tool, firm } of firms) {
+          const type = tool === "find_solicitor" ? "solicitor" : "broker";
+          const hiddenFirm = type === "solicitor" ? demo.id : demoAdvisers.id;
+          const another = type === "solicitor" ? await prisma.solicitorFirm.create({ data: { name: "Other example legal practice" } }) :
+            await prisma.brokerFirm.create({ data: { name: "Other example mortgages" } });
+          ineligible.set(tool, { demoPerson: (await extraDirectory(type, firm.id, true)).id, hiddenFirm,
+            hiddenPerson: (await extraDirectory(type, hiddenFirm, false)).id, wrongFirm: another.id,
+            wrongPerson: (await extraDirectory(type, another.id, false)).id });
+        }
         const colleague = await prisma.user.create({ data: { agencyId: FIC.agencyA, role: "negotiator", name: "Example colleague",
           email: "colleague@example.invalid", mcpEnabled: true, canViewAllFiles: false } });
         const colleagueToken = (await login(colleague.id, colleague.sessionVersion, "sales:read")).access_token;
@@ -749,6 +764,53 @@ async function main() {
         for (const { tool, firm } of firms) {
           const action = tool.replace("find_", "assign_");
           const request = { saleRef: selection.saleRef, side: "purchaser", firmId: firm.id, handlerId: firm.handlers[0].id };
+          const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+          const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+          const { saveBrokerReferralForScope, saveSolicitorsForScope } = await import("@/lib/services/professional-assign");
+          const invalid = ineligible.get(tool)!;
+          const deny = async (firmId: string, handlerId: string) =>
+            !(await invoke("preview_" + action, { ...request, firmId, handlerId })).approvalRef;
+          const before = await selected();
+          const events = await prisma.outboundMessage.count({ where: { transactionId: selection.saleRef } });
+          const referrals = await prisma.referral.count({ where: { transactionId: selection.saleRef } });
+          const scope = { kind: "agency" as const, agencyIds: [FIC.agencyA] };
+          const appSave = (firmId: string, handlerId: string) => tool === "find_solicitor"
+            ? saveSolicitorsForScope(selection.saleRef, { purchaserSolicitorFirmId: firmId, purchaserSolicitorContactId: handlerId }, scope)
+            : saveBrokerReferralForScope(selection.saleRef, { brokerFirmId: firmId, brokerContactId: handlerId, brokerReferralFee: 1000, brokerReferralFeeReceived: false }, "purchaser", false, scope);
+          for (const [why, firmId, handlerId] of [
+            ["demo person", firm.id, invalid.demoPerson], ["demo firm", invalid.hiddenFirm, invalid.hiddenPerson],
+            ["wrong firm", firm.id, invalid.wrongPerson],
+          ]) {
+            await assert.rejects(() => appSave(firmId, handlerId), /current contact/);
+            check(action + " refuses " + why + " through the app service and before MCP approval", await deny(firmId, handlerId));
+          }
+          check(tool + " hides even an ordinary person at a demo firm and the demo person at an ordinary firm",
+            !(await invoke(tool, { firmId: invalid.hiddenFirm })).handlers.length &&
+            !JSON.stringify(await invoke(tool, { firmId: firm.id })).includes(invalid.demoPerson));
+          const move = async (firmId: string, name: string) => {
+            const data = { firmId, name };
+            const where = { id: request.handlerId };
+            if (tool === "find_solicitor") await prisma.solicitorContact.update({ where, data });
+            else await prisma.brokerContact.update({ where, data });
+          };
+          const firstPreview = await plan(action, request);
+          const stored = await loadApproval(prisma, firstPreview.proposed.approvalRef);
+          assert(stored?.display);
+          const rows = JSON.stringify(stored.display.rows);
+          check(action + " review shows firm and person names, without internal identifiers",
+            rows.includes(firm.name) && rows.includes(firm.handlers[0].name) && !rows.includes(firm.id) && !rows.includes(request.handlerId));
+          await move(firm.id, "Renamed before review");
+          check(action + " refuses a signed-in review after the name changes", !await canReviewApproval(stored, id));
+          await move(firm.id, firm.handlers[0].name);
+          const moved = await plan(action, request);
+          await moved.approve();
+          await move(invalid.wrongFirm, firm.handlers[0].name);
+          check(action + " refuses a handler who moved firms after approval", !(await moved.apply()).handlerId);
+          await move(firm.id, firm.handlers[0].name);
+          check(action + " requires a new decision even when the person returns. No fee, audit note or referral is changed",
+            !(await moved.apply()).handlerId && (await selected()).updatedAt.getTime() === before.updatedAt.getTime() &&
+            await prisma.outboundMessage.count({ where: { transactionId: selection.saleRef } }) === events &&
+            await prisma.referral.count({ where: { transactionId: selection.saleRef } }) === referrals);
           const pick = await plan(action, request);
           assert(!(await pick.apply()).handlerId);
           await pick.approve();
@@ -761,6 +823,29 @@ async function main() {
           assigned.purchaserSolicitorContactId === firms[0].firm.handlers[0].id && assigned.brokerContactId === firms[1].firm.handlers[0].id &&
           !assigned.vendorSolicitorContactId && !assigned.onwardBrokerContactId &&
           assigned.brokerReferralFee === 17500 && assigned.brokerReferralFeeReceived && assigned.referralFee === 13000);
+        const { saveBrokerReferralForScope, saveSolicitorsForScope } = await import("@/lib/services/professional-assign");
+        const scope = { kind: "agency" as const, agencyIds: [FIC.agencyA] };
+        const stalePerson = ineligible.get("find_solicitor")!.wrongPerson;
+        await prisma.propertyTransaction.update({ where: { id: selection.saleRef }, data: {
+          vendorSolicitorFirmId: firms[0].firm.id, vendorSolicitorContactId: stalePerson,
+        } });
+        await assert.rejects(() => saveSolicitorsForScope(selection.saleRef,
+          { purchaserSolicitorContactId: stalePerson }, scope), /current contact/);
+        await saveSolicitorsForScope(selection.saleRef, { purchaserSolicitorFirmId: null }, scope);
+        const cleared = await selected();
+        check("Clearing the buyer firm clears only that contact and leaves the existing seller record alone",
+          cleared.purchaserSolicitorContactId === null && cleared.vendorSolicitorContactId === stalePerson);
+        await assert.rejects(() => saveSolicitorsForScope(selection.saleRef,
+          { purchaserSolicitorContactId: firms[0].firm.handlers[0].id }, scope), /firm/);
+        const brokerData = { brokerFirmId: firms[1].firm.id, brokerContactId: null,
+          brokerReferralFee: null, brokerReferralFeeReceived: false };
+        await assert.rejects(() => saveBrokerReferralForScope(selection.saleRef, brokerData, "purchaser", true,
+          scope, prisma, "by:/"), /sale has changed/);
+        await saveBrokerReferralForScope(selection.saleRef, brokerData, "vendor", true, scope);
+        const updated = await selected();
+        check("A seller broker firm alone is allowed. A stale buyer selection cannot replace another broker",
+          updated.onwardBrokerFirmId === brokerData.brokerFirmId && !updated.onwardBrokerContactId &&
+          updated.brokerContactId === assigned.brokerContactId && updated.brokerReferralFee === assigned.brokerReferralFee);
         console.log("SALE OUTCOME CHECKS PASSED", passed);
         return;
       }

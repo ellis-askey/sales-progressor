@@ -138,7 +138,7 @@ async function main() {
   await wipe();
 
   let broker = await prisma.brokerFirm.findFirst({ where: { name: "Onward Finance (demo)" } });
-  if (!broker) broker = await prisma.brokerFirm.create({ data: { name: "Onward Finance (demo)" } });
+  if (!broker) broker = await prisma.brokerFirm.create({ data: { isDemo: true, name: "Onward Finance (demo)" } });
 
   const common = { agencyId: emily.agencyId, agentUserId: emily.id };
 

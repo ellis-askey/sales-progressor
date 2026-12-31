@@ -15,11 +15,11 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 
   const { id } = await params;
 
-  const firm = await prisma.solicitorFirm.findUnique({ where: { id } });
+  const firm = await prisma.solicitorFirm.findUnique({ where: { id, isDemo: false } });
   if (!firm) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
   const handlers = await prisma.solicitorContact.findMany({
-    where: { firmId: id },
+    where: { firmId: id, isDemo: false, firm: { isDemo: false } },
     orderBy: { name: "asc" },
     select: { id: true, name: true, phone: true, email: true, secondaryEmail: true },
   });
@@ -72,7 +72,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const contactError = validateHandlerContact(phone, email);
   if (contactError) return NextResponse.json({ error: contactError }, { status: 400 });
 
-  const firm = await prisma.solicitorFirm.findUnique({ where: { id } });
+  const firm = await prisma.solicitorFirm.findUnique({ where: { id, isDemo: false } });
   if (!firm) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
   // Per-agency CC (Fix 1): the handler row itself no longer carries the

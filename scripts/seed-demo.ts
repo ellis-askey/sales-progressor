@@ -744,7 +744,7 @@ export async function runSeedDemo(prisma: PrismaClient): Promise<SeedManifest> {
     const existing = await prisma.solicitorFirm.findUnique({ where: { name: firm.name }, select: { id: true } });
     const firmRow = existing
       ? await prisma.solicitorFirm.update({ where: { id: existing.id }, data: {} })
-      : await prisma.solicitorFirm.create({ data: { name: firm.name } });
+      : await prisma.solicitorFirm.create({ data: { name: firm.name, isDemo: true } });
     solicitorFirmIds[firm.key] = firmRow.id;
     for (const contact of firm.contacts) {
       // SolicitorContact has no unique on (firmId, name) — to stay idempotent
@@ -752,7 +752,7 @@ export async function runSeedDemo(prisma: PrismaClient): Promise<SeedManifest> {
       // SolicitorFirm leave us clean if a firm was re-created above.
       await prisma.solicitorContact.deleteMany({ where: { firmId: firmRow.id, name: contact.name } });
       const c = await prisma.solicitorContact.create({
-        data: { firmId: firmRow.id, name: contact.name, email: contact.email, phone: contact.phone },
+        data: { firmId: firmRow.id, isDemo: true, name: contact.name, email: contact.email, phone: contact.phone },
       });
       solicitorContactIds[`${firm.key}:${contact.name}`] = c.id;
     }
@@ -764,9 +764,9 @@ export async function runSeedDemo(prisma: PrismaClient): Promise<SeedManifest> {
   await prisma.brokerFirm.deleteMany({ where: { name: BROKER_FIRM.name } });
   const broker = await prisma.brokerFirm.create({
     data: {
-      name: BROKER_FIRM.name,
+      name: BROKER_FIRM.name, isDemo: true,
       website: BROKER_FIRM.website,
-      handlers: { create: BROKER_FIRM.contacts.map((c) => ({ name: c.name, email: c.email, phone: c.phone })) },
+      handlers: { create: BROKER_FIRM.contacts.map((c) => ({ isDemo: true, name: c.name, email: c.email, phone: c.phone })) },
     },
     include: { handlers: true },
   });

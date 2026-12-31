@@ -2097,6 +2097,8 @@ model SolicitorContactAgencyOverride {
 }
 
 model BrokerFirm {
+  // Demo-only directory records cannot be picked for real files.
+  isDemo    Boolean  @default(false)
   id        String   @id @default(cuid())
   name      String
   website   String?
@@ -2112,6 +2114,7 @@ model BrokerFirm {
 }
 
 model BrokerContact {
+  isDemo         Boolean  @default(false)
   id             String   @id @default(cuid())
   firmId         String
   name           String

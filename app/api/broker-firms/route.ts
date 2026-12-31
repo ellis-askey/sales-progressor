@@ -34,8 +34,8 @@ export async function POST(req: NextRequest) {
 
   try {
     const existing = await prisma.brokerFirm.findFirst({
-      where: { name: { equals: name.trim(), mode: "insensitive" } },
-      include: { handlers: true },
+      where: { isDemo: false, name: { equals: name.trim(), mode: "insensitive" } },
+      include: { handlers: { where: { isDemo: false } } },
     });
 
     if (existing) {

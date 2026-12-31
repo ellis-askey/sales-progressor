@@ -1,4 +1,5 @@
 import "server-only";
+import { checkSaleSelections } from "@/lib/services/professional-selection";
 import { revalidatePath } from "next/cache";
 import { randomUUID } from "crypto";
 import { requireSession } from "@/lib/session";
@@ -75,7 +76,7 @@ export async function relistTransactionImpl(
     where: scopeOwnershipWhere(scope, input.transactionId),
     select: {
       id: true,
-      propertyAddress: true,
+      propertyAddress: true, isDemo: true,
       status: true,
       exchangedAt: true,
       activeBuyerRoundId: true,
@@ -231,6 +232,12 @@ export async function relistTransactionImpl(
   const { archivePurchaserNotes } = await import("@/lib/intro-call/notes");
   // ───── Single $transaction — locked step order ─────────────────────────
   const result = await prisma.$transaction(async (ptx) => {
+    if (!tx.isDemo) await checkSaleSelections(ptx, {
+      purchaserSolicitorFirmId: input.newPurchaserSolicitorFirmId,
+      purchaserSolicitorContactId: input.newPurchaserSolicitorContactId,
+      brokerFirmId: input.newBrokerFirmId,
+      brokerContactId: input.newBrokerContactId,
+    });
     if (review) await review.authorize(ptx);
     // Lock before taking the final private snapshot. A later failure rolls
     // back both the archive and the live reset with the rest of the relist.

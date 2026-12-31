@@ -186,3 +186,7 @@ Facts in this document were checked directly against: `lib/billing/fee.ts`, `lib
 ## Add Sale on staging
 
 Welcome, New sale and connected Clients share the professional [Add Sale journey](design-system/ADD_SALE.md). Staff can resume their own drafts. An agency handing over to a linked progressor supplies the same reachable contacts and named case handlers as an eligible TSP handover. A progression business adding a client's file itself can continue setting it up after creation. The review separates portal invitations, introductions and optional chain invitations. Buyer and seller memorandum receipt are independent. Only an eligible first exchange consumes the offer.
+
+## Professional directory on the January review branch
+
+New selections on real sales exclude marked demo firms and contacts. [Directory checks](../lib/services/professional-selection.ts) require each named solicitor or broker to belong to the chosen firm when saved. A connected assistant presents both names for approval. Existing appointments stay as recorded. The new broker flags require a migration before rollout. Older unmarked entries still need review.

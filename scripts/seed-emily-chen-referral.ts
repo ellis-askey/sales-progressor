@@ -45,9 +45,9 @@ async function main() {
   console.log(`Agency: ${candidate.name} (${candidate.id}) — agent ${agent.name} <${agent.email}>`);
 
   // Partner broker firm + contact (so the referral has a real firm behind it).
-  const brokerFirm = await prisma.brokerFirm.create({ data: { name: "Southgate Mortgage Partners" } });
+  const brokerFirm = await prisma.brokerFirm.create({ data: { isDemo: true, name: "Southgate Mortgage Partners" } });
   const brokerContact = await prisma.brokerContact.create({
-    data: { firmId: brokerFirm.id, name: "Daniel Price", phone: "0117 496 3300", email: "daniel@southgatemortgages.co.uk" },
+    data: { isDemo: true, firmId: brokerFirm.id, name: "Daniel Price", phone: "0117 496 3300", email: "daniel@southgatemortgages.co.uk" },
   });
   await prisma.agencyPreferredBroker.upsert({
     where: { agencyId: candidate.id },

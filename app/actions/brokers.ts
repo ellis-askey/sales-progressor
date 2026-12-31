@@ -88,6 +88,7 @@ export async function upsertPreferredBrokerAction(
   const session = await requireSession();
   requireDirector(session.user.role);
 
+  if (!await prisma.brokerFirm.findUnique({ where: { id: brokerFirmId, isDemo: false }, select: { id: true } })) throw new Error("Choose an available broker firm.");
   await prisma.agencyPreferredBroker.upsert({
     where: { agencyId: session.user.agencyId },
     create: { agencyId: session.user.agencyId, brokerFirmId, defaultReferralFeePence, defaultReferralFeeVat },

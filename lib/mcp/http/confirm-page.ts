@@ -60,6 +60,7 @@ interface ApprovalDisplayRow { label: string; value: string }
 // received date. `role` distinguishes them ("Original" / "Correction" / "Evidence").
 interface ApprovalEvidenceItem { role: string; from: string | null; subject: string | null; receivedAt: string | null }
 export interface ApprovalDisplay {
+  directoryReview?: import("@/lib/services/professional-selection").DirectoryChoice | null;
   memoReview?: { ref: import("../actions/sale-draft-requests").DraftMemo; stateVersion: string };
   importReview?: { change: import("../actions/sale-import").SaleImport; state: string };
   draftReview?: { change: import("../actions/sale-draft-requests").DraftChange; snapshot: string };

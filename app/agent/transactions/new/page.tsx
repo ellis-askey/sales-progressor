@@ -192,13 +192,13 @@ export default async function AgentNewSaleV2Page({ searchParams }: { searchParam
 
   const [recommendedFirms, preferredBrokerRow, drafts, allMilestoneDefinitions] = await Promise.all([
     Promise.resolve().then(() =>
-      db.agencyRecommendedSolicitor?.findMany({ where: { agencyId: session.user.agencyId }, select: { solicitorFirmId: true, defaultReferralFeePence: true } }) ?? Promise.resolve([])
+      db.agencyRecommendedSolicitor?.findMany({ where: { agencyId: session.user.agencyId, solicitorFirm: { isDemo: false } }, select: { solicitorFirmId: true, defaultReferralFeePence: true } }) ?? Promise.resolve([])
     ).then((rows: { solicitorFirmId: string; defaultReferralFeePence: number | null }[]) =>
       rows.map((r) => ({ id: r.solicitorFirmId, defaultReferralFeePence: r.defaultReferralFeePence }))
     ).catch(() => []),
     Promise.resolve().then(() =>
       prisma.agencyPreferredBroker.findUnique({
-        where: { agencyId: session.user.agencyId },
+        where: { agencyId: session.user.agencyId, brokerFirm: { isDemo: false } },
         select: {
           defaultReferralFeePence: true,
           brokerFirm: {
@@ -207,7 +207,7 @@ export default async function AgentNewSaleV2Page({ searchParams }: { searchParam
               name: true,
               // First contact so the saved-broker card can show details once the
               // agent confirms a broker is involved.
-              handlers: { take: 1, select: { id: true, name: true, phone: true, email: true } },
+              handlers: { where: { isDemo: false }, take: 1, select: { id: true, name: true, phone: true, email: true } },
             },
           },
         },

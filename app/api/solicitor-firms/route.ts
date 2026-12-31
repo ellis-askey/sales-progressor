@@ -46,8 +46,8 @@ export async function POST(req: NextRequest) {
   try {
     // Check for existing firm (case-insensitive) before creating to avoid unique constraint errors
     const existing = await prisma.solicitorFirm.findFirst({
-      where: { name: { equals: name.trim(), mode: "insensitive" } },
-      include: { handlers: true },
+      where: { isDemo: false, name: { equals: name.trim(), mode: "insensitive" } },
+      include: { handlers: { where: { isDemo: false } } },
     });
 
     if (existing) {

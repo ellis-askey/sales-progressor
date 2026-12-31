@@ -71,9 +71,9 @@ async function main() {
 
   // ── Broker ───────────────────────────────────────────────────────────
   let brokerFirm = await prisma.brokerFirm.findFirst({ where: { name: BROKER_FIRM }, select: { id: true } });
-  if (!brokerFirm) brokerFirm = await prisma.brokerFirm.create({ data: { name: BROKER_FIRM }, select: { id: true } });
+  if (!brokerFirm) brokerFirm = await prisma.brokerFirm.create({ data: { isDemo: true, name: BROKER_FIRM }, select: { id: true } });
   let brokerContact = await prisma.brokerContact.findFirst({ where: { firmId: brokerFirm.id, name: BROKER_CONTACT.name }, select: { id: true } });
-  if (!brokerContact) brokerContact = await prisma.brokerContact.create({ data: { firmId: brokerFirm.id, ...BROKER_CONTACT }, select: { id: true } });
+  if (!brokerContact) brokerContact = await prisma.brokerContact.create({ data: { isDemo: true, firmId: brokerFirm.id, ...BROKER_CONTACT }, select: { id: true } });
   console.log(`Broker: ${BROKER_FIRM} / ${BROKER_CONTACT.name}`);
 
   const referredFirmId = firmIds[REFERRED_FIRM];
