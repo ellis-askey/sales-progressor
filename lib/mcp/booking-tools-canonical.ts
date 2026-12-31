@@ -15,6 +15,7 @@
 // (Batch 4A); recording a brand-new booking that no buyer has logged remains confirm_milestone — this
 // tool MANAGES buyer-logged provisional bookings and reschedules, which neither of those cover.
 import { z } from "zod";
+import { reviewSearchDate } from "@/lib/services/mcp-search-dates";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { AccessScope } from "@/lib/security/access-scope";
 import type { McpActor } from "@/lib/mcp/audit";
@@ -136,18 +137,18 @@ export function registerCanonicalBookingTools(server: McpServer, scope: AccessSc
   }
 
   const operationArg = {
-    operation: z.enum(["confirm", "reschedule", "release"]).describe(
-      "confirm = confirm a buyer-logged provisional booking (releases the held client emails); reschedule = move a confirmed booking's date; release = resolve a provisional booking WITHOUT client emails (silent log, or not_required if it was never a genuine booking)",
+    operation: z.enum(["confirm", "reschedule", "release", "expect_searches", "clear_searches"]).describe(
+      "expect_searches = set the date search results are expected (PM13 only), clear_searches = remove that date (PM13 only), confirm = confirm a buyer-logged provisional booking (releases the held client emails); reschedule = move a confirmed booking's date; release = resolve a provisional booking WITHOUT client emails (silent log, or not_required if it was never a genuine booking)",
     ),
   };
   const inputShape = {
     ...saleRef,
-    milestoneCode: z.string().min(1).describe("PM9 (survey) or PM6 (lender valuation)"),
+    milestoneCode: z.string().min(1).describe("PM9 (survey), PM6 (lender valuation) or PM13 (expected search results)"),
     ...operationArg,
     eventDate: z.string().optional().describe("confirm: the appointment date (ISO yyyy-mm-dd); omit to keep the date the buyer logged"),
     keyCollectionRequired: z.boolean().optional().describe("confirm (PM6/PM9): true = keys collected from the branch, false = straight to property"),
     desktop: z.boolean().optional().describe("confirm (PM6 only): a lender DESKTOP valuation with no physical visit — clears the date and swaps to desktop wording"),
-    newDate: z.string().optional().describe("reschedule: the new appointment date (ISO yyyy-mm-dd)"),
+    newDate: z.string().optional().describe("The new appointment or expected search results date (YYYY-MM-DD). Omit when clearing."),
     outcome: z.enum(["silent", "not_required"]).optional().describe("release: silent = log it, no client emails; not_required = it was not a genuine booking (marks the step and its dependents not required)"),
     reason: z.string().optional().describe("release outcome=not_required: the user's reason WHY it is not a genuine booking (mandatory; recorded on the decision + audit). Ask the user; never invent it."),
   };
@@ -208,12 +209,15 @@ export function registerCanonicalBookingTools(server: McpServer, scope: AccessSc
   server.registerTool(
     "preview_manage_booking",
     {
-      title: "Preview confirming / rescheduling / releasing a survey or lender-valuation booking + mint an approval",
+      title: "Preview an appointment change or expected search results date",
       description:
-        "Preview a survey (PM9) or lender-valuation (PM6) BOOKING action and, if it is applicable, mint a bound approval the user must confirm (you cannot approve it yourself). Three operations: confirm a buyer-logged provisional booking (releases the held buyer/seller confirmation emails and, for an outsourced file where keys come from the branch, the agent's booking-day diary email); reschedule a confirmed booking's date (moves the appointment, no client email, only the agency agent's rescheduled diary note); or release a provisional booking without client emails (silent log, or not_required when it was never a genuine booking — which also marks any dependent step, e.g. the survey report, not required). The preview states exactly which notifications will be released, held or suppressed (including the PM6 desktop-valuation wording, the PM6 mortgage-offer-already-confirmed suppression, and the past-date suppression) and whether a decision is recorded. If the action does not apply (nothing awaiting confirmation, or an unconfirmed booking you tried to reschedule) NO approval is minted. Nothing changes until approved and manage_booking is called.",
+        "For PM13 only, use expect_searches with newDate or clear_searches with no date. This changes the portal date and rechecks chase timing without confirming receipt. Approve separately in TSP. Preview a survey (PM9) or lender-valuation (PM6) BOOKING action and, if it is applicable, mint a bound approval the user must confirm (you cannot approve it yourself). Three operations: confirm a buyer-logged provisional booking (releases the held buyer/seller confirmation emails and, for an outsourced file where keys come from the branch, the agent's booking-day diary email); reschedule a confirmed booking's date (moves the appointment, no client email, only the agency agent's rescheduled diary note); or release a provisional booking without client emails (silent log, or not_required when it was never a genuine booking — which also marks any dependent step, e.g. the survey report, not required). The preview states exactly which notifications will be released, held or suppressed (including the PM6 desktop-valuation wording, the PM6 mortgage-offer-already-confirmed suppression, and the past-date suppression) and whether a decision is recorded. If the action does not apply (nothing awaiting confirmation, or an unconfirmed booking you tried to reschedule) NO approval is minted. Nothing changes until approved and manage_booking is called.",
       inputSchema: inputShape,
     },
     async (a) => {
+      if (a.operation === "expect_searches" || a.operation === "clear_searches") {
+        return reviewSearchDate({ mcp, scope, actor, baseUrl }, a, false);
+      }
       const saleId = String(a.saleRef);
       const code = String(a.milestoneCode);
       const op = String(a.operation);
@@ -291,12 +295,15 @@ export function registerCanonicalBookingTools(server: McpServer, scope: AccessSc
   server.registerTool(
     "manage_booking",
     {
-      title: "Confirm / reschedule / release a survey or lender-valuation booking — approved",
+      title: "Apply a reviewed appointment change or expected search results date",
       description:
-        "Execute a user-approved survey (PM9) / lender-valuation (PM6) booking action through the canonical booking functions (releaseProvisionalBooking / changeBookingDateCore / markNotRequiredWithCascade), on a bound, single-use, connection-bound approval. The approval consume co-commits with the authoritative mutation in ONE transaction; tenant scope is re-checked at execution; refused if the booking state changed since preview (stale), if replayed, if the payload changed, or if it is not PM6/PM9. Post-commit, whichever client/agent notifications the file's settings trigger are raised and HELD (never sent) outside production; the response reports the observed outcome — it does not itself send or confirm delivery.",
+        "For PM13 repeat the approved expect_searches or clear_searches request. Never treat the forecast as confirmation. Execute a user-approved survey (PM9) / lender-valuation (PM6) booking action through the canonical booking functions (releaseProvisionalBooking / changeBookingDateCore / markNotRequiredWithCascade), on a bound, single-use, connection-bound approval. The approval consume co-commits with the authoritative mutation in ONE transaction; tenant scope is re-checked at execution; refused if the booking state changed since preview (stale), if replayed, if the payload changed, or if it is not PM6/PM9. Post-commit, whichever client/agent notifications the file's settings trigger are raised and HELD (never sent) outside production; the response reports the observed outcome — it does not itself send or confirm delivery.",
       inputSchema: { ...inputShape, approvalRef: z.string().min(1).describe("From preview_manage_booking (must be user-confirmed)") },
     },
     async (a) => {
+      if (a.operation === "expect_searches" || a.operation === "clear_searches") {
+        return reviewSearchDate({ mcp, scope, actor, baseUrl }, a, true);
+      }
       const saleId = String(a.saleRef);
       const code = String(a.milestoneCode);
       const op = String(a.operation);

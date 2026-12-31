@@ -17,6 +17,13 @@ The table records some local evidence on 92 of 114 rows, including failed compar
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
 
+### Expected search results
+
+- [x] [Search dates](../../../lib/services/mcp-search-dates.ts) show up separately from the result date in `get_sale_milestones`. Use `preview_manage_booking` and `manage_booking` with PM13, `expect_searches` and a date, or `clear_searches` with no date. Each change needs its own approval. Only the open current buyer row can be edited. The [write guard](../../../scripts/check-milestone-authority-writes.mjs) permits precisely that date field. It still rejects a second write, any extra field or a state change.
+- [x] The local `--search-dates` run passed 120 checks including common controls. Compared TSP, the assistant and the progress data for both clients. Winter and summer follow-ups stayed at 6am UK. A Saturday return stayed visible while the chase moved to Monday. Existing snoozes and previous chase timings were preserved. Clearing restored the order date and configured working-day grace period. Tested buyer change, completion, stale approval, date swap, invalid date, different connection and another agency. No email was queued.
+- [ ] Hosted checks pending. Confirm the visible date, guarded approval and next reminder in both clients against the same staging file.
+- [x] **Help impact** W036 start and W038 start have [private proposals](../../../prisma/migrations/20261231140000_help_search_dates/migration.sql). W039 appointments, W026 fees, W028 holds, W029 replacement buyers, W050 and W051 reminder actions and W065 alerts have no changed instructions. Tests, guard classification, registry and draft migration add no reader steps. Owner review pending.
+
 ### Linked move reminders
 
 - [x] Use `prepare_email` with one current contact and `reminder` set to `onward` for the seller or `related` for the buyer. [Preparation and delivery checks](../../../lib/services/mcp-onward-mail.ts) follow the file card’s setup and update choices. Use `preview_email` with the subject, body and `nudge` including any lead edit. Check the named recipient, sender and wording in TSP. Use `send_email` only after a fresh signed-in approval. Pending reminders can be cancelled from the sender’s scheduled list. A held message has no sent entry.
@@ -216,7 +223,8 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | hold-details | `864d2351` | Change or clear the current hold review date and reason independently. |
 | linked-sales | `1a77c6cd` | Record linked property progress on both sides. |
 | linked-people | `2a028a2c` | Review the same person on two adjacent live files. |
-| onward-mail | This candidate | Review one reminder for a client’s other move. |
+| onward-mail | `6cdbd8a8` | Review one reminder for a client’s other move. |
+| search-dates | This candidate | Show, set or clear an expected search results date. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -661,7 +669,7 @@ One raw result from that run was `FILE ACCESS assignment removed deny {"list":tr
 
 ## Handover for the next chat
 
-**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-onward-mail` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
+**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-search-dates` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
 
 ### Decisions already given
 
@@ -758,7 +766,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w033 | Add and find documents | P | `get_documents` `preview_read_document` `read_document` | Upload, large files and native rendering after per-document consent | [Sharing subset](../../../scripts/mcp-pilot-verify.ts), simulated storage | — | — |
 | help.w034 | Find file conversations | P | `get_correspondence` `search_inbound_correspondence` | Verify eligible message channels and thread replies | [Filed email, other agency denial and loss of access](#sale-outcome-checks) | — | — |
 | help.w035 | Understand WhatsApp on a file | P | `get_sale_whatsapp` | Verify pairing, pasted history, media, provider availability, replies and marking read | [Mapped chats](#whatsapp-history) | — | — |
-| help.w036 | Confirm what has happened | P | `get_sale_milestones` `preview_milestone_confirmation` `confirm_milestone` `get_checkpoints` `preview_checkpoint` `manage_checkpoint` | Exercise step-specific details, dependencies and date rules | [Checkpoint read, blocked side and unapproved change refused](../../../scripts/mcp-canonical-verify.ts) and [reminder cases](#clearing-a-reminder) | — | — |
+| help.w036 | Confirm what has happened | P | `get_sale_milestones` `preview_milestone_confirmation` `confirm_milestone` `get_checkpoints` `preview_checkpoint` `manage_checkpoint` `preview_manage_booking` `manage_booking` | Exercise step-specific details, dependencies and date rules | [Checkpoint read, blocked side and unapproved change refused](../../../scripts/mcp-canonical-verify.ts) and [reminder cases](#clearing-a-reminder) · [Search dates](#expected-search-results) | — | — |
 | help.w037 | Skip a step or correct an error | P | `preview_set_not_required` `set_not_required` `preview_reverse_milestone` `reverse_milestone` `preview_undo_milestone` `undo_milestone` `preview_retain_position` `confirm_retain_position` | Mortgage reinstatement and every reversal consequence | — | — | — |
 | help.w038 | Read progress and outstanding work | P | `get_sale_milestones` `get_evidence_log` `get_checkpoints` | Compare display stages, eligibility and progress weights | [Outstanding blocking checkpoint only](../../../scripts/mcp-canonical-verify.ts) | — | — |
 | help.w039 | Update survey or valuation | D | `preview_manage_booking` `manage_booking` | Verify booking, outcome, changed date and diary in staging | [Survey confirmation, move, keys and desktop valuation](#sale-outcome-checks) | — | — |
@@ -856,8 +864,8 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 202 | 31 |
-| G | 133 | 86 |
+| R | 203 | 31 |
+| G | 132 | 86 |
 | H | 58 | 35 |
 | X | 0 | 23 |
 
@@ -1004,7 +1012,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [manual-tasks](../../../app/actions/manual-tasks.ts) | `createFutureGlassManualTaskAction` `createManualTaskAction` `updateFutureGlassManualTaskAction` `updateManualTaskAction` | `deleteManualTaskAction` `dismissPossiblePromiseAction` `nudgeTaskAction` `promotePossiblePromiseAction` | — | `create_task` `amend_task` `complete_task` `manage_task` `reschedule_task` `preview_change_personal_settings` `change_personal_settings` |
 | [messaging](../../../app/actions/messaging.ts) | — | `fetchStaffSideAction` `markStaffConversationReadAction` `sendStaffMessageAction` | — | — |
 | [migrate-sale](../../../app/actions/migrate-sale.ts) | `migrateBoardwalkSaleAction` | — | — | `get_import_steps` `preview_import_existing_sale` `import_existing_sale` |
-| [milestones](../../../app/actions/milestones.ts) | `changeBookingDateAction` `confirmDiaryEventAction` `confirmExchangeReconciliationAction` `confirmMilestoneAction` `executeUndoMilestoneAction` `getExchangeReconciliationList` `getUndoImpactAction` `markNotRequiredAction` `reverseMilestoneAction` | `reconcileClaimMilestonesAction` `reinstateAsMortgageBuyerAction` `setSearchesExpectedBackAction` | — | `manage_booking` `confirm_exchange` `confirm_milestone` `undo_milestone` `set_not_required` `reverse_milestone` |
+| [milestones](../../../app/actions/milestones.ts) | `changeBookingDateAction` `confirmDiaryEventAction` `confirmExchangeReconciliationAction` `confirmMilestoneAction` `executeUndoMilestoneAction` `getExchangeReconciliationList` `getUndoImpactAction` `markNotRequiredAction` `reverseMilestoneAction` `setSearchesExpectedBackAction` | `reconcileClaimMilestonesAction` `reinstateAsMortgageBuyerAction` | — | `manage_booking` `confirm_exchange` `confirm_milestone` `undo_milestone` `set_not_required` `reverse_milestone` |
 | [nav-badges](../../../app/actions/nav-badges.ts) | — | `getNavBadgeCountsAction` | — | — |
 | [neighbour-chase](../../../app/actions/neighbour-chase.ts) | — | `draftLinkChaseAction` `draftNeighbourChaseAction` `getLinkChaseContextAction` `getNeighbourChaseContextAction` `openLinkChaseInEmailAction` `openNeighbourChaseInEmailAction` `sendLinkChaseAction` `sendNeighbourChaseAction` `setNeighbourAgentAction` | — | — |
 | [onward](../../../app/actions/onward.ts) | `confirmOnwardSellerStepAction` `confirmOnwardStepAction` `confirmRelatedBuyerStepAction` `confirmRelatedSaleStepAction` `getOnwardSellerViewAction` `getOnwardTrackerViewAction` `getRelatedBuyerViewAction` `getRelatedSaleViewAction` `openOnwardSellerAction` `openOnwardTrackerAction` `openRelatedBuyerAction` `openRelatedSaleAction` `setOnwardRelatedAddressAction` `setOnwardSellerTypeFactsAction` `setOnwardTypeFactsAction` `setRelatedBuyerTypeFactsAction` `setRelatedSaleTypeFactsAction` `undoOnwardSellerStepAction` `undoOnwardStepAction` `undoRelatedBuyerStepAction` `undoRelatedSaleStepAction` `previewOnwardNudgeAction` `sendOnwardNudgeAction` | — | — | `get_chain_checkins` `preview_grow_chain` `grow_chain` `prepare_email` `preview_email` `send_email` |

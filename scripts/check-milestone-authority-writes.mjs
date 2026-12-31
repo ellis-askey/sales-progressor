@@ -50,10 +50,12 @@ const ALLOW = new Map([
   ["prisma/seed-help-library.ts", "seed script fixture"],
 ]);
 
-// These two adapters have one metadata update each. Permit only their actual
+// These adapters have one metadata update each. Permit only their actual
 // updateMany payloads, including their field names and values. Keep the
 // authority scan active and require a fresh review for another write site.
 const METADATA_ONLY = new Map([
+  // PM13 only records or clears the expected return date. No state transition.
+  ["lib/services/mcp-search-dates.ts", /\bdata\s*:\s*\{\s*expectedDate\s*:\s*next\s*\?\s*new\s+Date\(\s*next\s*\)\s*:\s*null\s*,?\s*\}\s*,?\s*\}\s*\)$/],
   // Rescheduling the initial enquiry sets the PM14 expected date.
   ["lib/services/chase-reschedule.ts", /\bdata\s*:\s*\{\s*expectedDate\s*:\s*hold\s*,?\s*\}\s*,?\s*\}\s*\)$/],
   // Booking release uses the canonical not-required transition before clearing the hold.

@@ -330,6 +330,135 @@ async function main() {
       check("The queue drain leaves one unsent email on hold with a correspondence record", drained.sent === 0 &&
         drained.skipped === 1 && row.sentAt === null && row.errorAt === null && !!row.outboundMessageId);
       const other = await login();
+      if (process.argv.includes("--search-dates")) {
+        const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+        const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+        const { getPortalData, getPortalMilestones, portalOwnSideScope, portalOtherSideScope } = await import("@/lib/services/portal");
+        const { getMilestonesForTransaction } = await import("@/lib/services/milestones");
+        const saleRef = String(FIC.saleX1);
+        const vendor = await prisma.contact.findFirstOrThrow({ where: { propertyTransactionId: saleRef, roleType: "vendor" } });
+        const buyerToken = randomUUID(), sellerToken = randomUUID();
+        await prisma.contact.update({ where: { id: buyer.id }, data: { portalToken: buyerToken } });
+        await prisma.contact.update({ where: { id: vendor.id }, data: { portalToken: sellerToken } });
+        const client = async (token: string) => {
+          const result = await getPortalData(token);
+          assert(result.kind === "ok");
+          const { contact, transaction } = result.data;
+          const scope = token === buyerToken ? portalOwnSideScope(contact, transaction) : portalOtherSideScope(contact, transaction);
+          const rows = await getPortalMilestones(saleRef, "purchaser", scope);
+          return rows.find(r => r.code === "PM13")?.expectedDate?.toISOString().slice(0, 10) ?? null;
+        };
+        const mailBefore = await prisma.outboundEmailQueue.count();
+        const def = async (code: string) => prisma.milestoneDefinition.findFirstOrThrow({ where: { code } });
+        const ordered = await def("PM8"), search = await def("PM13");
+        const dates = (month: number, weekday: number) => {
+          const d = new Date(Date.UTC(new Date().getUTCFullYear() + 1, month, 12));
+          while (d.getUTCDay() !== weekday) d.setUTCDate(d.getUTCDate() + 1);
+          return d.toISOString().slice(0, 10);
+        };
+        const winter = dates(0, 2), summer = dates(6, 6), later = dates(8, 3);
+        const monday = new Date(Date.parse(summer) + 2 * 86400000).toISOString().slice(0, 10);
+        const archived = await prisma.buyerRound.create({ data: { transactionId: saleRef, roundNumber: 2 } });
+        const hidden = await prisma.milestoneCompletion.create({ data: { transactionId: saleRef, milestoneDefinitionId: search.id,
+          buyerRoundId: archived.id, state: "available", expectedDate: new Date("2025-01-16") } });
+        const active = { transactionId: saleRef, buyerRoundId: FIC.roundX1 };
+        const task = await prisma.milestoneCompletion.create({ data: { ...active, milestoneDefinitionId: search.id, state: "locked" } });
+        const where = { id: task.id };
+        const persisted = () => prisma.milestoneCompletion.findUniqueOrThrow({ where });
+        const current = async () => (await persisted()).expectedDate?.toISOString().slice(0, 10) ?? null;
+        const invoke = async (name: string, args: object, token?: string) => {
+          const r = await call(name, { ...args }, token);
+          return { text: r[0].text, ...JSON.parse(r[1]?.text ?? "{}") };
+        };
+        const read = async () => (await invoke("get_sale_milestones", { saleRef }, readonly.access_token))
+          .purchaser.find((s: { code: string }) => s.code === "PM13");
+        const args = (newDate: string) => ({ saleRef, milestoneCode: "PM13", operation: "expect_searches", newDate });
+        const clear = { saleRef, milestoneCode: "PM13", operation: "clear_searches" };
+        const propose = (a: object) => invoke("preview_manage_booking", a);
+        const save = (a: object, approvalRef: string, token?: string) => invoke("manage_booking", { ...a, approvalRef }, token);
+        const review = async (a: object) => {
+          const preview = await propose(a);
+          assert(preview.approvalRef, preview.text);
+          const decision = await loadApproval(prisma, preview.approvalRef);
+          assert(decision && await canReviewApproval(decision, id) && !await canReviewApproval(decision, FIC.userBDirector));
+          assert(await simulateReview(decision.id));
+          return decision;
+        };
+        const commit = async (a: object) => {
+          const approval = await review(a);
+          const done = await save(a, approval.id);
+          assert(done.executed && done.refreshed && !done.confirmed, done.text);
+          return approval;
+        };
+        check("A locked search step cannot use the expected date from a different buyer",
+          (await read()).expectedDate === null && (await read()).expectedDateControlAvailable === false && !(await propose(args(winter))).approvalRef && !await current());
+        const orderedAt = new Date();
+        await prisma.milestoneCompletion.create({ data: { ...active, milestoneDefinitionId: ordered.id, state: "complete", completedAt: orderedAt } });
+        await prisma.milestoneCompletion.update({ where, data: { state: "available" } });
+        const rule = await prisma.reminderRule.create({ data: { name: "Search returns", targetMilestoneCode: "PM13",
+          anchorMilestoneId: ordered.id, useExpectedDate: true, graceDays: 12 } });
+        const log = () => prisma.reminderLog.findFirstOrThrow({ where: { ...active, reminderRuleId: rule.id, status: "active" } });
+        check("Reject invalid dates, other steps, stale clearing, mixed appointment inputs and another book",
+          !(await propose(args("2027-02-29"))).approvalRef && !(await propose(args("11/12/2030"))).approvalRef &&
+          !(await propose({ ...args(winter), milestoneCode: "PM9" })).approvalRef && !(await propose(clear)).approvalRef &&
+          !(await propose({ ...args(winter), desktop: true })).approvalRef && !(await propose({ ...args(winter), saleRef: FIC.saleB1 })).approvalRef);
+        const pending = await propose(args(winter));
+        check("Preview leaves the date and reminder alone", !(await save(args(winter), pending.approvalRef)).executed &&
+          !await current() && !await prisma.reminderLog.count({ where: { reminderRuleId: rule.id } }));
+        const decision = await review(args(winter));
+        check("Signed review names the date and portal effect. No date swap or approval transfer",
+          JSON.stringify(decision.display).includes(winter) && JSON.stringify(decision.display).includes("portal") &&
+          !(await save(args(summer), decision.id)).executed && !(await save(args(winter), decision.id, other.access_token)).executed);
+        const done = await save(args(winter), decision.id);
+        assert(done.executed && done.refreshed, done.text);
+        const list = await getMilestonesForTransaction(saleRef, FIC.agencyA);
+        const actual = await read();
+        check("Winter searches due at 6am UK. Both client views, TSP and the MCP agree without a completion",
+          (await log()).nextDueDate.toISOString() === winter + "T06:00:00.000Z" && actual.expectedDate === winter &&
+          actual.expectedDateControlAvailable === true && actual.status === "available" && !actual.completedAt && !actual.eventDate && await current() === winter &&
+          list.purchaser.find(s => s.code === "PM13")?.completion?.expectedDate?.toISOString().slice(0, 10) === winter &&
+          await client(buyerToken) === winter && await client(sellerToken) === winter &&
+          !(await save(args(winter), decision.id)).executed);
+        const prior = await review(clear);
+        await commit(args(summer));
+        check("Summer Saturday stays visible but the first chase rolls to 6am Monday UK. Earlier clear is stale",
+          (await log()).nextDueDate.toISOString() === monday + "T05:00:00.000Z" && !(await save(clear, prior.id)).executed &&
+          await current() === summer && await client(buyerToken) === summer);
+        const reminder = await log();
+        const snooze = new Date(later + "T13:30:00Z");
+        await prisma.reminderLog.update({ where: { id: reminder.id }, data: { snoozedUntil: snooze, nextDueDate: snooze } });
+        await commit(args(winter));
+        check("A snoozed reminder keeps the person's time", (await log()).nextDueDate.getTime() === snooze.getTime() &&
+          (await log()).snoozedUntil?.getTime() === snooze.getTime());
+        await prisma.reminderLog.update({ where: { id: reminder.id }, data: { snoozedUntil: null } });
+        const chased = await prisma.chaseTask.create({ data: { transactionId: saleRef, reminderLogId: reminder.id,
+          dueDate: snooze, chaseCount: 1, manualChaseCount: 1 } });
+        await commit(args(summer));
+        check("A previous chase keeps its follow-up", (await log()).nextDueDate.getTime() === snooze.getTime());
+        await prisma.chaseTask.update({ where: { id: chased.id }, data: { status: "cancelled" } });
+        await commit(clear);
+        check("Clearing removes the expectation on both portals, file and MCP", !await current() && !await client(buyerToken) &&
+          !await client(sellerToken) && (await read()).expectedDate === null);
+        const { addWorkingDays } = await import("@/lib/emails/working-hours");
+        const { setUkChaseTime } = await import("@/lib/reminders/snooze-time");
+        const restored = await log();
+        check("Clearing restores the order date and the ordinary twelve working day grace period",
+          restored.sourceDateUsed?.getTime() === orderedAt.getTime() &&
+          restored.nextDueDate.getTime() === setUkChaseTime(addWorkingDays(orderedAt, 12)).getTime());
+        const old = await review(args(winter));
+        await prisma.propertyTransaction.update({ where: { id: saleRef }, data: { activeBuyerRoundId: archived.id } });
+        check("Buyer replacement blocks a previously agreed date and keeps both histories intact",
+          !(await save(args(winter), old.id)).executed && !await current() &&
+          (await prisma.milestoneCompletion.findUniqueOrThrow({ where: { id: hidden.id } })).expectedDate?.toISOString().startsWith("2025-01-16"));
+        await prisma.propertyTransaction.update({ where: { id: saleRef }, data: { activeBuyerRoundId: FIC.roundX1 } });
+        const stale = await review(args(later));
+        await prisma.milestoneCompletion.update({ where, data: { state: "complete", completedAt: new Date() } });
+        check("Actual results block further dates. No email was queued", !(await save(args(later), stale.id)).executed &&
+          !(await propose(args(winter))).approvalRef && !await current() && await prisma.outboundEmailQueue.count() === mailBefore);
+        console.log("SEARCH DATE CHECKS PASSED", passed);
+        return;
+      }
+
       if (process.argv.includes("--onward-mail")) {
         process.env.NEXTAUTH_URL = origin;
         const { canReviewApproval } = await import("@/lib/mcp/http/review-access");

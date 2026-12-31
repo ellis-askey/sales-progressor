@@ -147,7 +147,7 @@ export async function canonicalMilestones(mcp: McpPrisma, scope: AccessScope, re
     })).filter((d) => !RETIRED_ENQUIRY_CODES.has(d.code));
     const completions = await tx.milestoneCompletion.findMany({
       where: { transactionId: ref, ...milestoneScopeWhere(forRound(t.activeBuyerRoundId, ref)) },
-      select: { milestoneDefinitionId: true, state: true, completedAt: true, eventDate: true, completedById: true, confirmedByPortal: true },
+      select: { milestoneDefinitionId: true, state: true, buyerRoundId: true, completedAt: true, eventDate: true, expectedDate: true, completedById: true, confirmedByPortal: true },
     });
     const byDef = new Map(completions.map((c) => [c.milestoneDefinitionId, c]));
     // Resolve the confirmer's display name (who confirmed each completed step) — the SAME
@@ -210,6 +210,11 @@ export async function canonicalMilestones(mcp: McpPrisma, scope: AccessScope, re
         completedAtRecorded: completedAt != null, // false + complete => date not recorded (missing)
         confirmedAt: completedAt ? completedAt.toISOString() : null, // full confirmation timestamp
         eventDate: eventDate ? eventDate.toISOString().slice(0, 10) : null, // the real-world date of the step
+        ...(d.code === "PM13" ? {
+          expectedDate: c?.expectedDate?.toISOString().slice(0, 10) ?? null,
+          expectedDateControlAvailable: c?.state === "available" && c.buyerRoundId === t.activeBuyerRoundId &&
+            (t.status === "active" || t.status === "on_hold"),
+        } : {}),
         confirmedBy, // human-readable name of who confirmed (or a generic label / null)
         ...(notRequiredReason ? { notRequiredReason } : {}),
       };
