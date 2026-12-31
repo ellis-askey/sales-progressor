@@ -364,6 +364,137 @@ async function main() {
       check("The queue drain leaves one unsent email on hold with a correspondence record", drained.sent === 0 &&
         drained.skipped === 1 && row.sentAt === null && row.errorAt === null && !!row.outboundMessageId);
       const other = await login();
+      if (process.argv.includes("--invoice-settings")) {
+        const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+        const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+        const company = (name: string) => prisma.progressionBusiness.create({ data: {
+          name, mcpEnabled: true, showPortalCosts: false, showPortalProgressPercent: false } });
+        const business = await company("Example Design Ltd");
+        const otherBusiness = await company("Example unrelated practice");
+        const member = (businessId: string, name: string, role: "owner" | "progressor") =>
+          prisma.user.create({ data: { name, email: name + "@fic.example", role: "sales_progressor",
+            progressionBusinessId: businessId, progressionBusinessRole: role, mcpEnabled: true } });
+        const owner = await member(business.id, "owner-test", "owner");
+        const colleague = await member(business.id, "member-test", "progressor");
+        const unrelated = await member(otherBusiness.id, "other-owner", "owner");
+        const scope = "sales:read sales:write business:admin";
+        const optional = ["business:admin"];
+        const connect = (who = owner) => login(who.id, who.sessionVersion, scope, optional);
+        const t = (await connect()).access_token;
+        const second = (await connect()).access_token;
+        const foreign = (await connect(unrelated)).access_token;
+        const agencyToken = (await login(id, user.sessionVersion, scope, optional)).access_token;
+        const read = (await login(owner.id, owner.sessionVersion, "sales:read business:admin", optional)).access_token;
+        const stale = await connect();
+        await prisma.mcpOAuthGrant.update({ where: { id: stale.grantId },
+          data: { accountBinding: JSON.stringify(["business", business.id, "owner", 17]) } });
+        const choose = (field: string, value: boolean | string) => ({ operation: "invoiceOption", option: { field, value } });
+        const monthly = choose("invoiceAutoMonthly",true);
+        const action = "change_business_settings";
+        const invoke = async (tool: string, args: object, token = t) => {
+          const res = await rpc("tools/call", { name: tool, arguments: args }, token);
+          if (res.status !== 200) return { blocked: true };
+          const body = await res.json();
+          if (body.error || body.result?.isError) return { blocked: true };
+          return JSON.parse(body.result.content[1]?.text ?? "{}");
+        };
+        const change = (values: object, approvalRef?: string, token = t) =>
+          invoke(approvalRef ? action : "preview_" + action, { change: values, approvalRef }, token);
+        const options = async (token = read) => (await invoke("get_business_settings", { section: "invoiceSettings" }, token)).invoiceSettings;
+        const approve = async (ref: string) => {
+          const record = await loadApproval(prisma, ref);
+          assert(record && await canReviewApproval(record, owner.id) && !await canReviewApproval(record, unrelated.id));
+          assert(await activatePersistentApproval((sql, params) => prisma.$queryRawUnsafe(sql, ...params), ref, owner.id));
+        };
+        const review = async (values: object) => {
+          const preview = await change(values);
+          assert(preview.approvalRef);
+          await approve(preview.approvalRef);
+          return preview;
+        };
+        const memberToken = (await login(colleague.id, colleague.sessionVersion)).access_token;
+
+        const noOptIn = (await login(owner.id, owner.sessionVersion)).access_token;
+        const loadOwn = () => prisma.progressionBusiness.findUniqueOrThrow({ where: { id: business.id },
+          select: { invoiceAutoMonthly: true, invoiceRemindDayBefore: true, invoiceDesign: true,
+            billAtCompletion: true, vatNumber: true } });
+        const privateWords = "PRIVATE-TEST-EXCLUDED";
+        const design = { bankName: privateWords, accountNumber: privateWords, title: privateWords,
+          showBank: true, paymentTermsDays: 20, addressLines: [privateWords], custom: { keep: true }, brandColor: "#582B19" };
+        await prisma.progressionBusiness.update({ where: { id: business.id },
+          data: { invoiceDesign: design, vatNumber: privateWords } });
+        const original = await options();
+        check("Only a freshly connected owner with Business administration sees layout options",
+          original.brandColor === design.brandColor && original.template === "classic" && original.logoEnabled &&
+          original.showExchangeDate && original.showSalePrice && original.font === "sans" && original.canEditLayout &&
+          !JSON.stringify(original).includes(privateWords) && !(await options(agencyToken)) && !(await options(memberToken)) &&
+          !(await options(noOptIn)) && !(await options(stale.access_token)) && (await options(foreign)).brandColor !== design.brandColor);
+        check("No cross-business choice, unapproved key, private field, invalid colour or read-only change",
+          !(await change(monthly, undefined, read)).approvalRef && !(await change(monthly, undefined, memberToken)).approvalRef &&
+          !(await change(monthly, undefined, agencyToken)).approvalRef && !(await change({ ...monthly, businessId: otherBusiness.id })).approvalRef &&
+          !(await change(choose("invoiceAutoMonthly","false"))).approvalRef &&
+          !(await change(choose("showTerms", false))).approvalRef && !(await change(choose("bankName", privateWords))).approvalRef &&
+          !(await change(choose("title", privateWords))).approvalRef && !(await change(choose("brandColor","#bad"))).approvalRef &&
+          !(await change(choose("font","sans"))).approvalRef && !(await change(choose("template","other"))).approvalRef);
+        const invalidated = await review(monthly);
+        const pending = await change(monthly);
+        const record = await loadApproval(prisma, pending.approvalRef);
+        assert(record && await canReviewApproval(record, owner.id));
+        const visible = JSON.stringify({ invalidated, display: record.display });
+        check("Approval shows recurring client emails and omits saved wording, payment data and tax numbers",
+          visible.includes("first of each month") && !visible.includes(privateWords) && !visible.includes("accountNumber"));
+        const revised = { ...design, message: "Keep this private change" };
+        await prisma.progressionBusiness.update({ where: { id: business.id }, data: { invoiceDesign: revised } });
+        check("A private edit blocks approval and execution of an older schedule change",
+          !await canReviewApproval(record, owner.id) && !(await change(monthly, invalidated.approvalRef)).executed &&
+          !(await loadOwn()).invoiceAutoMonthly);
+
+        const withdrawing = await connect();
+        const obsolete = await change(monthly, undefined, withdrawing.access_token);
+        const beforeDisconnect = await loadApproval(prisma, obsolete.approvalRef);
+        assert(beforeDisconnect && await canReviewApproval(beforeDisconnect, owner.id));
+        const approved = await change(monthly, undefined, withdrawing.access_token);
+        await approve(approved.approvalRef);
+        await prisma.mcpOAuthGrant.update({ where: { id: withdrawing.grantId }, data: { revokedAt: new Date() } });
+        check("Disconnecting stops both the pending review and a previously approved change",
+          !await canReviewApproval(beforeDisconnect, owner.id) &&
+          !(await change(monthly, approved.approvalRef, withdrawing.access_token)).executed &&
+          !(await change(monthly, approved.approvalRef, second)).executed && !(await options()).invoiceAutoMonthly);
+        const reminders = choose("invoiceRemindDayBefore",true);
+        const firstReview = await review(monthly);
+        const duplicate = await review(monthly);
+        check("Another connection or setting cannot reuse the decision",
+          !(await change(monthly, firstReview.approvalRef, second)).executed &&
+          !(await change(reminders, firstReview.approvalRef)).executed);
+        const attempts = await Promise.all([change(monthly, firstReview.approvalRef), change(monthly, duplicate.approvalRef)]);
+        check("One of two simultaneous approvals changes monthly sending only",
+          attempts.filter(v => v.executed).length === 1 && (await options()).invoiceAutoMonthly && !(await options()).invoiceRemindDayBefore);
+        const apply = async (set: ReturnType<typeof choose>) => {
+          const authorised = await review(set);
+          assert((await change(set, authorised.approvalRef)).executed && !(await change(set, authorised.approvalRef)).executed);
+          assert.equal((await options())[set.option.field], set.option.value);
+        };
+        await apply(reminders);
+        await apply(choose("invoiceAutoMonthly", false));
+        await apply(choose("billAtCompletion", true));
+        const visual = { template: "modern", font: "serif", logoEnabled: false, showExchangeDate: false,
+          showSalePrice: false, brandColor: "#1122ff" };
+        for (const [field, value] of Object.entries(visual)) await apply(choose(field, value));
+        const saved = await loadOwn();
+        assert.deepEqual(saved.invoiceDesign,{ ...revised, ...visual });
+        check("All six layout changes preserve private data, schedules and unrelated keys",
+          saved.vatNumber === privateWords && !saved.invoiceAutoMonthly && saved.invoiceRemindDayBefore &&
+          saved.billAtCompletion && !(await options(foreign)).billAtCompletion && !(await options(foreign)).invoiceRemindDayBefore);
+        const malformed = [privateWords];
+        await prisma.progressionBusiness.update({ where: { id: business.id }, data: { invoiceDesign: malformed } });
+        check("A malformed layout fails safely and cannot be overwritten in chat",
+          !(await options()).canEditLayout && !(await change(choose("template", "minimal"))).approvalRef);
+        const last = await review(monthly);
+        await prisma.user.update({ where: { id: owner.id }, data: { progressionBusinessRole: "progressor" } });
+        check("Removing ownership closes the review", !(await change(monthly, last.approvalRef)).executed && !(await options()));
+        console.log("INVOICE SETTINGS CHECKS PASSED", passed);
+        return;
+      }
       if (process.argv.includes("--client-onboarding")) {
         const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
         const { loadApproval } = await import("@/lib/mcp/http/confirm-page");

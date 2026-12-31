@@ -1,5 +1,7 @@
 import "server-only";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
+import { parseInvoiceDesign } from "@/lib/progression/invoice-design";
+import { invoiceOption } from "@/lib/mcp/actions/account-requests";
 import { listClientInvoices } from "@/lib/progression/client-invoice-list";
 import { paymentTransition, recordClientInvoicePayment } from "@/lib/progression/client-invoice-status";
 import type { AccountPlan, BusinessChange } from "@/lib/mcp/actions/account-requests";
@@ -29,6 +31,86 @@ export async function invoiceLedger(db: Tx, me: Membership, offset = 0) {
     invoices: invoices.slice(offset, offset + 25).map(({ id, number, agencyName, periodLabel, totalPence, status, issuedAt, dueAt }) =>
       ({ invoiceRef: id, number, client: agencyName, periodLabel, totalPence, status, issuedAt, dueAt })),
   } };
+}
+
+// Only select the six layout choices. Free text, bank details, payment terms,
+// tax identifiers and asset paths never enter an assistant response or review.
+// xmin stays on the server. A concurrent edit, even to a private field, needs
+// a fresh review. The partial update leaves all other JSON keys intact.
+async function invoiceChoices(db: Tx, businessId: string) {
+  const [record] = await db.$queryRaw<Array<{
+    version: string; writable: boolean; style: unknown;
+    billAtCompletion: boolean; invoiceAutoMonthly: boolean; invoiceRemindDayBefore: boolean;
+  }>>`
+    SELECT xmin::text AS version, "billAtCompletion", "invoiceAutoMonthly", "invoiceRemindDayBefore",
+      ("invoiceDesign" IS NULL OR jsonb_typeof("invoiceDesign") IN ('null','object')) AS writable,
+      jsonb_build_object('template', "invoiceDesign"->'template', 'font', "invoiceDesign"->'font',
+        'brandColor', "invoiceDesign"->'brandColor', 'logoEnabled', "invoiceDesign"->'logoEnabled',
+        'showExchangeDate', "invoiceDesign"->'showExchangeDate', 'showSalePrice', "invoiceDesign"->'showSalePrice') AS style
+    FROM "ProgressionBusiness" WHERE id = ${businessId} AND NOT "isTsp" AND "mcpEnabled"`;
+  if (!record) throw new Error();
+  const { version, writable, style, ...flags } = record;
+  const { template, font, brandColor, logoEnabled, showExchangeDate, showSalePrice } = parseInvoiceDesign(style);
+  return { version, writable, settings: { ...flags, template, font, brandColor, logoEnabled, showExchangeDate, showSalePrice } };
+}
+
+export async function invoiceSettings(db: Tx, me: Membership) {
+  const { writable, settings } = await invoiceChoices(db, owner(me));
+  return { invoiceSettings: { ...settings, canEditLayout: writable } };
+}
+
+type Option = Extract<BusinessChange, { operation: "invoiceOption" }>;
+const labels = {
+  billAtCompletion: "Month to invoice sales", invoiceAutoMonthly: "Send automatically on the 1st",
+  invoiceRemindDayBefore: "Remind the day before completion", template: "Invoice template", font: "Font",
+  brandColor: "Brand colour", logoEnabled: "Show logo", showSalePrice: "Show sale price",
+  showExchangeDate: "Show exchange date",
+};
+
+function consequence({ field, value }: Option["option"], automatic: boolean) {
+  if (field === "invoiceAutoMonthly") return value
+    ? "On the first of each month TSP can issue and email the previous month’s unissued invoices to eligible client agencies. This continues until switched off."
+    : "Stop future automatic monthly invoices. You can still send manually.";
+  if (field === "invoiceRemindDayBefore") return value
+    ? "TSP can email client agencies the day before a sale is due to complete. This continues until switched off."
+    : "Stop future day-before-completion reminders to client agencies.";
+  if (field === "billAtCompletion") return "Change which month sales are included in when preparing client invoices. Check sales spanning different months. The agreed fee stays the same.";
+  return "Change the layout used to prepare client invoices." + (automatic ? " Automatic monthly sending is on." : "");
+}
+
+export async function invoiceOptionPlan(db: Tx, me: Membership, change: Option): Promise<AccountPlan> {
+  const { option } = invoiceOption.parse(change);
+  const businessId = owner(me);
+  const { version, writable, settings } = await invoiceChoices(db, businessId);
+  const { field, value } = option;
+  const before = settings[field];
+  const isFlag = field === "invoiceAutoMonthly" || field === "invoiceRemindDayBefore" || field === "billAtCompletion";
+  if ((!writable && !isFlag) || before === value) throw new Error();
+  const show = (v: string | boolean) => field === "billAtCompletion" ? v ? "Completion" : "Exchange"
+    : typeof v === "boolean" ? v ? "On" : "Off" : v;
+  if (field === "brandColor" && before.toString().toLowerCase() === String(value).toLowerCase()) throw new Error();
+  return {
+    heading: "Change a client invoice setting?",
+    state: { businessId, version, settings, option },
+    rows: [
+      { label: "Setting", value: labels[field] },
+      { label: "Current", value: show(before) }, { label: "Proposed", value: show(value) },
+      { label: "Effect", value: consequence(option, settings.invoiceAutoMonthly) },
+      { label: "Timing", value: "Saving this setting sends nothing now. It cannot stop a run already in progress." },
+    ],
+    apply: async () => {
+      // For flags use static column names. Never accept SQL or a JSON path from chat.
+      const patch = field === "billAtCompletion" ? Prisma.sql`"billAtCompletion" = ${value}`
+        : field === "invoiceAutoMonthly" ? Prisma.sql`"invoiceAutoMonthly" = ${value}`
+        : field === "invoiceRemindDayBefore" ? Prisma.sql`"invoiceRemindDayBefore" = ${value}`
+        : Prisma.sql`"invoiceDesign" = COALESCE(NULLIF("invoiceDesign",'null'::jsonb),'{}'::jsonb)
+            || ${JSON.stringify({ [field]: value })}::jsonb`;
+      const count = await db.$executeRaw`UPDATE "ProgressionBusiness" SET ${patch}, "updatedAt" = CURRENT_TIMESTAMP
+        WHERE id = ${businessId} AND NOT "isTsp" AND "mcpEnabled" AND xmin::text = ${version}`;
+      if (count !== 1) throw new Error();
+      return { paths: [["/agent/settings/business"], ["/agent/settings/invoices"]] };
+    },
+  };
 }
 
 export async function invoicePaymentPlan(db: Tx, me: Membership,

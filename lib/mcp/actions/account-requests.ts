@@ -150,6 +150,17 @@ export const invoicePayment = z.object({
   invoiceRef: id.describe("An invoice from your business ledger. Check client, number, period and total."),
   paid: z.boolean().describe("True records a payment you have checked. False corrects a payment recorded in error. No money moves."),
 }).strict();
+export const invoiceOption = z.object({
+  operation: z.literal("invoiceOption"),
+  option: z.discriminatedUnion("field", [
+    z.object({ field: z.enum(["billAtCompletion", "invoiceAutoMonthly", "invoiceRemindDayBefore", "logoEnabled",
+      "showSalePrice", "showExchangeDate"]), value: z.boolean() }).strict(),
+    z.object({ field: z.literal("template"), value: z.enum(["classic", "modern", "minimal"]) }).strict(),
+    z.object({ field: z.literal("font"), value: z.enum(["sans", "serif"]) }).strict(),
+    z.object({ field: z.literal("brandColor"), value: z.string().length(7).regex(/^#[a-fA-F0-9]{6}$/) }).strict(),
+  ]).describe("Exactly one owner setting. Automatic invoices and reminders enable recurring email to eligible clients."),
+}).strict();
+export const invoiceAction = z.discriminatedUnion("operation", [invoicePayment, invoiceOption]);
 export const connectionResponse = z.object({
   operation: z.literal("connectionResponse"), requestRef: id, decision: z.enum(["accept", "decline"]),
 }).strict();
@@ -158,7 +169,7 @@ export const crmInterest = z.object({
 }).strict();
 
 export const businessChange = z.discriminatedUnion("operation", [
-  connectionResponse, invoicePayment,
+  connectionResponse, invoicePayment, invoiceOption,
   partner,
   ...clientActions,
   welcomeCall, saveTemplate, removeTemplate, templateVisibility,

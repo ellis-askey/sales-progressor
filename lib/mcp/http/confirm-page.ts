@@ -76,7 +76,7 @@ export interface ApprovalDisplay {
   importReview?: { change: import("../actions/sale-import").SaleImport; state: string };
   draftReview?: { change: import("../actions/sale-draft-requests").DraftChange; snapshot: string };
   clientReview?: { change: import("../actions/account-requests").ClientChange; snapshot: string };
-  invoiceReview?: { change: Extract<import("../actions/account-requests").BusinessChange, { operation: "invoicePayment" }>; snapshot: string };
+  invoiceReview?: { change: Extract<import("../actions/account-requests").BusinessChange, { operation: "invoicePayment" | "invoiceOption" }>; snapshot: string };
   connectionReview?: { change: Extract<import("../actions/account-requests").BusinessChange, { operation: "connectionResponse" }>; snapshot: string };
   crmReview?: { change: Extract<import("../actions/account-requests").SupportChange, { operation: "requestCrm" }>; snapshot: string };
   partnerReview?: { change: import("../actions/account-requests").PartnerChange; snapshot: string };

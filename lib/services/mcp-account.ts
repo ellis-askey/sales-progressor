@@ -10,7 +10,7 @@ import { isMcpDeliveryLive, isMcpEnabledForUser } from "./mcp-controls";
 import { businessPlan, businessSnapshot } from "./mcp-business-settings";
 import { readClientAgencies, readBusinessSender, readOutgoing, finishClient } from "./mcp-client-agencies";
 import { readPartners } from "./mcp-partners";
-import { invoiceLedger } from "./mcp-client-invoices";
+import { invoiceLedger, invoiceSettings } from "./mcp-client-invoices";
 import { agencyBilling } from "./mcp-agency-billing";
 import { readUnfiledMail, unfiledMailPlan } from "./mcp-unfiled-mail";
 import { requestPlan, readRequests } from "./mcp-task-requests";
@@ -96,7 +96,7 @@ async function sendingAddresses(db: Tx, me: { id: string; agencyId: string | nul
 
 export type AccountRead = {
   conversationRef?: string;
-  section?: "setup" | "mailboxStatus" | "writingStyle" | "welcomeCall" | "weather" | "productUpdates" | "emailTemplates" | "clients" | "outgoingRequests" | "partners" | "sender" | "sendingAddresses" | "crm" | "connections" | "invoices" | "agencyBilling" | "personalTasks" | "taskRequests" | "unfiledMail";
+  section?: "setup" | "mailboxStatus" | "writingStyle" | "welcomeCall" | "weather" | "productUpdates" | "emailTemplates" | "clients" | "outgoingRequests" | "partners" | "sender" | "sendingAddresses" | "crm" | "connections" | "invoices" | "invoiceSettings" | "agencyBilling" | "personalTasks" | "taskRequests" | "unfiledMail";
   taskRef?: string;
   solicitorRef?: string;
   brokerRef?: string;
@@ -170,6 +170,10 @@ export async function readAccount(subject: Subject, tool: "get_sale_drafts" | "g
     if (section === "agencyBilling") {
       if (tool !== "get_business_settings" || conversationRef) throw new Error();
       return agencyBilling(db, me);
+    }
+    if (section === "invoiceSettings") {
+      if (tool !== "get_business_settings" || conversationRef) throw new Error();
+      return invoiceSettings(db, me);
     }
     if (section === "invoices") {
       if (tool !== "get_business_settings") throw new Error();
@@ -376,7 +380,7 @@ export async function reviewAccountChange(subject: Subject, request: AccountChan
         : await businessPlan(db, me, request.change);
     const display = {
       heading: plan.heading, kind: "account" as const, propertyAddress: org.name, rows: plan.rows,
-      ...(request.action === "change_business_settings" && request.change.operation === "invoicePayment"
+      ...(request.action === "change_business_settings" && (request.change.operation === "invoicePayment" || request.change.operation === "invoiceOption")
         ? { invoiceReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
       ...(request.action === "change_business_settings" && request.change.operation === "connectionResponse"
         ? { connectionReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
