@@ -86,8 +86,8 @@ strong{font-size:16px;line-height:1.27;font-weight:560;display:block;letter-spac
 small{display:block;font-size:14px;line-height:1.38;color:var(--soft);margin-top:3px;letter-spacing:-.015em}
 .photo{width:53px;height:53px;flex:none;display:inline-block;position:relative;border-radius:12px;box-shadow:0 4px 9px -3px #1010234a;background:var(--faint);overflow:hidden}
 .photo:after{position:absolute;content:'';inset:0;border-radius:inherit;box-shadow:inset 0 0 0 .7px #0001;background:linear-gradient(110deg,transparent 24%,#fff9 50%,transparent 70%);transform:translateX(var(--glint,-125%))}
-.calendar{position:relative;width:45px;height:53px;margin-left:auto;perspective:280px}
-.leaf{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;border-radius:12px;background:var(--faint);transform-origin:50% 50%;line-height:1.1}
+.calendar{position:relative;width:45px;height:53px;margin-left:auto;perspective:280px;border-radius:12px;isolation:isolate}
+.leaf{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;border-radius:12px;transform-origin:50% 50%;line-height:1.1}
 .leaf small{font-size:12px;font-weight:500;margin:0 0 1px}
 .leaf b{font-weight:570;font-size:20px;letter-spacing:-.04em}
 .cleared{position:absolute;right:20px;width:36px;height:36px;display:grid;place-items:center}

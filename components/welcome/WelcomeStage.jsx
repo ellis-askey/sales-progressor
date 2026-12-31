@@ -21,6 +21,8 @@ import {
 import { useLayoutEffect as layoutEffect, useRef as ref, useEffect as effect } from "react";
 import { Switch } from "@/components/futureglass/liquid-glass/controls/Switch";
 import { GlassTabs } from "@/components/futureglass/liquid-glass/glass-tabs";
+import { GlassLayer } from "@/components/futureglass/liquid-glass/glass-layer";
+import { Pill } from "@/components/ui/Pill";
 import {
   SlidersHorizontal,
   Users,
@@ -151,6 +153,42 @@ export function createWelcomeStage(window, api) {
       </span>
     );
   }
+  // The film drives the contact and tilt. The glass only supplies the optics.
+  const filmOptics = {
+    bevel: 0.74, inner: 0.56, reflection: 0.72, caustic: 0.8,
+    shadow: 0.68, shadowOffset: 0.7, cursorLight: false,
+  };
+  function FilmGlass() {
+    return (
+      <b className="film-glass" data-glass-host="" aria-hidden="true">
+        <GlassLayer material="tinted" optics={filmOptics} pull={false} swell={false} />
+      </b>
+    );
+  }
+  // Preserve the space the moving labels and their icons occupy in the film.
+  function FilmStatus({ id, tone, className = "", children }) {
+    const moving = id === "response";
+    return (
+      <Pill
+        id={id}
+        glass
+        tone={tone}
+        className={("badge " + className).trim()}
+        style={{
+          padding: moving ? 0 : "7px 10px",
+          fontSize: 13,
+          fontWeight: 580,
+          lineHeight: 1,
+          border: 0,
+          display: moving ? "block" : "inline-flex",
+          backgroundColor: undefined,
+          color: undefined,
+        }}
+      >
+        {children}
+      </Pill>
+    );
+  }
   function File({ i }) {
     return (
       <div id={"file" + i} className="pane file">
@@ -161,7 +199,7 @@ export function createWelcomeStage(window, api) {
             <small>{jobs[i]}</small>
           </div>
           <div className="calendar">
-            <i className="reflection" />
+            <FilmGlass />
             {[
               ["Mon", "14"],
               ["Tue", "15"],
@@ -185,12 +223,13 @@ export function createWelcomeStage(window, api) {
           <div id="first-detail" className="more">
             <div className="line">
               <Person />
-              <span className="badge wait">
+              <FilmStatus tone="warning" className="wait">
                 <Clock />
                 Unconfirmed
-              </span>
+              </FilmStatus>
             </div>
             <div id="schedule" className="inset line">
+              <FilmGlass />
               <span className="mail-icon">
                 <EnvelopeSimple size={22} />
               </span>
@@ -210,7 +249,7 @@ export function createWelcomeStage(window, api) {
             <div className="line">
               <Person legal />
               <div className="states">
-                <span className="badge" id="response">
+                <FilmStatus id="response" tone="success">
                   <span>
                     <Proof size={16} />
                     Chased
@@ -223,10 +262,11 @@ export function createWelcomeStage(window, api) {
                     <ClockCountdown />
                     Overdue
                   </span>
-                </span>
+                </FilmStatus>
               </div>
             </div>
             <div className="inset line" id="deadline">
+              <FilmGlass />
               <CalendarBlank size={21} />
               <strong>Reply due</strong>
               <span>Thu 17 Dec</span>
@@ -311,7 +351,7 @@ export function createWelcomeStage(window, api) {
               />
             </svg>
           </div>
-          <span>{excerpt.action}</span>
+          <span><FilmGlass />{excerpt.action}</span>
         </div>
         <div id="fold"></div>
         <div id="flap"></div>
@@ -337,11 +377,13 @@ export function createWelcomeStage(window, api) {
         </div>
         <div className="confirm-wrap">
           <div id="confirm">
+            <FilmGlass />
             <span>Confirm</span>
             <i />
           </div>
           <span id="touch" />
           <div id="success">
+            <FilmGlass />
             <Proof size={22} />
             <span>Solicitor instructed</span>
           </div>
@@ -368,7 +410,7 @@ export function createWelcomeStage(window, api) {
             <strong>{homes[1]}</strong>
             <small>{jobs[1]}</small>
           </div>
-          <span className="badge late">Overdue</span>
+          <FilmStatus tone="danger" className="late">Overdue</FilmStatus>
         </div>
         <div className="actionRow" aria-live="polite">
           <Person legal subtitle={sent ? "Awaiting reply" : "No reply yet"} />

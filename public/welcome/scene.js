@@ -96,7 +96,12 @@ function layout(){
 function dayTheme(){return document.documentElement.dataset.theme==='light'}
 function setThemeLabel(){theme.setAttribute('aria-label',dayTheme()?'Dark mode':'Light mode')}
 theme.onclick=()=>switchThemeFrom(theme)
-window.refreshWelcomeTheme=()=>{setThemeLabel();if(window.cutReview)window.cutReview.repaint?.();else wake()}
+window.refreshWelcomeTheme=()=>{
+ setThemeLabel()
+ // Welcome owns its theme inside the frame, independently of the app shell.
+ for(const lens of all('.film-glass'))lens.dispatchEvent(new Event('glass-measure'))
+ if(window.cutReview)window.cutReview.repaint?.();else wake()
+}
 setThemeLabel()
 const headings=all('.headline').map(element=>({element,words:[...element.querySelectorAll('span')]}))
 const times=[.13,film.focus,film.write,film.portal,film.confirmed,film.legal,film.hub,film.call]
@@ -157,13 +162,12 @@ function counts(t){
  if(h!==needs){needs=h;setCount.hub(h)}
 }
 function date(i,num,warm){
+ calendar[i].classList.toggle('late-day',warm)
  leaves[i].forEach((el,j)=>{
  const v=num-j,f=Math.abs(v)
  if(f>=1){alpha(el,0);return}
  alpha(el,1-smooth(f,.23,.76));place(el,0,-v*15,1-.084*f,0,v*86)
  blur(el,1.05*sin(f*pi))
- el.style.background=warm?'var(--blush)':'var(--faint)'
- el.style.color=warm?'var(--red)':'var(--fg)'
  })
 }
 function card(i,settings){
@@ -180,20 +184,20 @@ const hubBadge=$('#hub .badge')
 const hubSeam=18.96,hubCountAt=19.02
 const hubProgress=t=>flow(clamp((t-18.35)/1.14))
 const addressY=t=>mix(legalY,hubY+55,hubProgress(t))
-const overdueRise=t=>flow(clamp((t-18.46)/.55))
+const overdueRise=t=>flow(clamp((t-18.46)/(hubSeam-18.46)))
 const roll=(t,at)=>flow(clamp((t-at+.195)/.39))
 const daysElapsed=t=>turns.reduce((n,at)=>n+roll(t,at),0)
 function responseBadge(t,fold){
  const wait=smooth(t,15.96,16.43)+smooth(t,17.48,17.88)
  const j=wait>=1?1:0,frac=wait-j
- const widths=[88,132,95],bg=['--mint','--cream','--blush'],fc=['--green','--amber','--red']
+ const widths=[88,132,99],bg=['--mint','--cream','--blush'],fc=['--green','--amber','--red']
  const colour=palette=>'color-mix(in srgb,var('+palette[j]+') '+fixed(100*(1-frac))+'%,var('+palette[j+1]+'))'
  const rise=overdueRise(t)
  // Carry the existing deadline to the address. The date leaves a space
  // for the Hub badge. The action takes the vacated row.
  const width=mix(mix(widths[j],widths[j+1],frac),badgeWidth,rise)
  style(response,'width',fixed(width)+'px')
- place(response,rise,-78.5*rise+14*fold)
+ place(response,rise,-76.8*rise+14*fold)
  style(response,'backgroundColor',colour(bg));style(response,'color',colour(fc))
  const icon=badges[2].querySelector('svg')
  alpha(icon,1-smooth(rise,.22,.82))
