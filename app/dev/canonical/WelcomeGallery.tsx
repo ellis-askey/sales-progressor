@@ -36,10 +36,10 @@ const chapters = [
 ] as const;
 // Use the film's own frame review so these stops play both ways and survive refresh.
 const stops: Partial<Record<string, number>> = {
-  "agency-email": 1216,
-  "progression-email": 1216,
-  deadline: 1944,
-  end: 4040,
+  "agency-email": 1136,
+  "progression-email": 1136,
+  deadline: 1632,
+  end: 3707,
 };
 export function WelcomeGallery() {
   const [query, setQuery] = useState<URLSearchParams | null>(null);

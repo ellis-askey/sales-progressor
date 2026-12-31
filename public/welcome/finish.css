@@ -75,3 +75,101 @@ body :is(#trust,#journey-home) .tick .tint::after{display:none}
 /* Keep layout anchors measurable. Avoid compositing the next act behind the
    opaque sign-up screen, including on a backward seek over the transition. */
 body.in-signup:not(.reveal-film) #app,body.in-signup:not(.reveal-film) #room{opacity:0;visibility:hidden}
+
+
+/* Welcome · Future Glass. The label, date and moving check stay above
+   the lens. The same hosts remain legible without a WebGL context. */
+#stage {
+  --film-well: #f8f5f1;
+  --film-day: #fffdf9;
+  --film-sheen: rgb(255 255 255 / .57);
+  --film-rim: rgb(255 255 255 / .92);
+  --film-floor: rgb(70 37 19 / .08);
+  --film-cast: rgb(60 31 20 / .19);
+  --film-dip: rgb(80 45 20 / .07);
+  --film-ink: #2b2421;
+  --mint:#c1f0d9; --green:#07583b;
+  --cream:#ffe5b0; --amber:#773f02;
+  --blush:#ffd1c7; --red:#982616;
+}
+[data-theme=dark] #stage {
+  --film-well:#292c3a;
+  --film-day:#383b4a;
+  --film-sheen:rgb(255 255 255 / .19);
+  --film-rim:rgb(255 255 255 / .37);
+  --film-floor:rgb(0 0 0 / .4);
+  --film-cast:rgb(0 0 0 / .51);
+  --film-dip:rgb(0 0 0 / .23);
+  --film-ink:#fffcfa;
+  --mint:#174c3b; --green:#abffda;
+  --cream:#563b13; --amber:#ffe0a2;
+  --blush:#652b28; --red:#ffc2b4;
+}
+#stage .film-glass {
+  position:absolute; inset:0; z-index:-2; border-radius:inherit;
+  isolation:isolate; pointer-events:none; background-color:var(--lens);
+  box-shadow:inset 0 1px 1px var(--film-rim),inset 0 -1px 2px var(--film-dip),
+    inset 0 0 0 1px var(--film-floor),0 3px 6px -3px var(--film-cast);
+}
+.film-glass:not([data-glass-ready])::before {
+  content:"";position:absolute;inset:0;border-radius:inherit;
+  background:linear-gradient(180deg,var(--film-dip),transparent 62%),
+    radial-gradient(ellipse 80% 25% at 50% 105%,var(--film-sheen),transparent);
+}
+.calendar { --lens:var(--film-day) }
+.calendar.late-day { color:var(--red) }
+.calendar.late-day .film-glass::after {
+  content:""; position:absolute; inset:0; border-radius:inherit;
+  background:linear-gradient(158deg,var(--film-sheen) -16%,transparent 52%),
+    color-mix(in srgb,var(--blush) 76%,transparent);
+  box-shadow:inset 0 1px 1px var(--film-rim),inset 0 0 0 1px color-mix(in srgb,var(--red) 15%,transparent);
+}
+.leaf small {font-weight:590; color:inherit; opacity:.82}
+.leaf b {font-weight:640}
+.inset {
+  --lens:var(--film-well); background:none; color:var(--film-ink);
+  box-shadow:0 2px 4px -2px var(--film-cast);
+}
+.inset strong {font-weight:560}
+.digits,#deadline span {font-weight:610}
+
+/* The moving pill changes size and colour continuously. Its bevel follows
+   currentColor, right through the transition into the Hub row. */
+#stage .agent-pill-glass,#stage .count,.cleared::before {
+  --edge-ink:color-mix(in srgb,currentColor 18%,transparent);
+  background-image:linear-gradient(170deg,var(--film-sheen),transparent 64%),
+    radial-gradient(ellipse 72% 38% at 50% 112%,var(--film-sheen),transparent);
+  box-shadow:inset 0 1px 1px var(--film-rim),
+    inset 0 -1.5px 2px color-mix(in srgb,currentColor 9%,transparent),
+    inset 0 0 0 1px var(--edge-ink),0 1px 2px var(--film-floor),
+    0 4px 9px -4px var(--edge-ink);
+  transition:none;
+}
+#stage .agent-pill-glass {letter-spacing:-.018em;pointer-events:none}
+#hub .badge.late {min-height:30px}
+.cleared::before {color:var(--green)}
+#stage .count {font-weight:620}
+#signoff>span {
+  --lens:#ff7856; position:relative;isolation:isolate;
+  background:none;color:#32160c;font-weight:620;letter-spacing:-.024em;
+}
+#portal #confirm {--lens:var(--portal-btn-bg,#d83c1d);isolation:isolate;border-radius:13px}
+#portal #success {--lens:var(--mint);background:var(--mint);border-radius:13px;font-weight:610}
+#success::before {display:none}
+.confirm-wrap::after {
+  content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  background:linear-gradient(167deg,#fff3,transparent 43%);
+  box-shadow:inset 0 1px 1px #fffa,inset 0 -1px 2px #53160622,inset 0 0 0 1px #6c300b12;
+}
+#stage :is(#go,#choose,#next),#hub:not(.companion) .task,
+#trust button.commit-button,#trust .first-steps button.big-action {
+  --cast:var(--film-cast,rgb(40 30 25 / .20));
+  background-image:linear-gradient(180deg,#fff2,transparent 62%,#ffffff06);
+  box-shadow:inset 0 1px 1px #fff5,inset 0 -1px 1px #0002,
+    inset 0 0 0 1px #ffffff1a,0 2px 3px -1px var(--cast),0 8px 16px -6px var(--cast);
+}
+#hub.companion .task {
+  background-image:linear-gradient(var(--film-sheen),transparent 68%);
+  box-shadow:inset 0 1px 1px var(--film-rim),inset 0 0 0 1px var(--line),
+    0 1px 2px var(--film-floor),0 4px 8px -4px var(--film-cast);
+}

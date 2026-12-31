@@ -145,20 +145,37 @@ test("the sender and law firm stay recognisable as the same file reaches the Hub
     await expect.poll(() => logo.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0);
   }
   await menu.selectOption("deadline");
-  await expect(bar).toHaveValue("1944", { timeout: 25000 });
+  await expect(bar).toHaveValue("1632", { timeout: 25000 });
   await expect(stage.locator("#rv-controls")).toBeInViewport({ ratio: 0.99 });
   await expect(stage.locator("#wordmark, #again, #list-label svg")).toHaveCount(0);
-  await seek(2025);
+  await expect(stage.locator("#response").getByText("Awaiting reply")).toBeVisible();
+  const overdue = 1688, firstHub = 1738;
+  await seek(overdue);
   await stage.locator("#theme").click();
   await expect(stage.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect(stage.locator("html")).not.toHaveAttribute("data-theme-reveal", "");
-  await expect(bar).toHaveValue("2025");
-  for (const frame of [2025, 2064, 2065, 2097, 2064]) {
+  await expect(bar).toHaveValue(String(overdue));
+  let previous: { x: number; y: number; width: number } | undefined;
+  for (const frame of [overdue, firstHub - 1, firstHub, firstHub + 32, firstHub - 1]) {
     await seek(frame);
-    const card = stage.locator(frame < 2065 ? "#file1" : "#hub");
+    const before = frame < firstHub;
+    const card = stage.locator(before ? "#file1" : "#hub");
     await expect(card.locator(".address strong")).toHaveText("6 The Crescent");
     await expect(card.locator('.person img[src="/welcome/maple-law.svg"]')).toBeVisible();
-    await expect(stage.locator(frame < 2065 ? "#hub" : "#file1")).toBeHidden();
+    await expect(stage.locator(before ? "#hub" : "#file1")).toBeHidden();
+    await expect(card.getByText("Overdue", { exact: true })).toBeVisible();
+    // The pill must travel with the address, even on the frame the cards swap.
+    const offset = await card.evaluate(el => {
+      const address = el.querySelector(".address")!.getBoundingClientRect();
+      const pill = el.querySelector(".badge")!.getBoundingClientRect();
+      return { x: pill.right - address.right, y: pill.top - address.top, width: pill.width };
+    });
+    if (frame === firstHub && previous) {
+      expect(Math.abs(offset.x - previous.x)).toBeLessThan(2);
+      expect(Math.abs(offset.y - previous.y)).toBeLessThan(2);
+      expect(Math.abs(offset.width - previous.width)).toBeLessThan(1);
+    }
+    previous = offset;
   }
 });
 
