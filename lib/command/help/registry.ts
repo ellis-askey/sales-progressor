@@ -57,7 +57,7 @@ const pilot: Guide[] = [
   {
     id:"clients.first",area:"Clients",path:"/agent/clients",audience:["owner"],
     aliases:["invite","agency","first client","connect","new agency","existing agency"],
-    evidence:["app/agent/clients/page.tsx","components/progression/ClientsEmptyState.tsx","components/progression/ClientForm.tsx","components/progression/ClientsWorkspace.tsx","app/actions/progression-clients.ts"],
+    evidence:["app/agent/clients/page.tsx","components/progression/ClientsEmptyState.tsx","components/progression/ClientForm.tsx","components/progression/ClientsWorkspace.tsx","app/actions/progression-clients.ts","lib/services/progression-clients.ts","lib/auth/create-director-with-agency.ts","lib/auth/company-name.ts","lib/emails/client-agent-invite.ts","lib/services/mcp-client-agencies.ts","lib/services/mcp-business-settings.ts","lib/mcp/actions/account-requests.ts","lib/services/mcp-account.ts","lib/mcp/account-tools-canonical.ts","lib/mcp/http/approval-shell.ts","lib/mcp/oauth/permissions.ts","lib/mcp/http/review-access.ts","lib/mcp/http/confirm-page.ts","lib/mcp/server-instructions.ts"],
     reason:"Creating an agency and requesting a connection have different consequences. The first-use form also has different labels.",
     access:"Only a progression business owner with Clients enabled. Members cannot connect agencies.",
     parts:[...steps,{key:"standard",label:"Clients workspace",version:"list"},{key:"first",label:"First visit",version:"first"},

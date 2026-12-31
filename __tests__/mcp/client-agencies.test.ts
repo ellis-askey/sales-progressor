@@ -12,7 +12,7 @@ it("never treats a director or a progressor as the owner of a client or looks up
   const query = jest.fn();
   const db = { $queryRaw: query, progressionBusinessClient: { findMany: query } } as unknown as Prisma.TransactionClient;
   for (const role of [admin, member, { ...member, progressionBusinessRole: "owner", agencyId: "office" }]) {
-    await expect(clientPlan(db, role, change)).rejects.toThrow();
+    await expect(clientPlan(db, { ...role, id: "unrelated" }, change)).rejects.toThrow();
     await expect(readClientAgencies(db, role, {})).rejects.toThrow();
   }
   expect(query).not.toHaveBeenCalled();
@@ -26,6 +26,23 @@ it("restricts client inputs to one business action with no role, login, recipien
   for (const override of [{ role: "director" }, { email: "unrelated@example.invalid" }, { password: "x" },
       { name: "a".repeat(101) }, { provisionedByBusiness: true }, { seeAllFiles: true }, { contactRef: "" }]) {
     expect(businessChange.safeParse({ ...name, ...override }).success).toBe(false);
+  }
+});
+
+it("only accepts explicit managed creation, existing agency request or pending withdrawal", () => {
+  const brand = { operation: "addClient", agentName: "Example Test", agentEmail: " user@fixture.example ", agencyName: "Agency" };
+  const connect = { operation: "requestClient", email: "Owner@EXAMPLE.invalid", feePence: 20001 };
+  const withdraw = { operation: "withdrawClientRequest", requestRef: "pending" };
+  expect(businessChange.parse(brand)).toMatchObject({ agentEmail: "user@fixture.example" });
+  expect(businessChange.parse(connect)).toMatchObject({ email: "owner@example.invalid" });
+  expect(businessChange.parse(withdraw)).toEqual(withdraw);
+  for (const form of [brand, connect, withdraw]) {
+    expect(personalChange.safeParse(form).success).toBe(false);
+    for (const extra of [{ role: "director" }, { clientRef: "old" }, { password: "x" }, { provider: "manual" },
+        { feePence: 0 }, { feePence: 0.1 }, { feePence: -1 }, { feePence: 1e20 }, { businessId: "other" },
+        { userId: "old" }, { setupUrl: "any" }, { noInvite: true }]) {
+      expect(businessChange.safeParse({ ...form, ...extra }).success).toBe(false);
+    }
   }
 });
 

@@ -85,12 +85,13 @@ it.each([[], ["personal:settings"], ["business:admin"], ["support:messages"], fu
     expect(request.html).toContain("Share setup progress, inbox addresses, sync status and whether your chase writing style has been learned.");
     expect(request.html).toContain("team welcome call script, preferred partners, referral fees, private firm notes and incoming business requests");
     expect(request.html).toContain("Owners also share client agencies, contacts, rates, sending addresses, invoice totals, status and schedules.");
+    expect(request.html).toContain("Owners can check outgoing requests. Creating an agency can email a director a setup link. Each change needs separate approval.");
     expect(request.html).toContain("Directors can also share billing totals, pending credits and terms status.");
     expect(request.html).toContain("Agencies can also share CRM requests.");
     expect((await decide(request, "allow", base, options)).status).toBe(303);
     const grant = await prisma.mcpOAuthGrant.findUniqueOrThrow({ where: { id: request.grant } });
     expect(grant.scopes).toEqual(["sales:read", "sales:write", ...options]);
-    expect(grant.accountBinding).toEqual(options.length ? JSON.stringify(["agency", agencyId, "director", 16]) : null);
+    expect(grant.accountBinding).toEqual(options.length ? JSON.stringify(["agency", agencyId, "director", 17]) : null);
   });
 it("rejects additional, repeated, unavailable and changed-role options", async () => {
   const request = await parked("sales:read personal:settings");

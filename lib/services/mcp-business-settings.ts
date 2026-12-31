@@ -5,6 +5,7 @@ import { titleCase } from "@/lib/utils";
 import type { AccountPlan, BusinessChange, TemplateChange } from "@/lib/mcp/actions/account-requests";
 import type { Membership } from "@/lib/mcp/oauth/permissions";
 import { chaseDefaults, chasePlan } from "./mcp-chase-settings";
+import { isClientOnboarding } from "@/lib/mcp/actions/account-requests";
 import { clientPlan } from "./mcp-client-agencies";
 import { partnerPlan } from "./mcp-partners";
 import { connectionPlan } from "./mcp-agency-requests";
@@ -69,7 +70,7 @@ export async function businessPlan(db: Prisma.TransactionClient, user: Operator,
   if (change.operation === "invoicePayment") return invoicePaymentPlan(db, user, change);
   if (change.operation === "connectionResponse") return connectionPlan(db, user, change);
   if (change.operation === "partner") return partnerPlan(db, user, change);
-  if ("clientRef" in change) return clientPlan(db, user, change);
+  if (isClientOnboarding(change) || "clientRef" in change) return clientPlan(db, user, change);
   const { settings, team, automation } = await businessSnapshot(db, user);
   const rows = [{ label: "Organisation", value: settings.name }];
   const compare = (before: string, after: string) => {

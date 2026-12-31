@@ -3,7 +3,7 @@ import type { Prisma } from "@prisma/client";
 import { scopeTransactionWhere } from "@/lib/security/access-scope";
 import { progressionBusinessesEnabled } from "@/lib/progression/flags";
 import { validatedFeeTerms, type ClientFeeModel } from "@/lib/progression/client-fees";
-import type { AccountPlan, ClientChange } from "@/lib/mcp/actions/account-requests";
+import { isClientOnboarding, type ClientOnboarding, type CreatedClient, type AccountPlan, type ClientChange } from "@/lib/mcp/actions/account-requests";
 import type { Membership } from "@/lib/mcp/oauth/permissions";
 
 type Tx = Prisma.TransactionClient;
@@ -130,10 +130,118 @@ export function rateReview(rate: ClientFeeModel) {
   }
 }
 
+type NewClient = Extract<ClientOnboarding, { operation: "addClient" }>;
+
+const perSale = (feePence: number | undefined) => feePence === undefined ? null : { type: "flat" as const, pence: feePence };
+function directorInput(change: NewClient, businessId: string) {
+  return { name: change.agentName, email: change.agentEmail, role: "director" as const, agencyName: change.agencyName,
+    clientLink: { progressionBusinessId: businessId, feeModel: perSale(change.feePence) } };
+}
+
+export async function readOutgoing(db: Tx, me: Membership, offset = 0) {
+  const progressionBusinessId = owner(me);
+  const { connectRequestCutoff } = await import("./progression-clients");
+  const pending = await db.progressionConnectionRequest.findMany({
+    where: { progressionBusinessId, initiatedBy: "business", status: "pending", createdAt: { gte: connectRequestCutoff() } },
+    select: { id: true, agency: { select: { name: true } }, createdAt: true },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }], skip: offset, take: size + 1,
+  });
+  return { outgoingRequests: pending.slice(0, size).map(r => ({
+    requestRef: r.id, agency: r.agency.name, requested: r.createdAt.toISOString(),
+  })), nextOffset: page(offset, pending.length) };
+}
+
+async function startClient(db: Tx, me: Membership & { id: string }, change: ClientOnboarding): Promise<AccountPlan> {
+  const businessId = owner(me);
+  const client = await import("./progression-clients");
+  const { name, senderEmail, ...defaults } = await db.progressionBusiness.findFirstOrThrow({
+    where: { id: businessId, mcpEnabled: true, isTsp: false },
+    select: { name: true, senderEmail: true, showPortalKeyDates: true, showPortalCosts: true,
+      showPortalProgressPercent: true, showPortalWelcomeSheet: true },
+  });
+  const paths: [string][] = [["/agent/clients"]];
+  const rows = [{ label: "Your business", value: name }];
+  if (change.operation === "withdrawClientRequest") {
+    const item = await db.progressionConnectionRequest.findFirstOrThrow({
+      where: { id: change.requestRef, progressionBusinessId: businessId, initiatedBy: "business", status: "pending",
+        createdAt: { gte: client.connectRequestCutoff() } },
+      select: { id: true, agencyId: true, agency: { select: { name: true } }, createdAt: true },
+    });
+    rows.push({ label: "Client agency", value: item.agency.name },
+      { label: "Requested", value: item.createdAt.toISOString() },
+      { label: "Effect", value: "Remove this unanswered request. Any existing file assignments stay in place." });
+    return { heading: "Withdraw a connection request", rows, state: { businessId, item },
+      apply: async () => {
+        const res = await client.withdrawConnectionRequest({ businessId, requestId: item.id }, db);
+        if (!res.ok) throw new Error();
+        return { paths };
+      } };
+  }
+  const feeModel = perSale(change.feePence);
+  const rate = { label: "Fee", value: feeModel ? rateReview(feeModel) : "No fee set. Agree a rate before adding a sale." };
+  if (change.operation === "requestClient") {
+    // Bind the private match to the review without exposing the result to
+    // someone who enters an arbitrary address. Only the agency can accept.
+    const match = await client.findConnectableAgencyByEmail(change.email, db);
+    rows.push({ label: "Agency email", value: change.email }, rate, { label: "Effect", value:
+      "If the agency is already here, ask its directors to connect. They choose whether to accept. No sales are shared." });
+    return { heading: "Request a client connection", rows, state: { businessId, match: match?.agencyId ?? null },
+      apply: async () => {
+        await client.requestConnectAgency({ owner: { businessId, userId: me.id }, email: change.email, feeModel }, db);
+        return { paths };
+      } };
+  }
+  const { assertCompanyNameAvailable } = await import("@/lib/auth/company-name");
+  await assertCompanyNameAvailable(db, change.agencyName, "agency");
+  if (await db.user.findUnique({ where: { email: change.agentEmail }, select: { id: true } })) throw new Error();
+  rows.push({ label: "New agency", value: change.agencyName }, { label: "New director", value: change.agentName },
+    { label: "Setup email", value: change.agentEmail }, rate,
+    { label: "Effect", value: "Create a new agency managed by your business and a director account. Copy your portal defaults. This creates no sales." });
+  const { isMcpDeliveryLive } = await import("./mcp-controls");
+  const live = process.env.VERCEL_ENV === "production" && await isMcpDeliveryLive();
+  rows.push({ label: "Invitation", value: live ? "TSP will attempt to email this director a personal setup link." :
+    "Email delivery is off. The account will be created without an invitation." });
+  return { heading: "Set up a new client agency", rows, state: { businessId, defaults, senderEmail, live },
+    apply: async () => {
+      const { createDirectorInTransaction } = await import("@/lib/auth/create-director-with-agency");
+      const created = await createDirectorInTransaction(db, directorInput(change, businessId));
+      await db.agency.update({ where: { id: created.agencyId }, data: defaults });
+      return { paths, newClient: { ...created, live, businessId, name, senderEmail } };
+    } };
+}
+
+// A setup email must only follow the commit, and only for the pending
+// director the owner approved. Never return an invite URL to the assistant.
+export async function finishClient(created: CreatedClient, change: NewClient, checkOwner: () => Promise<Membership>) {
+  const { recordCreatedDirector } = await import("@/lib/auth/create-director-with-agency");
+  await recordCreatedDirector(directorInput(change, created.businessId), created).catch(() => {});
+  if (!created.live || process.env.VERCEL_ENV !== "production") return "off" as const;
+  const { isMcpDeliveryLive } = await import("./mcp-controls");
+  if (owner(await checkOwner()) !== created.businessId || !await isMcpDeliveryLive()) return "withheld" as const;
+  const { prisma } = await import("@/lib/prisma");
+  const link = await prisma.progressionBusinessClient.findFirst({
+    where: { progressionBusinessId: created.businessId, agencyId: created.agencyId, removedAt: null, provisionedByBusiness: true,
+      progressionBusiness: { mcpEnabled: true, isTsp: false, name: created.name, senderEmail: created.senderEmail },
+      agency: { name: change.agencyName } },
+    select: { id: true },
+  });
+  if (!link) return "withheld" as const;
+  const pending = await prisma.user.findFirst({
+    where: { id: created.userId, agencyId: created.agencyId, name: change.agentName, role: "director", email: change.agentEmail,
+      deactivatedAt: null, isDemo: false, ...pendingLogin }, select: { id: true },
+  });
+  if (!pending) return "withheld" as const;
+  const { sendClientAgentSetupEmail } = await import("@/lib/emails/client-agent-invite");
+  const sent = await sendClientAgentSetupEmail({ userId: pending.id, email: change.agentEmail,
+    businessName: created.name, senderEmail: created.senderEmail });
+  return sent ? "accepted" as const : "unsent" as const;
+}
+
 // Every path below runs inside the serializable review/consume transaction.
 // Lock only a link owned by this business. Do not look up a supplied agency
 // or person before establishing the link and the provisioned-agency boundary.
-export async function clientPlan(db: Tx, me: Membership, change: ClientChange): Promise<AccountPlan> {
+export async function clientPlan(db: Tx, me: Membership & { id: string }, change: ClientChange): Promise<AccountPlan> {
+  if (isClientOnboarding(change)) return startClient(db, me, change);
   const progressionBusinessId = owner(me);
   const agencyId = change.clientRef;
   const locked = await db.$queryRaw<{ id: string }[]>`SELECT id FROM "ProgressionBusinessClient"

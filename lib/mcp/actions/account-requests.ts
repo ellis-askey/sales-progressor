@@ -92,7 +92,20 @@ const clientTerms = z.discriminatedUnion("type", [
   z.object({ type: z.literal("tiered"), bands: z.array(z.object({ uptoPence: pence.nullable(), pence }).strict())
     .min(1).describe("Ascending inclusive price limits in pence. Only the last limit may be null.") }).strict(),
 ]);
+const clientEmail = z.string().trim().toLowerCase().max(255).regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/);
+const optionalFee = pence.min(1).optional().describe("Flat fee per sale in whole pence. Omit for no agreed fee yet.");
+const onboarding = [
+  z.object({ operation: z.literal("addClient"), agencyName: name, agentName: name.max(100), agentEmail: clientEmail, feePence: optionalFee }).strict(),
+  z.object({ operation: z.literal("requestClient"), email: clientEmail, feePence: optionalFee }).strict(),
+  z.object({ operation: z.literal("withdrawClientRequest"), requestRef: id }).strict(),
+] as const;
+export type ClientOnboarding = z.infer<(typeof onboarding)[number]>;
+export function isClientOnboarding(change: BusinessChange): change is ClientOnboarding {
+  return change.operation === "addClient" || change.operation === "requestClient" || change.operation === "withdrawClientRequest";
+}
+
 const clientActions = [
+  ...onboarding,
   z.object({ operation: z.literal("renameClient"), clientRef: id, name }).strict(),
   z.object({ operation: z.literal("removeClient"), clientRef: id }).strict(),
   z.object({ operation: z.literal("reinstateClient"), clientRef: id }).strict(),
@@ -187,6 +200,8 @@ export type AccountChange =
   | { action: "change_business_settings"; change: BusinessChange }
   | { action: "manage_support"; change: SupportChange };
 
+export type CreatedClient = { agencyId: string; userId: string; live: boolean; businessId: string; name: string; senderEmail: string | null };
+
 export type AccountPlan = {
   heading: string;
   state: unknown;
@@ -195,6 +210,7 @@ export type AccountPlan = {
   bodyLabel?: string;
   apply: (ref: string) => Promise<{
     templateRef?: string;
+    newClient?: CreatedClient;
     draft?: DraftResult;
     personalTask?: { taskRef: string; version: string };
     conversationRef?: string;

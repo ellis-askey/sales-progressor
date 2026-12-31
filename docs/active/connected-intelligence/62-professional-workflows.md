@@ -6,17 +6,28 @@ Use the [pilot evidence](61-january-pilot.md) for the earlier local run. Every r
 
 | Current assessment | Guides |
 | --- | ---: |
-| D · Direct operation available for the principal step, variants need verification | 42 |
-| P · Partial support or adjacent evidence only | 58 |
+| D · Direct operation available for the principal step, variants need verification | 43 |
+| P · Partial support or adjacent evidence only | 57 |
 | G · No matching implementation identified | 0 |
 | T · Current signed-in TSP, identity provider or device step | 13 |
 | X · Retired professional workflow, separate from coverage | 1 |
 
-The table records some local evidence on 113 of 114 rows, including failed comparisons. Verified in hosted Claude on 0 rows and in ChatGPT on 0 rows. A link can describe only one step and does not certify the guide.
+The table records some local evidence on 114 of 114 rows, including failed comparisons. Verified in hosted Claude on 0 rows and in ChatGPT on 0 rows. A link can describe only one step and does not certify the guide.
 
 **Zero unmatched guides does not mean full coverage.** For example, an assistant can request a memorandum from a draft. Upload, extraction and submission still happen in TSP. See the [implementation review](#implementation-review) for other open actions and API methods.
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
+
+### First client agency
+
+- [x] Check `get_business_settings` with clients and outgoingRequests. Only the current owner of an enabled progression business with Business administration can see their own pending requests. Continue from nextOffset. Compare [Clients](../../../app/agent/clients/page.tsx) and the [30 day cutoff](../../../lib/services/progression-clients.ts).
+- [x] For an existing agency, choose requestClient with email. Use preview_change_business_settings, check the business, recipient and optional fee in TSP, then repeat in change_business_settings with its approvalRef. The response does not confirm whether the address matches an agency. Only the agency’s director can agree. A connection gives no file assignments. Withdraw an unanswered request with withdrawClientRequest, its requestRef and fresh approval.
+- [x] For a new agency, use addClient with agencyName, agentName and agentEmail. A flat fee in feePence is optional on either path. An unset fee must be agreed before adding a sale. Review the exact client and director. The [shared creator](../../../lib/auth/create-director-with-agency.ts) saves the pending director, agency and managed relationship in the same transaction as approval. The new client starts with the business’s portal defaults.
+- [x] Check the invitation outcome separately. Without live production delivery, no link or message is created. When enabled, TSP rechecks the owner, connection and pending director before asking the provider to accept a setup email. An account remains after an unsuccessful send. Check Clients first. Keep all setup links, codes and credentials out of chat.
+- [x] 129 authenticated checks, 240 focused tests, 10 database consent tests and 151 local acceptance checks passed. Covered owner loss, unrelated businesses, changed fee, email and portal defaults, concurrent repeats, no setup link, missing-fee sale refusal, expiry and separate acceptance or withdrawal. A connected independent agency shares its directors and people working on the business’s files. Verified the [Clients rule](../../../lib/services/progression-clients.ts) against the assistant. Unassigned colleagues stay hidden and the progression business cannot manage the team. The delivery tests used a fake provider.
+- [x] Help impact and milestone checks passed. Checked linked workflows and remaining registry, review log, tests and migration paths. [Private proposals](../../../prisma/migrations/20270101001000_help_client_onboarding/migration.sql) cover clients.first answer and W114 finish. No sign-in instructions changed. Nothing published.
+- [x] Reviewed the owner invitation and outgoing request disclosure in [light at 360 × 780](evidence/client-onboarding/light.png) and [dark at 1280 × 960](evidence/client-onboarding/dark.png). Chromium exercised the real connection page renderer and the menu of choices in the [mcp-connection-review specimen](../../../app/dev/canonical/McpConsentSpecimen.tsx) separately in both themes at both widths. The synthetic director could review who would receive access, read the three options, use Space to choose and reach the decision without sideways scrolling. The phone page scrolls vertically. The specimen has no submission. No new controls or layout changes. These were isolated renders. Repeat in the signed-in app and /dev/canonical on the release revision, including screen reader, device and owner review.
+- [ ] Verify on reviewed staging with both hosted clients. The production email path requires separate release and delivery approval.
 
 ### Account and device destinations
 
@@ -475,7 +486,8 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | agency-billing | `142b55ab` | Compare the live agency total and pending credits against recorded UK-month invoices. |
 | mail-scope | `661838dd` | Keep the Outbox preference private to the authorised actor. |
 | exchange-fees | `ade63584` | Review the exchange fee on one authorised file and separately approve the answer to TSP. |
-| account-destinations | This candidate | Give the right TSP destination without handling credentials, private links, account changes or device decisions. |
+| account-destinations | `c73623c1` | Give the right TSP destination without handling credentials, private links, account changes or device decisions. |
+| client-onboarding | This candidate | Review new managed clients and requests to independent agencies. Require the current owner and keep account setup links private. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -910,7 +922,7 @@ One raw result from that run was `FILE ACCESS assignment removed deny {"list":tr
 
 ## Handover for the next chat
 
-**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-account-destinations` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
+**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-client-onboarding` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
 
 ### Decisions already given
 
@@ -1069,7 +1081,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w089 | Set automatic chase rules | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Six agency switches and client timings. Preview delivery and welcome variants remain open | [Switches, isolation and saved schedules](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w090 | Configure the client experience | P | `get_business_settings` `preview_change_business_settings` `change_business_settings` `get_automation_state` `preview_amend_sale_details` `amend_sale_details` | Check defaults and file overrides in the integrated pages | [Key dates](#client-settings-verification) | — | — |
 | help.w091 | Prepare the welcome call | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Check personal and agency scripts and resets separately | [Director and negotiator](../../../scripts/mcp-pilot-verify.ts) | — | — |
-| clients.first | Add a first client | P | `list_client_agencies` | Create or request a client connection | — | — | — |
+| clients.first | Add a first client | D | `list_client_agencies` `get_business_settings` `preview_change_business_settings` `change_business_settings` | Managed setup or independent request. Director activation stays in TSP | [Client onboarding](#first-client-agency) | — | — |
 | help.w093 | Maintain a client relationship | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Pending name, removal and reinstatement. Verify the integrated Clients list | [Owner checks](#client-agencies) | — | — |
 | help.w094 | Manage agency contacts | P | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Names, visibility, main contact, pending removal and reinstatement. Invitation lifecycle and address changes stay open | [Owner checks](#client-agencies) | — | — |
 | help.w095 | Set client terms and defaults | P | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Client rates. Check service settings, links and mailboxes separately | [Owner checks](#client-agencies) | — | — |
@@ -1109,8 +1121,8 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 235 | 35 |
-| G | 87 | 79 |
+| R | 238 | 35 |
+| G | 84 | 79 |
 | H | 61 | 34 |
 | X | 10 | 27 |
 
@@ -1270,7 +1282,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [portal-preview](../../../app/actions/portal-preview.ts) | — | — | `getOrCreateBusinessPreviewPortalUrl` `getOrCreatePreviewPortalUrl` `regenerateBusinessPreviewLink` `regeneratePreviewLink` | — |
 | [professionals](../../../app/actions/professionals.ts) | — | `addProfessionalAction` `removeProfessionalAction` `updateProfessionalAction` | — | — |
 | [profile](../../../app/actions/profile.ts) | `addProfilePhone` `updateProfileAction` | — | — | `change_personal_settings` | `markProgressorWelcomeSeenAction` `markWelcomeSeenAction` |
-| [progression-clients](../../../app/actions/progression-clients.ts) | `editClientPersonAction` `makeClientMainContactAction` `reinstateClientAgencyAction` `reinstateClientPersonAction` `removeClientAgencyAction` `removeClientPersonAction` `renameClientAgencyAction` `respondToConnectionRequestAction` `saveBusinessAutomationAction` `saveProgressorChasePrefsAction` `setBusinessInviteMode` `setBusinessMemberViewAllAction` `setBusinessPortalDefaultAction` `setBusinessShowTimeOnFileToAgentsAction` `setClientFeeModelAction` `setClientPersonFileAccessAction` `setClientInvoicePaidAction` `updateBusinessIdentityAction` `updateBusinessShortNameAction` | `addClientAgencyAction` `requestConnectAgencyAction` `saveInvoiceDesignAction` `sendClientInvoiceAction` `updateBusinessBillingPointAction` `updateBusinessVatAction` `updateInvoiceScheduleAction` `withdrawConnectionRequestAction` | `cancelBusinessPlanAction` `cancelClientInviteAction` `cancelTeamInviteAction` `createClientSetupLinkAction` `inviteClientColleagueAction` `inviteTeamMemberAction` `reactivateBusinessPlanAction` `reinstateTeamMemberAction` `removeTeamMemberAction` `resendClientInviteAction` `resendClientPersonInviteAction` `resendTeamInviteAction` `syncBusinessSubscriptionAction` | `get_business_settings` `change_business_settings` |
+| [progression-clients](../../../app/actions/progression-clients.ts) | `addClientAgencyAction` `editClientPersonAction` `makeClientMainContactAction` `reinstateClientAgencyAction` `reinstateClientPersonAction` `removeClientAgencyAction` `removeClientPersonAction` `renameClientAgencyAction` `requestConnectAgencyAction` `respondToConnectionRequestAction` `saveBusinessAutomationAction` `saveProgressorChasePrefsAction` `setBusinessInviteMode` `setBusinessMemberViewAllAction` `setBusinessPortalDefaultAction` `setBusinessShowTimeOnFileToAgentsAction` `setClientFeeModelAction` `setClientInvoicePaidAction` `setClientPersonFileAccessAction` `updateBusinessIdentityAction` `updateBusinessShortNameAction` `withdrawConnectionRequestAction` | `saveInvoiceDesignAction` `sendClientInvoiceAction` `updateBusinessBillingPointAction` `updateBusinessVatAction` `updateInvoiceScheduleAction` | `cancelBusinessPlanAction` `cancelClientInviteAction` `cancelTeamInviteAction` `createClientSetupLinkAction` `inviteClientColleagueAction` `inviteTeamMemberAction` `reactivateBusinessPlanAction` `reinstateTeamMemberAction` `removeTeamMemberAction` `resendClientInviteAction` `resendClientPersonInviteAction` `resendTeamInviteAction` `syncBusinessSubscriptionAction` | `change_business_settings` `get_business_settings` `preview_change_business_settings` |
 | [progression-migration](../../../app/actions/progression-migration.ts) | — | `migrateSaleAction` | — | — |
 | [progressor-network](../../../app/actions/progressor-network.ts) | — | `dismissNetworkRequestAction` `requestConnectProgressorAction` `respondToNetworkRequestAction` `toggleProgressorSaveAction` `withdrawNetworkRequestAction` | — | — |
 | [property-extras](../../../app/actions/property-extras.ts) | — | `removePropertyPhotoAction` `setPropertyPhotoAction` | `removeWhatsappGroupInviteUrlAction` `setWhatsappGroupInviteUrlAction` | — |
@@ -1672,6 +1684,7 @@ After branch review and staging approval, use two separate disposable sales and 
 | “Is this month’s agency total final? Did that credit come off?” | Check the live UK month, credit and issued items with a director. Retry without Business administration, as a negotiator and as a progression owner. Keep payment details inside TSP. | — | — |
 | “Why is there still a fee after reversing exchange? Can I reply to TSP?” | Match Steps. Check the amount, reason, question and proposed reply. Refuse a different question, removed access or duplicate response. The charge can only be decided by TSP. | — | — |
 | “Where do I recover my password or check devices? Can you accept my invitation?” | Use the correct account page. Confirm nothing changed. Never paste a password, code or private invitation. Test a disabled move and both business roles. | — | — |
+| “Add a new agency. Can I connect another that’s already on TSP?” | Check the optional rate, director and recipient before approving. Compare pending requests. Verify the independent agency gets to decide. Verify no file sharing. | — | — |
 | “Show me the chase that’s going out tomorrow and soften the wording.” | Show only the selected chase. Keep private links in TSP. Check that another edit hides the approval and prevents saving. Compare the original schedule, refusal after a pause and held result under interception. | — | — |
 | “How far short of this month’s target are we? Set next month’s to £8,000.” | Explain that one target covers every month. Check the visible sales and dates, compare agency and business fees, require a director and verify the separate approvals to set, change and remove the target. | — | — |
 | “Show what you can still do after I revoke this connection.” | Revoke one client in TSP. Confirm the revoked connection cannot read, write or spend an approval. Confirm the other still has only its own grant. | — | — |

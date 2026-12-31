@@ -147,9 +147,9 @@ export function connectRequestCutoff(): Date {
 export type ConnectableAgency = { agencyId: string; agencyName: string; directorName: string | null };
 
 /** Resolve an on-platform agency by one of its staff's email, to connect to it. */
-export async function findConnectableAgencyByEmail(email: string): Promise<ConnectableAgency | null> {
-  const user = await prisma.user.findUnique({
-    where: { email: email.trim().toLowerCase() },
+export async function findConnectableAgencyByEmail(email: string, connectionTx?: Prisma.TransactionClient): Promise<ConnectableAgency | null> {
+  const user = await (connectionTx ?? prisma).user.findUnique({
+    where: { email: email.trim().toLowerCase(), ...(connectionTx ? { deactivatedAt: null, isDemo: false } : {}) },
     select: { name: true, role: true, agency: { select: { id: true, name: true } } },
   });
   if (!user?.agency || (user.role !== "director" && user.role !== "negotiator")) return null;
@@ -159,25 +159,26 @@ export async function findConnectableAgencyByEmail(email: string): Promise<Conne
 export type ConnectRequestResult = { ok: true; agencyName: string | null } | { ok: false; error: string };
 
 /** Owner sends a connection request to an existing agency (pending their accept). */
-export async function requestConnectAgency(input: { owner: BusinessOwner; email: string; feeModel: ClientFeeModel | null }): Promise<ConnectRequestResult> {
-  const target = await findConnectableAgencyByEmail(input.email);
+export async function requestConnectAgency(input: { owner: BusinessOwner; email: string; feeModel: ClientFeeModel | null }, connectionTx?: Prisma.TransactionClient): Promise<ConnectRequestResult> {
+  const db = connectionTx ?? prisma;
+  const target = await findConnectableAgencyByEmail(input.email, connectionTx);
   // Uniform response when no agency matches: return the same success shape as a
   // real send so an owner can't probe arbitrary emails to discover which belong
   // to an on-platform agency (or learn its name). The caller surfaces a generic
   // "if that email belongs to an agency, we've sent a request" either way.
   if (!target) return { ok: true, agencyName: null };
-  const existingLink = await prisma.progressionBusinessClient.findUnique({
+  const existingLink = await db.progressionBusinessClient.findUnique({
     where: { progressionBusinessId_agencyId: { progressionBusinessId: input.owner.businessId, agencyId: target.agencyId } },
     select: { removedAt: true },
   });
   if (existingLink && !existingLink.removedAt) return { ok: false, error: `${target.agencyName} is already one of your clients.` };
-  const pending = await prisma.progressionConnectionRequest.findFirst({
+  const pending = await db.progressionConnectionRequest.findFirst({
     // A stale (expired) pending request does not block a fresh send.
     where: { progressionBusinessId: input.owner.businessId, agencyId: target.agencyId, status: "pending", createdAt: { gte: connectRequestCutoff() } },
     select: { id: true },
   });
   if (pending) return { ok: false, error: `You already have a pending request to ${target.agencyName}.` };
-  await prisma.progressionConnectionRequest.create({
+  await db.progressionConnectionRequest.create({
     data: {
       progressionBusinessId: input.owner.businessId,
       agencyId: target.agencyId,
@@ -215,14 +216,14 @@ export async function listOutgoingConnectionRequests(businessId: string, enhance
 export type WithdrawResult = { ok: true } | { ok: false; error: string };
 
 /** Owner withdraws a pending request they sent (before the agency responds). */
-export async function withdrawConnectionRequest(input: { requestId: string; businessId: string }): Promise<WithdrawResult> {
-  const req = await prisma.progressionConnectionRequest.findUnique({
+export async function withdrawConnectionRequest(input: { requestId: string; businessId: string }, db: Prisma.TransactionClient = prisma): Promise<WithdrawResult> {
+  const req = await db.progressionConnectionRequest.findUnique({
     where: { id: input.requestId },
     select: { progressionBusinessId: true, initiatedBy: true, status: true },
   });
   if (!req || req.initiatedBy !== "business" || req.progressionBusinessId !== input.businessId) return { ok: false, error: "Request not found." };
   if (req.status !== "pending") return { ok: false, error: "This request has already been handled." };
-  await prisma.progressionConnectionRequest.delete({ where: { id: input.requestId } });
+  await db.progressionConnectionRequest.delete({ where: { id: input.requestId } });
   return { ok: true };
 }
 

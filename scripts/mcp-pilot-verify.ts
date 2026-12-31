@@ -364,6 +364,166 @@ async function main() {
       check("The queue drain leaves one unsent email on hold with a correspondence record", drained.sent === 0 &&
         drained.skipped === 1 && row.sentAt === null && row.errorAt === null && !!row.outboundMessageId);
       const other = await login();
+      if (process.argv.includes("--client-onboarding")) {
+        const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+        const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+        const { getClientAgenciesForBusiness, listOutgoingConnectionRequests } = await import("@/lib/services/progression-clients");
+        const company = (name: string) => prisma.progressionBusiness.create({ data: {
+          name, mcpEnabled: true, showPortalCosts: false, showPortalProgressPercent: false } });
+        const business = await company("Example client setup practice");
+        const otherBusiness = await company("Example unrelated practice");
+        const member = (businessId: string, name: string, role: "owner" | "progressor") =>
+          prisma.user.create({ data: { name, email: name + "@fic.example", role: "sales_progressor",
+            progressionBusinessId: businessId, progressionBusinessRole: role, mcpEnabled: true } });
+        const owner = await member(business.id, "owner-test", "owner");
+        const colleague = await member(business.id, "member-test", "progressor");
+        const unrelated = await member(otherBusiness.id, "other-owner", "owner");
+        const scope = "sales:read sales:write business:admin";
+        const optional = ["business:admin"];
+        const connect = (who = owner) => login(who.id, who.sessionVersion, scope, optional);
+        const t = (await connect()).access_token;
+        const second = (await connect()).access_token;
+        const foreign = (await connect(unrelated)).access_token;
+        const agencyToken = (await login(id, user.sessionVersion, scope, optional)).access_token;
+        const read = (await login(owner.id, owner.sessionVersion, "sales:read business:admin", optional)).access_token;
+        const stale = await connect();
+        await prisma.mcpOAuthGrant.update({ where: { id: stale.grantId },
+          data: { accountBinding: JSON.stringify(["business", business.id, "owner", 16]) } });
+        const invite = { operation: "addClient", agentEmail: "director-new@fic.example",
+          agentName: "New director", agencyName: "Synthetic new client", feePence: 12345 };
+        const action = "change_business_settings";
+        const invoke = async (tool: string, args: object, token = t) => {
+          const res = await rpc("tools/call", { name: tool, arguments: args }, token);
+          if (res.status !== 200) return { blocked: true };
+          const body = await res.json();
+          if (body.error || body.result?.isError) return { blocked: true };
+          return JSON.parse(body.result.content[1]?.text ?? "{}");
+        };
+        const change = (values: object, approvalRef?: string, token = t) =>
+          invoke(approvalRef ? action : "preview_" + action, { change: values, approvalRef }, token);
+        const outgoing = (token = read) => invoke("get_business_settings", { section: "outgoingRequests" }, token);
+        const approve = async (ref: string) => {
+          const record = await loadApproval(prisma, ref);
+          assert(record && await canReviewApproval(record, owner.id) && !await canReviewApproval(record, unrelated.id));
+          assert(await activatePersistentApproval((sql, params) => prisma.$queryRawUnsafe(sql, ...params), ref, owner.id));
+        };
+        const review = async (values: object) => {
+          const preview = await change(values);
+          assert(preview.approvalRef);
+          await approve(preview.approvalRef);
+          return preview;
+        };
+        const memberToken = (await login(colleague.id, colleague.sessionVersion)).access_token;
+        check("Business optional access and writing are separate. No member, agency or previous grant can add clients",
+          (await outgoing(stale.access_token)).blocked && !(await outgoing(memberToken)).outgoingRequests &&
+          !(await outgoing(agencyToken)).outgoingRequests && !(await change(invite, undefined, memberToken)).approvalRef &&
+          !(await change(invite, undefined, agencyToken)).approvalRef && !(await change(invite, undefined, read)).approvalRef);
+        check("Client setup refuses blank, invalid, reserved, existing and unknown fields",
+          !(await change({ ...invite, agentEmail: "bad" })).approvalRef &&
+          !(await change({ ...invite, agencyName: "  " })).approvalRef &&
+          !(await change({ ...invite, agencyName: business.name })).approvalRef &&
+          !(await change({ ...invite, feePence: 0 })).approvalRef &&
+          !(await change({ ...invite, feePence: 10.5 })).approvalRef &&
+          !(await change({ ...invite, agentEmail: owner.email })).approvalRef &&
+          !(await change({ ...invite, password: "never-accepted" })).approvalRef);
+        const current = () => getClientAgenciesForBusiness(business.id);
+        const inviteCheck = await change(invite);
+        check("Preview names the agency, person, email and exact rate with no setup URL and no side effects",
+          !!inviteCheck.approvalRef && [invite.agentName, invite.agentEmail, invite.agencyName, "£123.45"].every(value =>
+            JSON.stringify(inviteCheck.details).includes(value)) && !/reset-password|token=|password/i.test(JSON.stringify(inviteCheck)) &&
+          !(await change(invite, inviteCheck.approvalRef)).executed && !(await current()).length);
+        await approve(inviteCheck.approvalRef);
+        await prisma.progressionBusiness.update({ where: { id: business.id }, data: { showPortalWelcomeSheet: false } });
+        check("Changing portal defaults invalidates the approval", !(await change(invite, inviteCheck.approvalRef)).executed);
+        const chosen = await review(invite);
+        check("Changing a recipient, price or connection does not create a client",
+          !(await change({ ...invite, agentEmail: "wrong@fic.example" }, chosen.approvalRef)).executed &&
+          !(await change({ ...invite, feePence: 12346 }, chosen.approvalRef)).executed &&
+          !(await change(invite, chosen.approvalRef, second)).executed && !(await current()).length);
+        const made = await change(invite, chosen.approvalRef);
+        assert(made.executed && made.invitation === "off" && made.clientRef);
+        const setup = await prisma.agency.findUniqueOrThrow({ where: { id: made.clientRef } });
+        const manager = await prisma.user.findUniqueOrThrow({ where: { email: invite.agentEmail } });
+        const links = await current();
+        check("One managed agency, one pending director, matching portal settings and fee, no invite or sales",
+          !(await change(invite, chosen.approvalRef)).executed && links.length === 1 && links[0].feeSet &&
+          setup.id === manager.agencyId && !setup.showPortalCosts && !setup.showPortalProgressPercent && !setup.showPortalWelcomeSheet &&
+          manager.password === null && manager.role === "director" && !/token|password|@|email|director/i.test(JSON.stringify(made)) &&
+          !await prisma.propertyTransaction.count({ where: { agencyId: made.clientRef } }) &&
+          !await prisma.verificationToken.count({ where: { identifier: invite.agentEmail } }));
+        const unset = { ...invite, agencyName: "Synthetic client without a fee", agentEmail: "missing-fee@fic.example", feePence: undefined };
+        const noFee = await review(unset);
+        const both = await Promise.all([change(unset, noFee.approvalRef), change(unset, noFee.approvalRef)]);
+        const one = both.filter(r => r.executed);
+        check("A concurrent repeat creates only one client and a missing fee keeps the new-sale gate",
+          one.length === 1 && (await current()).length === 2 && (await current()).some(l => l.id === one[0].clientRef && !l.feeSet));
+        const request = (email: string) => ({ operation: "requestClient", email, feePence: 12000 });
+        const missing = request("no-such-address@fic.example");
+        const unknown = await review(missing);
+        const unknownResult = await change(missing, unknown.approvalRef);
+        check("An unknown address returns no private match or confirmation of a send",
+          unknownResult.executed && !unknownResult.sent && !(await outgoing()).outgoingRequests.length);
+        const firm = await prisma.agency.create({ data: { name: "Existing example independent agency", mcpEnabled: true } });
+        const target = await prisma.user.create({ data: { agencyId: firm.id, name: "Another director",
+          email: "existing-director@fic.example", role: "director", mcpEnabled: true } });
+        const colleagueWithoutSales = await prisma.user.create({ data: { agencyId: firm.id, role:"negotiator",
+          name:"Unassigned colleague", email:"independent-staff@fic.example", mcpEnabled:true } });
+        const inviteExisting = request(target.email);
+        const proposal = await review(inviteExisting);
+        const prepared = await change(inviteExisting, proposal.approvalRef);
+        assert.deepEqual(unknownResult, prepared);
+        const pending = await outgoing();
+        const expected = await listOutgoingConnectionRequests(business.id);
+        check("The existing agency must decide, with no name in the email lookup, no link and no assigned sale",
+          expected.length === 1 && expected[0].agencyId === firm.id && pending.outgoingRequests.length === 1 &&
+          pending.outgoingRequests[0].requestRef === expected[0].id && pending.outgoingRequests[0].agency === firm.name &&
+          !JSON.stringify(proposal).includes(firm.name) && !JSON.stringify(proposal).includes(target.name) &&
+          !(await outgoing(foreign)).outgoingRequests.length && (await current()).length === 2 &&
+          !(await change(inviteExisting, proposal.approvalRef)).executed);
+        const repeat = await review(inviteExisting);
+        assert.deepEqual(await change(inviteExisting, repeat.approvalRef), unknownResult);
+        assert.equal((await outgoing()).outgoingRequests.length, 1);
+        const withdrawal = { operation: "withdrawClientRequest", requestRef: expected[0].id };
+        const takeBack = await review(withdrawal);
+        check("Unrelated owners cannot withdraw a request. The sender can withdraw it once",
+          !(await change(withdrawal, undefined, foreign)).approvalRef && (await change(withdrawal, takeBack.approvalRef)).executed &&
+          !(await change(withdrawal, takeBack.approvalRef)).executed && !(await outgoing()).outgoingRequests.length);
+        const fresh = await review(inviteExisting);
+        assert((await change(inviteExisting, fresh.approvalRef)).executed);
+        const active = (await outgoing()).outgoingRequests[0];
+        const back = { ...withdrawal, requestRef: active.requestRef };
+        const pendingReview = await change(back);
+        const earlier = await loadApproval(prisma, pendingReview.approvalRef);
+        assert(earlier && await canReviewApproval(earlier, owner.id));
+        const beforeAcceptance = await review(back);
+        const decision = { operation: "connectionResponse", requestRef: active.requestRef, decision: "accept" };
+        const director = (await login(target.id, target.sessionVersion, scope, optional)).access_token;
+        const decisionReview = await change(decision, undefined, director);
+        const record = await loadApproval(prisma, decisionReview.approvalRef);
+        assert(record && await canReviewApproval(record, target.id) && !await canReviewApproval(record, owner.id));
+        assert(await activatePersistentApproval((sql, params) => prisma.$queryRawUnsafe(sql, ...params), decisionReview.approvalRef, target.id));
+        assert((await change(decision, decisionReview.approvalRef, director)).executed);
+        const independent = await invoke("get_business_settings", { section: "clients", clientRef: firm.id }, read);
+        check("Agency acceptance with a separate director approval supersedes withdrawal and grants no managed roster or file",
+          !await canReviewApproval(earlier, owner.id) && !(await change(back, beforeAcceptance.approvalRef)).executed &&
+          (await current()).some(l => l.id === firm.id && l.feeSet) && !(await outgoing()).outgoingRequests.length &&
+          independent.client.independent && !independent.client.canManageContacts && !independent.client.canRename &&
+          independent.contacts.length === 1 && independent.contacts[0].email === target.email &&
+          !JSON.stringify(independent).includes(colleagueWithoutSales.email) &&
+          !(await change({ operation:"renameClient",clientRef:firm.id,name:"Cannot manage" })).approvalRef &&
+          !await prisma.propertyTransaction.count({ where: { agencyId: firm.id, progressionBusinessId: business.id } }));
+        const expired = await prisma.progressionConnectionRequest.create({ data: {
+          progressionBusinessId: business.id, agencyId: FIC.agencyB, requestedByUserId: owner.id, createdAt: new Date(Date.now() - 31*86400000) } });
+        check("Expired and foreign requests stay unavailable",
+          !(await outgoing()).outgoingRequests.length && !(await change({ ...withdrawal, requestRef: expired.id })).approvalRef);
+        const next = { ...unset, agencyName: "Synthetic stopped agency", agentEmail: "stopped@fic.example" };
+        const prior = await review(next);
+        await prisma.user.update({ where: { id: owner.id }, data: { progressionBusinessRole: "progressor" } });
+        check("Approval loses effect with the owner role",
+          !(await change(next, prior.approvalRef)).executed && !(await outgoing()).outgoingRequests && (await current()).length === 3);
+        console.log("CLIENT ONBOARDING CHECKS PASSED", passed);
+        return;
+      }
       if (process.argv.includes("--task-requests")) {
         const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
         const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
