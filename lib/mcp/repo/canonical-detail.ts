@@ -517,6 +517,8 @@ export async function canonicalAutomationState(mcp: McpPrisma, scope: AccessScop
       where: { id: ref },
       select: {
         clientEmailsPaused: true, pausedAt: true, pausedById: true, enquiryChasePaused: true,
+        status: true, holdPeriods: { where: { endedAt: null }, orderBy: { startedAt: "desc" },
+          select: { startedAt: true, reason: true, plannedEndAt: true } },
         activeBuyerRoundId: true,
         vendorEmailsPaused: true, purchaserEmailsPaused: true,
         vendorSolicitorEmailsPaused: true, vendorSolicitorEmailsPausedUntil: true,
@@ -606,6 +608,9 @@ export async function canonicalAutomationState(mcp: McpPrisma, scope: AccessScop
 
     return {
       file: {
+        status: t.status,
+        openHolds: t.status === "on_hold" ? t.holdPeriods.map(h => ({ since: h.startedAt.toISOString(),
+          reason: h.reason, returnDate: h.plannedEndAt?.toISOString().slice(0, 10) ?? null })) : [],
         clientEmailsPaused: t.clientEmailsPaused,
         enquiryChasePaused: t.enquiryChasePaused,
       },

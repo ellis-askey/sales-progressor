@@ -11,7 +11,8 @@ import {
 
 const shape = {
   saleRef: z.string().min(1),
-  operation: z.enum(["hold", "withdraw", "resume"]),
+  operation: z.enum(["hold", "withdraw", "resume", "edit_hold"]),
+  clear: z.enum(["returnDate", "reason"]).optional().describe("Only for edit_hold, when explicitly asked to clear this value."),
   withdrawalReason: z.enum(["BUYER_WITHDREW", "SELLER_WITHDREW", "CHAIN_COLLAPSE_ABOVE", "OTHER"]).optional()
     .describe("Use for withdrawals only. Required for a linked chain. Ask the user which reason applies."),
   reason: z.string().trim().min(1).max(500).optional().describe("Optional hold or withdrawal note, saved on the sale."),
@@ -35,9 +36,15 @@ export function registerCanonicalStatusTools(server: McpServer, scope: AccessSco
   }
 
   server.registerTool("preview_change_status", {
-    description: "Preview a pre-exchange hold, withdrawal or resumption with the same buyer. Review consequences and open a separate human approval. Never use to replace a buyer or mark a sale completed.",
+    description: "For an existing hold, use edit_hold to set exactly one future returnDate or reason, or clear one value. Check get_automation_state first. This will not resume the sale. For a new decision, preview a pre-exchange hold, withdrawal or resumption with the same buyer. Review consequences and open a separate human approval. Never use to replace a buyer or mark a sale completed.",
     inputSchema: shape,
-  }, async request => {
+  }, async ({ operation, clear, ...fields }) => {
+    if (operation === "edit_hold") {
+      const { editHold } = await import("@/lib/services/mcp-hold-edits");
+      return editHold({ scope, actor, mcp, baseUrl }, { ...fields, operation, clear });
+    }
+    if (clear) return out("Only an existing hold can have a date or reason cleared.", { applicable: false });
+    const request = { ...fields, operation };
     const log = audit("preview_change_status", request.saleRef, request.operation);
     const { previewStatus, StatusRefusal } = await import("@/lib/services/mcp-status");
     try {
@@ -63,7 +70,13 @@ export function registerCanonicalStatusTools(server: McpServer, scope: AccessSco
   server.registerTool("change_status", {
     description: "Use the unchanged arguments from preview_change_status after independent in-app approval. Each approval works once for that connection and sale.",
     inputSchema: { ...shape, approvalRef: z.string().min(1) },
-  }, async ({ approvalRef, ...request }) => {
+  }, async ({ approvalRef, operation, clear, ...fields }) => {
+    if (operation === "edit_hold") {
+      const { editHold } = await import("@/lib/services/mcp-hold-edits");
+      return editHold({ scope, actor, mcp, baseUrl }, { ...fields, operation, clear }, approvalRef);
+    }
+    if (clear) return out("Review the hold separately before clearing any details.", { executed: false });
+    const request = { ...fields, operation };
     const log = audit("change_status", request.saleRef, request.operation);
     const { executeStatus, StatusRefusal } = await import("@/lib/services/mcp-status");
     const read = () => readPersistentApprovalStatus(mcp, actor.userId, approvalRef);

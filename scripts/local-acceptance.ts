@@ -561,7 +561,15 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       AND source='jan04-client-settings' AND ((guide='help.w071' AND version=2) OR (guide='help.w090' AND version=3))`)).rows.length === 2 &&
       (await count()) === original + ids.length + 121 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
 
+    const holdDetailsDraft = migration("20261231130500_help_hold_changes");
+    await admin.query(holdDetailsDraft);
+    await admin.query(holdDetailsDraft);
+    check("Help: open hold corrections stay in a private draft", (await admin.query(`SELECT guide FROM "HelpRevision" WHERE decision='draft' AND actor IS NULL
+      AND source='jan04-hold-details' AND ((guide='help.w028' AND version=6))`)).rows.length === 1 &&
+      (await count()) === original + ids.length + 122 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
+
     await admin.query("ROLLBACK TO SAVEPOINT seeded");
+    newGuides.push("help.w028");
     newGuides.push("help.w071", "help.w090");
     newGuides.push("help.w072", "help.w114");
     newGuides.push("help.w067", "help.w031", "help.w113");
@@ -639,6 +647,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     await admin.query(composedMailDraft);
     await admin.query(unfiledMailDraft);
     await admin.query(clientSettingsDraft);
+    await admin.query(holdDetailsDraft);
     check("Help: edited or released assistant guidance is protected", (await count()) === protectedCount);
     check("Help: no changes to edited, released, rejected, stale or superseded guides",
       JSON.stringify(before) === JSON.stringify(await history()));

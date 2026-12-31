@@ -2008,10 +2008,59 @@ async function main() {
         const period = await prisma.transactionHoldPeriod.findFirstOrThrow({ where: { transactionId: statuses.saleRef } });
         check("The expected return records a review date and does not restart the sale",
           period.plannedEndAt?.toISOString().slice(0, 10) === time(8) && !period.endedAt && (await readStatus()).status === "on_hold");
+        const currentHold = () => prisma.transactionHoldPeriod.findUniqueOrThrow({ where: { id: period.id } });
+        const edit = (extra: object) => status("edit_hold", extra);
+        const holdView = async () => (await invoke("get_automation_state", { saleRef: statuses.saleRef }, readonly.access_token)).file;
+        const refuseEdit = async (extra: object) => !(await invoke("preview_change_status", edit(extra))).approvalRef;
+        const initialHold = await holdView();
+        const beforeEdit = await prisma.outboundEmailQueue.count();
+        const priorReminder = await reminderStatus();
+        check("A sale without a chain shows the open period and reason. Old, impossible, mixed and unrelated edits are refused",
+          initialHold.status === "on_hold" && initialHold.openHolds.length === 1 &&
+          initialHold.openHolds[0].returnDate === time(8) && initialHold.openHolds[0].reason === "Waiting for a search" &&
+          await refuseEdit({}) && await refuseEdit({ returnDate: time(-1) }) && await refuseEdit({ returnDate: time(8) }) &&
+          await refuseEdit({ returnDate: "2029-02-29" }) && await refuseEdit({ reason: "Change", clear: "returnDate" }) &&
+          await refuseEdit({ returnDate: time(10), reason: "Review" }) && await refuseEdit({ clear: "reason", saleRef: FIC.saleB1 }) &&
+          await refuseEdit({ reason: "Not withdrawing", withdrawalReason: "OTHER" }) &&
+          !(await invoke("preview_change_status", status("resume", { clear: "reason" }))).approvalRef);
+        const moveReview = await plan("change_status", edit({ returnDate: time(15) }));
+        const note = await plan("change_status", edit({ reason: "Updated review details" }));
+        await note.approve();
+        check("A pending review changes nothing",
+          !(await moveReview.apply()).executed && (await currentHold()).plannedEndAt?.toISOString().slice(0, 10) === time(8));
+        await moveReview.approve();
+        check("Only the confirmed date applies once and invalidates a second outstanding proposal",
+          !(await moveReview.apply({ returnDate: time(16) })).executed && !(await moveReview.apply({}, other.access_token)).executed &&
+          (await moveReview.apply()).executed && !(await moveReview.apply()).executed && !(await note.apply()).executed &&
+          (await holdView()).openHolds[0].returnDate === time(15) && (await currentHold()).reason === "Waiting for a search");
+        const correction = await plan("change_status", edit({ reason: "  Corrected hold reason  " }));
+        await correction.approve();
+        const concurrent = await Promise.all([correction.apply(), correction.apply()]);
+        check("Two simultaneous reason changes produce one decision and leave the review date alone",
+          concurrent.filter(r => r.executed).length === 1 && (await holdView()).openHolds[0].reason === "Corrected hold reason" &&
+          (await currentHold()).plannedEndAt?.toISOString().slice(0, 10) === time(15));
+        const clearDate = await plan("change_status", edit({ clear: "returnDate" }));
+        await clearDate.approve();
+        check("Clearing the date leaves an indefinite hold, the reason stays in place",
+          !(await clearDate.apply({ clear: "reason" })).executed && (await clearDate.apply()).executed &&
+          !(await currentHold()).plannedEndAt && (await currentHold()).reason === "Corrected hold reason");
+        const clearNote = await plan("change_status", edit({ clear: "reason" }));
+        await clearNote.approve();
+        check("A separate review clears the reason. No change to reminders, start, buyer, status or queue",
+          (await clearNote.apply()).executed && !(await currentHold()).reason && !(await currentHold()).endedAt &&
+          (await currentHold()).startedAt.getTime() === period.startedAt.getTime() &&
+          (await readStatus()).activeBuyerRoundId === statuses.round && (await readStatus()).status === "on_hold" &&
+          (await reminderStatus()).nextDueDate?.getTime() === priorReminder.nextDueDate?.getTime() &&
+          (await reminderStatus()).status === priorReminder.status && await prisma.outboundEmailQueue.count() === beforeEdit);
+        const staleExtend = await plan("change_status", edit({ returnDate: time(10) }));
+        await staleExtend.approve();
         const back = await plan("change_status", status("resume"));
         await back.approve();
         check("Resuming closes the hold once", (await back.apply()).executed && !(await back.apply()).executed &&
           (await readStatus()).status === "active" && !!(await prisma.transactionHoldPeriod.findUniqueOrThrow({ where: { id: period.id } })).endedAt);
+        check("Resumption removes the period from the current list and an old approval cannot reopen it",
+          !(await staleExtend.apply()).executed && !(await holdView()).openHolds.length && await refuseEdit({ returnDate: time(12) }) &&
+          !(await currentHold()).plannedEndAt && !!(await currentHold()).endedAt);
         const withdraw = await plan("change_status", status("withdraw", { reason: "Funding delayed", withdrawalReason: "BUYER_WITHDREW" }));
         await withdraw.approve();
         check("Withdrawal cancels the active buyer reminder", (await withdraw.apply()).executed &&

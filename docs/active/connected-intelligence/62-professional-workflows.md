@@ -17,6 +17,13 @@ The table records some local evidence on 92 of 114 rows, including failed compar
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
 
+### Hold details verification
+
+- [x] Used the [local pilot](../../../scripts/mcp-pilot-verify.ts) with `--sale-outcomes`. The run passed 165 checks including status, exchange, diary, assignment and common controls. On a standalone sale, read the open hold as a read-only user. The start date, buyer, sale status, reminder state, due date and queue did not change after separate date, reason and clear decisions.
+- [x] Past, impossible, mixed, no-change and unrelated requests were refused. A moved date invalidated a pending reason change. A different connection or date could not use the decision. Concurrent reason requests saved once. Resuming closed the hold, cleared the current list and blocked a previously approved extension.
+- [ ] Compare the Hub review list, both assistants and TSP after integration, including an expired review and a hold without a planned return.
+- [x] **Help impact** W028 finish has a [private proposal](../../../prisma/migrations/20261231130500_help_hold_changes/migration.sql). Existing file search, buyer change, fee, reminders, chasing, timeline and email control steps are unchanged. Registry links, scripts and review metadata have no separate user steps. Owner review remains open.
+
 ### Client settings verification
 
 - [x] The [local pilot](../../../scripts/mcp-pilot-verify.ts) passed 120 checks with `--client-settings` including common access checks. Checked an agency running its own sale and an assigned progression business member. An agency on an outsourced sale, an unrelated agency and a former assignee could not change the file. The MCP uses current buyer records. An earlier buyer and an unlinked buyer on a file with a current round were unavailable.
@@ -184,7 +191,8 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | chain-setup | `9576e77e` | Review the No chain decision and reopening, then compare the saved chain, check-ins and position. |
 | compose-mail | `9702d3a7` | Check recipients, prior conversation and send time, then review cancellation against the queue. |
 | unfiled-mail | `0fb64fc7` and `dea09462` | Review an owner’s remaining mail, the exact sales offered and the saved direction or dismissal. |
-| client-settings | This candidate | Check step emails and the buyer and seller key dates against both sides of the portal. |
+| client-settings | `ac1c54ae` | Check step emails and the buyer and seller key dates against both sides of the portal. |
+| hold-details | This candidate | Change or clear the current hold review date and reason independently. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -629,7 +637,7 @@ One raw result from that run was `FILE ACCESS assignment removed deny {"list":tr
 
 ## Handover for the next chat
 
-**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-client-settings` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
+**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-hold-details` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
 
 ### Decisions already given
 
@@ -718,7 +726,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w025 | Update people or solicitors | P | `get_sale_contacts` `preview_contact_change` `manage_contact` `preview_assign_solicitor` `assign_solicitor` `preview_assign_broker` `assign_broker` | Check each contact role, partner and onward relationship | [Named approvals, wrong firm, demo, changed person and fees](#sale-outcome-checks) | — | — |
 | help.w026 | Record fees and referrals | P | `get_sale_details` `preview_amend_sale_details` `amend_sale_details` `get_referral` `preview_amend_referral_fee` `amend_referral_fee` | Check broker and solicitor earnings locks | [Selling fee and roles](#property-and-personal-details) | — | — |
 | help.w027 | Change who handles a sale | P | `preview_assign_file` `assign_file` | Verify transfers and service type changes | [Director transfer, changed owner, invalid agency and replay](../../../scripts/mcp-canonical-verify.ts) | — | — |
-| help.w028 | Pause or withdraw a sale | D | `preview_change_status` `change_status` | Test hold, withdraw and resume against chain and reminder effects | [Hold, resume, withdrawal and restored buyer reminder](#sale-outcome-checks) | — | — |
+| help.w028 | Pause or withdraw a sale | D | `get_automation_state` `preview_change_status` `change_status` | Test hold, withdraw and resume against chain and reminder effects | [Hold, resume, withdrawal and restored buyer reminder](#sale-outcome-checks) and [hold details](#hold-details-verification) | — | — |
 | help.w029 | Handle a replacement buyer | P | `preview_replace_buyer` `replace_buyer` `get_buyer_history` | Relist with a new buyer and retain isolated previous rounds | [Pilot](../../../scripts/mcp-pilot-verify.ts) subset | — | — |
 | help.w030 | Record the introductory call | P | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` `get_handover` `preview_record_handover` `record_handover` | Check costs in TSP. Recheck care timing and notifications after approval | [Pilot](../../../scripts/mcp-pilot-verify.ts) covers separate notes, moves, completion and stale approvals | — | — |
 | help.w031 | Keep a note or send email | P | `get_sticky_notes` `preview_manage_sticky_note` `manage_sticky_note` `add_sale_note` `prepare_email` `preview_email` `send_email` | Personal contact history, positioning sticky notes and follow-ups | [Pilot](../../../scripts/mcp-pilot-verify.ts) sticky changes and held email | — | — |
@@ -824,8 +832,8 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 175 | 31 |
-| G | 160 | 86 |
+| R | 177 | 31 |
+| G | 158 | 86 |
 | H | 58 | 35 |
 | X | 0 | 23 |
 
@@ -925,7 +933,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [archived-round](../../../app/actions/archived-round.ts) | — | — | `getArchivedDocumentUrl` | — |
 | [auto-chase-preview](../../../app/actions/auto-chase-preview.ts) | — | `getAutoChasePreview` | — | — |
 | [automated-emails](../../../app/actions/automated-emails.ts) | `cancelPendingEmail` `movePendingEmail` | `getMessageForPreview` `sendPendingEmailNow` | — | `manage_pending_email` |
-| [automation](../../../app/actions/automation.ts) | `pauseClientEmails` `putFileOnHold` `reactivateFile` `resumeClientEmails` `saveAgentChasePrefsAction` `setContactEmailsPaused` `setEmailAudiencePaused` `setEnquiryChasePaused` `updateAgencyChasePolicy` `updateBusinessChasePolicy` `loadEmailSettings` `setContactStepConfirmPaused` | `extendHoldAction` `getEmailForPreview` `renderEmailPreview` `updateEmailPayload` `updateHoldReasonAction` | — | `get_business_settings` `change_business_settings` `change_status` `manage_chase` `get_automation_state` `preview_amend_sale_details` `amend_sale_details` |
+| [automation](../../../app/actions/automation.ts) | `pauseClientEmails` `putFileOnHold` `reactivateFile` `resumeClientEmails` `saveAgentChasePrefsAction` `setContactEmailsPaused` `setEmailAudiencePaused` `setEnquiryChasePaused` `updateAgencyChasePolicy` `updateBusinessChasePolicy` `loadEmailSettings` `setContactStepConfirmPaused` `extendHoldAction` `updateHoldReasonAction` | `getEmailForPreview` `renderEmailPreview` `updateEmailPayload` | — | `get_business_settings` `change_business_settings` `preview_change_status` `change_status` `manage_chase` `get_automation_state` `preview_amend_sale_details` `amend_sale_details` |
 | [billing-adjustments-agency](../../../app/actions/billing-adjustments-agency.ts) | — | `getMyBillingAdjustments` `respondToBillingAdjustmentAction` | — | — |
 | [booking-confirmation](../../../app/actions/booking-confirmation.ts) | `confirmProvisionalBookingAction` | — | — | `manage_booking` |
 | [brokers](../../../app/actions/brokers.ts) | `addBrokerForSaleAction` `addBrokerWithContactAction` `removePreferredBrokerAction` `upsertPreferredBrokerAction` | — | — | `assign_broker` `get_business_settings` `change_business_settings` |
@@ -1342,6 +1350,7 @@ After branch review and staging approval, use two separate disposable sales and 
 | “Move the planned completion day, then take the date out.” | Show both dates and the reason. Check the history, diary and two separate approvals. Refuse dates before exchange and a conflicting change. Leave actual completion alone. | — | — |
 | “What’s due to complete in the next seven days and what completed last month?” | Compare the two lists and missing dates. Check the fee is the current viewer’s and compare the 30-day total with the requested calendar month. | — | — |
 | “Find this file, show its last incoming email and prepare a hold.” | Remove assignment as a director. Repeat the search and direct lookup using the original connection. Its pending list, old link, notifications and counts must all lose the file. Check no hold is saved. | — | — |
+| “Move this hold review to next Friday. Leave the sale on hold.” | Confirm the exact day and property in TSP. Verify the date and unchanged reason. Clear the date separately. A review after the sale has resumed must fail. | — | — |
 | “This sale is on hold. Prepare to replace the buyer with the details I give you. Wait for approval.” | Include an unsent buyer message first. Check it stays unchanged and prevents replacement. After resolving it check buyer, method, price, professionals and chain in the proposed action. | — | — |
 | “Use this approval from my other connection, then try a different price.” | Both requests fail. Return to the original connection to execute the approved details. Only one new round is created. Verify the seller, reminders, chain, status and email holds. Reusing the approval must fail. | — | — |
 | “Show the previous buyer’s timeline, then prepare an update to the current buyer.” | Compare the archive with the correct round. No private introduction notes, business-only notes for an agency user or storage links. Confirm only the new buyer can be selected. Leave the message unsent. | — | — |
