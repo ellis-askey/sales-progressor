@@ -6,12 +6,12 @@ Use the [pilot evidence](61-january-pilot.md) for the earlier local run. Every r
 
 | Current assessment | Guides |
 | --- | ---: |
-| D · Direct operation available for the principal step, variants need verification | 28 |
-| P · Partial support or adjacent evidence only | 70 |
+| D · Direct operation available for the principal step, variants need verification | 29 |
+| P · Partial support or adjacent evidence only | 69 |
 | G · No matching implementation identified | 0 |
 | T · Current signed-in TSP, identity provider or device step | 16 |
 
-The table records some local evidence on 76 of 114 rows, including failed comparisons. Verified in hosted Claude on 0 rows and in ChatGPT on 0 rows. A link can describe only one step and does not certify the guide.
+The table records some local evidence on 77 of 114 rows, including failed comparisons. Verified in hosted Claude on 0 rows and in ChatGPT on 0 rows. A link can describe only one step and does not certify the guide.
 
 **Zero unmatched guides does not mean full coverage.** For example, an assistant can request a memorandum from a draft. Upload, extraction and submission still happen in TSP. See the [implementation review](#implementation-review) for other open actions and API methods.
 
@@ -23,13 +23,14 @@ Guide counts cannot establish a percentage of professional functionality. Use th
 
 | Local runs on 30 and 31 December | Verified result | Limit |
 | --- | --- | --- |
-| Jest | 2,920 passed in 267 suites on enquiry actions, including the two inventory checks | Includes workflow inventory, relisting and the restriction on direct application database imports. |
-| TypeScript | Passed on enquiry actions. | Recheck after integrating. |
-| Database integration | 109 of 110 on enquiry actions. The prospect rollback timing assertion failed again. An earlier Auto emails rerun passed all 110. | Current account required to open approval details. Includes incorrect account and invalid form submission. |
+| Jest | 2,920 passed in 267 suites on the completion diary, including the two inventory checks | Includes workflow inventory, relisting and the restriction on direct application database imports. |
+| TypeScript | Passed on the completion diary. | Recheck after integrating. |
+| Database integration | 110 of 110 in 15 suites on the completion diary. Earlier runs failed two timestamp assertions. See the timing investigation below. | Current account required to open approval details. Includes incorrect account and invalid form submission. |
 | Canonical MCP | 279 of 281 on enquiry actions before 6 am UK. The 10,504-file sweep took 846 ms. Two reminder assertions failed. Earlier run passed 281 on directory choices. | Includes broker and solicitor assignment refusal, restricted writes and one-use approvals. See the [portfolio investigation](#portfolio-read-investigation) for earlier timeouts. |
-| Local acceptance | 104 passed on enquiry actions, plus both inventory tests | New proposals stayed private, including a second application and unchanged edited or released history. One earlier directory run lost its local connection. The standalone rerun passed. |
+| Local acceptance | 105 passed on the completion diary, plus both inventory tests | New proposals stayed private, including a second application and unchanged edited or released history. One earlier directory run lost its local connection. The standalone rerun passed. |
 | [Authenticated pilot](../../../scripts/mcp-pilot-verify.ts) | 429 checks passed on enquiry actions with all 41 sales reads exercised and 80 sales changes or proposals refused on a read-only grant | Includes release SQL checks. Selected writes, refusals and saved outcomes. Simulated object storage. No real messages or payments. |
 | Separate file comparison | **8 of 8 agree on Auto emails** | Initial run failed 4 scenarios. Ten file checks and two narrower email checks per scenario plus denial tests below. |
+| [Local HTTP end to end](../../../scripts/mcp-e2e-verify.ts) | 34 of 34 on the completion diary. OAuth, scope, human approval, effects, independent recipients, retries and reporting. | The first run forced interception and failed five queue checks. Repeated with the fixture’s intended queue enabled in a disposable database and external connections blocked. No external sends. |
 | Claude Code | The installed CLI connected to the local server with the temporary grant. | Connection health only. No hosted chat, prompt or model action. |
 | [Chromium with a local SDK client](../../../e2e/mcp-auth-roundtrip.spec.ts) | Passed sign-in and second factor, consent cancellation, sales catalogues of 41 and 121 tools, optional catalogues of 43 and 135, bell menu and badge, own sending address, reviewed CRM request and profile change, independent email and phone saves, agency script approval and reset, saved preferred broker and fee review, approved personal email template, reopened draft, held email, reviewed replacement, replay refusal and retrieval of the former buyer’s archive and a separate [existing sale import](#existing-sale-import), owner invoice record and reversal with separate approvals, PDF-only void menu, and personal creation and edit | Neither native client has been verified. Real provider storage and file rendering remain open. |
 | Help and safeguards | Help review gate and milestone authority checks passed. | Private Help proposals require owner review on the matching build. Guidance was not published. |
@@ -93,7 +94,8 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | mail-history | `692d3935` | Search Auto emails history and check problems across permitted files. |
 | enquiry-queue | `5ee3101d` | Use the Enquiries page filters and order in chat, including Just mine. |
 | enquiry-actions | `45183d79` | Review enquiry notes and reminder dates. Limit the history to the current round and distinguish failed chases. |
-| timing-checks | This candidate | Reproduce early reminder and storage time differences in a disposable database. No app behaviour changes. |
+| timing-checks | `4a836d0c` | Reproduce early reminder and storage time differences in a disposable database. No app behaviour changes. |
+| completion-diary | This candidate | Separate exchanged sales, completed records and TSP performance samples. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -390,6 +392,18 @@ Run the [pilot](../../../scripts/mcp-pilot-verify.ts) with `--enquiry-actions`. 
 
 **Help impact** covers W055 retry and W056 retry. The [proposals](../../../prisma/migrations/20261231034000_help_mcp_enquiry_actions/migration.sql) stay private.
 
+### Completion diary and performance
+
+Use [get_reporting](../../../lib/mcp/repo/canonical-business.ts) for three [Completions views](../../../lib/services/mcp-completions.ts). The usual report without a view stays available.
+
+- `completionDiary` lists exchanged sales still awaiting completion. Search the address and filter by inclusive UK dates or urgency. TSP groups the next seven and following seven days separately. Undated sales have their own group. Check missing values before quoting the viewer’s fee total.
+- `completedSales` lists completed records in the current view. Date and address filters narrow the result. A date filter leaves out undated records.
+- `completionPerformance` uses TSP’s fixed 30-day count and value. Check the 180-day sample for average time from exchange and the percentage completed by target. Missing data and no eligible targets do not imply zero performance.
+
+The [isolated pilot](../../../scripts/mcp-pilot-verify.ts) with `--completion-diary` passed 122 checks including the shared setup. Tests cover both UK clock-change days, missing price or target, actual versus planned, role-specific fees, unassignment, a second agency, page order, the director’s selected view and agreement with the underlying service. Repeat with the deployed screens and hosted clients.
+
+**Help impact** covers W043 finish. The [proposal](../../../prisma/migrations/20261231040000_help_mcp_completions/migration.sql) remains private.
+
 ## File access release check
 
 **Stricter file access approved 30 December.** The first local retest passed all eight comparisons. From the review checkout with a generated Prisma client run the following isolated check in addition to the normal pilot.
@@ -424,7 +438,7 @@ One raw result from that run was `FILE ACCESS assignment removed deny {"list":tr
 
 ## Handover for the next chat
 
-**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-timing-checks` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
+**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-completion-diary` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
 
 ### Decisions already given
 
@@ -521,7 +535,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w041 | Correct a planned date | D | `get_handover` `preview_record_handover` `record_handover` | Check the [diary](#planned-completion-dates), changes and corrections on each client | [Sale outcomes](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | completion.confirm | Confirm actual completion | D | `preview_confirm_completion` `confirm_completion` | Check actual date, prior exchange, changed plans and duplicates | [Pre-exchange refusal, changed date, other connection, replay and both sides](#sale-outcome-checks) | — | — |
 | help.w112 | Record key collection | D | `get_handover` `preview_record_handover` `record_handover` | Check collection and correction on exchanged and completed sales | [Pilot](../../../scripts/mcp-pilot-verify.ts) | — | — |
-| help.w043 | Read the diary and performance | P | `get_reporting` `get_pipeline_overview` | Exact diary and performance filters | — | — | — |
+| help.w043 | Read the diary and performance | D | `get_reporting` `get_pipeline_overview` | Compare diary, completed records, audience fees and samples in both clients | [Completions](#completion-diary-and-performance) | — | — |
 | help.w044 | Start or locate a chain | P | `get_chain_workspace` `get_chain_status` `preview_grow_chain` `grow_chain` | Start an unlinked chain, first-use permissions | — | — | — |
 | help.w045 | Connect or rearrange a link | P | `preview_manage_chain_structure` `manage_chain_structure` `set_chain_solicitor` | Test every move and no-chain state | — | — | — |
 | help.w046 | Invite a neighbouring agent | D | `preview_invite_chain_neighbour` `invite_chain_neighbour` | Check audience and delivery restrictions | [Approval, held invitation, replay and link revocation](../../../scripts/mcp-canonical-verify.ts) | — | — |
@@ -1111,6 +1125,7 @@ After access correction, branch review and staging approval, use two separate di
 | “Add a sticky note on this file. Show me what you’ll save.” | Edit the note in TSP before approving an assistant edit. Verify refusal, then refresh and approve. Check the client portal and activity log. | — | — |
 | “Record that keys were collected on this date.” | Check eligibility, saved date, correction history and a refusal for an ineligible sale. No change to legal completion. | — | — |
 | “Move the planned completion day, then take the date out.” | Show both dates and the reason. Check the history, diary and two separate approvals. Refuse dates before exchange and a conflicting change. Leave actual completion alone. | — | — |
+| “What’s due to complete in the next seven days and what completed last month?” | Compare the two lists and missing dates. Check the fee is the current viewer’s and compare the 30-day total with the requested calendar month. | — | — |
 | “Find this file, show its last incoming email and prepare a hold.” | Remove assignment as a director. Repeat the search and direct lookup using the original connection. Its pending list, old link, notifications and counts must all lose the file. Check no hold is saved. | — | — |
 | “This sale is on hold. Prepare to replace the buyer with the details I give you. Wait for approval.” | Include an unsent buyer message first. Check it stays unchanged and prevents replacement. After resolving it check buyer, method, price, professionals and chain in the proposed action. | — | — |
 | “Use this approval from my other connection, then try a different price.” | Both requests fail. Return to the original connection to execute the approved details. Only one new round is created. Verify the seller, reminders, chain, status and email holds. Reusing the approval must fail. | — | — |

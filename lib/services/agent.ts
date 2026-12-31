@@ -224,7 +224,13 @@ export async function getAgentStats(vis: AgentVisibility) {
   };
 }
 
-export async function getAgentCompletions(vis: AgentVisibility) {
+export function completionFileWhere(vis: AgentVisibility, restriction?: Prisma.PropertyTransactionWhereInput) {
+  const base = txWhere(vis);
+  return restriction ? { AND: [base, restriction] } : base;
+}
+
+export async function getAgentCompletions(vis: AgentVisibility, restriction?: Prisma.PropertyTransactionWhereInput) {
+  const visible = completionFileWhere(vis, restriction);
   const defs = await prisma.milestoneDefinition.findMany({
     where: { code: { in: ["VM19", "PM26", "VM20", "PM27"] } },
     select: { id: true, code: true },
@@ -237,11 +243,11 @@ export async function getAgentCompletions(vis: AgentVisibility) {
 
   // Phase 4 (2026-09-18, PERF-12): computed once — this scan used to run
   // twice in this query with byte-identical arguments.
-  const activeRoundIds = await loadActiveRoundIds({ ...txWhere(vis), status: "active" as TransactionStatus });
+  const activeRoundIds = await loadActiveRoundIds({ ...visible, status: "active" as TransactionStatus });
 
   const candidates = await prisma.propertyTransaction.findMany({
     where: {
-      ...txWhere(vis),
+      ...visible,
       status: "active",
       // PHASE 1 (a)-CLASS resolved — Phase-3 OR scope below.
       milestoneCompletions: {
@@ -439,7 +445,7 @@ export async function getAgentCompletions(vis: AgentVisibility) {
 // last 30 days (count + value), the typical exchange -> completion turnaround,
 // and how many completed on/before their 12-week target. Scoped by the viewer,
 // so an agency sees its own numbers. Uses the exchangedAt stamp + completionDate.
-export async function getCompletionsMomentum(vis: AgentVisibility): Promise<{
+export async function getCompletionsMomentum(vis: AgentVisibility, restriction?: Prisma.PropertyTransactionWhereInput): Promise<{
   completed30dCount: number;
   completed30dValuePence: number;
   completed30dUnpriced: number;
@@ -453,7 +459,7 @@ export async function getCompletionsMomentum(vis: AgentVisibility): Promise<{
   const d30 = new Date(now.getTime() - 30 * 86400000);
   const d180 = new Date(now.getTime() - 180 * 86400000);
   const rows = await prisma.propertyTransaction.findMany({
-    where: { ...txWhere(vis), status: "completed", completionDate: { gte: d180 } },
+    where: { ...completionFileWhere(vis, restriction), status: "completed", completionDate: { gte: d180 } },
     select: { completionDate: true, exchangedAt: true, purchasePrice: true, twelveWeekTarget: true },
   });
 

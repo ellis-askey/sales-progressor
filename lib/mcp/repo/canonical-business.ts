@@ -322,12 +322,32 @@ export function registerCanonicalBusinessTools(server: McpServer, scope: AccessS
   server.registerTool(
     "get_reporting",
     {
-      title: "Book health: fee pipeline, risk distribution, weekly brief",
+      title: "Book health, completion diary and performance",
       description:
+        "Use view completionDiary for exchanged sales awaiting completion, completedSales for the completed list, or completionPerformance for 30-day totals and 180-day performance. Filter either list by address and inclusive UK dates. " +
         "Book-level reporting across the LIVE book (exact counts): the canonical fall-through RISK distribution (high/medium/low/no_data/exchanged — the same engine the app renders), the fee pipeline (sum of agreed agent fees on live files that have one), and a weekly-brief-equivalent (exchanges + new files in the last 7 days, files on hold). Counts only; recorded facts, not a financial forecast.",
-      inputSchema: {},
+      inputSchema: {
+        view: z.enum(["completionDiary", "completedSales", "completionPerformance"]).optional(),
+        fromDate: z.string().date().optional(), toDate: z.string().date().optional(),
+        address: z.string().trim().min(1).max(150).optional(),
+        bucket: z.enum(["overdue", "this_week", "next_week", "later", "no_date"]).optional().describe("Diary only. Weeks are rolling 7-day groups."),
+        offset: z.number().int().min(0).max(1_000_000).optional(), limit: z.number().int().min(1).max(100).optional(),
+      },
     },
-    async (a: Record<string, unknown>) => run("get_reporting", a ?? {}, () => canonicalReporting(mcp, scope, { nowMs: Date.now() }), (d) => `${(d as { liveFiles?: number }).liveFiles ?? 0} live, risk ${JSON.stringify((d as { risk?: unknown }).risk)}`),
+    async ({ view, address, ...rest }) => {
+      if (!view && address === undefined && !Object.values(rest).some(v => v !== undefined)) {
+        return run("get_reporting", {}, () => canonicalReporting(mcp, scope, { nowMs: Date.now() }), (d) => `${d.liveFiles} live, risk ${JSON.stringify(d.risk)}`);
+      }
+      return run("get_reporting", { view, ...rest, hasAddress: !!address }, async () => {
+        if (!view) return { available: false, note: "Choose completionDiary or completedSales to filter the list." };
+        try {
+          const { readCompletionReport } = await import("@/lib/services/mcp-completions");
+          return await readCompletionReport(mcp, scope, actor.userId, { view, address, ...rest });
+        } catch {
+          throw new Error("Could not check Completions. Please retry before treating the list as empty.");
+        }
+      }, () => view ?? "choose list");
+    },
   );
 
   server.registerTool(

@@ -474,6 +474,119 @@ async function main() {
         console.log("SALE IMPORT CHECKS PASSED", passed);
         return;
       }
+      if (process.argv.includes("--completion-diary")) {
+        const { toUKDateStr } = await import("@/lib/utils");
+        const { getAgentCompletions, getCompletionsMomentum, resolveAgentVisibility } = await import("@/lib/services/agent");
+        const agency = await prisma.agency.create({ data: { name: "Diary office", mcpEnabled: true } });
+        const staff = (role: "director" | "negotiator") => prisma.user.create({ data: { role, agencyId: agency.id,
+          name: role, email: role + "@diary.example.invalid", canViewAllFiles: false, mcpEnabled: true } });
+        const manager = await staff("director");
+        const member = await staff("negotiator");
+        const grant = async (person: { id: string; sessionVersion: number }) =>
+          (await login(person.id, person.sessionVersion, "sales:read")).access_token;
+        const director = await grant(manager);
+        const token = await grant(member);
+        const report = async (view: string, args: Record<string, unknown> = {}, access = token) =>
+          JSON.parse((await call("get_reporting", { view, ...args }, access))[1].text);
+        const diary = (args: Record<string, unknown> = {}, access = token) => report("completionDiary", args, access);
+        const performance = (access = token) => report("completionPerformance", {}, access);
+        const completed = (args: Record<string, unknown> = {}, access = token) => report("completedSales", args, access);
+        const day = (delta: number) => new Date(Date.now() + delta * 86400000);
+        const definition = async (code: string) => (await prisma.milestoneDefinition.findFirstOrThrow({ where: { code } })).id;
+        const ex = await definition("VM19");
+        const finish = await definition("VM20");
+        const step = (transactionId: string, milestoneDefinitionId: string) => prisma.milestoneCompletion.create({
+          data: { transactionId, state: "complete", milestoneDefinitionId, completedAt: day(-7) },
+        });
+        const sale = async (name: string, planned: Date | null, options: {
+          owner?: string; completed?: boolean; exchanged?: boolean; noPrice?: boolean; office?: string; worker?: string;
+        } = {}) => {
+          const file = await prisma.propertyTransaction.create({ data: {
+            propertyAddress: name, agencyId: agency.id, agentUserId: options.owner ?? member.id, assignedUserId: options.worker,
+            progressionBusinessId: options.office, serviceType: options.office ? "outsourced" : "self_managed",
+            status: options.completed ? "completed" : "active", tenure: "freehold", purchaseType: "mortgage",
+            purchasePrice: options.noPrice ? null : 15000000, agentFeeAmount: 51115, photoStoragePath: "hidden/diary",
+            exchangedAt: options.exchanged === false ? null : new Date(+(planned ?? day(2)) - 4 * 86400000),
+            completionDate: planned,
+          } });
+          if (!options.completed && options.exchanged !== false) await step(file.id, ex);
+          return file;
+        };
+        const empty = await performance();
+        check("Empty diary and missing performance samples are explicit", (await diary()).total === 0 &&
+          empty.performance.onTimePct === null && empty.performance.avgExchangeToCompletionDays === null);
+        const dates = [-1, 0, 6, 7, 13, 14];
+        for (const days of dates) await sale("Day " + days, day(days));
+        const noDate = await sale("Undated road", null);
+        await sale("Not exchanged", day(1), { exchanged: false });
+        const finished = await sale("Already completed step", day(1));
+        await step(finished.id, finish);
+        const privateFile = await sale("Manager only", day(1), { owner: manager.id });
+        const view = await resolveAgentVisibility(member.id, agency.id);
+        const screen = await getAgentCompletions(view);
+        const rows = await diary();
+        check("All diary rows and viewer fees match the signed-in TSP service", rows.total === 7 && rows.total === screen.files.length &&
+          screen.files.every(r => rows.items.some((item: { saleRef: string; viewerFeePence: number | null }) =>
+            item.saleRef === r.id && item.viewerFeePence === r.viewerFeePence)));
+        check("The rolling windows separate overdue, today to six, seven to thirteen, later and undated",
+          rows.counts.overdue === 1 && rows.counts.this_week === 2 && rows.counts.next_week === 2 &&
+          rows.counts.later === 1 && rows.counts.no_date === 1 && (await diary({ bucket: "no_date" })).items[0].saleRef === noDate.id);
+        const filtered = await diary({ fromDate: toUKDateStr(day(6)), toDate: toUKDateStr(day(7)), address: "DAY", limit: 1 });
+        const more = await diary({ fromDate: toUKDateStr(day(6)), toDate: toUKDateStr(day(7)), limit: 1, offset: 1 });
+        check("Includes both range ends and keeps page order", filtered.matching === 2 && filtered.nextOffset === 1 &&
+          filtered.items[0].address === "Day 6" && more.items[0].address === "Day 7" && more.nextOffset === null);
+        check("A different agency, another negotiator and photo or referral fields stay out",
+          (await diary({ address: noDate.propertyAddress }, readonly.access_token)).matching === 0 &&
+          ![privateFile.id, "hidden/diary", "brokerFee", "agentFeeAmount"].some(value => JSON.stringify(rows).includes(value)));
+        check("A director can narrow the list", (await diary({}, director)).total === 8);
+        await prisma.user.update({ where: { id: manager.id }, data: { agentPreferences: { fileViewMode: "mine" } } });
+        check("Just mine limits the diary before counting", (await diary({}, director)).total === 1);
+        await sale("Completed yesterday", day(-1), { completed: true });
+        await sale("Unpriced completion", day(-10), { completed: true, noPrice: true });
+        const older = await sale("Older completion", day(-80), { completed: true });
+        await prisma.propertyTransaction.update({ where: { id: older.id }, data: { twelveWeekTarget: day(-79) } });
+        await sale("Older than sample", day(-205), { completed: true });
+        await sale("Manager completion", day(-3), { completed: true, owner: manager.id });
+        const perf = (await performance()).performance;
+        check("Completion performance honours TSP's 30-day values, 180-day sample and target coverage",
+          perf.completed30dCount === 2 && perf.completed30dUnpriced === 1 && perf.avgSampleSize === 3 &&
+          perf.avgExchangeToCompletionDays === 4 && perf.onTimeSampleSize === 1 && perf.onTimePct === 100 &&
+          JSON.stringify(perf) === JSON.stringify(await getCompletionsMomentum(view)));
+        const history = await completed({ address: "older" });
+        check("Completed records are distinct from open dates and from the performance sample",
+          history.total === 4 && history.matching === 2 && (await diary()).total === 7 && (await completed({}, director)).total === 1);
+        check("Contradictory filters never return an unfiltered list",
+          (await diary({ bucket: "no_date", fromDate: "2026-01-01" })).available === false &&
+          (await completed({ fromDate: "2026-02-01", toDate: "2026-01-01" })).available === false &&
+          (await report("completionPerformance", { address: "test" })).available === false);
+        for (const [date, start, end] of [
+          ["2026-03-29", "2026-03-29T00:00:00Z", "2026-03-29T23:00:00Z"],
+          ["2026-10-25", "2026-10-24T23:00:00Z", "2026-10-26T00:00:00Z"],
+        ]) {
+          for (const [suffix, ms] of [["first", Date.parse(start)], ["last", Date.parse(end) - 1], ["outside", Date.parse(end)]] as const) {
+            await sale(date + " " + suffix, new Date(ms), { completed: true });
+          }
+          const local = await completed({ address: date, fromDate: date, toDate: date });
+          check("UK day includes both boundaries and excludes following midnight on " + date,
+            local.matching === 2 && local.items[0].address.endsWith("last") && local.items[1].address.endsWith("first"));
+        }
+        const business = await prisma.progressionBusiness.create({ data: { name: "Diary business", isTsp: false, mcpEnabled: true } });
+        await prisma.progressionBusinessClient.create({ data: { progressionBusinessId: business.id, agencyId: agency.id,
+          feeModel: { type: "flat", pence: 12345 } } });
+        const worker = await prisma.user.create({ data: { name: "Worker", role: "sales_progressor", progressionBusinessId: business.id,
+          progressionBusinessRole: "progressor", email: "worker@diary.example.invalid", mcpEnabled: true, canViewAllFiles: false } });
+        const workerToken = await grant(worker);
+        const file = await sale("Allocated", day(2), { office: business.id, worker: worker.id });
+        await sale("Colleague", day(2), { office: business.id });
+        const businessView = await diary({}, workerToken);
+        check("Progressor sees only their assignment and the business rate, never the agency fee",
+          businessView.total === 1 && businessView.feeAudience === "business" && businessView.items[0].viewerFeePence === 12345 &&
+          !JSON.stringify(businessView).includes("51115"));
+        await prisma.propertyTransaction.update({ where: { id: file.id }, data: { assignedUserId: null } });
+        check("The former progressor no longer gets a property or fee", (await diary({}, workerToken)).total === 0);
+        console.log("COMPLETION DIARY CHECKS PASSED", passed);
+        return;
+      }
       if (process.argv.includes("--enquiry-queue") || process.argv.includes("--enquiry-actions")) {
         const agency = await prisma.agency.create({ data: { name: "Enquiry fixtures", mcpEnabled: true } });
         const add = (name: string, role: "director" | "negotiator") => prisma.user.create({ data: {
