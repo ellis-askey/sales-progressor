@@ -21,7 +21,8 @@ import { createLinkedTask, linkedTaskWhere, notifyTaskChange, taskError, updateL
 import { AUTO_COUNTERPART_OF } from "@/lib/services/exchange-completion-rules";
 import { canonicalMilestones } from "@/lib/mcp/repo/canonical-detail";
 import { extractFirstName } from "@/lib/contacts/displayName";
-import { executeIdempotentWrite, recordPersistentAudit, createPersistentApproval, hashPayload } from "@/lib/mcp/actions/persistence";
+import { executeIdempotentWrite, recordPersistentAudit, createPersistentApproval } from "@/lib/mcp/actions/persistence";
+import { confirmationHash, selectReminder } from "./reminder-confirmation";
 import { loadEvidenceSource } from "@/lib/mcp/repo/canonical-correspondence-action";
 import { milestoneConfirmStateVersion } from "@/lib/services/milestone-transition";
 import { suppressionReasonFor } from "@/lib/mcp/comms/canonical-notify";
@@ -129,7 +130,7 @@ export interface MilestoneConsequences {
   milestone: { name: string; side: string; eventDate: string | null };
   counterpart: { name: string } | null; // bilateral partner also completed (guaranteed)
   unlocks: Array<{ name: string; certainty: Certainty; note?: string }>;
-  reminders: { stepReminderCompleted: boolean; chaseCancelled: { count: number } | null };
+  reminders: { stepReminderCompleted: boolean; chaseCancelled: { count: number } | null; selected?: { name: string; due: string; confirmationDate: string } };
   notifications: {
     recipients: Array<{ party: string; name: string; outcome: "will_notify" | "suppressed"; reason?: string }>;
     delivery: "intercepted_held" | "live";
@@ -267,8 +268,10 @@ function consequenceProse(c: MilestoneConsequences): string {
   const lines: string[] = [];
   lines.push(`Confirming "${c.milestone.name}"${c.milestone.eventDate ? ` dated ${c.milestone.eventDate}` : ""} will:`);
   if (c.counterpart) lines.push(`• also complete "${c.counterpart.name}" (the matching step on the other side)`);
-  if (c.reminders.stepReminderCompleted) lines.push(`• mark this step's reminder complete${c.reminders.chaseCancelled ? ` and cancel its active chase (${c.reminders.chaseCancelled.count} sent so far), keeping the chase history` : ""}`);
-  else if (c.reminders.chaseCancelled) lines.push(`• cancel the active chase for this step (${c.reminders.chaseCancelled.count} sent so far), keeping the history`);
+  const chosen = c.reminders.selected;
+  if (chosen) lines.push(`• record “${chosen.name}” (due ${chosen.due}) as done on ${chosen.confirmationDate}. This closes this step’s reminders and cancels its other pending chases. The history stays on the file.`);
+  else if (c.reminders.stepReminderCompleted) lines.push(`• mark this step's reminder complete${c.reminders.chaseCancelled ? ` and cancel its active chase (${c.reminders.chaseCancelled.count} recorded so far), keeping the chase history` : ""}`);
+  else if (c.reminders.chaseCancelled) lines.push(`• cancel the active chase for this step (${c.reminders.chaseCancelled.count} recorded so far), keeping the history`);
   const guaranteedUnlocks = c.unlocks.filter((u) => u.certainty === "guaranteed").map((u) => u.name);
   const conditionalUnlocks = c.unlocks.filter((u) => u.certainty === "conditional");
   if (guaranteedUnlocks.length) lines.push(`• open up the next step${guaranteedUnlocks.length > 1 ? "s" : ""}: ${guaranteedUnlocks.join(", ")}`);
@@ -294,7 +297,7 @@ export async function canonicalMilestonePreview(
   mcp: McpPrisma,
   scope: AccessScope,
   actor: McpActor,
-  args: { saleId: string; milestoneCode: string; eventDate?: string; correspondenceRef?: string },
+  args: { saleId: string; milestoneCode: string; eventDate?: string; correspondenceRef?: string; chaseTaskId?: string; confirmationDate?: string },
 ): Promise<MilestonePreview | null> {
   const checklist = (await canonicalMilestones(mcp, scope, args.saleId)) as
     | { vendor: Array<MChecklistRow>; purchaser: Array<MChecklistRow> }
@@ -328,13 +331,22 @@ export async function canonicalMilestonePreview(
     return { found: true, confirmable: false, blockedReason, requiresUserConfirmation: false, note: `Not confirmable: ${blockedReason}. No approval issued.` };
   }
 
+  const lookup = await mcp.withScope(scope, tx => selectReminder(tx, scope, args.saleId, args.milestoneCode, args));
+  if ("error" in lookup) {
+    return { found: true, confirmable: false, blockedReason: lookup.error, requiresUserConfirmation: false, note: lookup.error };
+  }
+  const { selected } = lookup;
   // Real consequences, computed from the canonical rules (nothing executed).
   const consequences = await mcp.withScope(scope, (tx) => buildConsequences(tx as unknown as Prisma.TransactionClient, args.saleId, args.milestoneCode, args.eventDate, checklist));
 
+  if (selected) {
+    consequences.reminders.selected = { name: selected.name, due: selected.due, confirmationDate: selected.confirmationDate };
+    consequences.reminders.chaseCancelled = null;
+  }
   const agencyId = agencyOf(scope);
   // correspondenceRef is part of the bound payload: confirm_milestone must present the SAME ref (or
   // none, if none was previewed) or the payload-hash check in consumeAndExecute rejects it.
-  const payloadHash = hashPayload({ code: args.milestoneCode, eventDate: args.eventDate ?? null, correspondenceRef: args.correspondenceRef ?? null });
+  const payloadHash = confirmationHash(args.milestoneCode, args.eventDate, args.correspondenceRef, selected);
   // state_version = milestone STATUS + authoritative position version (`<status>@<seq>`). Binding the
   // authority seq as well as the status closes the ABA hole: a milestone that returns to "available" after
   // a confirm→reverse carries a HIGHER seq, so an approval minted earlier no longer matches and must be
@@ -347,6 +359,7 @@ export async function canonicalMilestonePreview(
     const rows = await tx.$queryRaw<Array<{ a: string }>>`SELECT "propertyAddress" AS a FROM "PropertyTransaction" WHERE id = ${args.saleId}`;
     return rows[0]?.a ?? args.saleId;
   });
+  const explanation = consequenceProse(consequences);
   // IMMUTABLE display for the approval page — customer-facing: milestone NAMES, no internal codes.
   const display = {
     kind: "milestone" as const,
@@ -354,6 +367,11 @@ export async function canonicalMilestonePreview(
     heading: `Confirm: ${entry.title}`,
     rows: [
       { label: "Step", value: entry.title },
+      ...(selected ? [
+        { label: "Reminder", value: selected.name },
+        { label: "Due", value: selected.due },
+        { label: "Confirmed on", value: selected.confirmationDate },
+      ] : []),
       { label: "Side", value: entry.side === "vendor" ? "Seller" : "Buyer" },
       { label: "Change", value: `Mark complete${args.eventDate ? ` (dated ${args.eventDate})` : ""}` },
       ...(consequences.counterpart ? [{ label: "Also completes", value: consequences.counterpart.name }] : []),
@@ -361,7 +379,7 @@ export async function canonicalMilestonePreview(
       // Bound evidence shown on the approval page so the human sees what grounds the action.
       ...(evidence ? [{ label: "Evidence", value: `Email from ${evidence.sender ?? "unknown sender"}${evidence.subject ? ` ("${evidence.subject}")` : ""}${evidence.receivedAt ? `, received ${ukDate(evidence.receivedAt)}` : ""}` }] : []),
     ],
-    body: consequenceProse(consequences),
+    body: explanation,
     bodyLabel: "What happens on confirmation",
     // R3 (obs #10): the grounding email as inspectable evidence (source identity, subject, received date).
     ...(evidence ? { evidence: [{ role: "Evidence", from: evidence.sender ?? null, subject: evidence.subject ?? null, receivedAt: ukDate(evidence.receivedAt) }] } : {}),
@@ -374,6 +392,6 @@ export async function canonicalMilestonePreview(
     consequences,
     approvalRef: a.ref,
     requiresUserConfirmation: true,
-    note: `Confirmable. ${consequenceProse(consequences)}\n\nThis is a preview. Nothing is changed yet. A bound approval has been minted and requires the user's independent confirmation in TSP.`,
+    note: `Confirmable. ${explanation}\n\nThis is a preview. Nothing is changed yet. A bound approval has been minted and requires the user's independent confirmation in TSP.`,
   };
 }

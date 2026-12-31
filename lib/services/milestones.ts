@@ -1310,7 +1310,7 @@ export type CompleteMilestoneHints = {
 const CONFIRM_BILATERAL_PAIRS: Record<string, string> = { VM19: "PM26", PM26: "VM19", VM20: "PM27", PM27: "VM20" };
 
 export async function confirmMilestoneCore(
-  input: { transactionId: string; milestoneDefinitionId: string; confirmer: CompleteMilestoneInput["confirmer"]; eventDate?: Date | null; skipSystemSideEffects?: boolean; decisionEvidenceKey?: string | null; decisionApprovalRef?: string | null },
+  input: { transactionId: string; milestoneDefinitionId: string; confirmer: CompleteMilestoneInput["confirmer"]; eventDate?: Date | null; completedAt?: Date; skipSystemSideEffects?: boolean; decisionEvidenceKey?: string | null; decisionApprovalRef?: string | null },
   tx: Prisma.TransactionClient,
 ): Promise<{ completion: Awaited<ReturnType<typeof completeMilestone>>; code: string | undefined; counterpartCompleted: boolean }> {
   const skip = input.skipSystemSideEffects;
@@ -1323,7 +1323,7 @@ export async function confirmMilestoneCore(
   }
 
   const completion = await completeMilestone(
-    { transactionId: input.transactionId, milestoneDefinitionId: input.milestoneDefinitionId, confirmer: input.confirmer, eventDate: input.eventDate ?? null, skipSystemSideEffects: skip, decisionEvidenceKey: input.decisionEvidenceKey ?? null, decisionApprovalRef: input.decisionApprovalRef ?? null },
+    { transactionId: input.transactionId, milestoneDefinitionId: input.milestoneDefinitionId, confirmer: input.confirmer, eventDate: input.eventDate ?? null, completedAt: input.completedAt, skipSystemSideEffects: skip, decisionEvidenceKey: input.decisionEvidenceKey ?? null, decisionApprovalRef: input.decisionApprovalRef ?? null },
     tx,
   );
 

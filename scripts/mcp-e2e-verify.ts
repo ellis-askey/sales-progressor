@@ -162,18 +162,33 @@ async function main(): Promise<void> {
     check("note idempotency: repeat key does not duplicate", (await call(dana, "add_sale_note", { saleRef: SALE, content: "E2E live note", kind: "note", idempotencyKey: "e2e-note-1" }), (await count(`SELECT count(*)::int n FROM "TransactionNote" WHERE "transactionId"=$1 AND content='E2E live note'`, [SALE]))) === 1);
 
     say("\n=== 4. Milestone confirmation through the LIVE server + ALL downstream effects ===");
-    const prev = jsonOf<{ confirmable: boolean; approvalRef: string | null }>(await call(dana, "preview_milestone_confirmation", { saleRef: SALE, milestoneCode: "VM1" }));
+    const rule = await authDb.reminderRule.create({ data: { name: "Seller instruction follow-up", targetMilestoneCode: "VM1" } });
+    const log = await authDb.reminderLog.create({ data: { transactionId: SALE, reminderRuleId: rule.id, nextDueDate: new Date() } });
+    const chase = await authDb.chaseTask.create({ data: { transactionId: SALE, reminderLogId: log.id, dueDate: new Date() } });
+    const tasks = jsonOf<{ tasks: Array<{ id: string; kind: string; milestoneCode: string }> }>(await call(dana, "get_sale_tasks", { saleRef: SALE }));
+    const chosen = tasks.tasks.find(t => t.kind === "chase" && t.id === chase.id);
+    check("read identifies the specific pending task and step", chosen?.milestoneCode === "VM1");
+    const pick = { saleRef: SALE, milestoneCode: "VM1", chaseTaskId: chase.id };
+    check("another agency cannot preview the selected reminder",
+      /no sale found/i.test(textOf(await call(bruno, "preview_milestone_confirmation", pick))));
+    const prev = jsonOf<{ confirmable: boolean; approvalRef: string | null }>(await call(dana, "preview_milestone_confirmation", pick));
     check("preview is confirmable + mints a persistent approval", prev.confirmable && !!prev.approvalRef);
     // Claude cannot self-approve: confirm BEFORE the human step is refused.
-    check("confirm BEFORE human approval is refused", /not confirmed/i.test(textOf(await call(dana, "confirm_milestone", { saleRef: SALE, milestoneCode: "VM1", approvalRef: prev.approvalRef }))));
+    check("confirm BEFORE human approval is refused", /not confirmed/i.test(textOf(await call(dana, "confirm_milestone", { ...pick, approvalRef: prev.approvalRef }))));
     // The human independently confirms (activates the PERSISTENT approval), then execute.
     check("independent human confirmation succeeds (sign-in + CSRF approve)", await humanConfirm(prev.approvalRef!, FIC.emailADirector, DEV_PASSWORD));
-    const conf = jsonOf<{ executed: boolean; effectCounts: { done: number; failed: number }; effects: { status: string }[] }>(await call(dana, "confirm_milestone", { saleRef: SALE, milestoneCode: "VM1", approvalRef: prev.approvalRef }));
+    const conf = jsonOf<{ executed: boolean; effectCounts: { done: number; failed: number }; effects: { status: string }[] }>(await call(dana, "confirm_milestone", { ...pick, approvalRef: prev.approvalRef }));
     check("confirm_milestone EXECUTED over the live server", conf.executed === true);
     check("accurate response: reports the system effects dispatched", conf.effectCounts?.done > 0 && conf.effectCounts.failed === 0 && conf.effects.length > 0 && conf.effects.every(effect => effect.status === "completed"));
     check("downstream: milestone is actually complete", (await count(`SELECT count(*)::int n FROM "MilestoneCompletion" mc JOIN "MilestoneDefinition" d ON d.id=mc."milestoneDefinitionId" WHERE mc."transactionId"=$1 AND d.code='VM1' AND mc.state='complete'`, [SALE])) === 1);
     check("downstream: a Command Centre event was written", (await count(`SELECT count(*)::int n FROM "Event" WHERE "entityId"=$1 AND type='milestone_confirmed'`, [SALE])) >= 1);
-    check("downstream: every effect reached 'done'", (await count(`SELECT count(*)::int n FROM "McpConfirmationEffect" WHERE confirmation_key=$1 AND status<>'done'`, [`confirm:${SALE}:VM1`])) === 0);
+    const confirmationKey = `confirm:${SALE}:VM1:${prev.approvalRef}`;
+    const doneEffects = await count(`SELECT count(*)::int n FROM "McpConfirmationEffect" WHERE confirmation_key=$1 AND status='done'`, [confirmationKey]);
+    check("downstream: the selected reminder and chase are both complete",
+      (await authDb.reminderLog.findUniqueOrThrow({ where: { id: log.id } })).status === "completed" &&
+      (await authDb.chaseTask.findUniqueOrThrow({ where: { id: chase.id } })).status === "done");
+    check("downstream: this approval has effects and every effect reached done", doneEffects > 0 &&
+      doneEffects === (await count(`SELECT count(*)::int n FROM "McpConfirmationEffect" WHERE confirmation_key=$1`, [confirmationKey])));
 
     say("\n=== 5. Independent buyer/seller notification decisions ===");
     // poll the fire-and-forget full-template enqueue
@@ -183,21 +198,23 @@ async function main(): Promise<void> {
 
     say("\n=== 6. Duplicate + interrupted execution ===");
     // The approval is consumed AND the milestone is now complete, so a replay is refused.
-    check("duplicate confirm (replayed approval) is refused", /not confirmed|cannot be confirmed|already/i.test(textOf(await call(dana, "confirm_milestone", { saleRef: SALE, milestoneCode: "VM1", approvalRef: prev.approvalRef }))));
+    check("duplicate confirm (replayed approval) is refused", /not confirmed|cannot be confirmed|already/i.test(textOf(await call(dana, "confirm_milestone", { ...pick, approvalRef: prev.approvalRef }))));
     const { processConfirmationEffects } = await import("@/lib/services/mcp-confirm/system-effects-runner");
     const eventsBefore = await count(`SELECT count(*)::int n FROM "Event" WHERE "entityId"=$1 AND type='milestone_confirmed'`, [SALE]);
     // (a) The normal recovery case: a sweep after a completed inline run finds every
     // effect 'done' and re-processes nothing — so it can never duplicate.
-    const sweep = await processConfirmationEffects({ confirmationKey: `confirm:${SALE}:VM1` });
+    const sweep = await processConfirmationEffects({ confirmationKey });
     check("recovery sweep re-processes nothing once effects are done", sweep.claimed === 0);
     // (b) A genuine interrupted-execution window: the RETRYABLE client_notification was
     // sent but crashed before its done-marker. Reset ONLY it to stale-pending and
     // recover — the queue's contact idempotency key makes the re-send a safe no-op.
     // (cc_events is co-transacted, so it has no such window and is left untouched.)
-    await sql.query(`UPDATE "McpConfirmationEffect" SET status='pending', claimed_at=now()-interval '1 hour' WHERE confirmation_key=$1 AND effect_kind='client_notification'`, [`confirm:${SALE}:VM1`]);
-    await processConfirmationEffects({ confirmationKey: `confirm:${SALE}:VM1` });
+    const reset = await sql.query(`UPDATE "McpConfirmationEffect" SET status='pending', claimed_at=now()-interval '1 hour' WHERE confirmation_key=$1 AND status='done' AND effect_kind='client_notification'`, [confirmationKey]);
+    const recovery = await processConfirmationEffects({ confirmationKey });
+    check("exactly one interrupted notification really ran again", reset.rowCount === 1 && recovery.claimed === 1 && recovery.done === 1);
     await new Promise((r) => setTimeout(r, 1200));
-    check("interrupted client_notification recovers with NO duplicate client email", (await count(`SELECT count(*)::int n FROM "OutboundEmailQueue" WHERE "emailType"='MILESTONE_CONFIRMATION' AND "sourceId"=$1 AND "recipientContactId"=$2`, [`${SALE}:VM1`, vendorC])) === 1);
+    check("interrupted client_notification recovers with NO duplicate client email", (await count(`SELECT count(*)::int n FROM "OutboundEmailQueue" WHERE "emailType"='MILESTONE_CONFIRMATION' AND "sourceId"=$1 AND "recipientContactId"=$2`, [`${SALE}:VM1`, vendorC])) === 1 &&
+      (await count(`SELECT count(*)::int n FROM "OutboundEmailQueue" WHERE "emailType"='MCP_MILESTONE_NOTIFY' AND "sourceId"=$1 AND "recipientContactId"=$2`, [`${SALE}:VM1`, buyerCt])) === 1);
     check("interrupted recovery writes NO duplicate events (co-transacted effect untouched)", (await count(`SELECT count(*)::int n FROM "Event" WHERE "entityId"=$1 AND type='milestone_confirmed'`, [SALE])) === eventsBefore);
 
     say("\n=== 7. Email: prepare -> preview -> human approve -> canonical queue insertion ===");
@@ -217,6 +234,50 @@ async function main(): Promise<void> {
     check("tampered confirm (different eventDate than approved) is refused", /not confirmed/i.test(textOf(await call(dana, "confirm_milestone", { saleRef: SALE, milestoneCode: "PM1", approvalRef: prevT.approvalRef, eventDate: "2027-01-01" }))));
     check("B-director cannot confirm the agency-A sale (out of scope)", /no sale found|not applicable|cannot be confirmed/i.test(textOf(await call(bruno, "confirm_milestone", { saleRef: SALE, milestoneCode: "PM1", approvalRef: prevT.approvalRef }))));
     check("B-director cannot write a note to the agency-A sale", /could not record|no sale/i.test(textOf(await call(bruno, "add_sale_note", { saleRef: SALE, content: "intrusion", kind: "note" }))) && (await count(`SELECT count(*)::int n FROM "TransactionNote" WHERE "transactionId"=$1 AND content='intrusion'`, [SALE])) === 0);
+
+    say("\n=== 9. Booked valuation and current buyer ===");
+    // The small canonical fixture seeds codes only. Use the same required-date
+    // flag as prisma/seed.ts for the lender valuation in this disposable database.
+    const valuationDef = await authDb.milestoneDefinition.update({ where: { code: "PM6" }, data: { eventDateRequired: true } });
+    const mortgage = { saleRef: SALE, milestoneCode: "PM5" };
+    const mortgageApproval = jsonOf<{ approvalRef: string }>(await call(dana, "preview_milestone_confirmation", mortgage));
+    check("the actual prerequisite is confirmed under separate approval",
+      !!mortgageApproval.approvalRef && await humanConfirm(mortgageApproval.approvalRef, FIC.emailADirector, DEV_PASSWORD) &&
+      jsonOf<{ executed: boolean }>(await call(dana, "confirm_milestone", { ...mortgage, approvalRef: mortgageApproval.approvalRef })).executed);
+    const buyerChase = async (code: string) => {
+      const target = await authDb.reminderRule.create({ data: { name: `Buyer follow-up ${code}`, targetMilestoneCode: code } });
+      const reminder = await authDb.reminderLog.create({ data: { transactionId: SALE, buyerRoundId: ROUND, reminderRuleId: target.id, nextDueDate: new Date() } });
+      return authDb.chaseTask.create({ data: { transactionId: SALE, buyerRoundId: ROUND, reminderLogId: reminder.id, dueDate: new Date() } });
+    };
+    const booking = await buyerChase("PM6");
+    const dates = { saleRef: SALE, milestoneCode: "PM6", chaseTaskId: booking.id, confirmationDate: "2026-06-15" };
+    for (const bad of [{}, { eventDate: "2029-02-29" }]) {
+      const refused = jsonOf<{ confirmable: boolean; approvalRef?: string }>(await call(dana, "preview_milestone_confirmation", { ...dates, ...bad }));
+      check("a missing or impossible event date cannot be approved", refused.confirmable === false && !refused.approvalRef);
+    }
+    const valid = { ...dates, eventDate: "2029-07-09" };
+    const valuation = jsonOf<{ approvalRef: string }>(await call(dana, "preview_milestone_confirmation", valid));
+    check("separate booking and confirmation dates can be reviewed", !!valuation.approvalRef && await humanConfirm(valuation.approvalRef, FIC.emailADirector, DEV_PASSWORD));
+    const book = { ...valid, approvalRef: valuation.approvalRef };
+    check("a substituted event date cannot consume the approved booking",
+      jsonOf<{ executed: boolean }>(await call(dana, "confirm_milestone", { ...book, eventDate: "2029-07-10" })).executed === false);
+    const booked = jsonOf<{ executed: boolean }>(await call(dana, "confirm_milestone", book));
+    const storedBooking = await authDb.milestoneCompletion.findFirst({ where: { transactionId: SALE, buyerRoundId: ROUND, milestoneDefinitionId: valuationDef.id } });
+    check("booking and confirmation dates are saved separately in the correct buyer round",
+      booked.executed && storedBooking?.eventDate?.toISOString().slice(0, 10) === valid.eventDate &&
+      storedBooking.completedAt?.toISOString().slice(0, 10) === valid.confirmationDate);
+
+    const oldTask = await buyerChase("PM1");
+    const oldPick = { saleRef: SALE, milestoneCode: "PM1", chaseTaskId: oldTask.id };
+    const old = jsonOf<{ approvalRef: string }>(await call(dana, "preview_milestone_confirmation", oldPick));
+    check("review a reminder while its buyer is current", !!old.approvalRef && await humanConfirm(old.approvalRef, FIC.emailADirector, DEV_PASSWORD));
+    const nextRound = await authDb.buyerRound.create({ data: { transactionId: SALE, roundNumber: 2 } });
+    await authDb.propertyTransaction.update({ where: { id: SALE }, data: { activeBuyerRoundId: nextRound.id } });
+    const denied = jsonOf<{ executed: boolean }>(await call(dana, "confirm_milestone", { ...oldPick, approvalRef: old.approvalRef }));
+    const oldPreview = jsonOf<{ confirmable: boolean; approvalRef?: string }>(await call(dana, "preview_milestone_confirmation", oldPick));
+    check("buyer change refuses the old approval and another preview without marking the task done",
+      denied.executed === false && oldPreview.confirmable === false && !oldPreview.approvalRef &&
+      (await authDb.chaseTask.findUniqueOrThrow({ where: { id: oldTask.id } })).status === "pending");
 
     say(`\n${failures === 0 ? "ALL END-TO-END CHECKS PASSED" : `${failures} CHECK(S) FAILED`}`);
   } finally {

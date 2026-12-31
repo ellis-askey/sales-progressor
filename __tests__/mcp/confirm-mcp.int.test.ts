@@ -94,6 +94,25 @@ it("through the real MCP tools: preview -> independent human confirm -> confirm_
     { userId: FIC.userADirector, agency: FIC.agencyA, scopeKind: "agency" },
     mcp,
   );
+  // A reminder completion must finish this exact task, even when other tasks
+  // point at the same milestone. The rest are cancelled by the normal engine.
+  const rule = await prisma.reminderRule.create({ data: { name: "Check seller documents", targetMilestoneCode: "VM5" } });
+  const log = await prisma.reminderLog.create({ data: { transactionId: X2, reminderRuleId: rule.id, nextDueDate: new Date() } });
+  const task = await prisma.chaseTask.create({ data: { transactionId: X2, reminderLogId: log.id, dueDate: new Date() } });
+  const other = await prisma.chaseTask.create({ data: { transactionId: X2, reminderLogId: log.id, dueDate: new Date() } });
+  const selected = { saleRef: X2, milestoneCode: "VM5", chaseTaskId: task.id, confirmationDate: "2026-06-19" };
+  const invoke = async (name: string, input: Record<string, unknown>) => {
+    const reply = await tools.get(name)!(input);
+    return JSON.parse(reply.content[1].text);
+  };
+  const preview = (input = {}) => invoke("preview_milestone_confirmation", { ...selected, ...input });
+  const execute = (approvalRef: string, input = {}) => invoke("confirm_milestone", { ...selected, approvalRef, ...input });
+  const taskState = async (id: string) => (await prisma.chaseTask.findUniqueOrThrow({ where: { id } })).status;
+  const blocked = await preview();
+  expect(blocked).toMatchObject({ confirmable: false, requiresUserConfirmation: false });
+  expect(blocked.blockedReason).toMatch(/prerequisites/i);
+  expect(await taskState(task.id)).toBe("pending");
+
   // Bring VM4 to 'available' via the REAL service (VM1 already complete from test 1;
   // completing VM3 runs unlockDirectDependents, which flips VM4 available). Setup via
   // the privileged module prisma — the point under test is the TOOL path for VM4.
@@ -113,4 +132,39 @@ it("through the real MCP tools: preview -> independent human confirm -> confirm_
   const ok = JSON.parse((await tools.get("confirm_milestone")!({ saleRef: X2, milestoneCode: "VM4", approvalRef: prev.approvalRef })).content[1].text) as { executed: boolean };
   expect(ok.executed).toBe(true);
   expect(await stateOf("VM4")).toBe("complete");
+
+  for (const input of [
+    { chaseTaskId: "missing" }, { confirmationDate: "2026-02-30" }, { confirmationDate: "2999-12-01" },
+    { eventDate: "2026-06-18" }, { chaseTaskId: undefined }, { milestoneCode: "VM3" },
+  ]) {
+    const failed = await preview(input);
+    expect(failed.confirmable).toBe(false);
+    expect(failed.approvalRef).toBeFalsy();
+  }
+  const stale = await preview();
+  expect(stale.confirmable).toBe(true);
+  expect(await activatePersistentApproval(appExec, stale.approvalRef, FIC.userADirector)).toBe(true);
+  await prisma.chaseTask.update({ where: { id: task.id }, data: { chaseCount: { increment: 1 } } });
+  expect((await execute(stale.approvalRef)).executed).toBe(false);
+  expect(await taskState(task.id)).toBe("pending");
+
+  const pending = await preview();
+  expect(pending.note).toContain("Check seller documents");
+  expect(pending.note).toContain("2026-06-19");
+  expect((await execute(pending.approvalRef)).executed).toBe(false);
+  expect(await activatePersistentApproval(appExec, pending.approvalRef, FIC.userADirector)).toBe(true);
+  for (const change of [{ chaseTaskId: other.id }, { confirmationDate: "2026-06-18" }, { chaseTaskId: undefined, confirmationDate: undefined }]) {
+    expect((await execute(pending.approvalRef, change)).executed).toBe(false);
+  }
+  expect(await taskState(task.id)).toBe("pending");
+  expect(await taskState(other.id)).toBe("pending");
+  expect(await stateOf("VM5")).not.toBe("complete");
+  const result = await execute(pending.approvalRef);
+  expect(result).toMatchObject({ executed: true, reminderCompleted: true, chaseDone: task.id, chaseCancelled: null, confirmationDate: "2026-06-19" });
+  expect(await taskState(task.id)).toBe("done");
+  expect(await taskState(other.id)).toBe("cancelled");
+  expect((await prisma.reminderLog.findUniqueOrThrow({ where: { id: log.id } })).status).toBe("completed");
+  const row = await prisma.milestoneCompletion.findFirstOrThrow({ where: { transactionId: X2, milestoneDefinition: { code: "VM5" } } });
+  expect(row.completedAt?.toISOString().slice(0, 10)).toBe("2026-06-19");
+  expect((await execute(pending.approvalRef)).executed).toBe(false);
 }, 60000);
