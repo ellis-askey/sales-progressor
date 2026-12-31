@@ -21,6 +21,7 @@ import type { McpActor } from "@/lib/mcp/audit";
 import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
 import { createPersistentApproval, consumeAndExecute, readPersistentApprovalStatus, hashPayload } from "@/lib/mcp/actions/persistence";
 import { clientSetting, changeClientSettings } from "@/lib/services/mcp-file-settings";
+import { recoverSetup, currentDetailsReview } from "@/lib/services/mcp-sale-setup";
 import { addressChange, feeChange, fileChangePlan } from "@/lib/services/mcp-property-edits";
 import { amendDownstreamDisclosure, commercialFeeGateMessage } from "@/lib/mcp/preview-disclosure";
 
@@ -159,6 +160,7 @@ export function registerCanonicalSaleEditTools(server: McpServer, scope: AccessS
 
   const detailArgs = {
     ...saleRef,
+    recoverSetup: z.literal(true).optional().describe("Only to add one missing tenure or purchaseMethod before exchange. Check get_sale_details view setup first."),
     clientSetting: clientSetting.optional(),
     address: addressChange.optional(),
     agentFee: feeChange.optional(),
@@ -170,33 +172,39 @@ export function registerCanonicalSaleEditTools(server: McpServer, scope: AccessS
   // Resolve the full target tuple from the partial args + current state.
   const resolveTarget = (sale: SaleRow, a: Record<string, unknown>) => ({
     transactionId: sale.id,
-    newTenure: (a.tenure as "freehold" | "leasehold" | undefined) ?? (sale.tenure as "freehold" | "leasehold" | null) ?? "freehold",
-    newPurchaseType: (a.purchaseMethod as "mortgage" | "cash_buyer" | "cash_from_proceeds" | undefined) ?? (sale.purchaseType as "mortgage" | "cash_buyer" | "cash_from_proceeds" | null) ?? "mortgage",
+    newTenure: (a.tenure as "freehold" | "leasehold" | undefined) ?? (sale.tenure as "freehold" | "leasehold"),
+    newPurchaseType: (a.purchaseMethod as "mortgage" | "cash_buyer" | "cash_from_proceeds" | undefined) ?? (sale.purchaseType as "mortgage" | "cash_buyer" | "cash_from_proceeds"),
     newHasManagementPack: (a.managedDevelopment as boolean | undefined) ?? sale.hasManagementPack,
     newIsSharedOwnership: (a.sharedOwnership as boolean | undefined) ?? sale.isSharedOwnership,
   });
-  const detailsStateVersion = (sale: SaleRow) => `details:${sale.tenure ?? ""}:${sale.purchaseType ?? ""}:${sale.hasManagementPack ? 1 : 0}:${sale.isSharedOwnership ? 1 : 0}`;
+
   const detailsPayloadHash = (t: ReturnType<typeof resolveTarget>) => hashPayload({ newTenure: t.newTenure, newPurchaseType: t.newPurchaseType, newHasManagementPack: t.newHasManagementPack, newIsSharedOwnership: t.newIsSharedOwnership });
 
   server.registerTool(
     "preview_amend_sale_details",
     {
       title: "Preview a change to property details, address or selling agent fee",
-      description: "For a single Client settings change use clientSetting alone. Check get_automation_state view clientSettings first. Use stepEmails for one contact or the whole file and keyDates for one portal side. Preview a full replacement property address or an agency user's selling agent fee, each separately. No referral, payment or invoice changes. For milestone changes, preview the sale's tenure, purchase method, shared-ownership or managed-development setting, and mint a bound approval the user must confirm. This is CONSEQUENTIAL: it runs the canonical milestone cascade — milestones that no longer apply become not-required (completed ones are reversed), ones that apply again return, their reminders/chases are deactivated/reactivated, and the exchange gate re-syncs. The preview discloses exactly which milestones change and the before/after progress. Pass only the setting(s) you want to change. Nothing changes here.",
+      description: "When a tenure or purchase method is missing, use recoverSetup true with one missing value. Never infer a missing value. For a single Client settings change use clientSetting alone. Check get_automation_state view clientSettings first. Use stepEmails for one contact or the whole file and keyDates for one portal side. Preview a full replacement property address or an agency user's selling agent fee, each separately. No referral, payment or invoice changes. For milestone changes, preview the sale's tenure, purchase method, shared-ownership or managed-development setting, and mint a bound approval the user must confirm. This is CONSEQUENTIAL: it runs the canonical milestone cascade — milestones that no longer apply become not-required (completed ones are reversed), ones that apply again return, their reminders/chases are deactivated/reactivated, and the exchange gate re-syncs. The preview discloses exactly which milestones change and the before/after progress. Pass only the setting(s) you want to change. Nothing changes here.",
       inputSchema: detailArgs,
     },
     async (a) => {
+      if (a.recoverSetup) return recoverSetup({ mcp, actor, scope, baseUrl }, a);
       if (a.clientSetting) return changeClientSettings({ mcp, actor, scope, baseUrl }, a);
       if (a.address || a.agentFee) return propertyChange(a);
       const sale = await loadSale(String(a.saleRef));
       if (!sale) return out(`No sale found for "${a.saleRef}" within your permitted scope. No approval issued.`);
+      if (!sale.tenure || !sale.purchaseType) return out("Open File setup with get_sale_details and view setup. Choose recoverSetup for one missing value.", { changed: false });
+      const details = await currentDetailsReview({ mcp, actor, scope }, sale.id, sale);
+      if (!details) return out("Check File setup, exchange and access on the current sale before editing.", { changed: false });
       const t = resolveTarget(sale, a as Record<string, unknown>);
       let delta;
       try {
         const { getSaleDetailsDelta } = await import("@/app/actions/transactions");
         delta = await getSaleDetailsDelta(t, { scope });
-      } catch (err) {
-        return out(`Could not preview that change: ${(err as Error).message}. No approval issued.`);
+        const after = await currentDetailsReview({ mcp, actor, scope }, sale.id, sale);
+        if (after?.snapshot !== details.snapshot) return out("The file changed during review. Check the latest sale and preview again.");
+      } catch {
+        return out("Check the current sale and preview again. No approval issued.");
       }
       if (delta.noChange) return out("Those settings already match the file — nothing to change. No approval issued.");
       const label = (items: typeof delta.becomingNr) => items.map((i) => `${i.name}${i.wasComplete ? " (currently complete — will be reversed)" : ""}`);
@@ -220,7 +228,9 @@ export function registerCanonicalSaleEditTools(server: McpServer, scope: AccessS
       const display = {
         kind: "generic" as const,
         heading: "Amend sale details",
+        detailsReview: { saleRef: sale.id, snapshot: details.snapshot },
         rows: [
+          { label: "Property", value: details.property },
           { label: "Changes", value: changes.join(", ") },
           { label: "Progress", value: `${delta.currentPercent}% -> ${delta.projectedPercent}%` },
           ...(delta.becomingNr.length ? [{ label: "No longer required", value: String(delta.becomingNr.length) }] : []),
@@ -230,7 +240,7 @@ export function registerCanonicalSaleEditTools(server: McpServer, scope: AccessS
         body: consequence,
         bodyLabel: "Consequence",
       };
-      const binding = { action: "amend_sale_details", agencyId: bindingAgencyId, saleId: sale.id, payloadHash: detailsPayloadHash(t), stateVersion: detailsStateVersion(sale) };
+      const binding = { action: "amend_sale_details", agencyId: bindingAgencyId, saleId: sale.id, payloadHash: detailsPayloadHash(t), stateVersion: details.snapshot };
       const { ref, expiresInS } = await createPersistentApproval(mcp, actor.userId, binding, display, undefined, actor.grantId);
       return out(`${consequence} ${approvalLinkNote(ref, `Then call amend_sale_details with the same arguments and this approvalRef. The link expires in ${Math.round(expiresInS / 60)} minutes.`)}`, {
         approvalRef: ref, approvalUrl: approvalUrl(ref), requiresUserConfirmation: true,
@@ -248,15 +258,19 @@ export function registerCanonicalSaleEditTools(server: McpServer, scope: AccessS
       inputSchema: { ...detailArgs, approvalRef: z.string().min(1).describe("From preview_amend_sale_details (user-confirmed)") },
     },
     async (a) => {
+      if (a.recoverSetup) return recoverSetup({ mcp, actor, scope, baseUrl }, a, a.approvalRef);
       if (a.clientSetting) return changeClientSettings({ mcp, actor, scope, baseUrl }, a, a.approvalRef);
       if (a.address || a.agentFee) return propertyChange(a, a.approvalRef);
       const sale = await loadSale(String(a.saleRef));
       if (!sale) return out(`No sale found for "${a.saleRef}" within your permitted scope.`);
+      if (!sale.tenure || !sale.purchaseType) return out("Open File setup with get_sale_details and view setup. Choose recoverSetup for one missing value.", { changed: false });
+      const details = await currentDetailsReview({ mcp, actor, scope }, sale.id, sale);
+      if (!details) return out("Check File setup, exchange and access on the current sale before editing.", { changed: false });
       const t = resolveTarget(sale, a as Record<string, unknown>);
       if (t.newTenure === sale.tenure && t.newPurchaseType === sale.purchaseType && t.newHasManagementPack === sale.hasManagementPack && t.newIsSharedOwnership === sale.isSharedOwnership) {
         return out("Those settings already match the file — nothing changed.", { changed: false });
       }
-      const binding = { action: "amend_sale_details", agencyId: bindingAgencyId, saleId: sale.id, payloadHash: detailsPayloadHash(t), stateVersion: detailsStateVersion(sale) };
+      const binding = { action: "amend_sale_details", agencyId: bindingAgencyId, saleId: sale.id, payloadHash: detailsPayloadHash(t), stateVersion: details.snapshot };
       const actorName = (await mcp.readIdentity(actor.userId))?.name ?? null;
       let replay = false;
       const REPLAY = "__amend_sale_details_replay__";
@@ -265,11 +279,14 @@ export function registerCanonicalSaleEditTools(server: McpServer, scope: AccessS
         const { consumeApprovalOnTx } = await import("@/lib/mcp/actions/persistence");
         const { confirmSaleDetailsAction } = await import("@/app/actions/transactions");
         const coreTxHook = async (ptx: import("@prisma/client").Prisma.TransactionClient) => {
+          const current = await currentDetailsReview({ mcp, actor, scope }, sale.id, sale, ptx);
+          if (current?.snapshot !== details.snapshot) throw new Error("Review the current file before applying this change.");
           const res = await consumeApprovalOnTx(ptx, { ref: String(a.approvalRef), expected: binding, idempotencyKey: `amenddetails:${String(a.approvalRef)}`, actorUserId: actor.userId, executingGrantId: actor.grantId }, async () => undefined);
           if ("replay" in res) { replay = true; throw new Error(REPLAY); }
           reviewMatched = true;
         };
         await confirmSaleDetailsAction({ transactionId: t.transactionId, newTenure: t.newTenure, newPurchaseType: t.newPurchaseType, newHasManagementPack: t.newHasManagementPack, newIsSharedOwnership: t.newIsSharedOwnership }, { scope, actorUserId: actor.userId, actorName, coreTxHook });
+        if (!reviewMatched) return out("The settings have already changed. Check the latest file.", { changed: false });
         return out(`Updated the sale details and recalculated the milestone checklist, reminders and exchange gate accordingly.`, { changed: true });
       } catch (err) {
         if (replay) return out("That change was already applied; nothing changed again.", { changed: false, duplicate: true });

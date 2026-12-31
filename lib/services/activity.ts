@@ -13,7 +13,8 @@ export async function touchLastActivity(transactionId: string, db: Prisma.Transa
 export async function logActivity(
   transactionId: string,
   content: string,
-  actorId: string
+  actorId: string,
+  db: Prisma.TransactionClient | PrismaClient = prisma,
 ): Promise<void> {
   // Founder god mode: when the actor is a platform operator (superadmin), the
   // agency must see NOTHING. Skip the agency-visible note AND the last-activity
@@ -31,7 +32,7 @@ export async function logActivity(
   }
 
   await Promise.all([
-    prisma.outboundMessage.create({
+    db.outboundMessage.create({
       data: {
         transactionId,
         type: "internal_note",
@@ -43,6 +44,6 @@ export async function logActivity(
         isAuditNote: true,
       },
     }),
-    touchLastActivity(transactionId),
+    touchLastActivity(transactionId, db),
   ]);
 }

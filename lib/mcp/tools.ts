@@ -140,10 +140,16 @@ export function registerReadTools(
     "get_sale_details",
     {
       title: "Get sale overview",
-      description: "A proportionate overview of one sale: stage, next action, milestone counts, open-task count, most-recent activity, chain size. For full detail use the dedicated tools. Returns not-found if out of scope.",
-      inputSchema: saleRefSchema,
+      description: "Use view setup for the File setup checklist, its outstanding items and blank details. Otherwise get a proportionate overview of one sale: stage, next action, milestone counts, open-task count, most-recent activity, chain size. For full detail use the dedicated tools. Returns not-found if out of scope.",
+      inputSchema: { ...saleRefSchema, ...(reader.getSetup ? { view: z.literal("setup").optional() } : {}) },
     },
     auditHandler(actor, "get_sale_details", async (a) => {
+      if (a.view === "setup") {
+        const setup = await reader.getSetup?.(String(a.saleRef));
+        if (!setup) return notFound(String(a.saleRef));
+        return { output: out("File setup tracks information on the file. Use get_sale_milestones for sale progress. The portal item checks access. Verify sending and delivery separately.", setup),
+          outcome: "ok", summary: "file setup" };
+      }
       const s = await reader.getSale(String(a.saleRef));
       if (!s) return notFound(String(a.saleRef));
       return { output: out(`Overview of the sale (${reader.backing}). ${provenance(reader.backing)}`, s), outcome: "ok", summary: `overview (${reader.backing})` };

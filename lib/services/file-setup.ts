@@ -11,6 +11,7 @@
 // (lib/services/handover-readiness.ts): a name plus a phone OR email.
 
 import { prisma } from "@/lib/prisma";
+import { scopeTransactionWhere, type AccessScope } from "@/lib/security/access-scope";
 import { applyAgencySolicitorOverrides } from "@/lib/services/solicitor-cc";
 import { validateHandlerContact } from "@/lib/utils";
 import { getPortalLinkSentByContact } from "@/lib/services/comms";
@@ -158,9 +159,9 @@ function personStatus(
   return { statusLabel: "Details added", statusTone: "primary", statusIcon: "check", lastSeen: null };
 }
 
-export async function getFileSetup(transactionId: string): Promise<FileSetupSummary> {
+export async function getFileSetup(transactionId: string, assistant?: { scope: AccessScope; buyerRoundId: string | null }): Promise<FileSetupSummary> {
   const tx = await prisma.propertyTransaction.findUnique({
-    where: { id: transactionId },
+    where: { id: transactionId, ...(assistant ? { AND: [scopeTransactionWhere(assistant.scope), { activeBuyerRoundId: assistant.buyerRoundId }] } : {}) },
     select: {
       photoStoragePath: true,
       chainLinkId: true,
@@ -184,6 +185,7 @@ export async function getFileSetup(transactionId: string): Promise<FileSetupSumm
       vendorSolicitorFirm: { select: { name: true } },
       purchaserSolicitorFirm: { select: { name: true } },
       contacts: {
+        ...(assistant ? { where: { OR: [{ roleType: { not: "purchaser" as const } }, { buyerRoundId: assistant.buyerRoundId }] } } : {}),
         select: {
           id: true,
           roleType: true,
@@ -349,7 +351,7 @@ export async function getFileSetup(transactionId: string): Promise<FileSetupSumm
 
   // Sign the photo URL so the inline camera card can show the current photo.
   let photoUrl: string | null = null;
-  if (tx.photoStoragePath) {
+  if (!assistant && tx.photoStoragePath) {
     photoUrl = await import("@/lib/supabase-storage")
       .then(({ getSignedUrl }) => getSignedUrl(tx.photoStoragePath!, 3600))
       .catch(() => null);

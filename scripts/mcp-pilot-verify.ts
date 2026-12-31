@@ -2526,6 +2526,137 @@ async function main() {
         console.log("CHAIN SETUP CHECKS PASSED", passed);
         return;
       }
+      if (process.argv.includes("--file-setup")) {
+        const { getFileSetup } = await import("@/lib/services/file-setup");
+        const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+        const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+        const make = async (propertyAddress: string) => {
+          const file = await prisma.propertyTransaction.create({ data: { agencyId: FIC.agencyA, agentUserId: id, propertyAddress,
+            status: "active", serviceType: "self_managed", tenure: null, purchaseType: null } });
+          const round = await prisma.buyerRound.create({ data: { transactionId: file.id, roundNumber: 1 } });
+          await prisma.propertyTransaction.update({ where: { id: file.id }, data: { activeBuyerRoundId: round.id } });
+          return { saleRef: file.id, round: round.id };
+        };
+        const { saleRef, round } = await make("1 Example Setup Road");
+        const read = async (ref: string = saleRef, token = readonly.access_token) =>
+          JSON.parse((await call("get_sale_details", { saleRef: ref, view: "setup" }, token))[1]?.text ?? "{}");
+        const edit = async (values: object, approvalRef?: string, token = first.access_token) =>
+          JSON.parse((await call(approvalRef ? "amend_sale_details" : "preview_amend_sale_details", {
+            saleRef, ...values, ...(approvalRef ? { approvalRef } : {}),
+          }, token))[1]?.text ?? "{}");
+        const approve = async (approvalRef: string) => {
+          const pending = await loadApproval(prisma, approvalRef);
+          assert(pending && await canReviewApproval(pending, id) && !await canReviewApproval(pending, "other-user"));
+          assert(await simulateReview(approvalRef));
+        };
+        const file = () => prisma.propertyTransaction.findUniqueOrThrow({ where: { id: saleRef } });
+        const entries = () => prisma.milestoneCompletion.findMany({ where: { transactionId: saleRef },
+          select: { state: true, buyerRoundId: true, milestoneDefinition: { select: { code: true, side: true } } } });
+        const matches = async () => {
+          const a = await getFileSetup(saleRef);
+          const b = await read();
+          return b.setupPercent === a.pct && b.total === a.totalCount && b.done === a.doneCount && b.remaining === a.remaining &&
+            b.items.length === a.items.length && a.items.every((s, i) => s.key === b.items[i].key && s.done === b.items[i].done);
+        };
+        const tenure = { recoverSetup: true, tenure: "leasehold" };
+        const method = { recoverSetup: true, purchaseMethod: "cash_from_proceeds" };
+        const blank = await read();
+        check("File setup matches the existing file with two facts missing and no checklist rows",
+          blank.tenure === null && blank.purchaseMethod === null && blank.missing.length === 2 &&
+          await matches() && !(await entries()).length);
+        check("Foreign sale and guesses, mixed changes and missing values get no approval",
+          !(await read(FIC.saleB1)).items && !(await edit({ ...tenure, saleRef: FIC.saleB1 })).approvalRef &&
+          !(await edit({})).approvalRef && !(await edit({ purchaseMethod: "mortgage" })).approvalRef &&
+          !(await edit({ tenure: "freehold" })).approvalRef && !(await edit({ ...tenure, ...method })).approvalRef &&
+          !(await edit({ ...tenure, managedDevelopment: true })).approvalRef &&
+          !(await edit({ recoverSetup: true })).approvalRef && (await file()).purchaseType === null);
+        const request = await edit(tenure);
+        assert(request.approvalRef);
+        check("A preview does not save a guessed purchase type or initialise any steps",
+          !(await edit(tenure, request.approvalRef)).changed && (await file()).tenure === null && !(await entries()).length);
+        await approve(request.approvalRef);
+        const second = await login();
+        check("Setup approval cannot change the method, tenure, connection or sale",
+          !(await edit(method, request.approvalRef)).changed && !(await edit({ ...tenure, tenure: "freehold" }, request.approvalRef)).changed &&
+          !(await edit(tenure, request.approvalRef, second.access_token)).changed &&
+          !(await edit({ ...tenure, saleRef: FIC.saleB1 }, request.approvalRef)).changed);
+        const saved = await edit(tenure, request.approvalRef);
+        check("Only the selected tenure is stored and the other value remains blank",
+          saved.changed && !saved.detailsComplete && !(await edit(tenure, request.approvalRef)).changed &&
+          !(await edit({ ...tenure, tenure: "freehold" })).approvalRef && (await file()).tenure === "leasehold" &&
+          (await file()).purchaseType === null && !(await entries()).length && await matches());
+        const stale = await edit(method);
+        assert(stale.approvalRef);
+        const pending = await loadApproval(prisma, stale.approvalRef);
+        await prisma.propertyTransaction.update({ where: { id: saleRef }, data: { exchangedAt: new Date() } });
+        check("The review is unavailable after exchange and cannot be regenerated",
+          !!pending && !await canReviewApproval(pending, id) && !(await edit(method)).approvalRef);
+        await prisma.propertyTransaction.update({ where: { id: saleRef }, data: { exchangedAt: null } });
+        const prior = await edit(method);
+        await approve(prior.approvalRef);
+        await prisma.propertyTransaction.update({ where: { id: saleRef }, data: { tenure: "freehold" } });
+        check("A colleague's intervening correction wins", !(await edit(method, prior.approvalRef)).changed &&
+          (await file()).purchaseType === null && !(await entries()).length);
+        const final = await edit(method);
+        await approve(final.approvalRef);
+        const completed = await edit(method, final.approvalRef);
+        const steps = await entries();
+        check("The second detail initialises current round steps just once on the existing file",
+          completed.changed && completed.detailsComplete && !completed.checkReminders && steps.length > 0 &&
+          steps.every(s => s.buyerRoundId === (s.milestoneDefinition.side === "purchaser" ? round : null)) &&
+          !(await edit(method, final.approvalRef)).changed && !(await edit(method)).approvalRef &&
+          (await entries()).length === steps.length && await matches() &&
+          (await prisma.propertyTransaction.count({ where: { propertyAddress: "1 Example Setup Road" } })) === 1);
+        const history = await prisma.outboundMessage.findMany({ where: { transactionId: saleRef } });
+        check("Two activity rows, no client message", history.length === 2 &&
+          history.every(m => m.type === "internal_note" && m.isAuditNote && m.content === "Sale details added." && m.createdById === id));
+        // Once both are present, use the existing recalculation rather than
+        // setup recovery. Neither a different buyer nor new progress may inherit it.
+        const correction = { purchaseMethod: "mortgage" };
+        const staleCorrection = await edit(correction);
+        const pendingCorrection = await loadApproval(prisma, staleCorrection.approvalRef);
+        assert(pendingCorrection && await canReviewApproval(pendingCorrection, id));
+        const newRound = await prisma.buyerRound.create({ data: { transactionId: saleRef, roundNumber: 2 } });
+        await prisma.propertyTransaction.update({ where: { id: saleRef }, data: { activeBuyerRoundId: newRound.id } });
+        check("A normal correction is no longer reviewable for a different buyer",
+          !await canReviewApproval(pendingCorrection, id));
+        await prisma.propertyTransaction.update({ where: { id: saleRef }, data: { activeBuyerRoundId: round } });
+        const progressChange = await edit(correction);
+        await approve(progressChange.approvalRef);
+        const priorStep = await prisma.milestoneCompletion.findFirstOrThrow({ where: { transactionId: saleRef, buyerRoundId: round } });
+        await prisma.milestoneCompletion.update({ where: { id: priorStep.id }, data: { state: priorStep.state === "complete" ? "available" : "complete" } });
+        check("Changed progress prevents a reviewed correction from reversing another person's work",
+          !(await edit(correction, progressChange.approvalRef)).changed && (await file()).purchaseType === "cash_from_proceeds");
+        await prisma.milestoneCompletion.update({ where: { id: priorStep.id }, data: { state: priorStep.state } });
+        const accepted = await edit(correction);
+        await approve(accepted.approvalRef);
+        check("Fresh correction on a complete setup follows the normal cascade once",
+          (await edit(correction, accepted.approvalRef)).changed && (await file()).purchaseType === "mortgage" &&
+          !(await edit(correction, accepted.approvalRef)).changed);
+        await prisma.propertyTransaction.update({ where: { id: saleRef }, data: { exchangedAt: new Date() } });
+        check("The ordinary picker is also locked after exchange", !(await edit({ tenure: "leasehold" })).approvalRef);
+        const other = await make("2 Example Setup Road");
+        const former = await prisma.buyerRound.create({ data: { transactionId: other.saleRef, roundNumber: 2,
+          status: "withdrawn", archivedAt: new Date() } });
+        await prisma.contact.create({ data: { propertyTransactionId: other.saleRef, buyerRoundId: former.id, name: "Previous person",
+          roleType: "purchaser", email: "previous@example.invalid", portalToken: "synthetic-setup-token", portalEligible: true } });
+        await prisma.propertyTransaction.update({ where: { id: other.saleRef }, data: { photoStoragePath: "fixture/no-sign.jpg" } });
+        const safe = await read(other.saleRef);
+        check("Previous buyer and image URL never appear on the current checklist",
+          safe.items.some((i: {key: string; done: boolean}) => i.key === "photo" && i.done) &&
+          safe.items.every((i: {key: string; done: boolean}) => !["portal","buyer"].includes(i.key) || !i.done) &&
+          !/Previous person|previous@|no-sign|synthetic-setup-token|https?:|signedUrl/i.test(JSON.stringify(safe)));
+        const mortgage = { saleRef: other.saleRef, recoverSetup: true, purchaseMethod: "mortgage" };
+        const firstMethod = await edit(mortgage);
+        await approve(firstMethod.approvalRef);
+        const methodOnly = await edit(mortgage, firstMethod.approvalRef);
+        const mortgageSetup = await read(other.saleRef);
+        check("Mortgage can be selected first. The broker appears and tenure is still blank",
+          methodOnly.changed && !methodOnly.detailsComplete && mortgageSetup.tenure === null &&
+          mortgageSetup.purchaseMethod === "mortgage" && mortgageSetup.items.some((i: {key: string}) => i.key === "broker"));
+        console.log("FILE SETUP CHECKS PASSED", passed);
+        return;
+      }
       if (process.argv.includes("--property-edits")) {
         const agent = await prisma.user.create({ data: { name: "File editor", role: "negotiator", canViewAllFiles: false,
           agencyId: FIC.agencyA, email: "editor@example.invalid", mcpEnabled: true } });

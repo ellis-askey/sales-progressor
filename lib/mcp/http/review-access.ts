@@ -54,6 +54,19 @@ export async function canReviewApproval(a: ApprovalRecord, uid: string): Promise
       const fresh = await currentTaskHandover({ mcp, scope, actor: { ...actor, grantId: a.grant_id } }, a.display.taskHandover.request);
       return isDeepStrictEqual(fresh, a.display);
     }
+    if (a.display?.detailsReview) {
+      const { saleRef, snapshot } = a.display.detailsReview;
+      if (live.action !== "amend_sale_details" || live.saleId !== saleRef) return false;
+      const { currentDetailsReview } = await import("@/lib/services/mcp-sale-setup");
+      const fresh = await currentDetailsReview({ mcp, scope, actor: { ...actor, grantId: a.grant_id } }, saleRef);
+      return fresh?.snapshot === snapshot;
+    }
+    if (a.display?.setupChoice) {
+      if (live.action !== "amend_sale_details") return false;
+      const { currentSetupChoice } = await import("@/lib/services/mcp-sale-setup");
+      const fresh = await currentSetupChoice({ mcp, scope, actor: { ...actor, grantId: a.grant_id } }, a.display.setupChoice.request);
+      return isDeepStrictEqual(fresh, a.display);
+    }
     if (a.display?.queueEdit) {
       if (live.action !== "manage_pending_email") return false;
       const { currentEditReview } = await import("@/lib/services/mcp-mail-preview");

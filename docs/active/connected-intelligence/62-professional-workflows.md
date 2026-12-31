@@ -6,17 +6,27 @@ Use the [pilot evidence](61-january-pilot.md) for the earlier local run. Every r
 
 | Current assessment | Guides |
 | --- | ---: |
-| D · Direct operation available for the principal step, variants need verification | 41 |
-| P · Partial support or adjacent evidence only | 58 |
+| D · Direct operation available for the principal step, variants need verification | 42 |
+| P · Partial support or adjacent evidence only | 57 |
 | G · No matching implementation identified | 0 |
 | T · Current signed-in TSP, identity provider or device step | 14 |
 | X · Retired professional workflow, separate from coverage | 1 |
 
-The table records some local evidence on 96 of 114 rows, including failed comparisons. Verified in hosted Claude on 0 rows and in ChatGPT on 0 rows. A link can describe only one step and does not certify the guide.
+The table records some local evidence on 97 of 114 rows, including failed comparisons. Verified in hosted Claude on 0 rows and in ChatGPT on 0 rows. A link can describe only one step and does not certify the guide.
 
 **Zero unmatched guides does not mean full coverage.** For example, an assistant can request a memorandum from a draft. Upload, extraction and submission still happen in TSP. See the [implementation review](#implementation-review) for other open actions and API methods.
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
+
+### Existing sale setup
+
+- [x] Use `get_sale_details` with view setup on an accessible existing sale. Compare [File setup](../../../app/agent/transactions/[id]/setup/page.tsx) with the same [checklist service](../../../lib/services/file-setup.ts). Check the [active buyer](../../../lib/services/mcp-sale-setup.ts). No names, tokens, file contents, phone numbers or signed photos are needed to show which rows are complete. The portal tick checks issued access. Check sending and delivery separately.
+- [x] TSP’s [details picker](../../../components/transaction/HeroSaleFields.tsx) handles a missing tenure or purchase method one at a time before exchange. The earlier connector substituted freehold and mortgage for empty fields. Leave each value blank until supplied. On an active sale use `preview_amend_sale_details` with recoverSetup true and only the missing tenure or purchaseMethod. Check the property and values in TSP. Repeat in `amend_sale_details` with that approvalRef and check the file again. No second sale.
+- [x] Completing both values runs the [usual initialiser](../../../lib/services/milestones.ts) and checks reminders. Refuse recovery with conflicting historic buyer steps. Ordinary changes to a complete sale still have a separate recalculation. Verify setup, milestone progress and exchange independently.
+- [x] Six [database comparisons](../../../__tests__/mcp/sale-setup.int.test.ts) and 129 authenticated local checks passed. Mortgage, cash buyer and cash from proceeds matched TSP’s picker. Concurrent attempts saved just one answer and initialised steps once. The other field stayed blank on a partial edit. Only the two TSP activity entries appeared. No client message or signed photo was produced.
+- [x] Another buyer, loss of access, exchange, a prior decision, a changed payload or someone else’s intervening edit blocked recovery. The ordinary correction also rechecks the property, buyer and milestone states. The changed progress test refused the old approval, then accepted a fresh one once. Photos still need TSP. Other setup items use their own tools and permissions.
+- [x] 183 focused tests passed, including milestone and tenant checks. 146 local acceptance checks, TypeScript, Help impact and milestone gates passed. W023 finish has a [private proposal](../../../prisma/migrations/20261231214000_help_sale_setup/migration.sql). W024 uses the existing review and recalculation. W026 fees, W071 client settings and the shared approval, access and history screens require no other steps. Registry, migration and test changes add no reader instructions.
+- [ ] Repeat both orders on the reviewed staging build through both hosted clients.
 
 ### Account setup and connections
 
@@ -413,7 +423,8 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | withdraw-whatsapp | `e2e8c4e6` | Withdraw the retired chat tool and supersede its earlier pilot. Block release while the source branches disagree. |
 | manual-chases | `b154df31` and `3ffc8b5f` | Open an early task and compare Mark chased, a private log and marking steps after a manual check-in. |
 | task-requests | `51c004a5` and `c3bd080a` | Review task requests, reminders to colleagues, progress, completion and routing after a handover. |
-| own-connections | This candidate | Check agency setup and personal mailbox status. Review a reset of personal chase wording. |
+| own-connections | `322cebe7` | Check agency setup and personal mailbox status. Review a reset of personal chase wording. |
+| sale-setup | This candidate | Check the existing File setup list, protect missing facts and recover one supplied detail before exchange. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -848,7 +859,7 @@ One raw result from that run was `FILE ACCESS assignment removed deny {"list":tr
 
 ## Handover for the next chat
 
-**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-own-connections` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
+**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-sale-setup` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
 
 ### Decisions already given
 
@@ -936,7 +947,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w020 | Bring in an existing sale | P | `get_import_steps` `preview_import_existing_sale` `import_existing_sale` | Enabled agencies only. Self-managed history. Other agents, documents, fees, chain and professional contacts stay in TSP at import | [Existing sale import](#existing-sale-import) | — | — |
 | files.find | Find and open a file | D | `list_sales` `search_sales` `get_sale_details` | Check on a changing portfolio in both clients | [File search](#finding-sales-across-pages) and [access](#file-access-release-check) | — | — |
 | help.w022 | Understand the property file | P | `get_sale_details` `get_sale_activity` `get_sale_milestones` `get_evidence_log` `get_chain_checkins` `preview_grow_chain` `grow_chain` `prepare_email` `preview_email` `send_email` | Compare all conditional panels and file history | [File overview](#property-and-personal-details) and [linked properties](#linked-sale-reports) · [Client reminders](#linked-move-reminders) | — | — |
-| help.w023 | Finish setup | P | `amend_sale_details` | Finish setup checklist and recovery | — | — | — |
+| help.w023 | Finish setup | D | `get_sale_details` `preview_amend_sale_details` `amend_sale_details` | Check the current buyer and one missing detail at a time | [Existing sale setup](#existing-sale-setup) | — | — |
 | help.w024 | Correct property details | D | `preview_amend_sale_details` `amend_sale_details` `preview_amend_sale_price` `amend_sale_price` `preview_amend_share_of_freehold` `amend_share_of_freehold` | Check refreshed steps and reminders on staging | [Price, address, tenure and purchase variants](#property-and-personal-details) | — | — |
 | help.w025 | Update people or solicitors | P | `get_sale_contacts` `preview_contact_change` `manage_contact` `preview_assign_solicitor` `assign_solicitor` `preview_assign_broker` `assign_broker` `get_chain_checkins` `preview_grow_chain` `grow_chain` | Check each contact role, partner and onward relationship | [Named approvals, wrong firm, demo, changed person and fees](#sale-outcome-checks) · [Same person](#matching-one-person) | — | — |
 | help.w026 | Record fees and referrals | P | `get_sale_details` `preview_amend_sale_details` `amend_sale_details` `get_referral` `preview_amend_referral_fee` `amend_referral_fee` | Check broker and solicitor earnings locks | [Selling fee and roles](#property-and-personal-details) | — | — |
@@ -1047,8 +1058,8 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 232 | 35 |
-| G | 90 | 79 |
+| R | 233 | 35 |
+| G | 89 | 79 |
 | H | 61 | 34 |
 | X | 10 | 27 |
 
@@ -1226,7 +1237,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [survey-email](../../../app/actions/survey-email.ts) | `buildSurveyorEmailDraft` | — | — | `prepare_email` `preview_email` `send_email` |
 | [tasks](../../../app/actions/tasks.ts) | `advanceChaseTaskAction` `advanceManyChaseTasksAction` `chaseNowFromLogAction` `completeTaskAction` `extendReminderSnoozeAction` `getTransactionReminderCountAction` `markStepsChasedAction` `snoozeManyAction` `snoozeTaskAction` `wakeupReminderAction` | — | — | `confirm_milestone` `get_sale_tasks` `manage_chase` `preview_milestone_confirmation` | `runReminderEngineAction` |
 | [transaction-summary](../../../app/actions/transaction-summary.ts) | — | `generateTransactionSummaryAction` | — | — |
-| [transactions](../../../app/actions/transactions.ts) | `assignUserAction` `changeStatusAction` `confirmSaleDetailsAction` `createTransactionAction` `getSaleDetailsDelta` `reassignAgentAction` `relistTransactionAction` `saveAddressAction` `saveAgentFeeAction` `saveBrokerReferralAction` `saveCompletionDateAction` `saveContactEmailAction` `saveIsShareOfFreeholdAction` `savePriceAction` `savePurchaseTypeAction` `saveSolicitorsAction` `toggleSuppressPortalConfirmEmailsAction` | `acknowledgeRelistAction` `applyRelistFileUpdatesAction` `attachRelistMosAction` `clearChainReconnectPendingAction` `clearChainSetupPendingAction` `discardDraftAction` `getPriorEarnedReferralAction` `recalibrateExchangeDateAction` `recoverSaleSetupAction` `reviseOverdueExchangeDateAction` `saveDraftAction` `saveHousingAssociationAction` `saveOverrideDateAction` `snoozeExchangeReminderAction` `switchServiceTypeAction` | `getSolicitorPortalLinkAction` | `get_automation_state` `assign_file` `change_status` `create_sale` `amend_sale_details` `manage_contact` `amend_share_of_freehold` `amend_sale_price` `get_handover` `record_handover` `assign_solicitor` `assign_broker` `preview_replace_buyer` `replace_buyer` |
+| [transactions](../../../app/actions/transactions.ts) | `assignUserAction` `changeStatusAction` `confirmSaleDetailsAction` `createTransactionAction` `getSaleDetailsDelta` `reassignAgentAction` `recoverSaleSetupAction` `relistTransactionAction` `saveAddressAction` `saveAgentFeeAction` `saveBrokerReferralAction` `saveCompletionDateAction` `saveContactEmailAction` `saveIsShareOfFreeholdAction` `savePriceAction` `savePurchaseTypeAction` `saveSolicitorsAction` `toggleSuppressPortalConfirmEmailsAction` | `acknowledgeRelistAction` `applyRelistFileUpdatesAction` `attachRelistMosAction` `clearChainReconnectPendingAction` `clearChainSetupPendingAction` `discardDraftAction` `getPriorEarnedReferralAction` `recalibrateExchangeDateAction` `reviseOverdueExchangeDateAction` `saveDraftAction` `saveHousingAssociationAction` `saveOverrideDateAction` `snoozeExchangeReminderAction` `switchServiceTypeAction` | `getSolicitorPortalLinkAction` | `amend_sale_details` `amend_sale_price` `amend_share_of_freehold` `assign_broker` `assign_file` `assign_solicitor` `change_status` `create_sale` `get_automation_state` `get_handover` `get_sale_details` `manage_contact` `preview_amend_sale_details` `preview_replace_buyer` `record_handover` `replace_buyer` |
 | [two-factor](../../../app/actions/two-factor.ts) | — | — | `disableTwoFactor` `enableTwoFactor` `getTwoFactorStatus` `startTwoFactorEnrollment` | — |
 | [user-weather](../../../app/actions/user-weather.ts) | `setUserWeatherPostcode` | — | — | `get_personal_settings` `change_personal_settings` |
 | [welcome-call-script](../../../app/actions/welcome-call-script.ts) | `getAgencyWelcomeCallScriptAction` `getWelcomeCallScriptAction` `updateAgencyWelcomeCallScript` `updatePersonalWelcomeCallScript` | — | — | `get_personal_settings` `change_personal_settings` `get_business_settings` `change_business_settings` |
@@ -1605,6 +1616,7 @@ After branch review and staging approval, use two separate disposable sales and 
 | “Has my general request been done?” | Use Personal settings. Check progress, completion, permissions and a named recipient losing active coverage. A request linked to a file stays separate. | — | — |
 | “What is left on my setup list? Can I send from my work address?” | Compare an older profile with an actual verified address, a skipped step and a file moved to a colleague. | — | — |
 | “Is my inbox still syncing? Forget the writing style TSP learned from my chases.” | Check the latest sync, a mailbox needing repair, private credentials, personal access and the exact reset decision. | — | — |
+| “What is left on File setup? Add leasehold for now. I don’t know how the buyer is paying.” | Check missing values before and after, a later correction, a changed buyer, and a separate approval when the purchase method becomes known. | — | — |
 | “Show me the chase that’s going out tomorrow and soften the wording.” | Show only the selected chase. Keep private links in TSP. Check that another edit hides the approval and prevents saving. Compare the original schedule, refusal after a pause and held result under interception. | — | — |
 | “How far short of this month’s target are we? Set next month’s to £8,000.” | Explain that one target covers every month. Check the visible sales and dates, compare agency and business fees, require a director and verify the separate approvals to set, change and remove the target. | — | — |
 | “Show what you can still do after I revoke this connection.” | Revoke one client in TSP. Confirm the revoked connection cannot read, write or spend an approval. Confirm the other still has only its own grant. | — | — |

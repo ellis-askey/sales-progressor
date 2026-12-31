@@ -62,6 +62,8 @@ interface ApprovalEvidenceItem { role: string; from: string | null; subject: str
 export interface ApprovalDisplay {
   chaseReview?: { request: import("@/lib/services/mcp-chase-steps").ChaseReview; snapshot: string };
   taskHandover?: { request: import("@/lib/services/mcp-task-requests").TaskReview; snapshot: string };
+  detailsReview?: { saleRef: string; snapshot: string };
+  setupChoice?: { request: import("@/lib/services/mcp-sale-setup").SetupChoice; snapshot: string };
   queueEdit?: { request: import("@/lib/services/mcp-mail-preview").QueueEdit; snapshot: string };
   personMatch?: { request: import("@/lib/services/mcp-linked-people").PersonMatch; snapshot: string };
   writingStyleReview?: { snapshot: string };

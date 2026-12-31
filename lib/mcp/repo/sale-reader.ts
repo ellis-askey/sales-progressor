@@ -59,6 +59,7 @@ export interface SaleReader {
   getChain(ref: string): Promise<unknown | null>;
   getContacts(ref: string): Promise<unknown | null>;
   getAutomationState(ref: string): Promise<unknown | null>;
+  getSetup?(ref: string): Promise<unknown | null>;
   getClientSettings?(ref: string): Promise<unknown | null>;
   getReminderHistory?(ref: string, taskId: string): Promise<{ entries: unknown[] } | null>;
   getChaseTimeline?(ref: string, offset: number, limit: number): Promise<unknown | null>;
@@ -237,6 +238,13 @@ export class CanonicalSaleReader implements SaleReader {
     return readLinkedHistory({ mcp: this.db, scope: this.scope, actor: {
       userId: this.actor, scopeKind: this.scope.kind, agency: this.scope.kind === "agency" ? this.scope.agencyIds[0] : "(TSP internal)",
     } }, ref, taskId);
+  }
+  async getSetup(ref: string) {
+    if (!this.actor) return null;
+    const { readSaleSetup } = await import("@/lib/services/mcp-sale-setup");
+    return readSaleSetup({ mcp: this.db, scope: this.scope, actor: {
+      userId: this.actor, scopeKind: this.scope.kind, agency: this.scope.kind === "agency" ? this.scope.agencyIds[0] : "(TSP internal)",
+    } }, ref);
   }
   async getClientSettings(ref: string) {
     if (!this.actor) return null;
