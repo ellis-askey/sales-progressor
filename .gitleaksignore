@@ -70,3 +70,6 @@ a55f0826faf2f9c0392c6074b5afdcbd268fe989:lib/command/help/decisions.jsonl:generi
 
 # Verified the review-access.ts checksum for personal tasks.
 b1d756cf9586d4d5e074db11ed4bc00b89abd2fb:lib/command/help/decisions.jsonl:generic-api-key:151
+
+# Verified the review-access.ts checksum for Needs filing approvals.
+0fb64fc7dbb5964315d63bd15806a0e4381a26f3:lib/command/help/decisions.jsonl:generic-api-key:183
