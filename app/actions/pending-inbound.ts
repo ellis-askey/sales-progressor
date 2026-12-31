@@ -8,9 +8,8 @@ import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/session";
 import { getAccessScope, scopeOwnershipWhere } from "@/lib/security/access-scope";
 import { revalidatePath } from "next/cache";
-import { logSingleIngestMessage } from "@/lib/integrations/mail/ingest";
+import { logSingleIngestMessage, savedPendingMessage } from "@/lib/integrations/mail/ingest";
 import { logSingleMessageToFile } from "@/lib/integrations/outlook/sync";
-import type { IngestMessage } from "@/lib/integrations/mail/types";
 
 // The single-email core, shared by the one-tap action and the file-thread
 // batch. Scope rules identical: the caller's own mailbox row + a transaction
@@ -61,24 +60,7 @@ async function fileOnePending(
     // Reconstruct the message from what we stored and file it via the shared
     // ingest path (dedup + clean + activity write all happen there). rawBody as
     // the body so it re-cleans and keeps the original for "show original".
-    const msg: IngestMessage = {
-      id: pending.providerMessageId,
-      subject: pending.subject,
-      from: pending.fromEmail,
-      fromName: pending.fromName,
-      to: outbound && pending.toEmail ? [pending.toEmail] : [],
-      cc: [],
-      receivedDateTime: pending.receivedAt.toISOString(),
-      bodyPreview: (pending.body ?? "").slice(0, 255),
-      body: pending.rawBody || pending.body,
-      folder: pending.folder,
-      webLink: null,
-      conversationId: null,
-      internetMessageId: null,
-      inReplyTo: null,
-      references: null,
-      outbound,
-    };
+    const msg = savedPendingMessage(pending);
     await logSingleIngestMessage(input.transactionId, msg, pending.source, attribution);
   }
 

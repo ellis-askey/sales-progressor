@@ -41,8 +41,18 @@ export const privateTask = z.object({
 }).strict();
 export type PrivateTaskChange = z.infer<typeof privateTask>;
 
+export const unfiledMail = z.object({
+  operation: z.literal("unfiledMail"),
+  choice: z.discriminatedUnion("type", [
+    z.object({ type: z.literal("file"), saleRef: id }).strict(),
+    z.object({ type: z.literal("dismiss") }).strict(),
+  ]),
+  messageRefs: z.array(id).min(1).max(30).describe("One message or all messages in one Needs filing conversation, newest first."),
+}).strict();
+export type UnfiledMail = z.infer<typeof unfiledMail>;
+
 export const personalChange = z.discriminatedUnion("operation", [
-  privateTask,
+  privateTask, unfiledMail,
   welcomeCall, saveTemplate, duplicateTemplate, removeTemplate,
   z.object({ operation: z.literal("weatherPostcode"), postcode: z.string().trim().max(32).nullable()
     .describe("Your UK postcode. Use null to clear this Hub setting.") }).strict(),

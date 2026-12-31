@@ -330,6 +330,140 @@ async function main() {
       check("The queue drain leaves one unsent email on hold with a correspondence record", drained.sent === 0 &&
         drained.skipped === 1 && row.sentAt === null && row.errorAt === null && !!row.outboundMessageId);
       const other = await login();
+      if (process.argv.includes("--unfiled-mail")) {
+        const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+        const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+        const permission = "personal:settings";
+        const start = (uid = String(id), version = user.sessionVersion, edit = true) =>
+          login(uid, version, edit ? "sales:read sales:write " + permission : "sales:read " + permission, [permission]);
+        const access = await start(), second = await start(), reader = await start(id, user.sessionVersion, false);
+        const p = await start();
+        await prisma.mcpOAuthGrant.update({ where: { id: p.grantId },
+          data: { accountBinding: JSON.stringify(["agency", FIC.agencyA, "director", 12]) } });
+        const invoke = async (name: string, args: Record<string, unknown>, token = access.access_token) =>
+          JSON.parse((await call(name, args, token))[1].text);
+        const list = async (token?: string) =>
+          (await invoke("get_personal_settings", { section: "unfiledMail" }, token)).unfiledMail;
+        const preview = (change: object, token?: string) => invoke("preview_change_personal_settings", { change }, token);
+        const apply = (change: object, approvalRef: string, token?: string) =>
+          invoke("change_personal_settings", { change, approvalRef }, token);
+        const plan = (messageRefs: string[], saleRef?: string) =>
+          ({ operation: "unfiledMail", messageRefs, choice: saleRef ? { type: "file", saleRef } : { type: "dismiss" } });
+        const control = async (ref: string, uid = String(id)) => {
+          const value = await loadApproval(prisma, ref);
+          return !!value && await canReviewApproval(value, uid);
+        };
+        const missing = async (name: string, args: object, token: string) =>
+          /disabled|not found/i.test(JSON.stringify(await (await rpc("tools/call", { name, arguments: args }, token)).json()));
+        const colleague = await prisma.user.create({ data: { role: "negotiator", name: "Synthetic filer",
+          email: "unfiled@example.invalid", agencyId: FIC.agencyA, mcpEnabled: true } });
+        const peer = await start(colleague.id, colleague.sessionVersion);
+        const { saleA1, saleA2, saleB1 } = FIC;
+        const before = await prisma.outboundEmailQueue.count();
+        const add = async (subject: string, candidates: string[], mins: number, options: { owner?: string; sent?: boolean;
+          source?: string; agency?: string; provider?: string } = {}) => prisma.pendingInboundEmail.create({
+          data: { userId: options.owner ?? id, agencyId: options.agency ?? FIC.agencyA, source: options.source ?? "imap",
+            direction: options.sent ? "outbound" : "inbound", providerMessageId: options.provider ?? randomUUID(),
+            fromEmail: "unfiled-private@example.invalid", fromName: "Synthetic sender", subject,
+            toEmail: options.sent ? "recipient@example.invalid" : null, rawBody: "Private tray original.", body: "Private tray text.",
+            receivedAt: new Date(Date.now() - mins * 60_000), candidates: candidates.map(transactionId => ({
+              transactionId, address: "Archived address" })) },
+        });
+        const row = (ref: string) => prisma.pendingInboundEmail.findUniqueOrThrow({ where: { id: ref } });
+        const a = await add("Progress on a sale", [saleA1, saleB1], 8);
+        const b = await add("Re: Progress on a sale", [saleA1], 4, { sent: true });
+        const c = await add("Other file", [saleA2], 7);
+        const d = await add("Unrelated", [saleB1], 2);
+        const e = await add("Other owner", [saleA1], 1, { owner: colleague.id });
+        const f = await add("Wrong workspace", [saleA1], 3, { agency: FIC.agencyB });
+        const inbox = await list(reader.access_token);
+        const raw = JSON.stringify(inbox);
+        check("Needs filing needs renewed, explicit personal access and does not appear in the overview",
+          (await rpc("tools/list", {}, p.access_token)).status === 401 &&
+          await missing("get_personal_settings", { section: "unfiledMail" }, first.access_token) &&
+          !(await invoke("get_personal_settings", {})).unfiledMail);
+        check("Threads use live eligible files and hide bodies, addresses, provider IDs, other owners and removed sales",
+          inbox.length === 2 && inbox[0].messages.length === 2 && inbox[0].messages[0].messageRef === b.id &&
+          raw.includes(a.id) && raw.includes("Oak Avenue") && ![a.providerMessageId, d.id, e.id, f.id, saleB1,
+            "Private tray", "Archived address", "@example.invalid"].some(term => raw.includes(term)) &&
+          !(await list(peer.access_token)).length);
+        const pair = plan([b.id, a.id], saleA1);
+        check("Read-only, wrong sale, mixed conversations, duplicates and another user cannot authorise a filing",
+          await missing("preview_change_personal_settings", { change: pair }, reader.access_token) &&
+          !(await preview(plan([a.id], saleB1))).approvalRef && !(await preview(plan([c.id], saleA1))).approvalRef &&
+          !(await preview(plan([b.id, c.id]))).approvalRef && !(await preview(plan([a.id, a.id]))).approvalRef &&
+          !(await preview(plan([e.id]))).approvalRef && !(await preview(plan([d.id]))).approvalRef &&
+          !(await preview(pair, peer.access_token)).approvalRef);
+        const review = await preview(pair);
+        const evidence = JSON.stringify((await loadApproval(prisma, review.approvalRef))?.display);
+        check("Only the TSP owner can review the exact addresses, two directions and destination. Approval changes nothing",
+          !!review.approvalRef && !review.details && evidence.includes("Oak Avenue") && evidence.includes("unfiled-private@") &&
+          evidence.includes("recipient@") && !evidence.includes("Private tray") &&
+          await control(review.approvalRef) && !await control(review.approvalRef, colleague.id) &&
+          !(await apply(pair, review.approvalRef)).executed && (await row(a.id)).status === "open");
+        await prisma.pendingInboundEmail.update({ where: { id: a.id }, data: { rawBody: "Different saved text" } });
+        check("An invisible change to the saved text invalidates even a pending browser review", !await control(review.approvalRef));
+        const again = await preview(pair);
+        assert(await simulateReview(again.approvalRef));
+        check("A different connection, destination, selection or dismissal cannot reuse a decision",
+          !(await apply(pair, again.approvalRef, second.access_token)).executed &&
+          !(await apply(plan([a.id, b.id], saleA2), again.approvalRef)).executed &&
+          !(await apply(plan([b.id], saleA1), again.approvalRef)).executed &&
+          !(await apply(plan([b.id, a.id]), again.approvalRef)).executed);
+        const both = await Promise.all([apply(pair, again.approvalRef), apply(pair, again.approvalRef)]);
+        const logged = () => prisma.outboundMessage.findMany({ where: { transactionId: saleA1,
+          providerMessageId: { in: [a.providerMessageId, b.providerMessageId] } } });
+        const results = await logged();
+        check("Concurrent filings store one copy of each direction and preserve author, content and recipient",
+          both.filter(x => x.executed).length === 1 && !(await apply(pair, again.approvalRef)).executed &&
+          (await row(a.id)).resolvedTransactionId === saleA1 && (await row(b.id)).resolvedById === id &&
+          results.length === 2 && results.some(r => r.type === "outbound" && r.createdById === id && r.recipientEmail === b.toEmail) &&
+          results.some(r => r.type === "inbound" && r.createdById == null && r.content === "Different saved text") &&
+          !JSON.stringify(await list()).includes(a.id));
+        const prior = await add(a.subject, [saleA1], 8);
+        await prisma.pendingInboundEmail.update({ where: { id: prior.id }, data: { receivedAt: a.receivedAt } });
+        const one = plan([prior.id], saleA1);
+        const priorReview = await preview(one);
+        assert(await simulateReview(priorReview.approvalRef));
+        check("Another folder's copy resolves the card without duplicating existing native correspondence",
+          (await apply(one, priorReview.approvalRef)).executed && (await row(prior.id)).status === "filed" &&
+          await prisma.outboundMessage.count({ where: { transactionId: saleA1, subject: a.subject } }) === 1);
+        const dismiss = plan([c.id]);
+        const single = await preview(dismiss);
+        assert(await simulateReview(single.approvalRef));
+        check("Dismissal leaves no sale, activity or outgoing email", (await apply(dismiss, single.approvalRef)).executed &&
+          (await row(c.id)).status === "dismissed" && (await row(c.id)).resolvedTransactionId == null &&
+          await prisma.outboundMessage.count({ where: { providerMessageId: c.providerMessageId } }) === 0);
+        const x = await add("Same subject", [saleA1], 10);
+        const y = await add("Re: Same subject", [saleA2], 9);
+        const grouped = plan([y.id, x.id]);
+        const stop = await preview(grouped);
+        assert(await simulateReview(stop.approvalRef));
+        check("A shared subject cannot widen the suggested sale across a thread",
+          !(await preview(plan(grouped.messageRefs, saleA1))).approvalRef && (await apply(grouped, stop.approvalRef)).executed &&
+          (await row(y.id)).status === "dismissed" && (await row(x.id)).status === "dismissed");
+        const outlook = await add("Connected provider", [saleA2], 5, { source: "outlook" });
+        const fromProvider = plan([outlook.id], saleA2);
+        const stalled = await preview(fromProvider);
+        assert(await simulateReview(stalled.approvalRef));
+        await prisma.outlookConnection.create({ data: { userId: id, microsoftUserId: "synthetic", email: "test@example.invalid",
+          accessToken: "unused", refreshToken: "unused", tokenExpiresAt: new Date(0), scope: "" } });
+        check("Reconnecting Outlook invalidates the saved-text review. A provider original stays in TSP",
+          !(await apply(fromProvider, stalled.approvalRef)).executed && !(await preview(fromProvider)).approvalRef &&
+          JSON.stringify(await list()).includes("open_in_tsp") && (await row(outlook.id)).status === "open");
+        await prisma.propertyTransaction.update({ where: { id: saleA1 }, data: { agentUserId: colleague.id } });
+        const colleagueChoice = plan([e.id], saleA1);
+        const own = await preview(colleagueChoice, peer.access_token);
+        assert(await control(own.approvalRef, colleague.id));
+        assert(await activatePersistentApproval((sql, params) => prisma.$queryRawUnsafe(sql, ...params), own.approvalRef, colleague.id));
+        await prisma.propertyTransaction.update({ where: { id: saleA1 }, data: { agentUserId: null } });
+        check("Lost file access removes a negotiator's choice and stops an approved save without sending anything",
+          !(await list(peer.access_token)).length && !(await apply(colleagueChoice, own.approvalRef, peer.access_token)).executed &&
+          (await row(e.id)).status === "open" && await prisma.outboundEmailQueue.count() === before);
+        console.log("UNFILED CHECKS PASSED", passed);
+        return;
+      }
+
       if (process.argv.includes("--compose-mail")) {
         const { matchesReviewedCompose } = await import("@/lib/services/mcp-composed-mail");
         const { listScheduledComposeEmails } = await import("@/lib/email/compose-queue");

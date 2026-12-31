@@ -7,6 +7,7 @@
 
 import "server-only";
 import { prisma } from "@/lib/prisma";
+import type { PendingInboundEmail, Prisma } from "@prisma/client";
 import { mailboxFilingTransactionWhere, type MailboxFilingScope } from "@/lib/security/access-scope";
 import { touchLastActivity } from "@/lib/services/activity";
 import { cleanIngestedEmail } from "@/lib/email/clean-inbound";
@@ -38,13 +39,47 @@ import type {
 // as "<agent> · <agency> · Your team". (Complete Email History, Phase 2.)
 type LogOpts = { mailboxUserId?: string | null; mailboxUserRole?: string | null };
 
+// The Hub keeps a text fallback when the original message cannot be
+// retrieved. Keep the same direction, sender and history on both surfaces.
+export function savedPendingMessage(pending: PendingInboundEmail): IngestMessage {
+  const outbound = pending.direction === "outbound";
+  return {
+    id: pending.providerMessageId,
+    subject: pending.subject,
+    from: pending.fromEmail,
+    fromName: pending.fromName,
+    to: outbound && pending.toEmail ? [pending.toEmail] : [],
+    cc: [],
+    receivedDateTime: pending.receivedAt.toISOString(),
+    bodyPreview: (pending.body ?? "").slice(0, 255),
+    body: pending.rawBody || pending.body,
+    folder: pending.folder,
+    webLink: null,
+    conversationId: null,
+    internetMessageId: null,
+    inReplyTo: null,
+    references: null,
+    outbound,
+  };
+}
+
+// An approved stored-copy filing must commit the deduplicated activity and
+// last-activity date in the same transaction as the tray and one-use decision.
+// This path never takes provider attachments or a model-supplied message.
+export function fileSavedPendingMessage(db: Prisma.TransactionClient, transactionId: string,
+  pending: PendingInboundEmail, role: string) {
+  return logMessage(transactionId, savedPendingMessage(pending), pending.source,
+    { mailboxUserId: pending.userId, mailboxUserRole: role }, db);
+}
+
 async function logMessage(
   txId: string,
   msg: IngestMessage,
   source: string,
-  opts: LogOpts = {}
+  opts: LogOpts = {},
+  db: Prisma.TransactionClient = prisma,
 ): Promise<{ status: "logged" | "already"; address: string }> {
-  const tx = await prisma.propertyTransaction.findUnique({
+  const tx = await db.propertyTransaction.findUnique({
     where: { id: txId },
     select: { agencyId: true, propertyAddress: true },
   });
@@ -89,7 +124,7 @@ async function logMessage(
   // timestamp can drift by minutes.
   const fuzzyCounterparty = outbound ? (msg.to[0] ?? msg.from) : msg.from;
   const fuzzyWindowMs = outbound ? 15 * 60_000 : 60_000;
-  const existing = await prisma.outboundMessage.findFirst({
+  const existing = await db.outboundMessage.findFirst({
     where: {
       transactionId: txId,
       OR: [
@@ -145,7 +180,7 @@ async function logMessage(
   // same filtered list is then stored, so the marker and the Documents tab agree.
   const storable = filterStorableAttachments(msg.attachments);
 
-  await prisma.outboundMessage.create({
+  await db.outboundMessage.create({
     data: {
       transactionId: txId,
       agencyId: tx?.agencyId ?? null,
@@ -196,7 +231,7 @@ async function logMessage(
   // stored twice). Best-effort per attachment — a single bad upload never blocks
   // the email being logged or the other attachments.
   await storeInboundAttachments(txId, storable);
-  await touchLastActivity(txId);
+  await touchLastActivity(txId, db);
   return { status: "logged", address };
 }
 

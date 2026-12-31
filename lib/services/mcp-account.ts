@@ -11,6 +11,7 @@ import { businessPlan, businessSnapshot } from "./mcp-business-settings";
 import { readClientAgencies, readBusinessSender } from "./mcp-client-agencies";
 import { readPartners } from "./mcp-partners";
 import { invoiceLedger } from "./mcp-client-invoices";
+import { readUnfiledMail, unfiledMailPlan } from "./mcp-unfiled-mail";
 import { personalTaskPlan, readPersonalTasks } from "./mcp-personal-tasks";
 import { crmInterestList, crmInterestPlan, incomingConnections } from "./mcp-agency-requests";
 import { readSaleDrafts, saleDraftPlan } from "./mcp-sale-drafts";
@@ -92,7 +93,7 @@ async function sendingAddresses(db: Tx, me: { id: string; agencyId: string | nul
 
 export type AccountRead = {
   conversationRef?: string;
-  section?: "welcomeCall" | "weather" | "productUpdates" | "emailTemplates" | "clients" | "partners" | "sender" | "sendingAddresses" | "crm" | "connections" | "invoices" | "personalTasks";
+  section?: "welcomeCall" | "weather" | "productUpdates" | "emailTemplates" | "clients" | "partners" | "sender" | "sendingAddresses" | "crm" | "connections" | "invoices" | "personalTasks" | "unfiledMail";
   taskRef?: string;
   solicitorRef?: string;
   brokerRef?: string;
@@ -131,6 +132,10 @@ export async function readAccount(subject: Subject, tool: "get_sale_drafts" | "g
     const { me, actor } = await account(db, subject, tool, false);
     if (tool === "get_sale_drafts") return readSaleDrafts(db, me, options);
     const { section, conversationRef } = options;
+    if (section === "unfiledMail") {
+      if (tool !== "get_personal_settings" || conversationRef) throw new Error();
+      return readUnfiledMail(db, subject.identity);
+    }
     if (section === "personalTasks") {
       if (tool !== "get_personal_settings") throw new Error();
       return readPersonalTasks(db, me, options);
@@ -198,7 +203,7 @@ export async function readAccount(subject: Subject, tool: "get_sale_drafts" | "g
   }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
 }
 
-async function personalPlan(db: Tx, id: string, role: string, change: Exclude<PersonalChange, TemplateChange | { operation: "welcomeCall" | "personalTask" }>): Promise<AccountPlan> {
+async function personalPlan(db: Tx, id: string, role: string, change: Exclude<PersonalChange, TemplateChange | { operation: "welcomeCall" | "personalTask" | "unfiledMail" }>): Promise<AccountPlan> {
   if (change.operation === "weatherPostcode" || change.operation === "markUpdatesSeen") {
     return hubPlan(db, id, role === "sales_progressor", change);
   }
@@ -327,6 +332,7 @@ export async function reviewAccountChange(subject: Subject, request: AccountChan
     const plan = request.action === "change_sale_draft" ? await saleDraftPlan(db, me, request.change)
       : request.action === "manage_support" ? request.change.operation === "requestCrm"
         ? await crmInterestPlan(db, me, request.change) : await supportPlan(db, actor, request.change)
+      : request.change.operation === "unfiledMail" ? await unfiledMailPlan(db, subject.identity, request.change)
       : request.change.operation === "personalTask" ? await personalTaskPlan(db, me, request.change)
       : isTemplateChange(request.change)
         ? await templatePlan(db, sessionForIdentity(subject.identity),
@@ -343,6 +349,8 @@ export async function reviewAccountChange(subject: Subject, request: AccountChan
         ? { connectionReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
       ...(request.action === "manage_support" && request.change.operation === "requestCrm"
         ? { crmReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
+      ...(request.action === "change_personal_settings" && request.change.operation === "unfiledMail"
+        ? { mailReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
       ...(request.action === "change_personal_settings" && request.change.operation === "personalTask"
         ? { taskReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
       ...(request.action === "change_sale_draft"
