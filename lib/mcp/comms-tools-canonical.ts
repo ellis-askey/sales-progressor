@@ -12,6 +12,7 @@
 // never delivery.
 
 import { z } from "zod";
+import { composeOptions, prepareCompose, reviewedCompose } from "@/lib/services/mcp-composed-mail";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Prisma } from "@prisma/client";
 import type { AccessScope } from "@/lib/security/access-scope";
@@ -98,6 +99,7 @@ function emailPayloadHash(p: {
   replyTo: string | null;
   signOff: string;
   chaseTaskId: string | null;
+  milestoneCode: string | null;
 }): string {
   return hashPayload({
     recipientContactId: p.recipientContactId,
@@ -110,6 +112,7 @@ function emailPayloadHash(p: {
     // A genuine chase binds its chase task into the approval (so the downstream applyChaseToTask
     // is part of what the human approves); a bespoke email binds null → no chase advance.
     chaseTaskId: p.chaseTaskId,
+    milestoneCode: p.milestoneCode,
   });
 }
 
@@ -120,6 +123,7 @@ function firstName(name: string): string {
 export function registerCanonicalCommsTools(server: McpServer, scope: AccessScope, actor: McpActor, mcp: McpPrisma, baseUrl?: string, permissions?: string[]): void {
   const saleRef = { saleRef: z.string().min(1).describe("The sale id") };
   const agencyId = scope.kind === "agency" ? scope.agencyIds[0] : scope.kind === "business" ? scope.businessId : actor.agency;
+  const composeContext = { mcp, scope, actor, baseUrl };
   const progressionBusinessId = scope.kind === "business" ? scope.businessId : null;
   // Build the public, clickable approval URL (PUBLIC_BASE_URL + the one-time ref). The
   // confirming user is NOT in the link — they authenticate independently on the page.
@@ -135,11 +139,13 @@ export function registerCanonicalCommsTools(server: McpServer, scope: AccessScop
     "prepare_email",
     {
       title: "Prepare to email a client",
-      description: "Gather the context to draft a personalised email to one party on a sale: their preferred name, the resolved authorised sender identity and sign-off, the relevant facts, and whether they've opted out. Returns NO raw recipient address. After drafting, call preview_email.",
-      inputSchema: { ...saleRef, recipientContactId: z.string().min(1).describe("A contact id (ref) from get_sale_contacts") },
+      description: "Omit recipientContactId for the named recipient choices for the current sale. Pass to with those refs to check for a conversation to continue. Use compose on preview_email for joint recipients, Cc, Bcc, scheduling or replies. With one recipientContactId, gather the context to draft a personalised email to one party on a sale: their preferred name, the resolved authorised sender identity and sign-off, the relevant facts, and whether they've opted out. Returns NO raw recipient address. After drafting, call preview_email.",
+      inputSchema: { ...saleRef, recipientContactId: z.string().min(1).optional(), to: z.array(z.string().min(1)).max(100).optional() },
     },
     async (a) => {
       const saleId = String(a.saleRef);
+      if (!a.recipientContactId) return prepareCompose(composeContext, saleId, a.to ?? []);
+      if (a.to) return out("Provide only the To choices when checking for a conversation.");
       const r = await resolveRecipient(mcp, scope, saleId, String(a.recipientContactId));
       if (!r.ok) return out(`No recipient found: ${r.reason}`);
       const detail = (await new CanonicalSaleReader(mcp, scope).getSale(saleId)) as { address?: string; status?: string; tenure?: string; purchaseMethod?: string } | null;
@@ -173,11 +179,13 @@ export function registerCanonicalCommsTools(server: McpServer, scope: AccessScop
     "preview_email",
     {
       title: "Preview an email before sending",
-      description: "Render the exact email (resolved recipient address, authorised sender, reply-to, subject, body, sign-off) and, if sendable, return a one-time approvalRef bound to ALL of those. This is NOT approval — the user must independently confirm it in TSP (you cannot approve your own email). If the recipient's address, the sender, the reply-to, the sign-off or the chase binding changes before you send, the send is refused. Pass milestoneCode to link the email to a milestone's notification coverage (this does NOT advance a chase). To perform a GENUINE chase, pass chaseTaskId (from get_sale_tasks) — only then does the chase count advance and the reminder reschedule on send.",
-      inputSchema: { ...saleRef, recipientContactId: z.string().min(1), subject: z.string().min(1), body: z.string().min(1), milestoneCode: z.string().optional().describe("Link this email to a milestone's notification coverage, e.g. PM14 — does NOT advance a chase"), chaseTaskId: z.string().optional().describe("GENUINE CHASE ONLY: the chase task id from get_sale_tasks this email chases; advances chaseCount + reschedules the reminder on send. Omit for a bespoke email — a milestone reference alone is NOT a chase.") },
+      description: "For the TSP composer, set compose.to and optional cc and bcc to choices from prepare_email. Include compose.scheduledFor for a future time and compose.threadRef only to continue a matching conversation. Omit recipientContactId and chase or milestone fields when using compose. Render the exact email (resolved recipient address, authorised sender, reply-to, subject, body, sign-off) and, if sendable, return a one-time approvalRef bound to ALL of those. This is NOT approval — the user must independently confirm it in TSP (you cannot approve your own email). If the recipient's address, the sender, the reply-to, the sign-off or the chase binding changes before you send, the send is refused. Pass milestoneCode to link the email to a milestone's notification coverage (this does NOT advance a chase). To perform a GENUINE chase, pass chaseTaskId (from get_sale_tasks) — only then does the chase count advance and the reminder reschedule on send.",
+      inputSchema: { ...saleRef, recipientContactId: z.string().min(1).optional(), compose: composeOptions.optional(), subject: z.string().min(1), body: z.string().min(1), milestoneCode: z.string().optional().describe("Link this email to a milestone's notification coverage, e.g. PM14 — does NOT advance a chase"), chaseTaskId: z.string().optional().describe("GENUINE CHASE ONLY: the chase task id from get_sale_tasks this email chases; advances chaseCount + reschedules the reminder on send. Omit for a bespoke email — a milestone reference alone is NOT a chase.") },
     },
     async (a) => {
       const saleId = String(a.saleRef);
+      if (a.compose) return reviewedCompose(composeContext, a);
+      if (!a.recipientContactId) return out("Choose a current recipient or use the named choices from prepare_email.");
       const r = await resolveRecipient(mcp, scope, saleId, String(a.recipientContactId));
       if (!r.ok) return out(`No recipient found: ${r.reason}. No approval issued.`);
       if (!r.email) return out(`${firstName(r.name)} has no email address on record, so this cannot be sent. No approval issued.`);
@@ -208,6 +216,7 @@ export function registerCanonicalCommsTools(server: McpServer, scope: AccessScop
         replyTo: sender.replyTo,
         signOff,
         chaseTaskId,
+        milestoneCode: a.milestoneCode || null,
       });
       // The IMMUTABLE display stored on the approval — derived from the SAME inputs as the
       // bound payload, so the approval page shows EXACTLY what will be sent, including the
@@ -223,6 +232,7 @@ export function registerCanonicalCommsTools(server: McpServer, scope: AccessScop
           { label: "Cc", value: "none" },
           { label: "Subject", value: String(a.subject) },
           { label: "Sign-off", value: signOff },
+          ...(a.milestoneCode ? [{ label: "Milestone", value: a.milestoneCode }] : []),
           ...(chaseTaskId ? [{ label: "Chase", value: `Advances the chase for ${chaseCode ?? "this step"} (count + reminder) on send` }] : []),
         ],
         body: String(a.body),
@@ -334,11 +344,16 @@ export function registerCanonicalCommsTools(server: McpServer, scope: AccessScop
     "send_email",
     {
       title: "Send an approved email",
-      description: "Send the previewed email using its approvalRef. Succeeds only if the USER independently confirmed this exact recipient address, sender, reply-to, subject, body, sign-off AND chase binding in TSP — you cannot approve it yourself, and the send is refused if any changed since preview. On success it is RECORDED on the file as correspondence (canonical) and handed to the outbound queue; on staging, delivery is INTERCEPTED (held, not sent). Durable + idempotent: a retry cannot send a second email, duplicate the correspondence, or double-advance a chase. Acceptance/record is NOT delivery.",
-      inputSchema: { ...saleRef, recipientContactId: z.string().min(1), subject: z.string().min(1), body: z.string().min(1), milestoneCode: z.string().optional(), chaseTaskId: z.string().optional().describe("Must match the chaseTaskId bound at preview (genuine chase); omit for a bespoke email"), approvalRef: z.string().min(1).describe("From preview_email (must be user-confirmed)") },
+      description: "For a composed or scheduled email repeat the entire compose object and the exact subject and body with this approvalRef. Composed mail enters the sender’s scheduled queue. It is recorded on the timeline only when sent. Send the previewed email using its approvalRef. Succeeds only if the USER independently confirmed this exact recipient address, sender, reply-to, subject, body, sign-off AND chase binding in TSP — you cannot approve it yourself, and the send is refused if any changed since preview. On success it is RECORDED on the file as correspondence (canonical) and handed to the outbound queue; on staging, delivery is INTERCEPTED (held, not sent). Durable + idempotent: a retry cannot send a second email, duplicate the correspondence, or double-advance a chase. Acceptance/record is NOT delivery.",
+      inputSchema: { ...saleRef, recipientContactId: z.string().min(1).optional(), compose: composeOptions.optional(), subject: z.string().min(1), body: z.string().min(1), milestoneCode: z.string().optional(), chaseTaskId: z.string().optional().describe("Must match the chaseTaskId bound at preview (genuine chase); omit for a bespoke email"), approvalRef: z.string().min(1).describe("From preview_email (must be user-confirmed)") },
     },
     async (a) => {
       const saleId = String(a.saleRef);
+      if (a.compose) {
+        const { approvalRef, ...request } = a;
+        return reviewedCompose(composeContext, request, approvalRef);
+      }
+      if (!a.recipientContactId) return out("Choose the same recipient as the preview.");
       const r = await resolveRecipient(mcp, scope, saleId, String(a.recipientContactId));
       if (!r.ok || !r.email) return out(r.ok ? `${firstName(r.name)} has no email on record — cannot send.` : `No recipient found: ${r.reason}.`);
       if (r.suppressed) return out(`${firstName(r.name)}: ${r.reason}. Not sent.`);
@@ -366,7 +381,7 @@ export function registerCanonicalCommsTools(server: McpServer, scope: AccessScop
         from: sender.fromHeader,
         replyTo: sender.replyTo,
         signOff,
-        chaseTaskId,
+        chaseTaskId, milestoneCode,
       });
       const correlationId = `send_email:${saleId}:${approvalRef}`;
       // Persistent integration audit (its own tx; survives even if the apply rolls back).

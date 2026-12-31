@@ -294,7 +294,10 @@ export async function drainOutboundQueue(): Promise<{
    }
    // MCP delivery interception — placed FIRST, before the retry age-out, so a held MCP row
    // is never dead-lettered; it simply waits (sentAt stays null) until delivery goes live.
-   if (!mcpDeliveryLive && record.emailType.startsWith("MCP_")) {
+   // Keep MCP-scheduled mail in the sender's ordinary composer list without
+   // letting the composer bypass the MCP delivery hold.
+   const assistantCompose = record.emailType === AGENT_COMPOSE_TYPE && record.sourceId.startsWith("mcp-compose:");
+   if (!mcpDeliveryLive && (record.emailType.startsWith("MCP_") || assistantCompose)) {
      console.log(`[EMAIL_HELD] type=${record.emailType} id=${record.id} reason=mcp_delivery_intercept`);
      skipped++;
      continue;
@@ -330,8 +333,24 @@ export async function drainOutboundQueue(): Promise<{
     // recipient) and log to the file timeline, skipping the chase-specific
     // recipient/suppression logic below.
     if (record.emailType === AGENT_COMPOSE_TYPE) {
+      if (assistantCompose) {
+        const { matchesReviewedCompose } = await import("@/lib/services/mcp-composed-mail");
+        const { isNonDeliverableRecipient } = await import("@/lib/email");
+        const mail = record.payload as unknown as ComposeQueuePayload;
+        if (!await matchesReviewedCompose(record) || [...mail.to, ...mail.cc, ...mail.bcc].some(isNonDeliverableRecipient)) {
+          await prisma.outboundEmailQueue.updateMany({
+            where: { id: record.id, sentAt: null, errorAt: null },
+            data: { errorAt: now, errorMessage: "Withheld. Review the current sale, connection and recipients in TSP." },
+          });
+          skipped++;
+          continue;
+        }
+      }
       const claim = await prisma.outboundEmailQueue.updateMany({
-        where: { id: record.id, sentAt: null, errorAt: null },
+        where: { id: record.id, sentAt: null, errorAt: null, ...(assistantCompose ? {
+          scheduledFor: record.scheduledFor, sourceId: record.sourceId, recipientUserId: record.recipientUserId,
+          payload: { equals: record.payload as Prisma.InputJsonValue },
+        } : {}) },
         data: { sentAt: now },
       });
       if (claim.count === 0) { skipped++; continue; }
@@ -346,6 +365,12 @@ export async function drainOutboundQueue(): Promise<{
           messageId: p.outboundMessageId, inReplyTo: p.inReplyTo, references: p.references,
           replyToConversationId: p.replyToConversationId,
         });
+        if (assistantCompose && composeSendRes && typeof composeSendRes === "object" && "suppressedBucket" in composeSendRes) {
+          await prisma.outboundEmailQueue.update({ where: { id: record.id },
+            data: { sentAt: null, errorAt: now, errorMessage: "Withheld by the email audience setting." } });
+          skipped++;
+          continue;
+        }
         const composeConversationId =
           composeSendRes && typeof composeSendRes === "object" && "outlookConversationId" in composeSendRes
             ? (composeSendRes as { outlookConversationId?: string | null }).outlookConversationId ?? (p.replyToConversationId ?? null)

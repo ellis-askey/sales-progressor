@@ -11,11 +11,20 @@ Use the [pilot evidence](61-january-pilot.md) for the earlier local run. Every r
 | G · No matching implementation identified | 0 |
 | T · Current signed-in TSP, identity provider or device step | 16 |
 
-The table records some local evidence on 90 of 114 rows, including failed comparisons. Verified in hosted Claude on 0 rows and in ChatGPT on 0 rows. A link can describe only one step and does not certify the guide.
+The table records some local evidence on 91 of 114 rows, including failed comparisons. Verified in hosted Claude on 0 rows and in ChatGPT on 0 rows. A link can describe only one step and does not certify the guide.
 
 **Zero unmatched guides does not mean full coverage.** For example, an assistant can request a memorandum from a draft. Upload, extraction and submission still happen in TSP. See the [implementation review](#implementation-review) for other open actions and API methods.
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
+
+### Composed email verification
+
+- [x] Checked the people offered for an accessible sale and the absence of former buyers, other agencies and raw email addresses in the choices. The approval in TSP lists the actual sender, recipients, subject, message and time. For a single contact it also binds the selected milestone.
+- [x] With threading off the conversation was unavailable. With it on, the selected To group matched the previous message. Changing the conversation, text, copies, connection or time invalidated the decision. The saved reply headers matched. A change to the delivery address, a bounce, an opt-out, tampering or a revoked connection held back the message.
+- [x] One scheduled item still appeared once in both lists after a retry. Only the sender could cancel it with a separate decision. Both lists then cleared. The [local pilot](../../../scripts/mcp-pilot-verify.ts) passed 128 checks including common controls with `--compose-mail` and interception. Seven [simulated delivery checks](../../../__tests__/mcp/composed-delivery.test.ts) covered successful dispatch, holds and refusals. No external message.
+- [ ] Verify attachment approval, role variations, actual provider delivery and linked replies with designated test mailboxes. Repeat in each hosted client after review.
+
+**Help impact** [Private draft proposals](../../../prisma/migrations/20261231122300_help_composed_mail/migration.sql) for W067 finish, W031 finish and W113 finish. Automatic mail, tracking and account setup retain their own rules. The evidence links, review records, tests and migration add no separate user steps. Owner review in Command remains open.
 
 ### Chain setup verification
 
@@ -49,7 +58,7 @@ On 31 December, a synthetic director signed into local TSP with a second factor 
 
 | Area | What still needs checking |
 | --- | --- |
-| Coverage | Review the partial workflows below, the unmapped actions and the API list. Examples include finishing setup, step corrections, joining and moving chains, mail scheduling and replies, inbound filing and billing changes. Retain the signed-in boundaries for passwords, verification, payments and per-document consent. |
+| Coverage | Review the partial workflows below, the unmapped actions and the API list. Examples include finishing setup, step corrections, joining and moving chains, mail delivery and attachments, inbound filing and billing changes. Retain the signed-in boundaries for passwords, verification, payments and per-document consent. |
 | Integration | Review the cumulative branches in order. Compare both the local checkout and the remote staging branch again. Keep the unrelated work intact. Resolve the differences with the owners on an integration branch after review. |
 | Safety | Run the Help gate, milestone checks, full tests and browser flow on that revision. Check old and current buyers, revoked access, no real sends, private documents, approval reuse and business separation. The owner reviews private Help changes separately. |
 | Both apps | After explicit staging approval, verify the exact deployed commit. Use the [same exercises](#staging-exercises-for-each-native-client) separately in Claude and ChatGPT. Record the visible result in TSP, including refusals and delivery evidence for each. Keep real email delivery and payments disabled in the trial. |
@@ -156,7 +165,8 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | reminder-completion | `0d77982c` | Bind the selected pending task and both dates to review. Exercise a genuine interrupted notification. |
 | care-details | `0125b9bf` | Review the current buyer or seller with their joint contacts before saving the group. |
 | trial-checks | `58d2fe7c` | Compare the reviewed details, in-file Chase screen and SDK replies in a local browser. |
-| chain-setup | This candidate | Review the No chain decision and reopening, then compare the saved chain, check-ins and position. |
+| chain-setup | `9576e77e` | Review the No chain decision and reopening, then compare the saved chain, check-ins and position. |
+| compose-mail | This candidate | Check recipients, prior conversation and send time, then review cancellation against the queue. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -601,7 +611,7 @@ One raw result from that run was `FILE ACCESS assignment removed deny {"list":tr
 
 ## Handover for the next chat
 
-**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-chain-setup` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
+**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-compose-mail` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
 
 ### Decisions already given
 
@@ -730,10 +740,10 @@ Record a test reference in the relevant column only after checking the business 
 | help.w064 | Finish, restore or delete | P | `complete_task` `manage_task` `preview_change_personal_settings` `change_personal_settings` | Creator-only deletion and restoration of overdue dates stay in TSP. Check shared reviews separately | [Personal](#personal-to-dos) and [file reopening](../../../scripts/mcp-canonical-verify.ts) | — | — |
 | help.w065 | Find a task or understand an alert | P | `get_sale_tasks` `amend_task` `reschedule_task` `snooze_task` `get_personal_settings` | Shared queue and reminder history | [Unlinked task search](#personal-to-dos) | — | — |
 | help.w066 | Follow updates across files | D | `get_recent_updates` `get_sale_activity` | Check role filters, stage labels and recent history on each client | [Updates](#updates-across-files) | — | — |
-| help.w067 | Send, schedule or continue email | P | `prepare_email` `preview_email` `send_email` | Scheduled delivery and true threaded continuation | — | — | — |
+| help.w067 | Send, schedule or continue email | P | `prepare_email` `preview_email` `send_email` `get_pending_emails` `preview_manage_pending_email` `manage_pending_email` | Attachments, provider routes and role variations | [Composer](#composed-email-verification) | — | — |
 | help.w068 | Find an automated email | P | `get_automation_state` `get_pending_emails` `get_email_activity` | Check forecast, preview and export | [History, problems and search](#auto-emails-history-and-problems) | — | — |
 | mail.pending.move | Move a pending email | D | `get_pending_emails` `preview_manage_pending_email` `manage_pending_email` | Check calendar rollover. Due, parked and MCP-controlled messages stay in TSP | [Pilot](../../../scripts/mcp-pilot-verify.ts) | — | — |
-| help.w113 | Stop a pending email | D | `get_pending_emails` `preview_manage_pending_email` `manage_pending_email` | Check cancellation against delivery. Parked and MCP-controlled messages stay in TSP | [Pilot](../../../scripts/mcp-pilot-verify.ts) | — | — |
+| help.w113 | Stop a pending email | D | `get_pending_emails` `preview_manage_pending_email` `manage_pending_email` | Check cancellation against delivery. Check own scheduled messages separately from automatic and parked mail | [Pilot](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w070 | Send now or diagnose failure | P | `get_email_activity` | Send now, retry and provider details | [Problems and withheld emails](#auto-emails-history-and-problems) | — | — |
 | help.w071 | Pause the right automation | P | `manage_chase` `change_status` | Compare audience, contact, step and file-level switches | [File, seller and individual contact pause and resume](../../../scripts/mcp-canonical-verify.ts) | — | — |
 | help.w072 | File an incoming message | P | `search_inbound_correspondence` `get_correspondence` | Search connected mailbox and file inbound mail | — | — | — |
@@ -796,8 +806,8 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 164 | 31 |
-| G | 171 | 86 |
+| R | 167 | 31 |
+| G | 168 | 86 |
 | H | 58 | 35 |
 | X | 0 | 23 |
 
@@ -913,7 +923,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [client-care](../../../app/actions/client-care.ts) | `changeCare` `promiseCallback` `readHubCareSide` `updateCareContacts` | — | — | `get_client_care` `preview_manage_client_care` `manage_client_care` `manage_contact` |
 | [comms](../../../app/actions/comms.ts) | `logCommAction` | `deleteCommAction` `editCommAction` `getNoteContextAction` `importWhatsAppChatAction` `logPortalLinkCopiedAction` `reactToCommAction` `reactToMilestoneAction` `replyToNoteAction` `undoWhatsAppImportAction` | — | `add_sale_note` |
 | [completions](../../../app/actions/completions.ts) | `completeFileAction` `setKeysReleasedAction` | — | — | `confirm_completion` `record_handover` |
-| [compose](../../../app/actions/compose.ts) | `getComposeContextAction` `searchComposeSales` `sendComposedEmail` | `cancelScheduledComposeEmailAction` `findContinuableThreadAction` `listScheduledComposeEmailsAction` | — | `prepare_email` `search_sales` `send_email` |
+| [compose](../../../app/actions/compose.ts) | `getComposeContextAction` `searchComposeSales` `sendComposedEmail` `cancelScheduledComposeEmailAction` `findContinuableThreadAction` `listScheduledComposeEmailsAction` | — | — | `prepare_email` `search_sales` `send_email` `get_pending_emails` `preview_manage_pending_email` `manage_pending_email` |
 | [confirm-review-queue](../../../app/actions/confirm-review-queue.ts) | — | `cancelPendingConfirmEmails` `getPendingConfirmQueueForFile` `sendPendingConfirmEmailsNow` `updateDigestForRecipient` | — | — |
 | [contact-suggestions](../../../app/actions/contact-suggestions.ts) | — | `applyContactPhoneSuggestionAction` `dismissContactPhoneSuggestionAction` | — | — |
 | [contacts](../../../app/actions/contacts.ts) | `createContactAction` `reissuePortalTokenAction` `updateContactAction` | `deleteContactAction` | `generatePortalTokenAction` | `manage_contact` |
@@ -1275,6 +1285,8 @@ After branch review and staging approval, use two separate disposable sales and 
 
 | Ask the assistant | Confirm independently in TSP | Claude | ChatGPT |
 | --- | --- | --- | --- |
+| “Reply to both buyers, copy the solicitor and schedule for tomorrow morning.” | Use test recipients. Check the previous conversation, named addresses, time and message in TSP. Decline first. Approve a fresh request, then compare the scheduled list. | — | — |
+| “Cancel my scheduled reply.” | Confirm the exact item in TSP. After approval it should leave both lists. Another user cannot cancel it. A changed address must prevent delivery. | — | — |
 | “Neither side needs another sale. Mark this one No chain.” Then ask to reopen setup. | Sign in and approve each decision separately. Verify the sale leaves the setup queue and returns. Try again with a seller buying onward and check TSP refuses it. | — | — |
 | “Join this sale to the other one below it.” | Review the order. Change the incoming chain before the assistant saves. Verify the old permission cannot merge both chains. Check all four addresses after a fresh review. | — | — |
 | “Add a neighbour above this sale and record that I phoned their agent.” | Check the position and date on the correct file. Check the email queue and the neighbour’s readiness separately. | — | — |

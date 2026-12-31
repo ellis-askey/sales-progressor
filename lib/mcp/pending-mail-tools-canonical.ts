@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import { cancelComposition, scheduledCompositions } from "@/lib/services/mcp-composed-mail";
 import { deliveryFields, queueDelivery } from "@/lib/email/queue-delivery";
 import { toUKDateStr } from "@/lib/utils";
 import { rollToWorkingDay, isWorkingDay } from "@/lib/emails/working-hours";
@@ -16,7 +17,7 @@ type Tx = Prisma.TransactionClient;
 const ref = z.string().min(1).max(128);
 const changeShape = {
   saleRef: ref, emailRef: ref, reviewRef: ref.describe("Use the reference from get_pending_emails for this message."),
-  operation: z.enum(["move", "cancel"]),
+  operation: z.enum(["move", "cancel", "cancel_composed"]),
   date: z.string().date().optional().describe("Move only. UK date from tomorrow onwards. TSP rolls forward to a working day."),
 };
 type Change = { saleRef: string; emailRef: string; reviewRef: string; operation: "move" | "cancel"; date?: string };
@@ -220,9 +221,11 @@ export function registerPendingMailTools(server: McpServer, ctx: MailContext) {
   });
   server.registerTool("get_pending_emails", {
     description: "List actual pending Auto emails by scheduled time for one eligible sale or the current Auto emails book. " +
-      "Excludes forecast chases. Check canMove and canCancel. Never claim a queued email has been sent.",
-    inputSchema: { saleRef: ref.optional(), limit: z.number().int().min(1).max(100).optional(), offset: z.number().int().min(0).optional() },
-  }, async ({ saleRef, limit = 25, offset = 0 }) => {
+      "Excludes forecast chases. Use view scheduled with a saleRef to list the sender’s own composed emails for cancellation. Never call a queued email sent.",
+    inputSchema: { saleRef: ref.optional(), view: z.enum(["automated", "scheduled"]).optional(), limit: z.number().int().min(1).max(100).optional(), offset: z.number().int().min(0).optional() },
+  }, async ({ saleRef, view, limit = 25, offset = 0 }) => {
+    if (view === "scheduled") return saleRef ? scheduledCompositions(ctx, saleRef, limit, offset)
+      : fileReply("Choose a sale to check your scheduled email.", { available: false });
     const correlationId = randomUUID();
     const audit = (outcome: string) => recordPersistentAudit(ctx.mcp, {
       correlationId, actorUserId: ctx.actor.userId, agencyId: ctx.actor.agency, tool: "get_pending_emails", saleId: saleRef, outcome,
@@ -254,11 +257,12 @@ export function registerPendingMailTools(server: McpServer, ctx: MailContext) {
   }, approvalRef);
   server.registerTool("preview_manage_pending_email", {
     description: "Review moving a future queued email to another working day or cancelling a pending one. " +
-      "Use get_pending_emails first. No immediate send. Check the recipient and any adjusted date in TSP.",
+      "Use get_pending_emails first. Use cancel_composed only for your own item from view scheduled. No immediate send. Check the recipient and any adjusted date in TSP.",
     inputSchema: changeShape,
-  }, async args => run(args));
+  }, async args => args.operation === "cancel_composed" ? cancelComposition(ctx, args) : run({ ...args, operation: args.operation }));
   server.registerTool("manage_pending_email", {
     description: "Apply the unchanged preview_manage_pending_email request once after human approval in TSP.",
     inputSchema: { ...changeShape, approvalRef: ref },
-  }, async ({ approvalRef, ...request }) => run(request, approvalRef));
+  }, async ({ approvalRef, ...request }) => request.operation === "cancel_composed" ? cancelComposition(ctx, request, approvalRef)
+    : run({ ...request, operation: request.operation }, approvalRef));
 }

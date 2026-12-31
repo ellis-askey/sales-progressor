@@ -330,6 +330,128 @@ async function main() {
       check("The queue drain leaves one unsent email on hold with a correspondence record", drained.sent === 0 &&
         drained.skipped === 1 && row.sentAt === null && row.errorAt === null && !!row.outboundMessageId);
       const other = await login();
+      if (process.argv.includes("--compose-mail")) {
+        const { matchesReviewedCompose } = await import("@/lib/services/mcp-composed-mail");
+        const { listScheduledComposeEmails } = await import("@/lib/email/compose-queue");
+        const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+        const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+        const saleRef = FIC.saleX1;
+        const api = async (name: string, args: object = {}, token?: string) => {
+          const resp = await call(name, { saleRef, ...args }, token);
+          return { note: resp[0].text, ...JSON.parse(resp[1]?.text ?? "{}") };
+        };
+        const prepare = (args: object = {}, token?: string) => api("prepare_email", args, token);
+        const preview = (args: object, token?: string) => api("preview_email", args, token);
+        const deliver = (args: object, approvalRef: string, token?: string) => api("send_email", { ...args, approvalRef }, token);
+        const myMail = (token?: string) => api("get_pending_emails", { view: "scheduled" }, token);
+        const actual = (queueId: string) => prisma.outboundEmailQueue.findUniqueOrThrow({ where: { id: queueId } });
+        const approve = async (ref: string) => {
+          const record = await loadApproval(prisma, ref);
+          assert(record && await canReviewApproval(record, id) && !await canReviewApproval(record, FIC.userBDirector));
+          assert(await simulateReview(ref));
+          return JSON.stringify(record.display);
+        };
+        const helper = await prisma.user.create({ data: { name: "Agency assistant", role: "negotiator", mcpEnabled: true,
+          canViewAllFiles: false, email: "agency-assistant@example.invalid", agencyId: FIC.agencyA } });
+        const limited = (await login(helper.id, helper.sessionVersion)).access_token;
+        const joint = await prisma.contact.create({ data: { name: "Joint buyer", roleType: "purchaser",
+          propertyTransactionId: saleRef, email: "joint@example.invalid", buyerRoundId: FIC.roundX1 } });
+        await prisma.contact.create({ data: { name: "Former buyer", roleType: "purchaser",
+          propertyTransactionId: saleRef, email: "former@example.invalid" } });
+        process.env.EMAIL_THREADING_AGENCY_IDS = "";
+        const list = await prepare({}, readonly.access_token);
+        const choice = (name: string) => list.recipients?.find((r: { name: string }) => r.name === name)?.ref;
+        const a = choice("Ms Buyer-X"), b = choice("Joint buyer"), c = choice("Mr Vendor-X"), d = choice("Agency assistant");
+        check("Compose shows current people without addresses or former buyers, limited to accessible sales",
+          !!a && !!b && !!c && !!d && !choice("Former buyer") && !JSON.stringify(list).includes("@") &&
+          !(await prepare({ saleRef: FIC.saleB1 })).recipients && !(await prepare({}, limited)).recipients);
+        const parentId = "<reviewed-thread@example.invalid>";
+        const previous = await prisma.outboundMessage.create({ data: { transactionId: saleRef, agencyId: FIC.agencyA, type: "outbound",
+          method: "email", subject: "Earlier conversation", sentAt: new Date(), content: "Prior", status: "sent",
+          recipientEmails: ["buyer-x1@fic.example", "joint@example.invalid"], contactIds: [buyer.id, joint.id],
+          internetMessageId: parentId, conversationId: "fictional-mailbox-id", emailReferences: "<first@example.invalid>" } });
+        const to = [a,b];
+        check("No suggestion for an agency outside the threading trial", !(await prepare({ to })).conversation);
+        process.env.EMAIL_THREADING_AGENCY_IDS = FIC.agencyA;
+        const candidate = (await prepare({ to })).conversation;
+        check("Only a matching To group gets a thread choice and provider IDs stay in TSP",
+          !!candidate?.threadRef && !JSON.stringify(candidate).includes(parentId) && !(await prepare({ to: [c] })).conversation);
+        const scheduledFor = new Date(Date.now() + 86_400_000).toISOString();
+        const details = { to: [a,b,a], cc: [a,c], bcc: [c,d], scheduledFor, threadRef: candidate.threadRef };
+        const message = { subject: "Re: Earlier conversation", body: "Example <safe> text\nSecond line", compose: details };
+        const next = (changes: object) => ({ ...message, compose: { ...details, ...changes } });
+        check("Reject past, ambiguous or near-immediate schedules, arbitrary addresses, mixed chase and unrelated thread",
+          !(await preview(next({ scheduledFor: new Date(0).toISOString() }))).approvalRef &&
+          !(await preview(next({ scheduledFor: new Date().toISOString() }))).approvalRef &&
+          !(await preview(next({ to: ["someone@example.invalid"] }))).approvalRef &&
+          !(await preview({ ...message, chaseTaskId: "wrong" })).approvalRef && !(await preview(next({ to: [c] }))).approvalRef);
+        const firstPlan = await preview(message);
+        const approved = firstPlan.approvalRef;
+        check("Queued composer needs a real approval without disclosing recipients in chat", !!approved &&
+          !JSON.stringify(firstPlan).includes("@") && (await deliver(message, approved)).executed === false);
+        const display = await approve(approved);
+        check("Signed-in page includes sender, deduplicated groups, timing, prior conversation and message", display.includes("Earliest send") &&
+          display.includes("agency-assistant@example.invalid") && display.includes("Earlier conversation from") &&
+          display.includes("Example <safe>") && display.match(/joint@example.invalid/g)?.length === 1);
+        check("Changed body, time, copy list and another assistant connection cannot use the approval",
+          (await deliver({ ...message, body: "Changed" }, approved)).executed === false &&
+          (await deliver(next({ scheduledFor: new Date(Date.now() + 172800000).toISOString() }), approved)).executed === false &&
+          (await deliver(next({ bcc: [] }), approved)).executed === false && (await deliver(message, approved, other.access_token)).executed === false);
+        await prisma.outboundMessage.update({ where: { id: previous.id }, data: { conversationId: "updated" } });
+        check("Changing the Outlook conversation invalidates review", (await deliver(message, approved)).executed === false);
+        await prisma.outboundMessage.update({ where: { id: previous.id }, data: { conversationId: "fictional-mailbox-id" } });
+        const finalReview = (await preview(message)).approvalRef;
+        await approve(finalReview);
+        const result = await deliver(message, finalReview);
+        check("An intercepted schedule is never called delivered", result.executed && result.delivery === "intercepted_held" &&
+          !result.delivered && result.toCount === 2 && result.ccCount === 1 && result.bccCount === 1);
+        const item = await actual(result.queueId);
+        const payload = item.payload as unknown as import("@/lib/email/compose-queue").ComposeQueuePayload;
+        check("Composer queue has exact reply headers, sender, time and escaped message", item.recipientUserId === id &&
+          item.scheduledFor.toISOString() === scheduledFor && payload.inReplyTo === parentId && !!payload.outboundMessageId &&
+          payload.references === "<first@example.invalid> " + parentId && payload.replyToConversationId === "fictional-mailbox-id" &&
+          payload.html.includes("&lt;safe&gt;") && await matchesReviewedCompose(item));
+        await deliver(message, finalReview);
+        const scheduled = await myMail();
+        const mine = scheduled.items[0];
+        check("One scheduled item on both lists after a retry. Another user cannot see it",
+          (await listScheduledComposeEmails(id)).length === 1 && scheduled.items.length === 1 && mine.emailRef === item.id &&
+          !(await myMail(limited)).items && !JSON.stringify(scheduled).includes("agency-assistant@"));
+        await prisma.contact.update({ where: { id: joint.id }, data: { emailBouncedAt: new Date() } });
+        check("Late bounce withholds the whole message before delivery", !await matchesReviewedCompose(item) && !(await preview(message)).approvalRef);
+        await prisma.contact.update({ where: { id: joint.id }, data: { emailBouncedAt: null, unsubscribedAt: new Date() } });
+        check("Opt-out removes the choice and stops pending delivery", !await matchesReviewedCompose(item) &&
+          !JSON.stringify(await prepare()).includes("Joint buyer"));
+        await prisma.contact.update({ where: { id: joint.id }, data: { unsubscribedAt: null, email: "new@example.invalid" } });
+        check("An edited address cannot silently redirect a queued message", !await matchesReviewedCompose(item));
+        const cancel = { operation: "cancel_composed", emailRef: item.id, reviewRef: mine.reviewRef };
+        const stop = await api("preview_manage_pending_email", cancel);
+        check("Cancellation is separate and bound to the sender and the queue entry", !!stop.approvalRef &&
+          !(await api("preview_manage_pending_email", { ...cancel, saleRef: FIC.saleA2 })).approvalRef &&
+          !(await api("manage_pending_email", { ...cancel, approvalRef: stop.approvalRef })).cancelled);
+        await approve(stop.approvalRef);
+        check("Cancellation disappears from both the assistant and native scheduled list",
+          (await api("manage_pending_email", { ...cancel, approvalRef: stop.approvalRef })).cancelled &&
+          !(await myMail()).items.length && !(await listScheduledComposeEmails(id)).length);
+        const now = { ...message, compose: { to: [a] } };
+        const urgent = (await preview(now)).approvalRef;
+        await approve(urgent);
+        const accepted = await deliver(now, urgent);
+        const immediate = await actual(accepted.queueId);
+        check("Next-run compose stays held at the real drain with no sent mirror", await matchesReviewedCompose(immediate) &&
+          (await drainOutboundQueue()).sent === 0 && !(await actual(accepted.queueId)).sentAt &&
+          !await prisma.outboundMessage.count({ where: { subject: message.subject } }));
+        check("Tampered queued body fails the signed decision", !await matchesReviewedCompose({ ...immediate,
+          payload: { ...(immediate.payload as object), text: "Changed" } }));
+        const milestone = await preview({ ...email, milestoneCode: "PM14" });
+        await approve(milestone.approvalRef);
+        check("A one-contact preview cannot be reassigned to another milestone",
+          (await deliver({ ...email, milestoneCode: "PM15" }, milestone.approvalRef)).sent === false);
+        await prisma.mcpOAuthGrant.update({ where: { id: first.grantId }, data: { revokedAt: new Date() } });
+        check("Connection revoked after approval blocks later delivery", !await matchesReviewedCompose(immediate));
+        console.log("COMPOSE CHECKS PASSED", passed);
+        return;
+      }
       if (process.argv.includes("--chain-setup")) {
         const editor = await prisma.user.create({ data: { role: "negotiator", name: "Chain editor", canViewAllFiles: false,
           agencyId: FIC.agencyA, email: "chain@example.invalid", mcpEnabled: true } });
