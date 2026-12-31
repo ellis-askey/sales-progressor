@@ -38,6 +38,12 @@ The camera stays plain before an invitation. An amber clock means the client sti
 
 On 30 December the contact review compared 18px icons in 36px circles with the previous sizes. The narrow preview measured 390 CSS pixels with no page overflow. Checked the booked and uninvited pair, the appointment drawer, the contact menu, the hover tooltip and light and dark surface colours. The clock now sits away from the camera lens. The clear glass originally sampled the dark foreground from a translucent button. It now uses the theme surface. The row checks covered nine presets in both layouts, including unchanged communication links for the existing variant. Physical touch, reduced motion, WebGL fallback and screen reader acceptance are outstanding.
 
+### Contact spacing review, 31 December 2026
+
+In [Contact rows, No-show](/dev/canonical?view=appointments&immersive=1&area=sale&example=sale-contact-rows&state=7) the compact glass variant of `shared-comms-button` now uses 40px circles, 18px icons and 10px gaps. The existing 44px touch rule still applies where it did before. The original contact and solicitor controls keep their existing sizes.
+
+Checked both sample contacts in light mode. At 1279 × 800 the Call and WhatsApp lenses expanded clear of their neighbours. At 320, 360 and 390 CSS pixels wide, the dot and chevron sat beside the identity and all five actions fitted together below. Verified in a resized desktop browser. Physical touch and dark mode for this revision remain open.
+
 ## What to review
 
 Open [Contact rows](/dev/canonical?view=appointments#appointment-sale-contact-rows) or [the grouped sale layout](/dev/canonical?view=appointments&immersive=1&area=sale&example=sale-contact-rows&state=0). The arrow on an example opens its grouped layout. Related examples share sample data there. Reset restores the starting example. Changing examples starts a new scenario. These layouts show the relevant parts of each page.

@@ -85,13 +85,13 @@ function remindersEvidence(
 
 export const PAGE_REVIEWS: Readonly<Record<string, Review>> = {
   appointments: {
-    revision: "Appointments · direct booking during introductions · 2026-12-31",
+    revision: "Appointments · direct booking and contact spacing · 2026-12-31",
     requirements: [{
       state: "not_verified", component: "appointments", requirement: "page.manual-evidence",
-      revision: "Appointments · direct booking during introductions · 2026-12-31", variant: "Gallery and grouped layouts",
+      revision: "Appointments · direct booking and contact spacing · 2026-12-31", variant: "Gallery and grouped layouts",
       theme: "both", viewport: { width: 1280, height: 720 }, accountRole: "Canonical reviewer with sample data",
       evidence: ["browser", "responsive", "static"], artifacts: ["app/dev/canonical/appointments/README.md"],
-      note: "Reviewed direct booking in both drawers, preserving introduction notes, both parties, pending link, separate completion and mobile layout. Physical touch, reduced motion, accessibility and destination layouts still need review.",
+      note: "Reviewed direct booking in both drawers, preserving introduction notes, both parties, pending link, separate completion and mobile layout. Contact spacing checked in light mode on desktop and at 320, 360 and 390 CSS pixels. Dark contact rows, physical touch, reduced motion, accessibility and destination layouts still need review.",
     }],
     blockers: [{ description: "UI review and destination checks outstanding", artifact: "app/dev/canonical/appointments/README.md", resolved: false }],
   },
