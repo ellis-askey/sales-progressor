@@ -465,7 +465,10 @@ async function main() {
         await recordManualChase(task.id, { kind: "agency", agencyIds: [FIC.agencyA] }, worker.id);
         const { getChaseTimeline } = await import("@/lib/services/chase-timeline");
         const manual = await prisma.outboundMessage.findFirstOrThrow({ where: { transactionId, chaseTaskId: task.id } });
-        check("A manual chase stores one internal record with no send time or recipient", !manual.sentAt && manual.contactIds.length === 0);
+        const initial = (await getChaseTimeline(transactionId, FIC.agencyA)).threads.find(t => t.id === past.id);
+        const logged = initial?.events.find(e => e.kind === "manual_chase");
+        check("TSP keeps a manually recorded chase separate from email evidence", !manual.sentAt && manual.contactIds.length === 0 &&
+          initial?.manualChases === 1 && logged?.category === "team" && logged?.title === "Manual chase recorded" && !logged.delivery && !logged.sentEmailId);
         const now = new Date();
         await prisma.outboundMessage.create({ data: { transactionId, chaseTaskId: task.id, contactIds: [], type: "outbound",
           subject: "Never return this test subject", content: "Private test body", createdById: worker.id, sentAt: now, deliveredAt: now } });
@@ -476,6 +479,12 @@ async function main() {
         await prisma.milestoneCompletion.create({ data: { transactionId, milestoneDefinitionId: def.id, state: "available" } });
         const upcoming = await createLog("Next chase", def.code, "active");
         const reference = await getChaseTimeline(transactionId, FIC.agencyA);
+        const history = reference.threads.find(t => t.id === past.id);
+        const email = history?.events.find(e => e.delivery === "delivered");
+        check("TSP preserves the real email receipt, link and count alongside the internal log",
+          !!email?.sentEmailId && email.category === "email" && email.sentEmailId !== manual.id &&
+          history?.manualChases === initial?.manualChases && !!history && history.totalChases === initial?.totalChases &&
+          history.events.some(e => e.category === "team" && e.title === "Manual chase recorded" && !e.delivery));
         const first = await view(0, 1);
         const rest = await view(first.nextOffset ?? 0);
         const combined = [...first.threads, ...rest.threads];

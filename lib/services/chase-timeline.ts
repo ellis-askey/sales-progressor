@@ -278,7 +278,7 @@ export async function getChaseTimeline(
   });
   if (!tx) throw new Error("Transaction not found");
 
-  const [logs, contacts, clientStates, chaseMsgs, solStates, raiseChase, enquiryTracker, completions, solRules, chaseSends, autoChaseMsgs] = await Promise.all([
+  const [logs, contacts, clientStates, chaseMsgs, solStates, raiseChase, enquiryTracker, completions, solRules, chaseSends, autoChaseMsgs, manualNotes] = await Promise.all([
     prisma.reminderLog.findMany({
       // Relist safety: file-level (null) + active-round only, so a previous
       // buyer's cancelled/completed PM logs don't render as "resolved" threads
@@ -386,6 +386,15 @@ export async function getChaseTimeline(
       select: { id: true, sentAt: true, isEnquiryChase: true },
       orderBy: { sentAt: "asc" },
     }),
+    // The "I chased them" button records an action with an internal marker.
+    // Fetch only the matching IDs. An actual message can have the same text.
+    prisma.outboundMessage.findMany({
+      where: { transactionId, type: "outbound", purpose: "chase", isAutomated: false,
+        chaseTaskId: { not: null }, content: "Manual chase recorded.", contactIds: { isEmpty: true },
+        recipientName: null, subject: null, providerMessageId: null,
+        sentAt: null, deliveredAt: null, openedAt: null, failedAt: null },
+      select: { id: true },
+    }),
   ]);
 
   // Match a "sent" timeline event to its saved email (OutboundMessage) by send
@@ -462,6 +471,7 @@ export async function getChaseTimeline(
     const prev = solByCode.get(s.milestoneCode);
     if (!prev || s.chaseCount > prev.chaseCount) solByCode.set(s.milestoneCode, s);
   }
+  const recordedManually = new Set(manualNotes.map(m => m.id));
   const msgsByTask = new Map<string, typeof chaseMsgs>();
   for (const m of chaseMsgs) {
     if (!m.chaseTaskId) continue;
@@ -682,6 +692,15 @@ export async function getChaseTimeline(
     // Manual chases (from OutboundMessage on this thread's task).
     const msgs = task ? msgsByTask.get(task.id) ?? [] : [];
     msgs.forEach((m, i) => {
+      if (recordedManually.has(m.id)) {
+        events.push({
+          at: m.createdAt.toISOString(), kind: "manual_chase", category: "team",
+          title: "Manual chase recorded",
+          actor: senderActor(m.createdById, m.createdByRole, senderNameById, senderImageById),
+          ordinal: { n: i + 1, of: msgs.length, by: "you" },
+        });
+        return;
+      }
       events.push({
         at: m.createdAt.toISOString(),
         kind: "manual_chase",

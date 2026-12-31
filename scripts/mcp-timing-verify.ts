@@ -44,9 +44,15 @@ async function run() {
       const view = await canonicalTasks(db, scope, FIC.saleA1);
       const reminder = view?.tasks.find(t => t.kind === "reminder" && t.logId === logId);
       assert(reminder && reminder.kind === "reminder");
+      const log = await prisma.reminderLog.findUniqueOrThrow({ where: { id: logId } });
+      assert.equal(reminder.nextDueAt, log.nextDueDate.toISOString());
+      const badge = await prisma.reminderLog.count({ where: { transactionId: FIC.saleA1, chaseTasks: { some: { status: "pending" } } } });
+      assert.equal(view!.pendingReminderCount, badge);
       return { due: reminder.dueNow, awaiting: view!.awaitingChaseRegeneration.some(r => r.logId === logId) };
     };
+    await read();
     const snooze = await change({ action: "snooze", taskId: task.id, days: 5, reason: "Synthetic hold" });
+    await read();
     assert.match(snooze.content[0].text, /Snoozed/);
     const checkAt = async (now: number, wakeAt: number) => {
       mock.timers.enable({ apis: ["Date"], now });
@@ -85,6 +91,11 @@ async function run() {
       for (const delta of [-1000, 0, 1000]) await checkAt(at + delta, at);
     }
     console.log("W051 PASS 6 WINDOWS. Wake reply, saved due time, task state, regeneration and replay agree.");
+    const held = await change({ action: "hold_lane", transactionId: FIC.saleA1, side: "vendor", milestoneCode: "VM7", dateISO: "2029-07-07" });
+    const saved = await prisma.solicitorChaseState.findFirstOrThrow({ where: { transactionId: FIC.saleA1, side: "vendor", milestoneCode: "VM7" } });
+    assert.equal(saved.snoozeUntil?.toISOString(), "2029-07-09T00:00:00.000Z");
+    assert.equal(JSON.parse(held.content[1].text).holdUntil, "2029-07-09");
+    console.log("W053 PASS UK SUMMER HOLD. The stored UTC midnight and reply both say Monday.");
 
     // These are observations, not an alternative to the integration assertions.
     // The application and storage drivers can use clocks with different precision.

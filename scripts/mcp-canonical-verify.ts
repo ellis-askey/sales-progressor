@@ -561,16 +561,22 @@ async function main(): Promise<void> {
     const snoozeRow = (await admin.query(`SELECT ct.status s, rl."snoozedUntil" su FROM "ChaseTask" ct JOIN "ReminderLog" rl ON rl.id=ct."reminderLogId" WHERE ct.id=$1`, [a1Chase.task])).rows[0];
     check("manage_chase snooze: chase task cancelled + reminder snoozedUntil set", snoozeRow.s === "cancelled" && !!snoozeRow.su && /Snoozed/.test(snoozeRes));
     const wakeResult = await manageChase({ action: "wake", logId: a1Chase.log });
-    const wokeRow = (await admin.query(`SELECT "snoozedUntil" su, "nextDueDate" due FROM "ReminderLog" WHERE id=$1`, [a1Chase.log])).rows[0];
+    const wokeRow = (await admin.query(`SELECT "snoozedUntil" su, "nextDueDate" AT TIME ZONE 'UTC' AS due FROM "ReminderLog" WHERE id=$1`, [a1Chase.log])).rows[0];
     const wakeData = JSON.parse(wakeResult.content[1]?.text ?? "{}");
     check("manage_chase wake: snooze cleared and reply reports the stored due time", wokeRow.su === null &&
       wakeData.nextDueDate === wokeRow.due.toISOString() && /6 am UK time/.test(txt(wakeResult)));
 
     // ── hold_lane (solicitor lane → SolicitorChaseState upsert, a NEW write grant) ──
-    const holdRes = txt(await manageChase({ action: "hold_lane", transactionId: FIC.saleA1, side: "vendor", milestoneCode: "VM7", dateISO: "2027-01-15" }));
-    const scsRow = (await admin.query(`SELECT "snoozeUntil" su FROM "SolicitorChaseState" WHERE "transactionId"=$1 AND side='vendor' AND "milestoneCode"='VM7'`, [FIC.saleA1])).rows[0];
-    check("manage_chase hold_lane (solicitor): SolicitorChaseState upserted with the hold date", !!scsRow && !!scsRow.su && /Moved that one chase lane/.test(holdRes));
-    const holdB1 = txt(await manageChase({ action: "hold_lane", transactionId: FIC.saleB1, side: "vendor", milestoneCode: "VM7", dateISO: "2027-01-15" }));
+    const holdRes = txt(await manageChase({ action: "hold_lane", transactionId: FIC.saleA1, side: "vendor", milestoneCode: "VM7", dateISO: "2029-07-07" }));
+    // Prisma timestamps store UTC wall time without a zone. Read the stored
+    // day directly so pg cannot reinterpret a summer midnight as local time.
+    const scsRow = (await admin.query(`SELECT "snoozeUntil" su, to_char("snoozeUntil", 'YYYY-MM-DD HH24:MI:SS') AS stored FROM "SolicitorChaseState" WHERE "transactionId"=$1 AND side='vendor' AND "milestoneCode"='VM7'`, [FIC.saleA1])).rows[0];
+    say("  hold verification " + JSON.stringify({ stored: scsRow?.stored, driver: scsRow?.su?.toISOString(), reply: holdRes }));
+    check("manage_chase hold_lane: a Saturday reports the Monday actually saved", scsRow?.stored === "2029-07-09 00:00:00" && holdRes.includes("2029-07-09"));
+    const pastHold = txt(await manageChase({ action: "hold_lane", transactionId: FIC.saleA1, side: "vendor", milestoneCode: "VM7", dateISO: "2020-02-01" }));
+    const unchangedDate = (await admin.query(`SELECT "snoozeUntil" su FROM "SolicitorChaseState" WHERE "transactionId"=$1 AND side='vendor' AND "milestoneCode"='VM7'`, [FIC.saleA1])).rows[0];
+    check("manage_chase hold_lane: a past date cannot reset an existing hold", pastHold.includes("after today") && unchangedDate.su.getTime() === scsRow.su.getTime());
+    const holdB1 = txt(await manageChase({ action: "hold_lane", transactionId: FIC.saleB1, side: "vendor", milestoneCode: "VM7", dateISO: "2029-07-07" }));
     const scsB1 = (await admin.query(`SELECT count(*)::int n FROM "SolicitorChaseState" WHERE "transactionId"=$1`, [FIC.saleB1])).rows[0].n as number;
     check("manage_chase hold_lane: cross-tenant (B1) REFUSED — no SolicitorChaseState row", scsB1 === 0 && /Could not|not found|finished/i.test(holdB1));
 
@@ -770,9 +776,9 @@ async function main(): Promise<void> {
     check("F2 get_automation_state: attribution is lastAutomationPause (trail), NOT file.pausedBy", !!autoF2 && "lastAutomationPause" in autoF2 && !("pausedBy" in autoF2.file) && !("pausedAt" in autoF2.file));
 
     // F3: milestoneCode required for the CLIENT lane, NOT for the enquiry lane; refusals are lane-aware.
-    const f3client = txt(await manageChase({ action: "hold_lane", transactionId: FIC.saleA1, contactId: a1Contact, dateISO: "2027-01-20" }));
+    const f3client = txt(await manageChase({ action: "hold_lane", transactionId: FIC.saleA1, contactId: a1Contact, dateISO: "2029-07-07" }));
     check("F3 hold_lane client WITHOUT milestoneCode → asks for a milestoneCode", /needs a milestoneCode/i.test(f3client));
-    const f3enq = txt(await manageChase({ action: "hold_lane", transactionId: FIC.saleA1, enquiryScope: "raise", dateISO: "2027-01-20" }));
+    const f3enq = txt(await manageChase({ action: "hold_lane", transactionId: FIC.saleA1, enquiryScope: "raise", dateISO: "2029-07-07" }));
     check("F3 hold_lane enquiry raise WITHOUT milestoneCode → NOT rejected for missing milestoneCode (optional there), lane-aware outcome", !/needs a milestoneCode/i.test(f3enq) && /(PM14|raise|Moved that one chase lane)/i.test(f3enq));
 
     // F4: a manual-chase record surfaces with provenance + no delivery (never reads as a sent email).

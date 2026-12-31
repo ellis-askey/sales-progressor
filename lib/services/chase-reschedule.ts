@@ -28,6 +28,10 @@ export type ChaseLaneTarget =
   | { kind: "solicitor"; side: "vendor" | "purchaser" }
   | { kind: "enquiry"; scope: "raise" | "reply" };
 
+export function chaseHoldDate(dateISO: string) {
+  return rollToWorkingDay(new Date(`${dateISO}T00:00:00Z`));
+}
+
 export async function rescheduleChaseThread(
   input: { transactionId: string; target: ChaseLaneTarget; milestoneCode: string; dateISO: string },
   movedByName: string,
@@ -35,7 +39,7 @@ export async function rescheduleChaseThread(
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   // Stored as midnight UTC of the chosen day (before the UK morning run in both
   // GMT and BST), rolled forward off weekends/bank holidays.
-  const hold = rollToWorkingDay(new Date(`${input.dateISO}T00:00:00Z`));
+  const hold = chaseHoldDate(input.dateISO);
   const movedBy = `Next chase moved by ${movedByName}`;
   const target = input.target;
 
