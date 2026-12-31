@@ -10,10 +10,13 @@ const ref = z.string().min(1).max(128);
 const shape = {
   saleRef: ref, side: z.enum(["Seller", "Buyer"]),
   reviewRef: ref.describe("From get_client_care for this side. Read it again if the details changed."),
-  operation: z.enum(["pause", "resume", "defer", "set_interval", "use_default", "promise_callback"]),
+  operation: z.enum(["pause", "resume", "defer", "set_interval", "use_default", "promise_callback", "update_contacts"]),
   date: z.string().date().optional().describe("For defer, today or a later working day. For a callback, a future working day."),
   interval: z.number().int().min(1).max(90).optional().describe("For set_interval only. Number of working days for this side."),
   note: z.string().trim().min(1).max(2000).optional().describe("Give a reason for a pause or deferral. For a callback, record what was discussed."),
+  people: z.array(z.object({
+    contactRef: ref.optional(), name: z.string(), email: z.string().optional(), phone: z.string().optional(),
+  })).optional().describe("For update_contacts give the person’s name and only the fields to change. Omit an unchanged email or phone. Use an empty string only to remove it deliberately. Use the current contactRef except for the first person on an empty side."),
   contactRefs: z.array(ref).min(1).max(50).optional().describe("Only for a callback. Select the people spoken to on this side."),
 };
 const requestSchema = z.object(shape);
@@ -61,13 +64,14 @@ export function registerCareTools(server: McpServer, ctx: CareContext) {
       }
       const { lines, binding, consequence } = await planCare(ctx, request);
       const { ref, expiresInS } = await createPersistentApproval(ctx.mcp, ctx.actor.userId, binding, {
-        kind: "generic", rows: lines, heading: request.operation === "promise_callback" ? "Record a promised call" : "Change Client Care",
+        kind: "generic", rows: lines, heading: request.operation === "update_contacts" ? "Review client contact details"
+          : request.operation === "promise_callback" ? "Record a promised call" : "Change Client Care",
         body: consequence, bodyLabel: "What will change",
       }, undefined, ctx.actor.grantId);
       const approvalUrl = new URL("/confirm-action?ref=" + encodeURIComponent(ref), ctx.baseUrl).href;
       await audit("proposed");
       return fileReply(consequence + "\nNo change yet. [Open for approval](" + approvalUrl + ")", {
-        approvalRef: ref, approvalUrl, expiresInS, rows: lines, requiresUserConfirmation: true,
+        approvalRef: ref, approvalUrl, expiresInS, rows: request.operation === "update_contacts" ? lines.filter(row => !["Email", "Phone"].includes(row.label)) : lines, requiresUserConfirmation: true,
       });
     } catch (err) {
       const denied = err instanceof FileRefusal || err instanceof PersistApprovalError;
@@ -77,7 +81,8 @@ export function registerCareTools(server: McpServer, ctx: CareContext) {
     }
   }
   server.registerTool("preview_manage_client_care", {
-    description: "Review changing one side’s Client Care plan, or record an actual phone call and a promised callback together. " +
+    description: "Review changing one side’s Client Care plan, correct that side’s current contacts together or record an actual phone call and a promised callback. " +
+      "For update_contacts get current refs from get_client_care and check which fields are missing with get_sale_contacts. Never guess missing values. " +
       "Never log a conversation that did not happen. A pause applies to this side’s schedule only.",
     inputSchema: shape,
   }, async args => run(args));

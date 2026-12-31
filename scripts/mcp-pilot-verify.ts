@@ -2418,6 +2418,79 @@ async function main() {
         tries.filter(t => t.executed).length === 1 && calls.length === 1 && !calls[0].visibleToClient &&
         calls[0].buyerRoundId === FIC.roundX1 && tasks.length === 1 && tasks[0].assignedToId === id &&
         tasks[0].createdById === id && tasks[0].dueDate?.toISOString().slice(0,10) === next && (await careSide()).due !== next);
+      if (process.argv.includes("--care-contacts")) {
+        const sale = FIC.saleX1;
+        const add = (name: string, address: string, roleType: "vendor" | "purchaser") => prisma.contact.create({
+          data: { propertyTransactionId: sale, roleType, isPrincipal: true, name, email: address,
+            buyerRoundId: roleType === "purchaser" ? FIC.roundX1 : null },
+        });
+        const joint = await add("Second Buyer", "second@example.invalid", "purchaser");
+        const opposite = await add("Other Seller", "unavailable@example.invalid", "vendor");
+        const original = await prisma.contact.findUniqueOrThrow({ where: { id: buyer.id } });
+        const one = { contactRef: buyer.id, name: "Current Buyer", email: "newbuyer@example.invalid", phone: "" };
+        const two = { contactRef: joint.id, name: "Second Buyer", email: "", phone: "07700 900231" };
+        const missing = { name: "First Client", email: "first@example.invalid", phone: "" };
+        const proposal = (people: object[]) => plan("update_contacts", { people });
+        const auditCount = () => prisma.outboundMessage.count({ where: { transactionId: sale, type: "internal_note", isAuditNote: true, content: { endsWith: "'s contact details updated." } } });
+        const startCount = await auditCount();
+        const deliveries = await prisma.outboundEmailQueue.count();
+        check("Both current people are listed without leaking an inbox or the former buyer",
+          (await careSide()).people.filter(p => [buyer.id, joint.id].includes(p.contactRef)).length === 2 &&
+          !JSON.stringify(await careSide()).includes("@") && !JSON.stringify(await careSide()).includes(oldContact.id));
+        check("Care requires a name and at least one valid way to get in touch",
+          !(await proposal([{ ...one, name: " " }])).approvalRef && !(await proposal([{ ...two, phone: "" }])).approvalRef &&
+          !(await proposal([{ ...one, email: "invalid" }])).approvalRef && !(await proposal([])).approvalRef);
+        check("Care refuses a former buyer, a seller, two edits to the same buyer and a new principal on an occupied side",
+          !(await proposal([{ ...one, contactRef: oldContact.id }])).approvalRef && !(await proposal([{ ...one, contactRef: opposite.id }])).approvalRef &&
+          !(await proposal([one, { ...two, contactRef: buyer.id }])).approvalRef && !(await proposal([missing])).approvalRef);
+        check("Care refuses duplicate joint details and contact fields on a schedule change",
+          !(await proposal([one, { ...two, email: one.email.toUpperCase() }])).approvalRef &&
+          !(await plan("pause", { note: "Review contact", people: [one] })).approvalRef);
+        const conflict = await approveCare(await proposal([one, { ...two, email: opposite.email! }]));
+        check("A conflict on the second person rolls back the first person and the activity note",
+          (await changePlan(conflict)).executed === false &&
+          (await prisma.contact.findUniqueOrThrow({ where: { id: buyer.id } })).email === original.email &&
+          await auditCount() === startCount);
+        const stalePlan = await approveCare(await proposal([one, two]));
+        await prisma.contact.update({ where: { id: joint.id }, data: { phone: "07700 900234" } });
+        check("Changed joint details invalidate the earlier review", !(await changePlan(stalePlan)).executed && await auditCount() === startCount);
+        const details = await proposal([one, two]);
+        check("No contact change before TSP review", !!details.approvalRef && (await changePlan(details)).executed === false);
+        const reviewed = await approveCare(details);
+        check("Contact approval is tied to both the connection and the exact details",
+          !(await changePlan(reviewed, other.access_token)).executed &&
+          !(await changePlan({ ...reviewed, people: [one, { ...two, phone: "07700 900232" }] })).executed);
+        const changes = await Promise.all([changePlan(reviewed), changePlan(reviewed)]);
+        const firstPerson = await prisma.contact.findUniqueOrThrow({ where: { id: buyer.id } });
+        const secondPerson = await prisma.contact.findUniqueOrThrow({ where: { id: joint.id } });
+        check("One approved joint update, two audit notes and no portal token rotation or replay",
+          changes.filter(c => c.executed).length === 1 && await auditCount() === startCount + 2 &&
+          firstPerson.email === one.email && firstPerson.phone === null && firstPerson.portalToken === original.portalToken &&
+          secondPerson.email === null && secondPerson.phone === two.phone && secondPerson.portalToken === joint.portalToken);
+        const fromFile = JSON.parse((await call("get_sale_contacts", { saleRef: sale }, readonly.access_token))[1].text);
+        const listed = fromFile.contacts.find((c: { ref: string }) => c.ref === buyer.id);
+        check("The file agrees with Client Care and the previous buyer and seller are unchanged",
+          listed?.name === one.name && listed.hasEmail && !listed.hasPhone && !JSON.stringify(fromFile).includes(one.email) &&
+          !JSON.stringify(await careSide()).includes(one.email) &&
+          (await prisma.contact.findUniqueOrThrow({ where: { id: oldContact.id } })).name === "Old buyer" &&
+          (await prisma.contact.findUniqueOrThrow({ where: { id: opposite.id } })).email === opposite.email);
+        const phoneOnly = { name: one.name, contactRef: one.contactRef, phone: "07700 900233" };
+        const patch = await approveCare(await proposal([phoneOnly]));
+        const applied = await changePlan(patch);
+        const patched = await prisma.contact.findUniqueOrThrow({ where: { id: buyer.id } });
+        check("Filling a missing phone preserves the email without supplying or reading it through chat",
+          applied.executed && patched.email === one.email && patched.phone === phoneOnly.phone &&
+          !JSON.stringify(await careSide()).includes(phoneOnly.phone));
+        // Simulate a file with no current principal on the buyer side.
+        await prisma.contact.updateMany({ where: { propertyTransactionId: sale, roleType: "purchaser", buyerRoundId: FIC.roundX1 }, data: { isPrincipal: false } });
+        const firstPlan = await approveCare(await proposal([missing]));
+        check("Adding the first principal uses the current round and no message is queued",
+          (await changePlan(firstPlan)).executed &&
+          await prisma.contact.count({ where: { propertyTransactionId: sale, buyerRoundId: FIC.roundX1, isPrincipal: true, email: missing.email } }) === 1 &&
+          await prisma.outboundEmailQueue.count() === deliveries);
+        console.log("CLIENT CARE CONTACT CHECKS PASSED", passed);
+        return;
+      }
       const hold = { saleRef: FIC.saleX1, operation: "hold", reason: "Pilot review" };
       const preview = await call("preview_change_status", hold);
       const approval = JSON.parse(preview[1].text);
@@ -3658,6 +3731,32 @@ async function main() {
       } });
       const ownerAuth = await login(owner.id, owner.sessionVersion);
       const staffAuth = await login(progressor.id, progressor.sessionVersion);
+      const businessCare = async (token: string, saleRef: string) => {
+        const list = await careList({ saleRef }, token);
+        return list.items?.find((item: Care) => item.side === "Seller") as Care | undefined;
+      };
+      const staffSeller = await businessCare(staffAuth.access_token, assigned.id);
+      check("Client Care follows business assignment and keeps unrelated agency files out",
+        !!staffSeller && !await businessCare(staffAuth.access_token, unassigned.id) &&
+        !!await businessCare(ownerAuth.access_token, unassigned.id) &&
+        !await businessCare(ownerAuth.access_token, FIC.saleX1));
+      const sellerChange = { side: "Seller", saleRef: assigned.id, reviewRef: staffSeller!.reviewRef, operation: "update_contacts",
+        people: [{ name: "First Seller", email: "firstseller@example.invalid", phone: "" }] };
+      const proposedSeller = JSON.parse((await call("preview_manage_client_care", sellerChange, staffAuth.access_token))[1].text);
+      assert(proposedSeller.approvalRef && await activatePersistentApproval(
+        (sql, params) => prisma.$queryRawUnsafe(sql, ...params), proposedSeller.approvalRef, progressor.id));
+      const sellerCommand = { ...sellerChange, approvalRef: proposedSeller.approvalRef };
+      check("A different user cannot consume a staff contact approval",
+        !(await changePlan(sellerCommand, ownerAuth.access_token)).executed);
+      check("An assigned progressor can save the reviewed seller details",
+        (await changePlan(sellerCommand, staffAuth.access_token)).executed &&
+        await prisma.contact.count({ where: { propertyTransactionId: assigned.id, roleType: "vendor", isPrincipal: true, buyerRoundId: null } }) === 1);
+      const sellerAfter = (await businessCare(staffAuth.access_token, assigned.id))!;
+      const editSeller = { ...sellerChange, reviewRef: sellerAfter.reviewRef,
+        people: [{ ...sellerChange.people[0], contactRef: sellerAfter.people[0].contactRef, email: "updatedseller@example.invalid" }] };
+      const editApproval = JSON.parse((await call("preview_manage_client_care", editSeller, staffAuth.access_token))[1].text);
+      assert(editApproval.approvalRef && await activatePersistentApproval(
+        (sql, params) => prisma.$queryRawUnsafe(sql, ...params), editApproval.approvalRef, progressor.id));
       const book = async (token: string) => JSON.stringify(await call("list_sales", {}, token));
       for (const token of [ownerAuth.access_token, staffAuth.access_token]) {
         const view = await call("get_sale_details", { saleRef: assigned.id }, token);
@@ -3677,6 +3776,9 @@ async function main() {
       check("See-own team member sees just the assigned file", own.includes(assigned.id) &&
         !own.includes(unassigned.id) && !own.includes(FIC.saleB1) && !own.includes(FIC.saleX1));
       await prisma.propertyTransaction.update({ where: { id: assigned.id }, data: { progressionBusinessId: null } });
+      check("The earlier staff approval cannot change a contact after the file leaves the business",
+        !(await changePlan({ ...editSeller, approvalRef: editApproval.approvalRef }, staffAuth.access_token)).executed &&
+        await prisma.contact.count({ where: { propertyTransactionId: assigned.id, email: "firstseller@example.invalid" } }) === 1);
       check("An assignment does not cross a business boundary", !(await book(staffAuth.access_token)).includes(assigned.id));
       await prisma.propertyTransaction.update({ where: { id: assigned.id }, data: { progressionBusinessId: assigned.progressionBusinessId, assignedUserId: null } });
       check("Removal from a file takes effect without reconnecting", !(await book(staffAuth.access_token)).includes(assigned.id));

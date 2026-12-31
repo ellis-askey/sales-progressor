@@ -6,12 +6,12 @@ Use the [pilot evidence](61-january-pilot.md) for the earlier local run. Every r
 
 | Current assessment | Guides |
 | --- | ---: |
-| D · Direct operation available for the principal step, variants need verification | 37 |
-| P · Partial support or adjacent evidence only | 61 |
+| D · Direct operation available for the principal step, variants need verification | 38 |
+| P · Partial support or adjacent evidence only | 60 |
 | G · No matching implementation identified | 0 |
 | T · Current signed-in TSP, identity provider or device step | 16 |
 
-The table records some local evidence on 86 of 114 rows, including failed comparisons. Verified in hosted Claude on 0 rows and in ChatGPT on 0 rows. A link can describe only one step and does not certify the guide.
+The table records some local evidence on 87 of 114 rows, including failed comparisons. Verified in hosted Claude on 0 rows and in ChatGPT on 0 rows. A link can describe only one step and does not certify the guide.
 
 **Zero unmatched guides does not mean full coverage.** For example, an assistant can request a memorandum from a draft. Upload, extraction and submission still happen in TSP. See the [implementation review](#implementation-review) for other open actions and API methods.
 
@@ -23,12 +23,12 @@ Guide counts cannot establish a percentage of professional functionality. Use th
 
 | Local runs on 30 and 31 December | Verified result | Limit |
 | --- | --- | --- |
-| Jest | 2,920 passed in 267 suites on reminder completion, including the two inventory checks | Includes workflow inventory, relisting and the restriction on direct application database imports. |
-| TypeScript | Passed on reminder completion. | Recheck after integrating. |
+| Jest | 2,920 passed in 267 suites on Client Care contacts, including the two inventory checks | Includes workflow inventory, relisting and the restriction on direct application database imports. |
+| TypeScript | Passed on Client Care contacts. | Recheck after integrating. |
 | Database integration | 114 of 114 in 15 suites on reminder completion. Includes the 24 Support checks. The earlier intermittent results are recorded below. | Current account required to open approval details. Includes incorrect account and invalid form submission. |
 | Canonical MCP | 282 of 282 on reminder completion, including the two earlier wake failures. The 10,504-file sweep took 984 ms. | Includes broker and solicitor assignment refusal, restricted writes and one-use approvals. See the [portfolio investigation](#portfolio-read-investigation) for earlier timeouts. |
-| Local acceptance | 114 passed on reminder completion | New proposals stayed private, including a second application and unchanged edited or released history. The directory and page shortcut runs each lost a local database connection once. Both passed on a standalone rerun. |
-| [Authenticated pilot](../../../scripts/mcp-pilot-verify.ts) | 434 checks passed on property edits with all 41 sales reads exercised and 80 sales changes or proposals refused on a read-only grant | Includes release SQL checks. Selected writes, refusals and saved outcomes. Simulated object storage. No real messages or payments. |
+| Local acceptance | 115 passed on Client Care contacts | New proposals stayed private, including a second application and unchanged edited or released history. The directory and page shortcut runs each lost a local database connection once. Both passed on a standalone rerun. |
+| [Authenticated pilot](../../../scripts/mcp-pilot-verify.ts) | 438 checks passed on Client Care contacts with all 41 sales reads exercised and 80 sales changes or proposals refused on a read-only grant | Includes release SQL checks. Selected writes, refusals and saved outcomes. Simulated object storage. No real messages or payments. |
 | Separate file comparison | **8 of 8 agree on file alert privacy** | Initial run failed 4 scenarios. Two TSP feeds, ten MCP file checks and two narrower email checks per scenario plus denial tests below. |
 | [Local HTTP end to end](../../../scripts/mcp-e2e-verify.ts) | 46 of 46 on reminder completion. OAuth, scope, human approval, effects, independent recipients, retries and reporting. | Local queue only, external connections blocked. Earlier runs with forced interception failed five queue checks. The corrected retry check now proves a real retry. See [clearing a reminder](#clearing-a-reminder). |
 | Claude Code | The installed CLI connected to the local server with the temporary grant. | Connection health only. No hosted chat, prompt or model action. |
@@ -106,7 +106,8 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | chase-timeline | `7be01bfe` | Read the Chase timeline on eligible agency files and distinguish a manual record from a delivery receipt. |
 | property-edits | `7200cbf9` | Correct an address or agent fee after separate review. Verify saved sale settings and profile access. |
 | manual-chase | `c1a3d02d` | Correct the manual chase label, show the reminder count and check working dates. |
-| reminder-completion | This candidate | Bind the selected pending task and both dates to review. Exercise a genuine interrupted notification. |
+| reminder-completion | `0d77982c` | Bind the selected pending task and both dates to review. Exercise a genuine interrupted notification. |
+| care-details | This candidate | Review the current buyer or seller with their joint contacts before saving the group. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -272,6 +273,18 @@ The first Chromium run timed out on returning from second factor. Two orphaned d
 - [ ] Recheck the page refresh, checklist effects, fees and individual approvals on staging in both clients. Check prior earnings and referral handling independently.
 
 **Help impact** [Private W024 and W026 finish proposals](../../../prisma/migrations/20261231101500_help_mcp_property_edits/migration.sql) explain complete addresses and fee changes. No profile instructions changed.
+
+### Client Care contact details
+
+**W061** Choose one active sale and the Buyer or Seller side using `get_client_care`. Its review reference changes when the side changes. Check which fields are present with `get_sale_contacts`. The assistant cannot read a client’s stored email address or phone number from either list. Omit a field to keep it untouched. Use `update_contacts` on `preview_manage_client_care` and then `manage_client_care` after the person checks the change in TSP.
+
+- [x] The [pilot](../../../scripts/mcp-pilot-verify.ts) ran 189 checks with `--care-contacts`. Added the first person on an empty side and edited two current joint buyers. Each needs a name plus an email or phone. An explicit empty field clears it. Adding just a phone preserved the stored email.
+- [x] Refused a former buyer, the opposite side, a repeated ID, missing details, a change during review, a different connection and an altered phone number. One of two concurrent submissions succeeded. The other side and former buyer stayed unchanged. A conflict on the second person rolled back the first person and the Activity entry.
+- [x] Two test corrections. The initial approval label contained an arrow the Windows test database could not store. Used words. A read-back check then expected a client email address in chat. Both lists correctly withheld it. Checked presence indicators through MCP, values directly in the fixture, two private audit entries, unchanged portal links and no queued invitation.
+- [x] The [wider pilot](../../../scripts/mcp-pilot-verify.ts) confirmed an assigned progressor could add a seller. A second user could not use the approval. Removing the file from the company blocked an existing approval. The owner saw unassigned company files and restricted staff did not.
+- [ ] Repeat with an eligible and a restricted person through Claude and ChatGPT. Check the approval screen and Activity in both.
+
+**Help impact** [W061 finish](../../../prisma/migrations/20261231105500_help_care_details/migration.sql) is a private proposal. The contact review leaves the reminder plan, deferrals and promised calls unchanged.
 
 ### Clearing a reminder
 
@@ -539,7 +552,7 @@ One raw result from that run was `FILE ACCESS assignment removed deny {"list":tr
 
 ## Handover for the next chat
 
-**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-reminder-completion` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
+**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-care-details` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
 
 ### Decisions already given
 
@@ -662,7 +675,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w058 | Understand what restarts contact | P | `get_client_care` `get_sale_activity` `get_correspondence` | Classify events by side, voicemail, delivery and automation | [Pilot](../../../scripts/mcp-pilot-verify.ts) callback subset | — | — |
 | help.w059 | Defer, pause or change frequency | D | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` `get_client_care` `preview_manage_client_care` `manage_client_care` | Personal reminder defaults and side overrides. Check calendar and holiday variants | [Pilot](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w060 | Promise a callback | D | `get_client_care` `preview_manage_client_care` `manage_client_care` | Check the private phone record and linked task | [Pilot](../../../scripts/mcp-pilot-verify.ts) | — | — |
-| help.w061 | Fix missing contact details | P | `get_sale_contacts` `manage_contact` | Verify care-specific details on current side | — | — | — |
+| help.w061 | Fix missing contact details | D | `get_client_care` `get_sale_contacts` `preview_manage_client_care` `manage_client_care` | Check review and Activity for both clients | [Joint contacts](#client-care-contact-details) | — | — |
 | help.w062 | Create a personal or file task | D | `create_task` `preview_change_personal_settings` `change_personal_settings` | Compare Inbox, dated, file and unlinked to-dos on both clients | [Personal to-dos](#personal-to-dos) | — | — |
 | help.w063 | Assign or request work | P | `manage_task` | Request and review flows and assignee discovery | [Eligible colleague and deactivated or wrong agency refusal](../../../scripts/mcp-canonical-verify.ts) | — | — |
 | help.w064 | Finish, restore or delete | P | `complete_task` `manage_task` `preview_change_personal_settings` `change_personal_settings` | Creator-only deletion and restoration of overdue dates stay in TSP. Check shared reviews separately | [Personal](#personal-to-dos) and [file reopening](../../../scripts/mcp-canonical-verify.ts) | — | — |
@@ -848,7 +861,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [chase-timeline](../../../app/actions/chase-timeline.ts) | `rescheduleChaseThreadAction` | `clearChaseThreadAction` `editChaseThreadAction` `previewChaseEmailAction` `skipChaseThreadAction` | — | `manage_chase` `get_automation_state` |
 | [chase-voice](../../../app/actions/chase-voice.ts) | — | `resetVoiceProfileAction` | — | — |
 | [checkpoints](../../../app/actions/checkpoints.ts) | `archiveCheckpointAction` `confirmCheckpointAction` `createCheckpointAction` `nudgeCheckpointAction` | — | — | `manage_checkpoint` |
-| [client-care](../../../app/actions/client-care.ts) | `changeCare` `promiseCallback` `readHubCareSide` `updateCareContacts` | — | — | `get_client_care` `manage_client_care` `manage_contact` |
+| [client-care](../../../app/actions/client-care.ts) | `changeCare` `promiseCallback` `readHubCareSide` `updateCareContacts` | — | — | `get_client_care` `preview_manage_client_care` `manage_client_care` `manage_contact` |
 | [comms](../../../app/actions/comms.ts) | `logCommAction` | `deleteCommAction` `editCommAction` `getNoteContextAction` `importWhatsAppChatAction` `logPortalLinkCopiedAction` `reactToCommAction` `reactToMilestoneAction` `replyToNoteAction` `undoWhatsAppImportAction` | — | `add_sale_note` |
 | [completions](../../../app/actions/completions.ts) | `completeFileAction` `setKeysReleasedAction` | — | — | `confirm_completion` `record_handover` |
 | [compose](../../../app/actions/compose.ts) | `getComposeContextAction` `searchComposeSales` `sendComposedEmail` | `cancelScheduledComposeEmailAction` `findContinuableThreadAction` `listScheduledComposeEmailsAction` | — | `prepare_email` `search_sales` `send_email` |

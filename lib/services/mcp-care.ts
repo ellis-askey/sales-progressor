@@ -11,6 +11,7 @@ import { isWorkingDay } from "@/lib/emails/working-hours";
 import { consumeApprovalOnTx, hashPayload } from "@/lib/mcp/actions/persistence";
 import { FileRefusal } from "@/lib/mcp/actions/reviewed-file";
 import type { CareContext, CareRequest } from "@/lib/mcp/care-tools-canonical";
+import { careContactEdits, saveCareContacts } from "./mcp-care-contacts";
 
 // Client Care needs the user's actual Hub visibility, preference and versioned
 // care plans. These are not available to tsp_mcp. Intersect the restricted
@@ -78,6 +79,9 @@ export async function planCare(ctx: CareContext, request: CareRequest,
     { label: "Current contacts", value: row.people.map(x => x.name).join(", ") || "None" },
     { label: "Current schedule", value: snapshot.due ?? "Paused" },
   ];
+  const contacts = operation === "update_contacts";
+  if (contacts !== (request.people !== undefined)) refuse("Only include contact details for a contact change.");
+  const people = contacts ? careContactEdits(row, request, lines) : undefined;
   const callback = operation === "promise_callback";
   const changesDate = operation === "defer" || callback;
   if (changesDate !== !!due || (operation === "set_interval") !== !!interval || callback !== !!contactRefs ||
@@ -87,7 +91,9 @@ export async function planCare(ctx: CareContext, request: CareRequest,
   }
   if (note) lines.push({ label: callback ? "Phone note" : "Reason", value: note });
   let consequence: string;
-  if (callback) {
+  if (contacts) {
+    consequence = "Save these contact details together. Future messages and portal invitations may go to the new address. No message or invitation will be sent now.";
+  } else if (callback) {
     if (!contactRefs?.length || !note || !due) refuse("Select the people you spoke to and provide a phone note and callback date.");
     const clients = row.people.filter(p => p.id && contactRefs.includes(p.id));
     if (clients.length !== contactRefs.length) refuse("Choose each current contact on this side once.");
@@ -113,7 +119,7 @@ export async function planCare(ctx: CareContext, request: CareRequest,
     action: "manage_client_care", saleId: saleRef, agencyId: ctx.identity.agencyId ?? ctx.identity.progressionBusinessId ?? ctx.actor.agency,
     payloadHash: hashPayload(request), stateVersion: hashPayload({ key, snapshot, lines, consequence }),
   };
-  return { access, lines, consequence, binding, plan, key, version: row.version ?? 0 };
+  return { access, lines, consequence, binding, plan, key, people, version: row.version ?? 0 };
 }
 
 export async function executeCare(ctx: CareContext, request: CareRequest, ref: string) {
@@ -128,11 +134,20 @@ export async function executeCare(ctx: CareContext, request: CareRequest, ref: s
     const [locked] = await tx.$queryRaw<{activeBuyerRoundId: string | null}[]>`
       SELECT "activeBuyerRoundId" FROM "PropertyTransaction" WHERE id = ${sale.id} FOR UPDATE`;
     if (!locked) refuse("Client Care unavailable.");
+    if (request.operation === "update_contacts") {
+      // Re-read Client Care only after locking the file and its contacts.
+      await tx.$queryRaw`SELECT id FROM "Contact" WHERE "propertyTransactionId" = ${sale.id} ORDER BY id FOR UPDATE`;
+    }
     const fresh = await planCare(ctx, request, { access, db: tx, round: locked.activeBuyerRoundId });
-    if (fresh.binding.stateVersion !== binding.stateVersion) refuse("The schedule changed. Review it again.");
+    if (fresh.binding.stateVersion !== binding.stateVersion) refuse("The client record changed. Review it again.");
     const result = await consumeApprovalOnTx(tx, {
       actorUserId: ctx.actor.userId, executingGrantId: ctx.actor.grantId, ref, expected: fresh.binding, idempotencyKey: "client-care:" + ref,
     }, async db => {
+      if (request.operation === "update_contacts") {
+        if (!fresh.people) refuse("Check the current contacts before making changes.");
+        await saveCareContacts(db, fresh.access.scope, fresh.access.userId, request, fresh.people);
+        return "Saved the reviewed contact details. No email or invitation was sent.";
+      }
       if (request.operation === "promise_callback") {
         const { contactRefs, date, note } = request;
         const side = validateCallback(fresh.key, contactRefs!, date!, note!);
@@ -143,7 +158,7 @@ export async function executeCare(ctx: CareContext, request: CareRequest, ref: s
       await applyCareChange(db, fresh.access.where, fresh.access.userId, change);
       return "Client Care schedule updated.";
     });
-    if ("replay" in result) refuse("This approval has already been used. Check the current schedule.");
+    if ("replay" in result) refuse("This approval has already been used. Check the client record.");
     return result.result;
   });
 }
