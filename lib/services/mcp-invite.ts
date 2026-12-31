@@ -24,9 +24,9 @@ import { prisma } from "@/lib/prisma";
 import { isLiveContact } from "@/lib/mcp/repo/current-buyer";
 import type { PrismaClient } from "@prisma/client";
 import { scopeOwnershipWhere, type AccessScope } from "@/lib/security/access-scope";
-import { consumeApprovalOnTx, type ApprovalBinding } from "@/lib/mcp/actions/persistence";
+import { consumeApprovalOnTx, hashPayload, type ApprovalBinding } from "@/lib/mcp/actions/persistence";
 import { renderPortalInviteByToken, recordPortalInviteOutbound, sendPortalInviteByToken } from "@/lib/services/portal-invite";
-import { requireActorStubManage, canActorManageChain, type ChainActor } from "@/lib/services/chain-intel";
+import { requireActorStubManage, canActorManageChain, chainHasForeignClaimedNode, type ChainActor } from "@/lib/services/chain-intel";
 import { markChainLinkInvited, loadChainLinkForInvite, dispatchChainInviteEmail, renderChainInviteEmail } from "@/lib/chain/invite";
 import { removeChainLink, updateChainLinkStub, moveChainLinkAdjacent, applyCreateChainV2, applyAddChainLink, applyInsertLinkAdjacent, applyAddChainBranch, applySelfLinkOwnSale, MAX_ONWARD_BRANCHES, type SelfLinkFailReason } from "@/lib/services/chains";
 
@@ -363,8 +363,33 @@ async function applyChainGrowth(tx: import("@prisma/client").Prisma.TransactionC
   return { note: willMerge ? `Merged your sale's chain into this chain, ${op.placement} the anchor node.` : `Linked your sale into this chain, ${op.placement} the anchor node.` };
 }
 
+// Bind both the destination and the file being joined. A single sale can
+// acquire an entire chain between preview and approval. A count alone also
+// misses reordering, substitutions and address changes.
+export async function chainGrowthVersion(
+  db: import("@prisma/client").Prisma.TransactionClient, actor: ChainActor,
+  action: string, saleId: string, target: string,
+) {
+  const source = await db.propertyTransaction.findFirst({
+    where: scopeOwnershipWhere(actor.scope, saleId),
+    select: { id: true, propertyAddress: true, activeBuyerRoundId: true, status: true,
+      chainLinkId: true, chainLink: { select: { chainId: true } } },
+  });
+  if (!source) throw new Error("This sale is no longer available.");
+  const incoming = source.chainLink?.chainId;
+  const ids = action === "self_link" && incoming ? [target, incoming] : [target];
+  const links = await db.chainLink.findMany({
+    where: { chainId: { in: ids } },
+    orderBy: [{ chainId: "asc" }, { branchKey: "asc" }, { position: "asc" }, { id: "asc" }],
+    select: { id: true, chainId: true, position: true, branchKey: true, forkFromLinkId: true,
+      transactionId: true, claimedByUserId: true, stubPropertyAddress: true, stubAgencyName: true,
+      transaction: { select: { propertyAddress: true, agencyId: true, progressionBusinessId: true } } },
+  });
+  return "chain-review-v2:" + hashPayload({ action, target, source, links });
+}
+
 export async function executeChainGrowth(params: ChainGrowthExecParams, db: PrismaClient = prisma): Promise<ChainGrowthExecResult> {
-  const txOpts = { timeout: 20_000, maxWait: 10_000 } as const;
+  const txOpts = { timeout: 20_000, maxWait: 10_000, isolationLevel: "Serializable" } as const;
   try {
     if (params.approval) {
       // Class C: atomic — approval consume + the structure write co-commit in ONE transaction.
@@ -372,14 +397,28 @@ export async function executeChainGrowth(params: ChainGrowthExecParams, db: Pris
         consumeApprovalOnTx(
           tx,
           { ref: params.approval!.ref, expected: params.approval!.expected, idempotencyKey: params.approval!.idempotencyKey, actorUserId: params.actor.userId, executingGrantId: params.approval!.grantId },
-          (t) => applyChainGrowth(t, params.actor, params.op),
+          async t => {
+            const { expected } = params.approval!;
+            const { op, actor } = params;
+            if (op.kind === "create" || (op.kind === "self_link" && op.saleId !== expected.saleId) ||
+                expected.stateVersion !== await chainGrowthVersion(t, actor, op.kind, expected.saleId, op.chainId)) {
+              throw new Error("The chain changed. Review both sales again in TSP.");
+            }
+            return applyChainGrowth(t, actor, op);
+          },
         ),
       txOpts);
       if ("replay" in res) return { replay: true };
       return { ok: true, note: res.result.note };
     }
     // Class D: approval-free internal write; the actor gate is applied inside applyChainGrowth.
-    const r = await db.$transaction((tx) => applyChainGrowth(tx, params.actor, params.op), txOpts);
+    const r = await db.$transaction(async tx => {
+      const { op, actor } = params;
+      if (op.kind === "self_link" || (op.kind !== "create" && await chainHasForeignClaimedNode(actor, op.chainId, tx))) {
+        throw new Error("Review and approve this chain change in TSP first.");
+      }
+      return applyChainGrowth(tx, actor, op);
+    }, txOpts);
     return { ok: true, note: r.note };
   } catch (e) {
     return { error: (e as Error).message };

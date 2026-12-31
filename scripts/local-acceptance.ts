@@ -532,7 +532,16 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     check("Help: team chase and unchanged contact labels stay private", wordingHelp.rows.length === 2 &&
       (await count()) === original + ids.length + 111 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
 
+    const chainSetupDraft = migration("20261231114200_help_chain_setup");
+    await admin.query(chainSetupDraft);
+    await admin.query(chainSetupDraft);
+    const chainSetupHelp = await admin.query(`SELECT guide FROM "HelpRevision" WHERE decision='draft' AND actor IS NULL
+      AND source='jan04-chain-setup' AND ((guide IN ('help.w045', 'help.w048') AND version=2) OR (guide='help.w046' AND version=3))`);
+    check("Help: chain setup, invitation and recorded chase drafts stay private", chainSetupHelp.rows.length === 3 &&
+      (await count()) === original + ids.length + 114 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
+
     await admin.query("ROLLBACK TO SAVEPOINT seeded");
+    newGuides.push("help.w045", "help.w046", "help.w048");
     newGuides.push("help.w061", "help.w050", "help.w036", "help.w052", "help.w024", "help.w026", "help.w053", "help.w051", "help.w009", "help.w049", "files.find", "help.w043", "help.w055", "help.w056", "help.w054", "help.w066", "help.w041", "help.w074", "help.w019", "help.w099", "help.w020", "help.w013", "help.w081", "help.w086", "help.w087", "help.w102", "help.w075", "help.w035", "help.w089", "help.w091", "help.w014", "help.w088", "templates.share", "help.w093", "help.w094", "help.w095", "help.w018");
     await admin.query('UPDATE "HelpRevision" SET actor=$1 WHERE guide=ANY($2)', ["owner", newGuides]);
     await admin.query(`
@@ -602,6 +611,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     await admin.query(completionDrafts);
     await admin.query(careDetailsDraft);
     await admin.query(wordingDraft);
+    await admin.query(chainSetupDraft);
     check("Help: edited or released assistant guidance is protected", (await count()) === protectedCount);
     check("Help: no changes to edited, released, rejected, stale or superseded guides",
       JSON.stringify(before) === JSON.stringify(await history()));

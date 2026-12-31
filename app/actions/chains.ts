@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { requireSession } from "@/lib/session";
 import { getAccessScope, scopeOwnershipWhere, scopeTransactionWhere } from "@/lib/security/access-scope";
 import { prisma } from "@/lib/prisma";
+import { hasRelatedMove, noChainGuard } from "@/lib/chain/no-chain";
 import { logActivity } from "@/lib/services/activity";
 import { type ChainActor, markChainChasedSvc, setChainLinkExchangeReadySvc } from "@/lib/services/chain-intel";
 
@@ -26,15 +27,13 @@ export async function confirmNoChainAction(transactionId: string): Promise<void>
   });
   if (!tx) throw new Error("Transaction not found");
   if (tx.chainLinkId) throw new Error("This sale is already in a chain");
-  if (tx.purchaseType==="cash_from_proceeds" || tx.clientMoveInfos.some(m=>m.side==="vendor"
-    ? m.buyingOnward===true : m.sellingRelated===true || m.fundsSource==="sale")) {
+  if (hasRelatedMove(tx)) {
     throw new Error("Review the linked sale or onward purchase before confirming.");
   }
   if (tx.noChainNeededAt) return; // already confirmed — idempotent
 
   const result=await prisma.propertyTransaction.updateMany({
-    where:{AND:[scopeOwnershipWhere(scope,transactionId),{chainLinkId:null,noChainNeededAt:null,purchaseType:tx.purchaseType,
-      clientMoveInfos:{none:{OR:[{side:"vendor",buyingOnward:true},{side:"purchaser",sellingRelated:true},{side:"purchaser",fundsSource:"sale"}]}}}]},
+    where: { AND: [scopeOwnershipWhere(scope, transactionId), noChainGuard(tx.purchaseType)] },
     data:{noChainNeededAt:new Date(),noChainNeededById:session.user.id,chainSetupPending:false},
   });
   if(!result.count)throw new Error("The chain position changed. Refresh and try again.");

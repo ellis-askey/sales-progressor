@@ -6,8 +6,9 @@
 // derived server-side from the authenticated actor; the only tool argument is the sale id.
 
 import { z } from "zod";
+import { readChainSetup, reviewChainSetup } from "@/lib/services/mcp-chain-setup";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { AccessScope } from "@/lib/security/access-scope";
+import { scopeTransactionWhere, type AccessScope } from "@/lib/security/access-scope";
 import type { McpActor } from "@/lib/mcp/audit";
 import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
 import { mcpChainCheckins, mcpChainAssessment, mcpChainActor, saleInScope } from "@/lib/mcp/repo/canonical-chain-intel";
@@ -60,11 +61,13 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
   // internal, agency-private, reversible writes that send NOTHING externally, so they are
   // approval-free (verified: no email/notification/billing/cross-agency effect), like add_sale_note.
   // `fn` receives the correlationId so an evidence-backed action can tie its ledger row to this audit.
-  async function runWrite(saleRefVal: string, action: string, fn: (correlationId: string) => Promise<{ note: string; payload?: unknown }>): Promise<ToolOutput> {
+  async function runWrite(input: Record<string, unknown>, action: string, fn: (correlationId: string) => Promise<{ note: string; payload?: unknown }>): Promise<ToolOutput> {
+    const saleRefVal = String(input.saleRef);
     if (!(await saleInScope(mcp, scope, saleRefVal))) return out(`No sale found for "${saleRefVal}" within your permitted scope.`);
     const correlationId = `${action}:${saleRefVal}:${Date.now()}`;
     await recordPersistentAudit(mcp, { correlationId, actorUserId: actor.userId, agencyId, tool: action, action, saleId: saleRefVal, outcome: "attempted" }).catch(() => {});
     try {
+      if (!(await matchesChain(input))) throw new Error(wrongChain);
       const r = await fn(correlationId);
       await recordPersistentAudit(mcp, { correlationId, actorUserId: actor.userId, agencyId, tool: action, action, saleId: saleRefVal, outcome: "completed", resultSummary: r.note.slice(0, 80) }).catch(() => {});
       return out(r.note, r.payload);
@@ -73,6 +76,25 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
       return out(`Couldn't do that: ${(err as Error).message}`);
     }
   }
+  // Permission to open two sales is not authority to mix their nodes, history
+  // or approval targets. Check previews AND writes after the restricted file
+  // gate. Only self_link deliberately starts from a different sale. Its
+  // destination must still be a chain the caller can open from a current file.
+  const wrongChain = "Check this sale and its chain in TSP. Choose the link again before continuing.";
+  async function matchesChain(input: Record<string, unknown>) {
+    if (input.nodeRef === undefined) return true;
+    if (input.action === "create" || typeof input.nodeRef !== "string" || !input.nodeRef) return false;
+    const match = await prisma.propertyTransaction.findFirst({
+      where: { AND: [
+        scopeTransactionWhere(scope),
+        { ...(input.action === "self_link" ? {} : { id: String(input.saleRef) }),
+          chainLink: { chain: { links: { some: { id: input.nodeRef } } } } },
+      ] },
+      select: { id: true },
+    });
+    return !!match && (input.action !== "self_link" || await saleInScope(mcp, scope, match.id));
+  }
+  const setupContext = { mcp, scope, actor, baseUrl };
   const chainActor = () => mcpChainActor(mcp, scope, actor.userId);
 
   // D3 — record a CHAIN action as evidence-backed, GENUINELY ATOMIC: re-validate the source email is
@@ -104,13 +126,13 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
     {
       title: "Get your private chain check-ins",
       description:
-        "Your agency's OWN private chain intelligence for the chain this sale sits in: every neighbour's plain-English direction (top of chain / above our sale / below our sale / bottom of chain), the nine conveyancing steps you've confirmed vs not-yet-confirmed on each, your private chase-log notes, when you last updated vs last chased each neighbour (these are distinct), break-chain intelligence and noted solicitors where you may see them, and which neighbours are ready to exchange. This is YOUR recorded view, never another agency's private records and never their underlying file. An unconfirmed step means you haven't recorded it, NOT that it hasn't happened. Returns not-found if the sale is out of your scope.",
+        "Check whether a sale needs setup or was confirmed as No chain. For a linked sale, read your agency’s private chain intelligence: every neighbour's plain-English direction (top of chain / above our sale / below our sale / bottom of chain), the nine conveyancing steps you've confirmed vs not-yet-confirmed on each, your private chase-log notes, when you last updated vs last chased each neighbour (these are distinct), break-chain intelligence and noted solicitors where you may see them, and which neighbours are ready to exchange. This is YOUR recorded view, never another agency's private records and never their underlying file. An unconfirmed step means you haven't recorded it, NOT that it hasn't happened. Returns not-found if the sale is out of your scope.",
       inputSchema: { ...saleRef },
     },
     async (a) => {
       const res = await mcpChainCheckins(mcp, scope, actor.userId, String(a.saleRef), Date.now());
       if (res === null) return out(`No sale found for "${a.saleRef}" within your permitted scope.`);
-      if (!res.inChain) return out(res.note);
+      if (!res.inChain) return await readChainSetup(setupContext, String(a.saleRef)) ?? out(res.note);
       return out(res.note, res.chain);
     },
   );
@@ -126,7 +148,7 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
     async (a) => {
       const res = await mcpChainAssessment(mcp, scope, actor.userId, String(a.saleRef), Date.now());
       if (res === null) return out(`No sale found for "${a.saleRef}" within your permitted scope.`);
-      if (!res.inChain) return out(res.note);
+      if (!res.inChain) return await readChainSetup(setupContext, String(a.saleRef)) ?? out(res.note);
       return out(res.note, res.assessment);
     },
   );
@@ -142,7 +164,7 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
       inputSchema: { ...saleRef, ...nodeRef, note: z.string().min(1).describe("What you want to record, in your own words"), correspondenceRef: z.string().optional().describe("The source inbound email this note is based on (from search_inbound_correspondence)") },
     },
     async (a) =>
-      runWrite(String(a.saleRef), "log_chain_update", async (correlationId) => {
+      runWrite(a, "log_chain_update", async (correlationId) => {
         const act = await chainActor();
         if (!act) throw new Error("Could not resolve your identity.");
         if (a.correspondenceRef) {
@@ -168,7 +190,7 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
       inputSchema: { ...saleRef, ...nodeRef, steps: z.array(z.string()).min(1).describe("The exact steps to (un)confirm, by their names"), done: z.boolean().describe("true = confirm these steps; false = un-confirm them"), correspondenceRef: z.string().optional().describe("The source inbound email these steps are based on (from search_inbound_correspondence)"), supersedesRef: z.string().optional().describe("ONLY when this email EXPLICITLY corrects an earlier email from the SAME source on the same step: that earlier correspondenceRef. A contradiction without this is surfaced for you to resolve, not applied automatically.") },
     },
     async (a) =>
-      runWrite(String(a.saleRef), "set_chain_progress", async (correlationId) => {
+      runWrite(a, "set_chain_progress", async (correlationId) => {
         const act = await chainActor();
         if (!act) throw new Error("Could not resolve your identity.");
         const keys = (a.steps as string[]).map((s) => ({ raw: s, key: resolveStepKey(s) }));
@@ -238,7 +260,7 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
       inputSchema: { ...saleRef, ...nodeRef, ready: z.boolean().describe("true = confirm ready (all nine); false = clear readiness + steps"), correspondenceRef: z.string().optional().describe("The source inbound email this readiness change is based on (from search_inbound_correspondence)") },
     },
     async (a) =>
-      runWrite(String(a.saleRef), "confirm_chain_ready", async (correlationId) => {
+      runWrite(a, "confirm_chain_ready", async (correlationId) => {
         const act = await chainActor();
         if (!act) throw new Error("Could not resolve your identity.");
         if (a.correspondenceRef) {
@@ -273,7 +295,7 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
       },
     },
     async (a) =>
-      runWrite(String(a.saleRef), "save_chain_intel", async () => {
+      runWrite(a, "save_chain_intel", async () => {
         const act = await chainActor();
         if (!act) throw new Error("Could not resolve your identity.");
         const stanceMap: Record<string, "PREPARED" | "IF_REQUIRED" | "UNWILLING" | null> = { prepared: "PREPARED", if_required: "IF_REQUIRED", unwilling: "UNWILLING", none: null };
@@ -295,7 +317,7 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
       inputSchema: { ...saleRef, ...nodeRef, side: z.enum(["buyer", "seller"]), firm: z.string().min(1), handler: z.string().optional(), phone: z.string().optional(), email: z.string().optional() },
     },
     async (a) =>
-      runWrite(String(a.saleRef), "set_chain_solicitor", async () => {
+      runWrite(a, "set_chain_solicitor", async () => {
         const act = await chainActor();
         if (!act) throw new Error("Could not resolve your identity.");
         await setChainNodeSolicitorSvc(act, String(a.nodeRef), a.side as "buyer" | "seller", { firm: String(a.firm), handler: a.handler != null ? String(a.handler) : null, phone: a.phone != null ? String(a.phone) : null, email: a.email != null ? String(a.email) : null }, String(a.saleRef));
@@ -311,7 +333,7 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
       inputSchema: { ...saleRef, complete: z.boolean() },
     },
     async (a) =>
-      runWrite(String(a.saleRef), "mark_chain_complete", async () => {
+      runWrite(a, "mark_chain_complete", async () => {
         const act = await chainActor();
         if (!act) throw new Error("Could not resolve your identity.");
         const r = await setChainCompleteSvc(act, String(a.saleRef), Boolean(a.complete));
@@ -328,7 +350,7 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
       inputSchema: { ...saleRef, ...nodeRef },
     },
     async (a) =>
-      runWrite(String(a.saleRef), "mark_chain_chased", async () => {
+      runWrite(a, "mark_chain_chased", async () => {
         const act = await chainActor();
         if (!act) throw new Error("Could not resolve your identity.");
         const r = await markChainChasedSvc(act, String(a.nodeRef));
@@ -347,6 +369,7 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
     },
     async (a) => {
       if (!(await saleInScope(mcp, scope, String(a.saleRef)))) return out(`No sale found for "${a.saleRef}" within your permitted scope.`);
+      if (!(await matchesChain(a))) return out(wrongChain + " No approval issued.");
       const act = await chainActor();
       if (!act) return out("Could not resolve your identity.");
       const key = resolveStepKey(String(a.step));
@@ -405,7 +428,7 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
       inputSchema: { ...saleRef, ...nodeRef, step: z.string().min(1), done: z.boolean(), correspondenceRef: z.string().min(1), supersedesRef: z.string().min(1), approvalRef: z.string().min(1).describe("From preview_chain_resolution (must be user-approved)") },
     },
     async (a) =>
-      runWrite(String(a.saleRef), "confirm_chain_resolution", async (correlationId) => {
+      runWrite(a, "confirm_chain_resolution", async (correlationId) => {
         const act = await chainActor();
         if (!act) throw new Error("Could not resolve your identity.");
         const key = resolveStepKey(String(a.step));
@@ -453,6 +476,7 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
     },
     async (a) => {
       if (!(await saleInScope(mcp, scope, String(a.saleRef)))) return out(`No sale found for "${a.saleRef}" within your permitted scope.`);
+      if (!(await matchesChain(a))) return out(wrongChain + " No approval issued.");
       const act = await chainActor();
       if (!act) return out("Could not resolve your identity.");
       const key = resolveStepKey(String(a.step));
@@ -506,7 +530,7 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
       inputSchema: { ...saleRef, ...nodeRef, step: z.string().min(1), correspondenceRef: z.string().min(1), approvalRef: z.string().min(1).describe("From preview_retain_position (must be user-approved)") },
     },
     async (a) =>
-      runWrite(String(a.saleRef), "confirm_retain_position", async (correlationId) => {
+      runWrite(a, "confirm_retain_position", async (correlationId) => {
         const act = await chainActor();
         if (!act) throw new Error("Could not resolve your identity.");
         const key = resolveStepKey(String(a.step));
@@ -562,6 +586,7 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
     },
     async (a) => {
       if (!(await saleInScope(mcp, scope, String(a.saleRef)))) return out(`No sale found for "${a.saleRef}" within your permitted scope. No approval issued.`);
+      if (!(await matchesChain(a))) return out(wrongChain + " No approval issued.");
       const act = await chainActor();
       if (!act) return out("Could not resolve your identity. No approval issued.");
       const action = String(a.action) as "email_invite" | "resend" | "share_link" | "revoke_share";
@@ -611,7 +636,7 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
       inputSchema: { ...saleRef, ...nodeRef, action: chainInviteAction, approvalRef: z.string().min(1).describe("From preview_invite_chain_neighbour (must be user-confirmed)") },
     },
     async (a) =>
-      runWrite(String(a.saleRef), "invite_chain_neighbour", async () => {
+      runWrite(a, "invite_chain_neighbour", async () => {
         const act = await chainActor();
         if (!act) throw new Error("Could not resolve your identity.");
         const action = String(a.action) as "email_invite" | "resend" | "share_link" | "revoke_share";
@@ -706,6 +731,7 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
     },
     async (a) => {
       if (!(await saleInScope(mcp, scope, String(a.saleRef)))) return out(`No sale found for "${a.saleRef}" within your permitted scope. No approval issued.`);
+      if (!(await matchesChain(a))) return out(wrongChain + " No approval issued.");
       const act = await chainActor();
       if (!act) return out("Could not resolve your identity. No approval issued.");
       const action = String(a.action) as "edit_stub" | "move" | "remove";
@@ -747,7 +773,7 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
       inputSchema: { ...saleRef, ...nodeRef, action: structureAction, direction: z.enum(["up", "down"]).optional(), ...stubShape, approvalRef: z.string().optional().describe("Required for a class-C change (remove, or edit_stub on a shared chain); from preview_manage_chain_structure") },
     },
     async (a) =>
-      runWrite(String(a.saleRef), "manage_chain_structure", async () => {
+      runWrite(a, "manage_chain_structure", async () => {
         const act = await chainActor();
         if (!act) throw new Error("Could not resolve your identity.");
         const action = String(a.action) as "edit_stub" | "move" | "remove";
@@ -790,7 +816,7 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
   //     when the chain already holds another party's claimed sale (shared structure)
   //   • self_link  -> ALWAYS class C (joins/merges into an existing chain other parties may see)
   // direction/placement is up = above (toward the top of the chain) / down = below (toward the bottom).
-  const growthAction = z.enum(["create", "add_node", "add_branch", "insert", "self_link"]);
+  const growthAction = z.enum(["create", "add_node", "add_branch", "insert", "self_link", "confirm_no_chain", "reopen_setup"]);
   const upDown = z.enum(["up", "down"]);
   const toAboveBelow = (d: "up" | "down"): "above" | "below" => (d === "up" ? "above" : "below");
 
@@ -802,15 +828,6 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
     const node = await prisma.chainLink.findUnique({ where: { id: nodeRefVal }, select: { chainId: true } });
     if (!node) return { error: "That chain node was not found." };
     return { chainId: node.chainId };
-  }
-  async function growthFingerprint(chainId: string): Promise<string> {
-    // Bind COUNT and STRUCTURE (per-link position / branch / claimed-ness) so a reshuffle
-    // that keeps the same link count — e.g. a reorder or a claim between preview and execute —
-    // still invalidates a bound class-C approval. Preview + execute both call this, so the
-    // fingerprints stay in lockstep; the canonical in-tx guards remain the final safety net.
-    const links = await prisma.chainLink.findMany({ where: { chainId }, select: { id: true, position: true, branchKey: true, transactionId: true }, orderBy: [{ branchKey: "asc" }, { position: "asc" }] });
-    const sig = links.map((l) => `${l.id}:${l.position}:${l.branchKey ?? ""}:${l.transactionId ? "c" : "u"}`).join("|");
-    return `n${links.length}:${hashPayload({ sig })}`;
   }
   // Whether a self-link/merge actually touches ANOTHER party's CLAIMED sale — true if the TARGET
   // chain holds a foreign claimed node OR (a merge pulls the sale's current chain into the target)
@@ -853,13 +870,17 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
   server.registerTool(
     "preview_grow_chain",
     {
-      title: "Preview growing a chain / linking your sale + (if needed) mint an approval",
+      title: "Review chain setup or linking a sale",
       description:
-        "Preview adding to a chain and, when the change affects shared structure, mint a bound approval the user must confirm. action:create starts a new chain around one of your own sales (saleRef; add an optional first placeholder with direction+stub). action:add_node adds a placeholder to the spine (direction up=above/down=below) of the chain nodeRef belongs to. action:add_branch forks an onward purchase above the sale at nodeRef. action:insert slots a placeholder beside nodeRef (direction up=above/down=below). action:self_link links (or merges) one of your OWN sales (saleRef) into the chain containing nodeRef, beside it (direction up/down). create and an add to a wholly-unclaimed/your-own chain need NO approval (call grow_chain directly); self_link always, and any add to a chain that holds another party's claimed sale, need this approval first. Nothing changes here.",
+        "Use confirm_no_chain for an explicitly chain-free sale or reopen_setup to undo that decision. Give only saleRef and action for the preview. Both require separate TSP approval. Preview adding to a chain and, when the change affects shared structure, mint a bound approval the user must confirm. action:create starts a new chain around one of your own sales (saleRef; add an optional first placeholder with direction+stub). action:add_node adds a placeholder to the spine (direction up=above/down=below) of the chain nodeRef belongs to. action:add_branch forks an onward purchase above the sale at nodeRef. action:insert slots a placeholder beside nodeRef (direction up=above/down=below). action:self_link links (or merges) one of your OWN sales (saleRef) into the chain containing nodeRef, beside it (direction up/down). create and an add to a wholly-unclaimed/your-own chain need NO approval (call grow_chain directly); self_link always, and any add to a chain that holds another party's claimed sale, need this approval first. Nothing changes here.",
       inputSchema: { ...saleRef, nodeRef: z.string().optional().describe("A node in the target chain (anchor/fork for add_branch/insert/self_link, or any node to identify the chain for add_node). Omit for create."), action: growthAction, direction: upDown.optional().describe("up = above (toward the top), down = below (toward the bottom)"), ...stubShape },
     },
     async (a) => {
+      if (a.action === "confirm_no_chain" || a.action === "reopen_setup") {
+        return reviewChainSetup(setupContext, a, a.action, false);
+      }
       if (!(await saleInScope(mcp, scope, String(a.saleRef)))) return out(`No sale found for "${a.saleRef}" within your permitted scope. No approval issued.`);
+      if (!(await matchesChain(a))) return out(wrongChain + " No approval issued.");
       const act = await chainActor();
       if (!act) return out("Could not resolve your identity. No approval issued.");
       const action = String(a.action);
@@ -876,6 +897,8 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
       const classC = await growthIsClassC(act, action, chainId);
       const op = buildGrowthOp(action, String(a.saleRef), chainId, nodeRefVal, direction, a as Record<string, unknown>);
       if ("error" in op) return out(`${op.error} No approval issued.`);
+      const { chainGrowthVersion } = await import("@/lib/services/mcp-invite");
+      const stateVersion = classC && chainId ? await chainGrowthVersion(prisma, act, action, String(a.saleRef), chainId) : null;
       // self_link/merge: run the EXACT canonical merge as a rolled-back DRY-RUN so the preview
       // states the true resulting ladder (positions, displaced nodes, our new slot), refuses an
       // unsafe/ineligible merge via the canonical reason (never an ambiguous guess), and confirms
@@ -919,8 +942,9 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
           ? `${selfLinkForeign ? "Links your sale into a chain that includes another party's claimed sale." : "Links your sale into this chain. This is a change to shared chain structure, so it needs your confirmation."} ${mergeText || "Other participants' view of the chain changes."}`
           : `Adds a placeholder to a chain that includes another party's claimed sale. Other participants see the updated chain.`;
       const payloadHash = growthPayloadHash(action, String(a.saleRef), nodeRefVal, direction, stub);
-      const fp = chainId ? await growthFingerprint(chainId) : "none";
-      const stateVersion = `grow-v1:${action}:${chainId ?? "none"}:${fp}`;
+      if (!chainId || !stateVersion || stateVersion !== await chainGrowthVersion(prisma, act, action, String(a.saleRef), chainId)) {
+        return out("The chain changed during the preview. Check both sales and ask again. No approval issued.");
+      }
       const display = { kind: "generic" as const, heading: action === "self_link" ? "Link your sale into a chain" : "Add to a shared chain", rows: [{ label: "Action", value: action }, ...(nodeRefVal ? [{ label: "Node", value: nodeRefVal }] : []), ...(direction ? [{ label: "Direction", value: toAboveBelow(direction) }] : []), ...mergeRows], body: consequence, bodyLabel: "Consequence" };
       const { ref, expiresInS } = await createPersistentApproval(mcp, actor.userId, { action: "grow_chain", agencyId: agencyId ?? "", saleId: String(a.saleRef), payloadHash, stateVersion }, display, undefined, actor.grantId);
       const url = approvalUrl(ref);
@@ -931,13 +955,16 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
   server.registerTool(
     "grow_chain",
     {
-      title: "Add to a chain, start a chain, or link your sale in",
+      title: "Set up a sale’s chain or link a sale",
       description:
-        "Grow a chain or link one of your own sales into it. action:create (new chain around saleRef, optional first placeholder via direction+stub), add_node (spine placeholder, direction up=above/down=below), add_branch (onward purchase forked above the sale at nodeRef), insert (placeholder beside nodeRef, direction up/down), self_link (link/merge your own sale saleRef beside nodeRef, direction up/down). create and an add to a wholly-unclaimed / your-own chain run immediately; self_link always, and an add to a chain holding another party's claimed sale, need an approvalRef from preview_grow_chain first. Idempotent. Only chains you may manage; a claimed sale is not a placeholder you can edit.",
-      inputSchema: { ...saleRef, nodeRef: z.string().optional().describe("A node in the target chain. Omit for create."), action: growthAction, direction: upDown.optional().describe("up = above / down = below"), ...stubShape, approvalRef: z.string().optional().describe("Required for a class-C change (self_link, or an add to a shared chain); from preview_grow_chain") },
+        "Use confirm_no_chain for an explicitly chain-free sale or reopen_setup to undo that decision. Give only saleRef and action for the preview. Both require separate TSP approval. Pass the resulting approvalRef with the same arguments. Grow a chain or link one of your own sales into it. action:create (new chain around saleRef, optional first placeholder via direction+stub), add_node (spine placeholder, direction up=above/down=below), add_branch (onward purchase forked above the sale at nodeRef), insert (placeholder beside nodeRef, direction up/down), self_link (link/merge your own sale saleRef beside nodeRef, direction up/down). create and an add to a wholly-unclaimed / your-own chain run immediately; self_link always, and an add to a chain holding another party's claimed sale, need an approvalRef from preview_grow_chain first. Idempotent. Only chains you may manage; a claimed sale is not a placeholder you can edit.",
+      inputSchema: { ...saleRef, nodeRef: z.string().optional().describe("A node in the target chain. Omit for create."), action: growthAction, direction: upDown.optional().describe("up = above / down = below"), ...stubShape, approvalRef: z.string().optional().describe("Required for confirm_no_chain, reopen_setup, self_link or an add to a shared chain. Use preview_grow_chain.") },
     },
-    async (a) =>
-      runWrite(String(a.saleRef), "grow_chain", async () => {
+    async (a) => {
+      if (a.action === "confirm_no_chain" || a.action === "reopen_setup") {
+        return reviewChainSetup(setupContext, a, a.action, true);
+      }
+      return runWrite(a, "grow_chain", async () => {
         const act = await chainActor();
         if (!act) throw new Error("Could not resolve your identity.");
         const action = String(a.action);
@@ -952,15 +979,15 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
         const classC = await growthIsClassC(act, action, chainId);
         const op = buildGrowthOp(action, String(a.saleRef), chainId, nodeRefVal, direction, a as Record<string, unknown>);
         if ("error" in op) throw new Error(op.error);
-        const { executeChainGrowth } = await import("@/lib/services/mcp-invite");
+        const { executeChainGrowth, chainGrowthVersion } = await import("@/lib/services/mcp-invite");
 
         let res;
         if (classC) {
           if (!a.approvalRef) throw new Error("This change affects shared/claimed structure (or is a self-link), so it needs approval. Call preview_grow_chain first, then pass its approvalRef.");
           const stub = growthStub(a as Record<string, unknown>);
           const payloadHash = growthPayloadHash(action, String(a.saleRef), nodeRefVal, direction, stub);
-          const fp = chainId ? await growthFingerprint(chainId) : "none";
-          const stateVersion = `grow-v1:${action}:${chainId ?? "none"}:${fp}`;
+          if (!chainId) throw new Error("Check the current chain in TSP.");
+          const stateVersion = await chainGrowthVersion(prisma, act, action, String(a.saleRef), chainId);
           const binding = { action: "grow_chain", agencyId: agencyId ?? "", saleId: String(a.saleRef), payloadHash, stateVersion };
           res = await executeChainGrowth({ actor: act, op, approval: { ref: String(a.approvalRef), expected: binding, idempotencyKey: `growchain:${String(a.approvalRef)}`, grantId: actor.grantId } });
         } else {
@@ -969,6 +996,7 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
         if ("error" in res) throw new Error(res.error);
         if ("replay" in res) return { note: "That change was already applied; nothing changed.", payload: { duplicate: true } };
         return { note: res.note, payload: { action, classC } };
-      }),
+      });
+    },
   );
 }

@@ -330,6 +330,169 @@ async function main() {
       check("The queue drain leaves one unsent email on hold with a correspondence record", drained.sent === 0 &&
         drained.skipped === 1 && row.sentAt === null && row.errorAt === null && !!row.outboundMessageId);
       const other = await login();
+      if (process.argv.includes("--chain-setup")) {
+        const editor = await prisma.user.create({ data: { role: "negotiator", name: "Chain editor", canViewAllFiles: false,
+          agencyId: FIC.agencyA, email: "chain@example.invalid", mcpEnabled: true } });
+        const limited = (await login(editor.id, editor.sessionVersion)).access_token;
+        const sale = await prisma.propertyTransaction.create({ data: {
+          propertyAddress: "7 Example Chain Road", agencyId: FIC.agencyA, agentUserId: editor.id, status: "active",
+          serviceType: "self_managed", purchasePrice: 425000, purchaseType: "mortgage", tenure: "freehold",
+        } });
+        const saleRef = sale.id;
+        const queue = () => prisma.outboundEmailQueue.count();
+        const before = await queue();
+        const saved = () => prisma.propertyTransaction.findUniqueOrThrow({ where: { id: saleRef } });
+        const activity = () => prisma.outboundMessage.findMany({ where: { transactionId: saleRef, isAuditNote: true } });
+        const invoke = async (name: string, values: object = {}, token = first.access_token) => {
+          const body = await call(name, { saleRef, ...values }, token);
+          return { note: body[0].text, ...JSON.parse(body[1]?.text ?? "{}") };
+        };
+        const ask = (values: object, token?: string) => invoke("preview_grow_chain", values, token);
+        const apply = (values: object, token?: string) => invoke("grow_chain", values, token);
+        const view = (token?: string) => invoke("get_chain_checkins", {}, token);
+        const noChain = { action: "confirm_no_chain" };
+        const reopen = { action: "reopen_setup" };
+        const { listNoChainSalesForScope } = await import("@/lib/services/chains");
+        const native = async () => (await listNoChainSalesForScope({ kind: "agency", agencyIds: [FIC.agencyA] }))
+          .find(s => s.transactionId === saleRef);
+        const approve = async (ref: string, uid = id) => {
+          const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+          const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+          const recorded = await loadApproval(prisma, ref);
+          assert(recorded && await canReviewApproval(recorded, uid) && !await canReviewApproval(recorded, FIC.userBDirector));
+          assert(await activatePersistentApproval((sql, params) => prisma.$queryRawUnsafe(sql, ...params), ref, uid));
+        };
+        check("No-chain choice agrees with the signed-in setup queue", !!(await native())?.canConfirmNoChain &&
+          (await view(readonly.access_token)).canConfirmNoChain && !(await view()).canReopen && (await view(limited)).canConfirmNoChain);
+        check("Reject mixed, unapproved, linked and unrelated requests", !(await ask({ ...noChain, direction: "up" })).approvalRef &&
+          !(await ask(reopen)).approvalRef && !(await apply(noChain)).executed &&
+          !(await ask({ ...noChain, saleRef: FIC.saleX1 })).approvalRef && !(await ask({ ...noChain, saleRef: FIC.saleB2 })).approvalRef);
+        const stale = await ask(noChain);
+        check("Only the named sale appears, and a proposal alone changes nothing",
+          stale.requiresUserConfirmation && JSON.stringify(stale.rows).includes(sale.propertyAddress) &&
+          (await apply({ ...noChain, approvalRef: stale.approvalRef })).executed === false && !(await saved()).noChainNeededAt);
+        await approve(stale.approvalRef);
+        const vendor = await prisma.clientMoveInfo.create({ data: { transactionId: saleRef, side: "vendor", buyingOnward: true } });
+        check("A seller buying onward blocks new and outstanding decisions",
+          !(await ask(noChain)).approvalRef && !(await apply({ ...noChain, approvalRef: stale.approvalRef })).executed &&
+          !(await native())?.canConfirmNoChain && !(await view()).canConfirmNoChain);
+        await prisma.clientMoveInfo.update({ where: { id: vendor.id }, data: { buyingOnward: false } });
+        check("A change to client evidence still needs a new review when permitted again",
+          (await apply({ ...noChain, approvalRef: stale.approvalRef })).executed === false);
+        const purchaser = await prisma.clientMoveInfo.create({ data: { transactionId: saleRef, side: "purchaser", sellingRelated: true } });
+        check("Related sale blocks No chain", !(await ask(noChain)).approvalRef && !(await native())?.canConfirmNoChain);
+        await prisma.clientMoveInfo.update({ where: { id: purchaser.id }, data: { sellingRelated: false, fundsSource: "sale" } });
+        check("Sale proceeds override a negative related-sale answer", !(await ask(noChain)).approvalRef && !(await native())?.canConfirmNoChain);
+        await prisma.clientMoveInfo.update({ where: { id: purchaser.id }, data: { fundsSource: "savings" } });
+        await prisma.propertyTransaction.update({ where: { id: saleRef }, data: { purchaseType: "cash_from_proceeds" } });
+        check("Cash from proceeds blocks No chain", !(await ask(noChain)).approvalRef && !(await native())?.canConfirmNoChain);
+        await prisma.propertyTransaction.update({ where: { id: saleRef }, data: { purchaseType: "cash_buyer" } });
+        const withdrawn = await ask(noChain, limited);
+        await approve(withdrawn.approvalRef, editor.id);
+        await prisma.propertyTransaction.update({ where: { id: saleRef }, data: { agentUserId: id } });
+        check("Revoked file access stops an approved change", !(await apply({ ...noChain, approvalRef: withdrawn.approvalRef }, limited)).executed &&
+          !(await view(limited)).canConfirmNoChain && !(await saved()).noChainNeededAt && !(await activity()).length);
+        const accepted = await ask(noChain);
+        const decision = { ...noChain, approvalRef: accepted.approvalRef };
+        await approve(decision.approvalRef);
+        check("A different connection or operation cannot use this approval",
+          (await apply(decision, other.access_token)).executed === false &&
+          (await apply({ ...decision, ...reopen })).executed === false && !(await saved()).noChainNeededAt);
+        const done = await Promise.all([apply(decision), apply(decision)]);
+        const history = await activity();
+        check("Concurrent approval use updates the queue and writes one private audit note",
+          done.filter(x => x.executed).length === 1 && done.filter(x => x.duplicate).length === 1 &&
+          (await saved()).noChainNeededById === id && !!(await native())?.noChainConfirmedAt && (await view()).canReopen &&
+          !(await ask(noChain)).approvalRef && history.length === 1 && history[0].content === "No chain required." && !history[0].visibleToClient);
+        await prisma.clientMoveInfo.update({ where: { id: vendor.id }, data: { buyingOnward: true } });
+        check("Later dependency resurfaces the sale with an option to reopen",
+          !!(await native())?.resurfaced && (await view()).canReopen && (await view()).status.includes("linked"));
+        const back = await ask(reopen);
+        await approve(back.approvalRef);
+        check("Separately approved undo restores setup", (await apply({ ...reopen, approvalRef: back.approvalRef })).executed &&
+          !(await native())?.noChainConfirmedAt && !(await saved()).noChainNeededById && (await activity()).length === 2);
+        const start = { action: "create", direction: "up", stubPropertyAddress: "8 Example Chain Road", stubAgencyName: "Sample Agency" };
+        const created = await apply(start);
+        const chain = await view();
+        const top = chain.nodes?.find((n: {address: string}) => n.address === start.stubPropertyAddress);
+        check("Create the chain once and locate it from the file and workspace", created.action === "create" &&
+          !!top && chain.size === 2 && chain.ourPositionFromTop === 2 && !(await native()) &&
+          JSON.stringify(await call("get_chain_workspace", {})).includes(saleRef) &&
+          !(await apply(start)).action && !(await ask(noChain)).approvalRef);
+        const node = { nodeRef: top.nodeRef };
+        const order = () => prisma.chainLink.findUniqueOrThrow({ where: { id: top.nodeRef } });
+        const adjacent = await apply({ action: "insert", ...node, direction: "up", stubPropertyAddress: "9 Example Chain Road" });
+        check("An adjacent insertion retains the original two links", adjacent.action === "insert" &&
+          (await view()).size === 3 && (await order()).position === 1);
+        const move = (direction: string) => invoke("manage_chain_structure", { ...node, action: "move", direction });
+        check("Move a private placeholder and respect the top of the chain", (await move("up")).action === "move" &&
+          (await order()).position === 0 && (await move("up")).noNeighbour && (await move("down")).action === "move" &&
+          (await order()).position === 1);
+        const fromFile = async () => (await view()).nodes.find((n: {nodeRef: string}) => n.nodeRef === top.nodeRef);
+        await invoke("log_chain_update", { ...node, note: "Example agent expects news tomorrow" });
+        check("Logging a private update does not mark a chase", (await fromFile()).chaseLog[0]?.note === "Example agent expects news tomorrow" &&
+          !(await order()).lastAgentChasedAt);
+        await invoke("mark_chain_chased", node);
+        check("Recording a chase stamps today without a second note", !!(await order()).lastAgentChasedAt &&
+          (await fromFile()).freshness.lastChased === "chased today" && (await fromFile()).chaseLog.length === 1);
+        await invoke("set_chain_progress", { ...node, done: true, steps: ["Searches ordered"] });
+        check("One step does not mark the neighbour ready", (await fromFile()).checkIn.confirmedOfNine === 1 &&
+          !(await fromFile()).checkIn.readyToExchange);
+        await invoke("confirm_chain_ready", { ...node, ready: true });
+        check("Full confirmation and the chain assessment agree", (await fromFile()).checkIn.confirmedOfNine === 9 &&
+          !!(await order()).exchangeReadyConfirmedAt && (await invoke("get_chain_assessment")).readyToExchange.startsWith("1 "));
+        await invoke("confirm_chain_ready", { ...node, ready: false });
+        await invoke("mark_chain_complete", { complete: true });
+        check("Clearing exchange readiness leaves chain completion separate", !(await order()).exchangeReadyConfirmedAt &&
+          (await fromFile()).checkIn.confirmedOfNine === 0 && (await view()).complete);
+        await invoke("mark_chain_complete", { complete: false });
+        check("Chain completion is reversible and these operations queued no emails", !(await view()).complete && (await queue()) === before);
+        // A person can have access to two separate sales. A node taken from one
+        // must not be used with the other, even when they work on both chains.
+        const wrong = { ...node, saleRef: FIC.saleX1 };
+        const wrongLog = await invoke("log_chain_update", { ...wrong, note: "Mismatched chain" });
+        const wrongInvite = await invoke("preview_invite_chain_neighbour", { ...wrong, action: "share_link" });
+        const wrongRemove = await invoke("preview_manage_chain_structure", { ...wrong, action: "remove" });
+        const wrongAdd = await apply({ ...wrong, action: "insert", direction: "up", stubPropertyAddress: "Wrong sale" });
+        const wrongStep = await invoke("set_chain_progress", { ...wrong, done: true, steps: ["Searches ordered"] });
+        const nodeAfter = await fromFile();
+        check("An unrelated sale cannot be used with a node, even when the director can open both files",
+          !wrongInvite.approvalRef && !wrongRemove.approvalRef && !wrongAdd.action && !wrongStep.confirmedCount &&
+          !nodeAfter.chaseLog.some((entry: {note: string}) => entry.note === "Mismatched chain") &&
+          (await view()).size === 3 && !nodeAfter.checkIn.confirmedOfNine && wrongLog.note.includes("this sale"));
+        const remove = { ...node, action: "remove" };
+        const removal = await invoke("preview_manage_chain_structure", remove);
+        check("Removing a private placeholder still needs approval", !!removal.approvalRef &&
+          !(await invoke("manage_chain_structure", remove)).action && (await view()).size === 3);
+        await approve(removal.approvalRef);
+        const removalResult = await invoke("manage_chain_structure", { ...remove, approvalRef: removal.approvalRef });
+        check("Remove only the chosen placeholder and repack positions", removalResult.action === "remove" &&
+          (await view()).size === 2 && !(await fromFile()) && (await queue()) === before);
+        const destination = (await saved()).chainLinkId!;
+        const join = { saleRef: FIC.saleA2, action: "self_link", nodeRef: destination, direction: "down" };
+        const incoming = () => prisma.propertyTransaction.findUniqueOrThrow({
+          where: { id: FIC.saleA2 }, select: { chainLink: { select: { chainId: true } } },
+        });
+        const single = await ask(join);
+        check("Joining a separate file requires review and the preview leaves the file unlinked",
+          !!single.approvalRef && !(await incoming()).chainLink && !(await apply(join)).action);
+        await approve(single.approvalRef);
+        // The incoming sale acquires a chain AFTER the decision, without any
+        // change to the number, order or addresses in the destination.
+        const sourceChain = await apply({ ...start, saleRef: FIC.saleA2, stubPropertyAddress: "10 Example Chain Road" });
+        const own = (await incoming()).chainLink?.chainId;
+        const outdated = await apply({ ...join, approvalRef: single.approvalRef });
+        check("An approval to link one sale cannot later merge its newly acquired chain", sourceChain.action === "create" &&
+          !!own && !outdated.action && (await view()).size === 2 && (await incoming()).chainLink?.chainId === own);
+        const merge = await ask(join);
+        await approve(merge.approvalRef);
+        const merged = await apply({ ...join, approvalRef: merge.approvalRef });
+        check("A fresh merge review joins both chains, preserving the incoming neighbour and the current file",
+          merged.action === "self_link" && (await view()).size === 4 && (await incoming()).chainLink?.chainId !== own &&
+          JSON.stringify(await view()).includes("10 Example Chain Road") && (await queue()) === before);
+        console.log("CHAIN SETUP CHECKS PASSED", passed);
+        return;
+      }
       if (process.argv.includes("--property-edits")) {
         const agent = await prisma.user.create({ data: { name: "File editor", role: "negotiator", canViewAllFiles: false,
           agencyId: FIC.agencyA, email: "editor@example.invalid", mcpEnabled: true } });

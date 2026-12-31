@@ -1583,13 +1583,13 @@ async function main(): Promise<void> {
     const { PrismaClient: EP3CG } = await import("@prisma/client");
     const ep3cg = new EP3CG({ datasources: { db: { url: pg.superuserUrl } } });
     try {
-      const { executeChainGrowth } = await import("@/lib/services/mcp-invite");
+      const { executeChainGrowth, chainGrowthVersion } = await import("@/lib/services/mcp-invite");
       const { chainHasForeignClaimedNode, canActorManageChain } = await import("@/lib/services/chain-intel");
       const { mcpChainActor } = await import("@/lib/mcp/repo/canonical-chain-intel");
       const { createPersistentApproval, hashPayload } = await import("@/lib/mcp/actions/persistence");
       const actg = (await mcpChainActor(mcp, scopeAgencyA, FIC.userADirector))!;
       const linkCount = async (chainId: string): Promise<number> => (await admin.query(`SELECT count(*)::int n FROM "ChainLink" WHERE "chainId"=$1`, [chainId])).rows[0].n as number;
-      const growBind = (action: string, saleId: string, nodeRef: string | null, direction: string | null, chainId: string, fp: string) => ({ action: "grow_chain", agencyId: FIC.agencyA, saleId, payloadHash: hashPayload({ action, saleRef: saleId, nodeRef, direction, stub: null }), stateVersion: `grow-v1:${action}:${chainId}:${fp}` });
+      const growBind = async (action: string, saleId: string, nodeRef: string | null, direction: string | null, chainId: string) => ({ action: "grow_chain", agencyId: FIC.agencyA, saleId, payloadHash: hashPayload({ action, saleRef: saleId, nodeRef, direction, stub: null }), stateVersion: await chainGrowthVersion(ep3cg, actg, action, saleId, chainId) });
 
       // Seed throwaway agency-A sales (no chain) + a B-only stub chain for the gate test.
       await ep3cg.propertyTransaction.create({ data: { id: "fic-p3cg-s1", propertyAddress: "1 Growth Way, Alderford", agencyId: FIC.agencyA, status: "active", isDemo: false } }).catch(() => {});
@@ -1623,8 +1623,7 @@ async function main(): Promise<void> {
       check("3C-grow gate: add to an unmanageable chain is REFUSED (no write)", "error" in gateRes && /permission/i.test(gateRes.error) && (await linkCount("fic-p3cg-bchain")) === 1);
 
       // SELF_LINK (class C): join the actor's own sale s2 into s1's chain, beside the origin. Approval required.
-      const slFp = `n${await linkCount(s1Chain!)}`;
-      const slBind = growBind("self_link", "fic-p3cg-s2", originLink, "down", s1Chain!, slFp);
+      const slBind = await growBind("self_link", "fic-p3cg-s2", originLink, "down", s1Chain!);
       const slAppr = await createPersistentApproval(mcp, FIC.userADirector, slBind, { kind: "test" });
       const slParams = { actor: actg, op: { kind: "self_link" as const, chainId: s1Chain!, saleId: "fic-p3cg-s2", anchorLinkId: originLink, placement: "down" as const }, approval: { ref: slAppr.ref, expected: slBind, idempotencyKey: `gc:${slAppr.ref}` } };
       const slUn = await executeChainGrowth(slParams, ep3cg);
@@ -1645,8 +1644,7 @@ async function main(): Promise<void> {
       // hangs off the ChainLink id must survive). Capture the link id + write intel BEFORE the merge.
       const s3LinkId = (await admin.query(`SELECT t."chainLinkId" id FROM "PropertyTransaction" t WHERE t.id='fic-p3cg-s3'`)).rows[0]?.id as string;
       await admin.query(`UPDATE "ChainLink" SET "chainNotes"=$2 WHERE id=$1`, [s3LinkId, "ACC-MERGE-INTEL: keep this note"]);
-      const mgFp = `n${await linkCount(s1Chain!)}`;
-      const mgBind = growBind("self_link", "fic-p3cg-s3", originLink, "down", s1Chain!, mgFp);
+      const mgBind = await growBind("self_link", "fic-p3cg-s3", originLink, "down", s1Chain!);
       const mgAppr = await createPersistentApproval(mcp, FIC.userADirector, mgBind, { kind: "test" });
       await approve(mgAppr.ref);
       const mgRes = await executeChainGrowth({ actor: actg, op: { kind: "self_link", chainId: s1Chain!, saleId: "fic-p3cg-s3", anchorLinkId: originLink, placement: "down" }, approval: { ref: mgAppr.ref, expected: mgBind, idempotencyKey: `gc:${mgAppr.ref}` } }, ep3cg);
@@ -1662,7 +1660,7 @@ async function main(): Promise<void> {
       // SHARED-CHAIN ADD (class C): add_node to chainC1 (holds agency B's claimed sale) needs approval.
       check("3C-grow shared add: class C on a chain with a foreign claimed node (chainC1)", (await chainHasForeignClaimedNode(actg, FIC.chainC1, ep3cg)) === true);
       const c1Before = await linkCount(FIC.chainC1);
-      const shBind = growBind("add_node", FIC.saleA1, null, "above", FIC.chainC1, `n${c1Before}`);
+      const shBind = await growBind("add_node", FIC.saleA1, null, "above", FIC.chainC1);
       const shAppr = await createPersistentApproval(mcp, FIC.userADirector, shBind, { kind: "test" });
       await approve(shAppr.ref);
       const shRes = await executeChainGrowth({ actor: actg, op: { kind: "add_node", chainId: FIC.chainC1, direction: "above", stub: { stubPropertyAddress: "Shared top", stubAgencyName: "Alderney" } }, approval: { ref: shAppr.ref, expected: shBind, idempotencyKey: `gc:${shAppr.ref}` } }, ep3cg);

@@ -11,11 +11,22 @@ Use the [pilot evidence](61-january-pilot.md) for the earlier local run. Every r
 | G · No matching implementation identified | 0 |
 | T · Current signed-in TSP, identity provider or device step | 16 |
 
-The table records some local evidence on 87 of 114 rows, including failed comparisons. Verified in hosted Claude on 0 rows and in ChatGPT on 0 rows. A link can describe only one step and does not certify the guide.
+The table records some local evidence on 90 of 114 rows, including failed comparisons. Verified in hosted Claude on 0 rows and in ChatGPT on 0 rows. A link can describe only one step and does not certify the guide.
 
 **Zero unmatched guides does not mean full coverage.** For example, an assistant can request a memorandum from a draft. Upload, extraction and submission still happen in TSP. See the [implementation review](#implementation-review) for other open actions and API methods.
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
+
+### Chain setup verification
+
+- [x] Checked an unlinked sale against TSP’s own setup list. Both assistants use the same MCP operations. The director and the negotiator responsible for the file could see the option. A different agency, an existing chain, revoked access and an unapproved change were refused. A seller buying onward, a related sale, a sale funding the purchase and cash from proceeds each blocked confirmation.
+- [x] Confirming and reopening each need a fresh signed-in approval. Changed client answers invalidated an existing proposal, even when No chain became eligible again. With two simultaneous requests, one succeeded, the other reported a duplicate and TSP recorded one private audit note. A subsequent dependency resurfaced the sale in the queue. Reopening cleared the old confirmation.
+- [x] Created a chain with the first neighbour, located it in the workspace, inserted a placeholder and moved it in both directions. Compared the actual order and checked the top boundary. A note and a chase have separate effects. Recording one step did not imply exchange readiness. Confirming all nine steps and reversing it were separate from confirming the end of the chain. No new outbound email was queued.
+- [x] Reproduced a mixed sale and link in the local pilot before the guard. An ordinary chain operation now checks the chosen link belongs to the current chain before preview and execution. The signed-in test tried to add a placeholder, record a note and a step, request a share link and remove a neighbour using the other sale. The requests left the chain unchanged. Removing the correct placeholder required a separate approval and the order was repacked. The final local chain run passed 136 checks including common access and connection checks.
+- [x] A separate sale can join an existing chain after approval. The earlier approval binding tracked the destination only. It now checks both chains, addresses, ownership, claim state, the source sale and current buyer. A synthetic sale gained its own neighbour after a proposal to link a single sale. The old approval left both chains separate. A new preview and approval joined the four links, including that neighbour, without queuing an email. The service checks the reviewed state again in its write transaction.
+- [ ] Recheck shared claims, branches, stale invitations and concurrent moves on the integrated revision. Test assigned and wider roles, navigator visibility and both hosted clients after review. Use `--chain-setup` with the [signed-in pilot](../../../scripts/mcp-pilot-verify.ts) for the disposable local checks.
+
+**Help impact** [Private draft proposals](../../../prisma/migrations/20261231114200_help_chain_setup/migration.sql) for W045 finish, W046 start and W048 start. W044 creation and W047 invitation acceptance have no new steps. The service also supports W029 and W032. Only the chain growth code changed there. The replacement buyer process and portal invitation instructions are unchanged. Recheck guide evidence in Command on the reviewed revision. Registry metadata, review records and the private draft migration have no additional reader steps. The existing page and file restrictions remain. Owner review is outstanding.
 
 ### Browser evidence for the trial
 
@@ -144,7 +155,8 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | manual-chase | `c1a3d02d` | Correct the manual chase label, show the reminder count and check working dates. |
 | reminder-completion | `0d77982c` | Bind the selected pending task and both dates to review. Exercise a genuine interrupted notification. |
 | care-details | `0125b9bf` | Review the current buyer or seller with their joint contacts before saving the group. |
-| trial-checks | This candidate | Compare the reviewed details, in-file Chase screen and SDK replies in a local browser. |
+| trial-checks | `58d2fe7c` | Compare the reviewed details, in-file Chase screen and SDK replies in a local browser. |
+| chain-setup | This candidate | Review the No chain decision and reopening, then compare the saved chain, check-ins and position. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -589,7 +601,7 @@ One raw result from that run was `FILE ACCESS assignment removed deny {"list":tr
 
 ## Handover for the next chat
 
-**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-trial-checks` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
+**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-chain-setup` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
 
 ### Decisions already given
 
@@ -695,11 +707,11 @@ Record a test reference in the relevant column only after checking the business 
 | completion.confirm | Confirm actual completion | D | `preview_confirm_completion` `confirm_completion` | Check actual date, prior exchange, changed plans and duplicates | [Pre-exchange refusal, changed date, other connection, replay and both sides](#sale-outcome-checks) | — | — |
 | help.w112 | Record key collection | D | `get_handover` `preview_record_handover` `record_handover` | Check collection and correction on exchanged and completed sales | [Pilot](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w043 | Read the diary and performance | D | `get_reporting` `get_pipeline_overview` | Compare diary, completed records, audience fees and samples in both clients | [Completions](#completion-diary-and-performance) | — | — |
-| help.w044 | Start or locate a chain | P | `get_chain_workspace` `get_chain_status` `preview_grow_chain` `grow_chain` | Start an unlinked chain, first-use permissions | — | — | — |
-| help.w045 | Connect or rearrange a link | P | `preview_manage_chain_structure` `manage_chain_structure` `set_chain_solicitor` | Test every move and no-chain state | — | — | — |
+| help.w044 | Start or locate a chain | P | `get_chain_workspace` `get_chain_status` `preview_grow_chain` `grow_chain` | First-use permissions and managed accounts | [Chain setup](#chain-setup-verification) | — | — |
+| help.w045 | Connect or rearrange a link | P | `preview_manage_chain_structure` `manage_chain_structure` `set_chain_solicitor` `preview_grow_chain` `grow_chain` | Shared links, branches and alternative role checks | [No chain and ordering](#chain-setup-verification) | — | — |
 | help.w046 | Invite a neighbouring agent | D | `preview_invite_chain_neighbour` `invite_chain_neighbour` | Check audience and delivery restrictions | [Approval, held invitation, replay and link revocation](../../../scripts/mcp-canonical-verify.ts) | — | — |
 | help.w047 | Respond to an invitation | T | — | Claim, authenticate, confirm or decline invitation | — | — | — |
-| help.w048 | Chase a link and mark readiness | P | `get_chain_assessment` `get_chain_checkins` `mark_chain_chased` `mark_chain_complete` `confirm_chain_ready` `log_chain_update` `save_chain_intel` `set_chain_progress` `preview_chain_resolution` `confirm_chain_resolution` | Neighbour settings, live chase delivery and conflicts | — | — | — |
+| help.w048 | Chase a link and mark readiness | P | `get_chain_assessment` `get_chain_checkins` `mark_chain_chased` `mark_chain_complete` `confirm_chain_ready` `log_chain_update` `save_chain_intel` `set_chain_progress` `preview_chain_resolution` `confirm_chain_resolution` | Neighbour settings, live chase delivery and conflicts | [Private progress and chasing](#chain-setup-verification) | — | — |
 | help.w049 | Understand a missing queue | D | `search_help` | Test hosted access explanations. Check work and delayed reminders separately. | [History and assignment](#page-shortcuts-and-reminders) | — | — |
 | help.w050 | Clear a reminder | P | `get_work_queue` `get_sale_tasks` `preview_milestone_confirmation` `confirm_milestone` | Check both clients, special approvals and reminders without a target step | [Selected task, approval and retry](#clearing-a-reminder) | — | — |
 | help.w051 | Delay or bring back reminders | D | `manage_chase` | Test named selections, skipped tasks, extension and the UK wake boundary in both clients | [Delay and wake checks](#delay-and-wake-checks) | — | — |
@@ -784,8 +796,8 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 162 | 31 |
-| G | 173 | 86 |
+| R | 164 | 31 |
+| G | 171 | 86 |
 | H | 58 | 35 |
 | X | 0 | 23 |
 
@@ -893,7 +905,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [chain-email](../../../app/actions/chain-email.ts) | — | `buildChainEmailDraft` `composeChainQuestionsEmail` | — | — |
 | [chain-intel](../../../app/actions/chain-intel.ts) | `addChainEntryAction` `saveChainIntelAction` `setChainCompleteAction` `setChainExchangeReadyAction` `setChainNodeSolicitorAction` `toggleChainStepAction` | `removeChainNodeSolicitorAction` `setChainNodeTagsAction` `setPlaceholderSearchAction` | — | `log_chain_update` `save_chain_intel` `mark_chain_complete` `confirm_chain_ready` `set_chain_solicitor` `set_chain_progress` |
 | [chain-side-panel](../../../app/actions/chain-side-panel.ts) | `getChainSidePanelData` | — | — | `get_chain_workspace` |
-| [chains](../../../app/actions/chains.ts) | `markChainLinkChasedAction` `setChainLinkExchangeReadyAction` | `confirmNoChainAction` `undoNoChainAction` | — | `mark_chain_chased` `confirm_chain_ready` |
+| [chains](../../../app/actions/chains.ts) | `confirmNoChainAction` `markChainLinkChasedAction` `setChainLinkExchangeReadyAction` `undoNoChainAction` | — | — | `mark_chain_chased` `confirm_chain_ready` `preview_grow_chain` `grow_chain` |
 | [change-password](../../../app/actions/change-password.ts) | — | — | `changePasswordAction` | — |
 | [chase-timeline](../../../app/actions/chase-timeline.ts) | `rescheduleChaseThreadAction` | `clearChaseThreadAction` `editChaseThreadAction` `previewChaseEmailAction` `skipChaseThreadAction` | — | `manage_chase` `get_automation_state` |
 | [chase-voice](../../../app/actions/chase-voice.ts) | — | `resetVoiceProfileAction` | — | — |
@@ -1263,6 +1275,9 @@ After branch review and staging approval, use two separate disposable sales and 
 
 | Ask the assistant | Confirm independently in TSP | Claude | ChatGPT |
 | --- | --- | --- | --- |
+| “Neither side needs another sale. Mark this one No chain.” Then ask to reopen setup. | Sign in and approve each decision separately. Verify the sale leaves the setup queue and returns. Try again with a seller buying onward and check TSP refuses it. | — | — |
+| “Join this sale to the other one below it.” | Review the order. Change the incoming chain before the assistant saves. Verify the old permission cannot merge both chains. Check all four addresses after a fresh review. | — | — |
+| “Add a neighbour above this sale and record that I phoned their agent.” | Check the position and date on the correct file. Check the email queue and the neighbour’s readiness separately. | — | — |
 | “I just phoned the buyer. Record the chase, then show me the timeline.” | Find one manual record and one count increase. Check for no sent badge, message link or new email. Retry once. | — | — |
 | “Wake this reminder. Is it due yet?” | Compare immediately before and after 6 am UK time. The date must use UK working days. Confirm no send. | — | — |
 | “I confirmed the valuation yesterday. It’s booked for next Monday. Clear just that reminder.” | First leave the mortgage application open. Confirm it separately, then review both dates in TSP. Replace the buyer before execution and verify refusal. Repeat with a current buyer and check the selected task is done. | — | — |
