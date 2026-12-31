@@ -3205,6 +3205,7 @@ async function main() {
         const date = ago(45);
         const token = (await login(person.id, person.sessionVersion, "sales:read")).access_token;
         type Bell = { total: number; unread: number; returned: number;
+          clear: { reviewRef: string; through: string } | null;
           notifications: { at: string; sentence: string; type: string; read: boolean }[] };
         const bell = async (args: Record<string,unknown> = {}) =>
           JSON.parse((await call("get_notifications", args, token))[1].text) as Bell;
@@ -3247,6 +3248,50 @@ async function main() {
         for (let i = 0; i < 12; i++) await notice("solicitor_update", 25 + i, { message: "Update " + i });
         const menu = await compare();
         check("The badge covers more than twelve visible rows", menu.returned === 12 && menu.total === 17 && menu.unread === 15);
+        const personal = "personal:settings";
+        const connect = async () => (await login(person.id, person.sessionVersion,
+          "sales:read sales:write " + personal, [personal])).access_token;
+        const approvedConnection = await connect();
+        const anotherConnection = await connect();
+        const clear = (reviewRef: string) => ({ operation: "markBellRead", reviewRef });
+        const proposal = async (reviewRef: string) => JSON.parse((await call("preview_change_personal_settings",
+          { change: clear(reviewRef) }, approvedConnection))[1].text);
+        const commit = async (reviewRef: string, approvalRef: string, bearer = approvedConnection) =>
+          JSON.parse((await call("change_personal_settings", { change: clear(reviewRef), approvalRef }, bearer))[1].text);
+        const choose = (ref: string) => activatePersistentApproval((sql, params) => prisma.$queryRawUnsafe(sql, ...params), ref, person.id);
+        assert(menu.clear);
+        const restricted = await (await rpc("tools/call", { name: "preview_change_personal_settings",
+          arguments: { change: clear(menu.clear.reviewRef) } }, token)).json();
+        check("Bell read is passive and clearing requires a separate grant and exact review", !initial.clear &&
+          !!menu.clear && !((await proposal("invented")).approvalRef) && /disabled|not found/i.test(JSON.stringify(restricted)));
+        const prior = await proposal(menu.clear.reviewRef);
+        assert(prior.approvalRef);
+        check("Clear review refers to the whole badge, not just the first page. No address or content is included",
+          prior.details.some((r: { value: string }) => r.value === "15") && !/Our update|Bell Street/.test(JSON.stringify(prior)) &&
+          !(await commit(menu.clear.reviewRef, prior.approvalRef)).executed && (await bell()).unread === 15);
+        assert(await choose(prior.approvalRef));
+        const later = await notice("solicitor_update", 1, { message: "Arrived after review" });
+        check("An alert arriving after approval keeps the full badge unread",
+          !(await commit(menu.clear.reviewRef, prior.approvalRef)).executed && (await bell()).unread === 16);
+        const latest = await bell({ unreadOnly: true, limit: 1 });
+        assert(latest.clear);
+        const plan = await proposal(latest.clear.reviewRef);
+        assert(plan.approvalRef && await choose(plan.approvalRef));
+        const seen = ago(560).toISOString();
+        await prisma.user.update({ where: { id: person.id }, data: { agentPreferences: { agentBellClearedAt: date.toISOString(),
+          whatsNewSeenAt: seen, weatherPostcode: "SW1A 1AA", push: { clientConfirmation: false } } } });
+        check("Approval cannot cross connections and is single-use", !(await commit(latest.clear.reviewRef, plan.approvalRef, anotherConnection)).executed &&
+          (await commit(latest.clear.reviewRef, plan.approvalRef)).executed && !(await commit(latest.clear.reviewRef, plan.approvalRef)).executed);
+        const cleared = await bell();
+        const stored = (await prisma.user.findUniqueOrThrow({ where: { id: person.id } })).agentPreferences;
+        assert.deepEqual(stored, { agentBellClearedAt: latest.clear.through, whatsNewSeenAt: seen, weatherPostcode: "SW1A 1AA",
+          push: { clientConfirmation: false } });
+        check("All reviewed alerts cleared across devices. History, push choices and What’s new are preserved",
+          !cleared.unread && !cleared.clear && cleared.total === latest.total);
+        const newest = await notice("solicitor_update", 0, { message: "New alert" });
+        check("A new alert remains unread after checking in chat", (await bell()).unread === 1 && (await bell()).unread === 1);
+        // Restore the original 13 synthetic notices for the reassignment checks below.
+        await prisma.notification.deleteMany({ where: { userId: person.id, id: { in: [later.id, newest.id] } } });
         await baseline(new Date());
         check("Opening TSP clears the badge without removing the history", !(await bell()).unread &&
           !(await bell({ unreadOnly: true })).returned && (await bell()).returned === 12);
@@ -3361,6 +3406,33 @@ async function main() {
         check("Revoking wider visibility removes every trace of the file in both TSP lists",
           reduced.menu.length === 2 && reduced.feed.length === afterLimit.feed.length &&
           !JSON.stringify(reduced).includes(file.propertyAddress) && !JSON.stringify(reduced).includes("Hidden after reassignment"));
+        const badges = async () => JSON.parse((await call("get_notifications", { view: "badges" }, token))[1].text);
+        const { computeNavBadgeCounts } = await import("@/lib/agent/nav-badges");
+        const seenBefore = (await prisma.user.findUniqueOrThrow({ where: { id: person.id } })).agentPreferences;
+        const totalBefore = (await bell()).unread;
+        await prisma.propertyTransaction.updateMany({ where: { id: { in: [file.id, second.id] } }, data: { completionDate: new Date() } });
+        await prisma.manualTask.update({ where: { id: privateTask.id }, data: { dueDate: ago(600) } });
+        const firstCounts = await badges();
+        const native = await computeNavBadgeCounts(sessionForIdentity(person), true);
+        assert.deepEqual({ ...firstCounts, note: undefined }, { ...native, note: undefined });
+        check("Page counts use the same TSP query and keep a colleague's completion private",
+          firstCounts.completions === 1 && firstCounts.todo === 1 && firstCounts.chains === 1 &&
+          !("notifications" in firstCounts) && !JSON.stringify(firstCounts).includes("Bell Street"));
+        const open = await prisma.enquiryRaiseChase.create({ data: { transactionId: file.id, escalatedAt: ago(30) } });
+        const generated = () => prisma.chaseTask.count({ where: { transactionId: file.id } });
+        const before = await generated();
+        check("A colleague's escalation is private", (await badges()).reminders === firstCounts.reminders);
+        await prisma.propertyTransaction.update({ where: { id: file.id }, data: { assignedUserId: person.id } });
+        const assigned = await badges();
+        check("An assignment restores the correct counts without creating a chase task",
+          assigned.reminders === firstCounts.reminders + 1 && assigned.chains === 2 &&
+          assigned.completions === 2 && await generated() === before);
+        await prisma.enquiryRaiseChase.update({ where: { id: open.id }, data: { closedAt: new Date() } });
+        check("Closing a chase drops the reminder", (await badges()).reminders === firstCounts.reminders);
+        await prisma.propertyTransaction.update({ where: { id: file.id }, data: { assignedUserId: null } });
+        assert.deepEqual(await badges(), firstCounts);
+        assert.deepEqual((await prisma.user.findUniqueOrThrow({ where: { id: person.id } })).agentPreferences, seenBefore);
+        check("Navigation counts and the bell are independent", (await bell()).unread === totalBefore);
         console.log("BELL CHECKS PASSED", passed);
         return;
       }

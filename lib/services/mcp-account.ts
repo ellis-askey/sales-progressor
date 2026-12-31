@@ -204,7 +204,7 @@ export async function readAccount(subject: Subject, tool: "get_sale_drafts" | "g
 }
 
 async function personalPlan(db: Tx, id: string, role: string, change: Exclude<PersonalChange, TemplateChange | { operation: "welcomeCall" | "personalTask" | "unfiledMail" }>): Promise<AccountPlan> {
-  if (change.operation === "weatherPostcode" || change.operation === "markUpdatesSeen") {
+  if (change.operation === "weatherPostcode" || change.operation === "markUpdatesSeen" || change.operation === "markBellRead") {
     return hubPlan(db, id, role === "sales_progressor", change);
   }
   const state = await personal(db, id);

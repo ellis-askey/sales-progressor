@@ -7,7 +7,7 @@
 import type { Session } from "next-auth";
 import type { UserRole } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { getAccessScope } from "@/lib/security/access-scope";
+import { getAccessScope, scopeTransactionWhere, type AccessScope } from "@/lib/security/access-scope";
 import { getWhatsNewNavState } from "@/lib/platform-updates/feed";
 import { canSeeChains } from "@/lib/chain/chains-access";
 import { countAgentDueOrOverdue } from "@/lib/services/manual-tasks";
@@ -15,7 +15,7 @@ import { countEscalatedEnquiries } from "@/lib/services/enquiries";
 import { countChainsNeedsSetup } from "@/lib/services/chains";
 import { countCompletionsToday, resolveAgentVisibility, resolveInternalVisibility } from "@/lib/services/agent";
 import { getHubAttentionItems } from "@/lib/services/hub";
-import { getEscalatedEnquiryReminders } from "@/lib/services/enquiry-escalations";
+import { countEnquiryReminders, getEscalatedEnquiryReminders } from "@/lib/services/enquiry-escalations";
 
 export type NavBadgeCounts = {
   todo: number;
@@ -39,9 +39,14 @@ function readWhatsNewSeenAt(prefs: unknown): string | null {
   return null;
 }
 
-export async function computeNavBadgeCounts(session: Session, hasSelfManagedFiles: boolean): Promise<NavBadgeCounts> {
+export async function computeNavBadgeCounts(session: Session, hasSelfManagedFiles: boolean, connected?: AccessScope): Promise<NavBadgeCounts> {
   const role = session.user.role as UserRole;
-  const scope = getAccessScope(session);
+  if (connected && connected.mcpFile?.id !== session.user.id) throw new Error("Check file access");
+  const scope = connected ?? getAccessScope(session);
+  const files = connected ? scopeTransactionWhere(connected) : undefined;
+  // Navigation can omit a badge on failure. A direct question in chat
+  // must not present an unavailable count as an empty queue.
+  const count = (value: Promise<number>) => connected ? value : value.catch(() => 0);
   const isAgencyUser = role === "director" || role === "negotiator";
   const showSelfPages = isAgencyUser ? hasSelfManagedFiles : true;
   const isInternal = role === "admin" || role === "sales_progressor" || role === "superadmin";
@@ -58,9 +63,9 @@ export async function computeNavBadgeCounts(session: Session, hasSelfManagedFile
 
   const [todoBase, enquiries, chains, completions, reminders, userPrefs] = await Promise.all([
     countAgentDueOrOverdue(session.user.id, session.user.agencyId, role, scope),
-    showSelfPages ? countEscalatedEnquiries(scope, mineOwnerUserId).catch(() => 0) : Promise.resolve(0),
-    canSeeChains(role, session.user.email, hasSelfManagedFiles) ? countChainsNeedsSetup(scope, mineOwnerUserId).catch(() => 0) : Promise.resolve(0),
-    countCompletionsToday(vis).catch(() => 0),
+    showSelfPages ? count(countEscalatedEnquiries(scope, mineOwnerUserId)) : Promise.resolve(0),
+    canSeeChains(role, session.user.email, hasSelfManagedFiles) ? count(countChainsNeedsSetup(scope, mineOwnerUserId)) : Promise.resolve(0),
+    count(countCompletionsToday(vis, new Date(), files)),
     // The "Reminders" badge links to the Reminders page, which shows reminders
     // only. getHubAttentionItems also carries synthetic "exchange date passed"
     // items (id "xovr-<txId>") that belong on the Hub's own "Exchange dates
@@ -70,10 +75,10 @@ export async function computeNavBadgeCounts(session: Session, hasSelfManagedFile
     // reminder cards on the work queue, so the badge must count them too
     // (founder, 2026-10-21 — the badge said 1 while the page showed 2).
     role !== "admin" && showSelfPages
-      ? Promise.all([
-          getHubAttentionItems(vis).then((a) => a.filter((i) => !i.id.startsWith("xovr-")).length),
-          getEscalatedEnquiryReminders(vis).then((r) => r.length),
-        ]).then(([attention, escalations]) => attention + escalations).catch(() => 0)
+      ? count(Promise.all([
+          getHubAttentionItems(vis, files).then((a) => a.filter((i) => !i.id.startsWith("xovr-")).length),
+          files ? countEnquiryReminders(vis, files) : getEscalatedEnquiryReminders(vis).then((r) => r.length),
+        ]).then(([attention, escalations]) => attention + escalations))
       : Promise.resolve(0),
     // Viewer's "seen" stamp for the What's-new unread dot. Fetched alongside the
     // counts so the dot stays live through the same nav-badge refresh.

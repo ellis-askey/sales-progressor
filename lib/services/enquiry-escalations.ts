@@ -35,6 +35,33 @@ export type EnquiryEscalationReminder = {
   milestoneName: string;
 };
 
+// Count only. A request for numbers must never provision a task or load
+// the solicitor's email address. Keep the same PM14 selection as the drawer.
+const pm14Selection = {
+  where: { milestoneDefinition: { is: { code: "PM14" } } },
+  select: { state: true, expectedDate: true, buyerRoundId: true },
+} as const;
+
+function needsChase(tx: {
+  activeBuyerRoundId: string | null;
+  milestoneCompletions: { buyerRoundId: string | null; state: string; expectedDate: Date | null }[];
+}, now: number) {
+  const pm14 = tx.milestoneCompletions.find(m => m.buyerRoundId === tx.activeBuyerRoundId) ?? tx.milestoneCompletions[0];
+  return pm14?.state !== "complete" && pm14?.state !== "not_required" &&
+    (!pm14?.expectedDate || pm14.expectedDate.getTime() <= now);
+}
+
+export async function countEnquiryReminders(vis: AgentVisibility, files: import("@prisma/client").Prisma.PropertyTransactionWhereInput) {
+  const rows = await prisma.enquiryRaiseChase.findMany({
+    where: { escalatedAt: { not: null }, closedAt: null, transaction: {
+      is: { AND: [{ ...txWhereWorkQueue(vis), status: "active" }, files] },
+    } },
+    select: { transaction: { select: { activeBuyerRoundId: true, milestoneCompletions: pm14Selection } } },
+  });
+  const now = Date.now();
+  return rows.filter(r => needsChase(r.transaction, now)).length;
+}
+
 export async function getEscalatedEnquiryReminders(
   vis: AgentVisibility,
   opts?: { transactionId?: string },
@@ -65,10 +92,7 @@ export async function getEscalatedEnquiryReminders(
           purchaserSolicitorContact: { select: { id: true, name: true, email: true, phone: true, secondaryEmail: true } },
           // The active buyer's "enquiries raised" (PM14): its state closes the
           // reminder when complete; its expectedDate is the snooze ("raised by").
-          milestoneCompletions: {
-            where: { milestoneDefinition: { is: { code: "PM14" } } },
-            select: { state: true, expectedDate: true, buyerRoundId: true },
-          },
+          milestoneCompletions: pm14Selection,
         },
       },
     },
@@ -78,12 +102,7 @@ export async function getEscalatedEnquiryReminders(
   const out: EnquiryEscalationReminder[] = [];
   for (const r of rows) {
     const tx = r.transaction;
-    if (!r.escalatedAt) continue;
-    const pm14 = tx.milestoneCompletions.find((m) => m.buyerRoundId === tx.activeBuyerRoundId) ?? tx.milestoneCompletions[0];
-    // Already raised → nothing to chase (the cron closes the row too, but be safe).
-    if (pm14?.state === "complete" || pm14?.state === "not_required") continue;
-    // Snoozed: a promised "raised by" date still in the future → stay quiet until then.
-    if (pm14?.expectedDate && pm14.expectedDate.getTime() > now) continue;
+    if (!r.escalatedAt || !needsChase(tx, now)) continue;
     // Build the buyer-side recipients the way the normal reminder path does:
     // round-scoped buyer client(s) + the injected buyer's solicitor (pre-selected
     // via preferRole="solicitor" on the card).

@@ -2948,7 +2948,8 @@ async function exchangeReadyMap(
 }
 
 export async function getHubAttentionItems(
-  vis: AgentVisibility
+  vis: AgentVisibility,
+  restriction?: Prisma.PropertyTransactionWhereInput,
 ): Promise<HubAttentionItem[]> {
   const now = new Date();
   const txNested = buildTxNested(vis);
@@ -2961,7 +2962,7 @@ export async function getHubAttentionItems(
   // team's job, so their reminders surface internally, not on the
   // agency's hub. Internal paths are untouched (already scoped to
   // outsourced / assigned files by buildTxNested).
-  const txLogFilter: Prisma.PropertyTransactionWhereInput =
+  const visibleFiles: Prisma.PropertyTransactionWhereInput =
     vis.internalMode
       // Internal staff only chase OUTSOURCED files (admin_all = every outsourced
       // file; assigned = the SP's own). Never surface an agency's in-house
@@ -2971,6 +2972,7 @@ export async function getHubAttentionItems(
       // isDemo:false — the demo file's seeded reminders must not appear as hub
       // attention items on the agency's real hub.
       : { agencyId: vis.agencyId, status: "active", serviceType: "self_managed", isDemo: false, ...txNested };
+  const txLogFilter = restriction ? { AND: [visibleFiles, restriction] } : visibleFiles;
 
   // Active + not snoozed, scoped to this agent/firm. NOTE: no nextDueDate cap —
   // we also need chased-out rows whose stored next-chase date is in the future so

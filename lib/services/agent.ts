@@ -513,10 +513,11 @@ export async function getCompletionsMomentum(vis: AgentVisibility, restriction?:
 // Nav badge: files whose completion date is TODAY and not yet confirmed complete
 // (still active). Drops to zero the moment completion is confirmed (status flips
 // to "completed").
-export async function countCompletionsToday(vis: AgentVisibility, now: Date = new Date()): Promise<number> {
+export async function countCompletionsToday(vis: AgentVisibility, now: Date = new Date(),
+  restriction?: Prisma.PropertyTransactionWhereInput): Promise<number> {
   const { start, end } = londonDayBounds(now);
   return prisma.propertyTransaction.count({
-    where: { ...txWhere(vis), status: "active", completionDate: { gte: start, lt: end } },
+    where: { ...completionFileWhere(vis, restriction), status: "active", completionDate: { gte: start, lt: end } },
   });
 }
 

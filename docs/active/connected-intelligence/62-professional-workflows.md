@@ -17,6 +17,16 @@ The table records some local evidence on 93 of 114 rows, including failed compar
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
 
+### Bell read decisions and page counts
+
+- [x] Ask `get_notifications` for the bell, or use `view: badges` for tasks, enquiries, reminders, chains, completions and What’s new. [Page counts](../../../lib/agent/nav-badges.ts) follow TSP navigation with the connected file boundary. A count uses the current enquiry state without preparing a chase task or loading a solicitor’s contact details. Reading either view leaves the bell, What’s new and tasks alone.
+- [x] To mark the whole reviewed bell read, request `markBellRead` through `preview_change_personal_settings`, then `change_personal_settings`. Use the latest `clear.reviewRef`, Personal settings access and a separate decision in TSP. [The review](../../../lib/services/mcp-hub-settings.ts) shows the count and time. It covers unread alerts beyond the first page and preserves history. A changed set of alerts requires a fresh review.
+- [x] All 140 local [pilot checks](../../../scripts/mcp-pilot-verify.ts) passed with `--bell`. Fifteen unread alerts in a twelve-item menu were covered by one explicit review. The next alert invalidated it. Using the approval on a different connection or a second time failed. Clearing kept history, phone preferences, the postcode and the separate What’s new date.
+- [x] The negotiator’s counts matched TSP. A colleague’s completion and escalation were absent. A fresh assignment brought both into the totals without creating a chase task. Closing the chase removed the reminder and withdrawing access removed the completion. The separate TSP bell and Updates tests still hide earlier file alerts after reassignment.
+- [x] 137 acceptance checks passed, including two applications of the [private W013 answer proposal](../../../prisma/migrations/20261231183000_help_bell_clear/migration.sql). Help and milestone checks passed. The other linked guides use the same account and navigation files. Their own settings, roles, notices, permissions and instructions stay unchanged.
+- [x] The wider run passed 433 focused tests in 60 suites and 46 local end-to-end checks. No live service was contacted.
+- [ ] Repeat in each hosted client on the same reviewed revision. Check the TSP badge, both menu layouts and a second device.
+
 ### Immediate chase reminder
 
 - [x] The founder approved counting a successful Send now on 31 December. Before the fix, sending an actual generated digest to a simulated provider once left both the task and contact counts at zero. The reminder date stayed the same and the receipt lacked its timeline link.
@@ -323,7 +333,8 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | mail-preview | `ff5228c3` | Read a permitted Auto email and separately approve edits to a future client chase. |
 | immediate-mail | `2796168a` | Send one eligible client email with separate approval and the same recipient checks as TSP. |
 | chase-controls | `c7eda597` | Open one Chase timeline forecast or receipt and separately review a lasting edit, one skip, undo or reset. |
-| chase-count | This candidate | Record the provider receipt and follow the scheduled chase rule after Send now. |
+| chase-count | `1f0fd20d` | Record the provider receipt and follow the scheduled chase rule after Send now. |
+| bell-clear | This candidate | Separate page counts and bell alerts. Mark the reviewed bell read only on explicit request and approval. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -768,7 +779,7 @@ One raw result from that run was `FILE ACCESS assignment removed deny {"list":tr
 
 ## Handover for the next chat
 
-**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-chase-count` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
+**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-bell-clear` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
 
 ### Decisions already given
 
@@ -845,7 +856,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w010 | See a colleague’s file | D | `list_sales` `search_sales` `get_sale_details` | Recheck owned, assigned, wider and denied files on the integrated build | [Local access comparison](#file-access-release-check) | — | — |
 | help.w011 | Understand the business book | D | `list_sales` `list_client_agencies` | Compare member, wider, owner and disconnected books | [Pilot](../../../scripts/mcp-pilot-verify.ts) subset | — | — |
 | help.w012 | Work from the Hub | P | `get_pipeline_overview` `get_work_queue` `get_sale_tasks` | Check Hub-specific cards, diary and care | [Queue signals, counts and assigned scope](../../../scripts/mcp-canonical-verify.ts) | — | — |
-| help.w013 | Interpret counts and alerts | P | `get_notifications` `get_work_queue` | Other navigation badges. Open the bell in TSP to clear it. | [Bell menu and count](#bell-checks) | — | — |
+| help.w013 | Interpret counts and alerts | P | `get_notifications` `get_work_queue` `preview_change_personal_settings` `change_personal_settings` | Verify separate page counts and explicit bell clearing across devices. | [Bell menu and count](#bell-checks) · [Clearing and page counts](#bell-read-decisions-and-page-counts) | — | — |
 | help.w014 | Use the weather card | D | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Personal location, clear and forecast. Real provider check open | [Simulated forecast](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w015 | Find recent changes | D | `get_recent_updates` `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Audience-filtered updates and separate mark seen | [Pilot](../../../scripts/mcp-pilot-verify.ts) agency and business | — | — |
 | help.w016 | Add a sale | P | `preview_create_sale` `create_sale` | Compare assignment, intake options, duplicates and downstream setup | [Joint parties, duplicate checks, price, replay and incomplete setup](../../../scripts/mcp-canonical-verify.ts) | — | — |
@@ -966,8 +977,8 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 219 | 31 |
-| G | 116 | 86 |
+| R | 221 | 31 |
+| G | 114 | 86 |
 | H | 58 | 35 |
 | X | 0 | 23 |
 
@@ -1063,7 +1074,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [agency](../../../app/actions/agency.ts) | `updateAgencyNameAction` | — | — | `change_business_settings` |
 | [agency-sales-invoice](../../../app/actions/agency-sales-invoice.ts) | — | `checkAgencyInvoice` `sendAgencySalesInvoice` | — | — |
 | [agent-demo](../../../app/actions/agent-demo.ts) | — | — | `getBusinessAgentDemoUrl` | — |
-| [agent-preferences](../../../app/actions/agent-preferences.ts) | `updateAgentNotificationPrefAction` `updateAgentPushPrefAction` `updateRetentionEmailOptOutAction` `markWhatsNewSeenAction` | `markAgentBellReadAction` | `sendTestPushAction` `updateAgentMobileTheme` `updateAgentNightMode` `updateAgentTheme` `updateAppColour` `updateBrandColor` `updateFileViewMode` `updateGlassPicksAction` `updateGlassStylesAction` `updateThemeMode` | `change_personal_settings` |
+| [agent-preferences](../../../app/actions/agent-preferences.ts) | `markAgentBellReadAction` `markWhatsNewSeenAction` `updateAgentNotificationPrefAction` `updateAgentPushPrefAction` `updateRetentionEmailOptOutAction` | — | `sendTestPushAction` `updateAgentMobileTheme` `updateAgentNightMode` `updateAgentTheme` `updateAppColour` `updateBrandColor` `updateFileViewMode` `updateGlassPicksAction` `updateGlassStylesAction` `updateThemeMode` | `change_personal_settings` `get_notifications` `preview_change_personal_settings` |
 | [archived-round](../../../app/actions/archived-round.ts) | — | — | `getArchivedDocumentUrl` | — |
 | [auto-chase-preview](../../../app/actions/auto-chase-preview.ts) | — | `getAutoChasePreview` | — | — |
 | [automated-emails](../../../app/actions/automated-emails.ts) | `cancelPendingEmail` `getMessageForPreview` `movePendingEmail` `sendPendingEmailNow` | — | — | `get_email_activity` `get_pending_emails` `manage_pending_email` `preview_manage_pending_email` |
@@ -1115,7 +1126,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [messaging](../../../app/actions/messaging.ts) | — | `fetchStaffSideAction` `markStaffConversationReadAction` `sendStaffMessageAction` | — | — |
 | [migrate-sale](../../../app/actions/migrate-sale.ts) | `migrateBoardwalkSaleAction` | — | — | `get_import_steps` `preview_import_existing_sale` `import_existing_sale` |
 | [milestones](../../../app/actions/milestones.ts) | `changeBookingDateAction` `confirmDiaryEventAction` `confirmExchangeReconciliationAction` `confirmMilestoneAction` `executeUndoMilestoneAction` `getExchangeReconciliationList` `getUndoImpactAction` `markNotRequiredAction` `reinstateAsMortgageBuyerAction` `reverseMilestoneAction` `setSearchesExpectedBackAction` | `reconcileClaimMilestonesAction` | — | `manage_booking` `confirm_exchange` `confirm_milestone` `undo_milestone` `set_not_required` `reverse_milestone` |
-| [nav-badges](../../../app/actions/nav-badges.ts) | — | `getNavBadgeCountsAction` | — | — |
+| [nav-badges](../../../app/actions/nav-badges.ts) | `getNavBadgeCountsAction` | — | — | `get_notifications` |
 | [neighbour-chase](../../../app/actions/neighbour-chase.ts) | — | `draftLinkChaseAction` `draftNeighbourChaseAction` `getLinkChaseContextAction` `getNeighbourChaseContextAction` `openLinkChaseInEmailAction` `openNeighbourChaseInEmailAction` `sendLinkChaseAction` `sendNeighbourChaseAction` `setNeighbourAgentAction` | — | — |
 | [onward](../../../app/actions/onward.ts) | `confirmOnwardSellerStepAction` `confirmOnwardStepAction` `confirmRelatedBuyerStepAction` `confirmRelatedSaleStepAction` `getOnwardSellerViewAction` `getOnwardTrackerViewAction` `getRelatedBuyerViewAction` `getRelatedSaleViewAction` `openOnwardSellerAction` `openOnwardTrackerAction` `openRelatedBuyerAction` `openRelatedSaleAction` `setOnwardRelatedAddressAction` `setOnwardSellerTypeFactsAction` `setOnwardTypeFactsAction` `setRelatedBuyerTypeFactsAction` `setRelatedSaleTypeFactsAction` `undoOnwardSellerStepAction` `undoOnwardStepAction` `undoRelatedBuyerStepAction` `undoRelatedSaleStepAction` `previewOnwardNudgeAction` `sendOnwardNudgeAction` | — | — | `get_chain_checkins` `preview_grow_chain` `grow_chain` `prepare_email` `preview_email` `send_email` |
 | [onward-people](../../../app/actions/onward-people.ts) | `getOnwardMatchContextAny` `saveOnwardPersonTiesAction` | — | — | `get_chain_checkins` `preview_grow_chain` `grow_chain` |
@@ -1503,6 +1514,8 @@ After branch review and staging approval, use two separate disposable sales and 
 | “Show my welcome call script. Put the second point first in my own copy.” | Check the order and notes before approving. Check that the team copy stays the same. Reset the agency default as a director. Check the personal copy in the file drawer, then review resetting it separately. No call should be recorded. | — | — |
 | “What’s the weather at my saved Hub location?” | Confirm that an unset location stays empty. Approve a postcode separately, compare the forecast with the Hub and clear the location. No property address is substituted. | — | — |
 | “Read the latest TSP announcements, then mark What’s new as seen.” | Check that the read leaves the dot alone. Add a newer announcement before approval and require a fresh proposal. The final save leaves bell alerts alone. | — | — |
+| “How many reminders need me and what’s new in my bell?” | Compare the numbers beside pages with TSP. Check the unread count and escalation tasks remain unchanged. | — | — |
+| “Mark my whole bell read.” | Review the count and time. Make a new alert arrive before confirming. Check for a fresh review and leave What’s new, tasks and phone choices alone. | — | — |
 | “Make me a private copy of the welcome template and show it with this sale’s details.” | Check the current buyer and any missing variables. Confirm that the shared original stays unchanged. Try a different agency. Change company visibility as a director or owner, with both permissions and a fresh approval. No email should be sent. | — | — |
 | “Start a private New sale draft, add the second buyer and open it again.” | Verify the exact agency, original author and new revision. Check another account cannot see it. Edit in another tab and confirm the old approval fails. Check that no live sale exists. | — | — |
 | “Read the memorandum I attached to this draft.” | Use a synthetic file only. Confirm the destination, agency, property, file and version on the signed-in review. Check the client can actually read the contents. Refuse another author, a changed document and a replay. Require separate approval for each edit. | — | — |

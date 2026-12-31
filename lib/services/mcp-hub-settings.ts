@@ -5,7 +5,7 @@ import { isLikelyPostcode, normalisePostcode } from "@/lib/weather/postcode";
 import type { PersonalChange, AccountPlan } from "@/lib/mcp/actions/account-requests";
 
 type Tx = Prisma.TransactionClient;
-type HubChange = Extract<PersonalChange, { operation: "weatherPostcode" | "markUpdatesSeen" }>;
+type HubChange = Extract<PersonalChange, { operation: "weatherPostcode" | "markUpdatesSeen" | "markBellRead" }>;
 
 async function preferences(db: Tx, id: string) {
   const { agentPreferences } = await db.user.findUniqueOrThrow({ where: { id }, select: { agentPreferences: true } });
@@ -55,6 +55,29 @@ export async function hubPlan(db: Tx, id: string, business: boolean, change: Hub
       apply: async () => {
         await save({ weatherPostcode: next });
         return { paths: [["/agent/hub"]] };
+      },
+    };
+  }
+  if (change.operation === "markBellRead") {
+    const { getMcpDb } = await import("@/lib/mcp/db/restricted");
+    const { resolveMcpIdentity } = await import("@/lib/mcp/oauth/identity");
+    const { readMcpBell } = await import("./mcp-bell");
+    const me = await db.user.findUniqueOrThrow({ where: { id }, select: { sessionVersion: true } });
+    const mcp = getMcpDb();
+    const { scope } = await resolveMcpIdentity(mcp, id, me.sessionVersion);
+    const { clear, unread } = await readMcpBell(mcp, scope, id, { unreadOnly: true, limit: 1 });
+    if (!clear || clear.reviewRef !== change.reviewRef || unread === 0) throw new Error();
+    const { through } = clear;
+    const previous = (await preferences(db, id)).agentBellClearedAt;
+    if (typeof previous !== "string" || !(Date.parse(previous) < Date.parse(through))) throw new Error();
+    return {
+      heading: "Mark my TSP bell as read",
+      rows: [{ label: "Unread alerts", value: String(unread) }, { label: "Through", value: through },
+        { label: "Effect", value: "Clear the entire reviewed bell across your devices, including alerts outside the first page. Keep history, tasks and What’s new unchanged." }],
+      state: { previous, through, unread, reviewRef: clear.reviewRef },
+      apply: async () => {
+        await save({ agentBellClearedAt: through });
+        return { paths: [["/agent", "layout"]] };
       },
     };
   }

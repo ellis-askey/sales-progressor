@@ -1,5 +1,6 @@
 import "server-only";
 import { isDeepStrictEqual } from "node:util";
+import { hashPayload } from "@/lib/mcp/actions/persistence";
 import type { AccessScope } from "@/lib/security/access-scope";
 import { scopeTransactionWhere } from "@/lib/security/access-scope";
 import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
@@ -24,6 +25,19 @@ export async function mcpActivityScope(mcp: McpPrisma, scope: AccessScope, userI
     ? resolveInternalVisibility(userId, live.role, false, live.progressionBusinessId, live.progressionBusinessRole, live.canViewAllFiles)
     : await resolveAgentVisibility(userId, session.user.agencyId);
   return { live, files, session, vis };
+}
+
+export async function readMcpBadges(mcp: McpPrisma, scope: AccessScope, userId: string) {
+  const { live, session } = await mcpActivityScope(mcp, scope, userId);
+  const owners = live.role === "negotiator" ? live.fileOwners ?? null : null;
+  if (!isDeepStrictEqual(owners, scope.mcpFile?.owners)) throw new Error("Check file access");
+  const { agencyUserHasSelfManagedFiles } = await import("@/lib/agent/self-managed-nav");
+  const { computeNavBadgeCounts } = await import("@/lib/agent/nav-badges");
+  const enabled = await agencyUserHasSelfManagedFiles(live.role, userId, live.agencyId);
+  const counts = await computeNavBadgeCounts(session, enabled, scope);
+  return { ...counts,
+    note: "These are the numbers beside your TSP pages for permitted files and tasks. Completions are for today in the UK. The bell and What’s new are separate. Nothing was marked as read.",
+  };
 }
 
 // Never promote a read into a bell clear. Use the current TSP baseline and
@@ -65,10 +79,16 @@ export async function readMcpBell(mcp: McpPrisma, scope: AccessScope, userId: st
     sentence: item.sentence, updateLabel: item.updateLabel,
   }));
   const unseen = records.filter(item => !item.read);
+  // A manual clear covers the entire visible bell, including items outside
+  // the first menu page. It can never advance beyond what was reviewed.
+  const through = unseen[0]?.at;
+  const clear = through && Date.parse(through) <= now.getTime() ? {
+    through, reviewRef: hashPayload([userId, saved, unseen]),
+  } : null;
   const limit = Math.min(200, Math.max(1, options.limit ?? BELL_MENU_LIMIT));
   const notifications = (options.unreadOnly ? unseen : records).slice(0, limit);
   return {
-    unread: unseen.length, total: records.length, returned: notifications.length, notifications,
+    clear, unread: unseen.length, total: records.length, returned: notifications.length, notifications,
     note: "Your TSP bell for permitted files and visible tasks. Counts cover the bell window. Your own confirmations do not add to unread. Reading here leaves TSP unchanged.",
   };
 }

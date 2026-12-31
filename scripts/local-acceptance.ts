@@ -666,7 +666,15 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       AND source='jan04-chase-count' AND ((guide='help.w070' AND version=7))`)).rows.length === 1 &&
       (await count()) === original + ids.length + 143 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
 
+    const bellClearDraft = migration("20261231183000_help_bell_clear");
+    await admin.query(bellClearDraft);
+    await admin.query(bellClearDraft);
+    check("Help: explicit bell clearing stays a private proposal", (await admin.query(`SELECT guide FROM "HelpRevision" WHERE decision='draft' AND actor IS NULL
+      AND source='jan04-bell-clear' AND ((guide='help.w013' AND version=4))`)).rows.length === 1 &&
+      (await count()) === original + ids.length + 144 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
+
     await admin.query("ROLLBACK TO SAVEPOINT seeded");
+    newGuides.push("help.w013");
     newGuides.push("help.w070");
     newGuides.push("help.w053");
     newGuides.push("help.w070", "mail.pending.move", "help.w113");
@@ -774,6 +782,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     await admin.query(immediateMailDraft);
     await admin.query(chaseControlsDraft);
     await admin.query(sendNowReminderDraft);
+    await admin.query(bellClearDraft);
     check("Help: edited or released assistant guidance is protected", (await count()) === protectedCount);
     check("Help: no changes to edited, released, rejected, stale or superseded guides",
       JSON.stringify(before) === JSON.stringify(await history()));

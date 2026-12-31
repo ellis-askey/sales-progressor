@@ -297,11 +297,16 @@ export function registerCanonicalClientTools(server: McpServer, scope: AccessSco
     {
       title: "Your notification feed (the bell)",
       description:
-        "Your TSP bell, newest first. Includes visible completed steps and current task alerts. The unread count uses the last bell opening and excludes your own confirmations. Counts cover the same bounded activity window as the bell, within your file permissions. Reading here never clears alerts.",
-      inputSchema: { limit: z.number().int().min(1).max(200).optional().describe("Bell entries returned (default 12, cap 200). Counts cover the bell window"), unreadOnly: z.boolean().optional().describe("List only unread notifications") },
+        "Your TSP bell, newest first. Includes visible completed steps and current task alerts. The unread count uses the last bell opening and excludes your own confirmations. Counts cover the same bounded activity window as the bell, within your file permissions. Reading here never clears alerts. Only if asked to mark the whole bell as read, use clear.reviewRef with markBellRead and separate Personal settings approval. With view badges, show navigation counts for tasks, enquiries, reminders, chains, completions and the What’s new dot. Badges are separate from unread alerts.",
+      inputSchema: { view: z.enum(["bell", "badges"]).optional().describe("Defaults to bell. Choose badges for the numbers beside pages."),
+        limit: z.number().int().min(1).max(200).optional().describe("Bell entries returned (default 12, cap 200). Counts cover the bell window"), unreadOnly: z.boolean().optional().describe("List only unread notifications") },
     },
     async (a: Record<string, unknown>) => {
       const limit = typeof a.limit === "number" ? a.limit : undefined;
+      if (a.view === "badges") return run("get_notifications", a, async () => {
+        const { readMcpBadges } = await import("@/lib/services/mcp-bell");
+        return readMcpBadges(mcp, scope, actor.userId);
+      }, () => "Navigation counts");
       const unreadOnly = a.unreadOnly === true;
       return run("get_notifications", a ?? {}, () => canonicalNotifications(mcp, scope, actor.userId, { limit, unreadOnly }), (d) => `${(d as { unread?: number }).unread ?? 0} unread / ${(d as { total?: number }).total ?? 0} total`);
     },
