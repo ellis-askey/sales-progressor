@@ -11,6 +11,7 @@ import { businessPlan, businessSnapshot } from "./mcp-business-settings";
 import { readClientAgencies, readBusinessSender } from "./mcp-client-agencies";
 import { readPartners } from "./mcp-partners";
 import { invoiceLedger } from "./mcp-client-invoices";
+import { personalTaskPlan, readPersonalTasks } from "./mcp-personal-tasks";
 import { crmInterestList, crmInterestPlan, incomingConnections } from "./mcp-agency-requests";
 import { readSaleDrafts, saleDraftPlan } from "./mcp-sale-drafts";
 import { welcomeCallPlan, welcomeCallSettings } from "./mcp-welcome-call";
@@ -91,7 +92,8 @@ async function sendingAddresses(db: Tx, me: { id: string; agencyId: string | nul
 
 export type AccountRead = {
   conversationRef?: string;
-  section?: "welcomeCall" | "weather" | "productUpdates" | "emailTemplates" | "clients" | "partners" | "sender" | "sendingAddresses" | "crm" | "connections" | "invoices";
+  section?: "welcomeCall" | "weather" | "productUpdates" | "emailTemplates" | "clients" | "partners" | "sender" | "sendingAddresses" | "crm" | "connections" | "invoices" | "personalTasks";
+  taskRef?: string;
   solicitorRef?: string;
   brokerRef?: string;
   clientRef?: string;
@@ -108,7 +110,8 @@ export async function readAccount(subject: Subject, tool: "get_sale_drafts" | "g
   if (options.section !== "partners" && (options.solicitorRef || options.brokerRef)) throw new Error();
   if (options.section !== "clients" && options.section !== "sender" && options.clientRef) throw new Error();
   if (options.draftRef && tool !== "get_sale_drafts") throw new Error();
-  if (tool !== "get_sale_drafts" && options.section !== "emailTemplates" && options.section !== "clients" && options.section !== "partners" &&
+  if (options.taskRef && options.section !== "personalTasks") throw new Error();
+  if (tool !== "get_sale_drafts" && options.section !== "personalTasks" && options.section !== "emailTemplates" && options.section !== "clients" && options.section !== "partners" &&
       (options.query !== undefined || (options.section !== "sendingAddresses" && options.section !== "invoices" && options.offset !== undefined))) throw new Error();
   if (!await isMcpEnabledForUser(subject.identity.id)) throw new Error();
   if (options.section === "weather") {
@@ -128,6 +131,10 @@ export async function readAccount(subject: Subject, tool: "get_sale_drafts" | "g
     const { me, actor } = await account(db, subject, tool, false);
     if (tool === "get_sale_drafts") return readSaleDrafts(db, me, options);
     const { section, conversationRef } = options;
+    if (section === "personalTasks") {
+      if (tool !== "get_personal_settings") throw new Error();
+      return readPersonalTasks(db, me, options);
+    }
     if (section === "crm") {
       if (tool !== "get_support" || conversationRef) throw new Error();
       return crmInterestList(db, me);
@@ -191,7 +198,7 @@ export async function readAccount(subject: Subject, tool: "get_sale_drafts" | "g
   }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
 }
 
-async function personalPlan(db: Tx, id: string, role: string, change: Exclude<PersonalChange, TemplateChange | { operation: "welcomeCall" }>): Promise<AccountPlan> {
+async function personalPlan(db: Tx, id: string, role: string, change: Exclude<PersonalChange, TemplateChange | { operation: "welcomeCall" | "personalTask" }>): Promise<AccountPlan> {
   if (change.operation === "weatherPostcode" || change.operation === "markUpdatesSeen") {
     return hubPlan(db, id, role === "sales_progressor", change);
   }
@@ -320,6 +327,7 @@ export async function reviewAccountChange(subject: Subject, request: AccountChan
     const plan = request.action === "change_sale_draft" ? await saleDraftPlan(db, me, request.change)
       : request.action === "manage_support" ? request.change.operation === "requestCrm"
         ? await crmInterestPlan(db, me, request.change) : await supportPlan(db, actor, request.change)
+      : request.change.operation === "personalTask" ? await personalTaskPlan(db, me, request.change)
       : isTemplateChange(request.change)
         ? await templatePlan(db, sessionForIdentity(subject.identity),
           request.action === "change_personal_settings" ? "personal" : "company", request.change, subject.permissions.includes(PERSONAL))
@@ -335,6 +343,8 @@ export async function reviewAccountChange(subject: Subject, request: AccountChan
         ? { connectionReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
       ...(request.action === "manage_support" && request.change.operation === "requestCrm"
         ? { crmReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
+      ...(request.action === "change_personal_settings" && request.change.operation === "personalTask"
+        ? { taskReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
       ...(request.action === "change_sale_draft"
         ? { draftReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
       ...(request.action === "change_business_settings" && request.change.operation === "partner"
@@ -356,12 +366,12 @@ export async function reviewAccountChange(subject: Subject, request: AccountChan
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
   if (!result.saved) return { binding: result.binding, display: result.display };
-  const { paths, conversationRef, messageId, templateRef, draft } = result.saved;
+  const { paths, conversationRef, messageId, templateRef, draft, personalTask } = result.saved;
   for (const [path, type] of paths ?? []) {
     try { revalidatePath(path, type); } catch { /* Outside Next in the isolated acceptance runner. */ }
   }
   if (request.action === "manage_support" && conversationRef && messageId) {
     await afterSupport(subject, result.actor, request.change, conversationRef, messageId).catch(() => {});
   }
-  return { executed: true as const, ...(draft ? { draft } : {}), ...(conversationRef ? { conversationRef } : {}), ...(templateRef ? { templateRef } : {}) };
+  return { executed: true as const, ...(draft ? { draft } : {}), ...(personalTask ? { personalTask } : {}), ...(conversationRef ? { conversationRef } : {}), ...(templateRef ? { templateRef } : {}) };
 }

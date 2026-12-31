@@ -42,6 +42,14 @@ export async function canReviewApproval(a: ApprovalRecord, uid: string): Promise
       const fresh = await prepareImport({ identity, grantId: a.grant_id }, saleImport.parse(a.display.importReview.change));
       return !!fresh.display && isDeepStrictEqual(fresh.display, a.display);
     }
+    if (a.display?.taskReview) {
+      if (live.action !== "change_personal_settings") return false;
+      const { privateTask } = await import("../actions/account-requests");
+      const { reviewAccountChange } = await import("@/lib/services/mcp-account");
+      const fresh = await reviewAccountChange({ identity, grantId: a.grant_id, permissions: grant.scopes },
+        { action: "change_personal_settings", change: privateTask.parse(a.display.taskReview.change) });
+      return "display" in fresh && isDeepStrictEqual(fresh.display, a.display);
+    }
     if (live.action === "change_sale_draft") {
       if (!a.display?.draftReview) return false;
       const { reviewAccountChange } = await import("@/lib/services/mcp-account");

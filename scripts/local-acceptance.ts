@@ -390,6 +390,14 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     check("Help: payment records and completion reminders add one private proposal only", paymentHelp.rows.length === 1 &&
       (await count()) === original + ids.length + 81 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
 
+    const taskDrafts = migration("20261230235000_help_mcp_personal_tasks");
+    await admin.query(taskDrafts);
+    await admin.query(taskDrafts);
+    const taskHelp = await admin.query(`SELECT guide FROM "HelpRevision" WHERE decision='draft' AND actor IS NULL
+      AND source='jan04-personal-tasks' AND ((guide='help.w062' AND version=4) OR (guide='help.w064' AND version=3) OR (guide='help.w065' AND version=4) OR (guide='help.w114' AND version=22))`);
+    check("Help: personal tasks add four private proposals only", taskHelp.rows.length === 4 &&
+      (await count()) === original + ids.length + 85 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
+
     await admin.query("ROLLBACK TO SAVEPOINT seeded");
     newGuides.push("help.w074", "help.w019", "help.w099", "help.w020", "help.w013", "help.w081", "help.w086", "help.w087", "help.w102", "help.w075", "help.w035", "help.w089", "help.w091", "help.w014", "help.w088", "templates.share", "help.w093", "help.w094", "help.w095", "help.w018");
     await admin.query('UPDATE "HelpRevision" SET actor=$1 WHERE guide=ANY($2)', ["owner", newGuides]);
@@ -442,6 +450,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     await admin.query(memoDrafts);
     await admin.query(directoryDrafts);
     await admin.query(paymentDrafts);
+    await admin.query(taskDrafts);
     check("Help: edited or released assistant guidance is protected", (await count()) === protectedCount);
     check("Help: no changes to edited, released, rejected, stale or superseded guides",
       JSON.stringify(before) === JSON.stringify(await history()));

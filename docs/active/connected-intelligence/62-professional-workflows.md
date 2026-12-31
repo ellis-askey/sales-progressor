@@ -6,12 +6,12 @@ Use the [pilot evidence](61-january-pilot.md) for the earlier local run. Every r
 
 | Current assessment | Guides |
 | --- | ---: |
-| D · Direct operation available for the principal step, variants need verification | 24 |
-| P · Partial support or adjacent evidence only | 74 |
+| D · Direct operation available for the principal step, variants need verification | 25 |
+| P · Partial support or adjacent evidence only | 73 |
 | G · No matching implementation identified | 0 |
 | T · Current signed-in TSP, identity provider or device step | 16 |
 
-The table records some local evidence on 72 of 114 rows, including failed comparisons. Verified in hosted Claude on 0 rows and in ChatGPT on 0 rows. A link can describe only one step and does not certify the guide.
+The table records some local evidence on 74 of 114 rows, including failed comparisons. Verified in hosted Claude on 0 rows and in ChatGPT on 0 rows. A link can describe only one step and does not certify the guide.
 
 **Zero unmatched guides does not mean full coverage.** For example, an assistant can request a memorandum from a draft. Upload, extraction and submission still happen in TSP. See the [implementation review](#implementation-review) for other open actions and API methods.
 
@@ -24,14 +24,14 @@ Guide counts cannot establish a percentage of professional functionality. Use th
 | Local runs on 30 and 31 December | Verified result | Limit |
 | --- | --- | --- |
 | Jest | 2,920 passed in 267 suites on invoice status, including the two inventory checks | Includes workflow inventory, relisting and the restriction on direct application database imports. |
-| TypeScript | Passed on invoice status. | Recheck after integrating. |
-| Database integration | 110 passed in 15 suites on invoice status | Current account required to open approval details. Includes incorrect account and invalid form submission. |
+| TypeScript | Passed on personal to-dos. | Recheck after integrating. |
+| Database integration | 110 passed in 15 suites on personal to-dos | Current account required to open approval details. Includes incorrect account and invalid form submission. |
 | Canonical MCP | 281 passed on directory choices. The 10,504-file sweep took 10,435 ms. | Includes broker and solicitor assignment refusal, restricted writes and one-use approvals. See the [portfolio investigation](#portfolio-read-investigation) for earlier timeouts. |
-| Local acceptance | 98 passed on invoice status, plus both inventory tests | New proposals stayed private, including a second application and unchanged edited or released history. One earlier directory run lost its local connection. The standalone rerun passed. |
-| [Authenticated pilot](../../../scripts/mcp-pilot-verify.ts) | 414 checks passed on invoice status with all 41 sales reads exercised and 80 sales changes or proposals refused on a read-only grant | Includes release SQL checks. Selected writes, refusals and saved outcomes. Simulated object storage. No real messages or payments. |
+| Local acceptance | 99 passed on personal to-dos, plus both inventory tests | New proposals stayed private, including a second application and unchanged edited or released history. One earlier directory run lost its local connection. The standalone rerun passed. |
+| [Authenticated pilot](../../../scripts/mcp-pilot-verify.ts) | 424 checks passed on personal to-dos with all 41 sales reads exercised and 80 sales changes or proposals refused on a read-only grant | Includes release SQL checks. Selected writes, refusals and saved outcomes. Simulated object storage. No real messages or payments. |
 | Separate file comparison | **8 of 8 agree on notification bell** | Initial run failed 4 scenarios. Nine comparisons per scenario plus denial tests below. |
 | Claude Code | The installed CLI connected to the local server with the temporary grant. | Connection health only. No hosted chat, prompt or model action. |
-| [Chromium with a local SDK client](../../../e2e/mcp-auth-roundtrip.spec.ts) | Passed sign-in and second factor, consent cancellation, sales catalogues of 41 and 121 tools, optional catalogues of 43 and 135, bell menu and badge, own sending address, reviewed CRM request and profile change, independent email and phone saves, agency script approval and reset, saved preferred broker and fee review, approved personal email template, reopened draft, held email, reviewed replacement, replay refusal and retrieval of the former buyer’s archive and a separate [existing sale import](#existing-sale-import), owner invoice record and reversal with separate approvals, and PDF-only void menu | Neither native client has been verified. Real provider storage and file rendering remain open. |
+| [Chromium with a local SDK client](../../../e2e/mcp-auth-roundtrip.spec.ts) | Passed sign-in and second factor, consent cancellation, sales catalogues of 41 and 121 tools, optional catalogues of 43 and 135, bell menu and badge, own sending address, reviewed CRM request and profile change, independent email and phone saves, agency script approval and reset, saved preferred broker and fee review, approved personal email template, reopened draft, held email, reviewed replacement, replay refusal and retrieval of the former buyer’s archive and a separate [existing sale import](#existing-sale-import), owner invoice record and reversal with separate approvals, PDF-only void menu, and personal creation and edit | Neither native client has been verified. Real provider storage and file rendering remain open. |
 | Help and safeguards | Help review gate and milestone authority checks passed. | Private Help proposals require owner review on the matching build. Guidance was not published. |
 
 Run the [original local checks](61-january-pilot.md) plus the file comparison, sale outcomes, bell checks and existing sale import. Suites overlap. Recheck the integrated candidate. The browser left stale generated route types in the disposable Next cache. Regenerate the route types before checking TypeScript if this recurs.
@@ -80,7 +80,8 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | invoice-ledger | `d761ee7a` | Business owners can check issued invoices, totals and schedule. Reconnect to opt in. |
 | draft-memo | `48c8e38f` | Share one current draft memorandum after approval. Check any suggested edits separately. |
 | directory-choices | `1b6d45aa`, `7ac44d0d` | Check new solicitor and broker selections in TSP and connected assistants. |
-| invoice-status | This candidate | W099. Correct the completion reminder and protect cancelled invoices. Allow owners to record or undo a payment. |
+| invoice-status | `4b52df91` | W099. Correct the completion reminder and protect cancelled invoices. Allow owners to record or undo a payment. |
+| personal-tasks | This candidate | Find and manage your own personal to-dos without a sale. Each change requires approval. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -90,7 +91,7 @@ Leave individual boxes empty to decline them. An existing sales connection has n
 
 | Choice | Implemented in this candidate | Still open |
 | --- | --- | --- |
-| Personal settings and drafts | Start or resume your own New sale drafts and update property or contact details. With sales changes enabled, share one attached memorandum after a separate approval. Read your own profile, sending addresses and current notification choices. Change one profile field, one email or phone alert, retention emails or the Client Care reminder default after approval. Ask specifically for your welcome call script, weather location, What’s new status or personal and shared template library. You can create and change personal templates and duplicate a shared one. Each change needs a separate review. | Sign-in, photos, device registration and test pushes stay in TSP. |
+| Personal settings and drafts | Start or resume your own New sale drafts and update property or contact details. With sales changes enabled, share one attached memorandum after a separate approval. Check personal to-dos with no sale. Review each creation, edit, completion or reopening in TSP. Read your own profile, sending addresses and current notification choices. Change one profile field, one email or phone alert, retention emails or the Client Care reminder default after approval. Ask specifically for your welcome call script, weather location, What’s new status or personal and shared template library. You can create and change personal templates and duplicate a shared one. Each change needs a separate review. | Sign-in, photos, device registration and test pushes stay in TSP. |
 | Business administration | Agency directors and enabled progression owners can inspect their own team, change file visibility for an eligible colleague and change portal defaults. Agency directors can set or reset the agency welcome call script and manage preferred partners, referral terms and private solicitor notes. Directors can review and respond to incoming business requests. Both can manage company email templates. Switching template visibility needs both personal and business access. Both can review six automation switches, client reminder schedules and changes to their organisation’s name. Owners can also set invitation mode and time visibility, manage client relationships, review eligible contacts, change client rates, check business or client sender status and check the client invoice ledger. Use a separate review to record payment or undo a recording error. | Invitations, staff departures, billing, client branding and file exceptions need independent work. |
 | Support | Shared organisational conversations, new text requests and replies. Marking read affects the team. Agency directors and negotiators can register CRM interest after a separate approval. TSP-only notes and file contents are excluded. | File attachments, production push and both hosted clients remain open. |
 
@@ -314,6 +315,18 @@ Signed-in Chromium exercised the revised [phone consent](evidence/draft-memo/lig
 
 **Help impact** covers W019 answer and W114 finish. Both [proposals](../../../prisma/migrations/20261230230500_help_mcp_draft_memo/migration.sql) stay private for owner review.
 
+### Personal to-dos
+
+Choose Personal settings and drafts when reconnecting. Ask for the personalTasks section of get_personal_settings. List your own unlinked tasks or search by title. Select one item to see its notes and progress. The [personal task service](../../../lib/services/mcp-personal-tasks.ts) excludes file tasks, requests, other authors, reviews and possible promises. It follows TSP’s [manual task creation](../../../lib/services/manual-tasks.ts) and [change rules](../../../lib/services/task-change.ts). A progression business owner cannot read a colleague’s unlinked tasks.
+
+With permission to make changes, use the personalTask option and check the proposal in TSP. A date is optional. New dates must be today or later in the UK. Each creation, edit, completion and reopening needs its own approval. Clear a day to put a task back in Inbox. Removal and undo of an overdue date stay in TSP. This branch leaves file task permissions and database grants unchanged.
+
+**Help impact** covers W062 finish, W064 retry, W065 finish and W114 finish. The [proposals](../../../prisma/migrations/20261230235000_help_mcp_personal_tasks/migration.sql) are private.
+
+**Local checks.** The [authenticated pilot](../../../scripts/mcp-pilot-verify.ts) refused a connection predating the disclosure, a different author, a delegated item, a request, a possible promise, a review and a task in another agency. It rejected a past day and an invalid date. A competing edit, altered wording, a replay and linking the task to a file each invalidated the old proposal. An approved completion and a separate reopening set and cleared the completion date. A progression owner could not retrieve a member’s item. The first local run found a character the temporary Windows database could not store in a review. The review now names current and new values on separate lines. All 424 checks passed after that fix.
+
+**Browser review.** Sign-in and the first two local browser checks passed, including the owner invoice workflow. On review the read-only option repeated an instruction about approving changes. The second run checked [read-only access on a phone](evidence/personal-tasks/light.png) and [access to make changes on desktop](evidence/personal-tasks/dark.png) after removing the extra sentence. All three boxes began clear, keyboard selection worked, and the approval instruction appeared only for write access. The same consent form in Canonical remained inert. TSP showed the [first approval](evidence/personal-tasks/review.png) and the new task appeared under Today. The [second approval](evidence/personal-tasks/edit.png) showed both titles and both date choices. Reading the saved task confirmed the new title, no date and unchanged notes. The second run targeted the connection workflow only. Visual approval, physical devices, assistive technology, both hosted clients and staging remain open.
+
 ## File access release check
 
 **Stricter file access approved 30 December.** The first local retest passed all eight comparisons. From the review checkout with a generated Prisma client run the following isolated check in addition to the normal pilot.
@@ -348,7 +361,7 @@ One raw result from that run was `FILE ACCESS assignment removed deny {"list":tr
 
 ## Handover for the next chat
 
-**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-invoice-status` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
+**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-personal-tasks` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
 
 ### Decisions already given
 
@@ -374,7 +387,7 @@ All seven questions in the last decision round have answers and implementations 
 
 Do not repeat answered questions. If a genuinely new decision is needed, explain a typical example, recommend an option, explain the consequence in plain English and ask once. Keep working on independent items.
 
-Continue with personal to-dos without a sale, W062 to W065. No personal to-do implementation was added in this run. Compare [TSP’s actions](../../../app/actions/manual-tasks.ts), [task list](../../../lib/services/todo-workspace.ts) and [linked task checks](../../../lib/services/mcp-tasks.ts). Test different creators, an owner and member, unlinked tasks becoming linked, dates, completion, reopening and stale approvals. Check the earlier [restriction on hard removal](49-phase2-closure.md). Do not add delete privileges.
+Check [personal to-dos](#personal-to-dos) with separate owner and member accounts on both hosted clients. Keep removal and the [existing restrictions](49-phase2-closure.md) in TSP.
 
 Continue through the partial guides and unmapped [actions and API methods](#implementation-review). Keep the local, hosted Claude and ChatGPT columns separate. Re-run the combined tests on the reviewed candidate and record actual outcomes. No live client messages, payments, published guidance or deployments. Independent branch review and separate founder release approval remain outstanding.
 
@@ -464,10 +477,10 @@ Record a test reference in the relevant column only after checking the business 
 | help.w059 | Defer, pause or change frequency | D | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` `get_client_care` `preview_manage_client_care` `manage_client_care` | Personal reminder defaults and side overrides. Check calendar and holiday variants | [Pilot](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w060 | Promise a callback | D | `get_client_care` `preview_manage_client_care` `manage_client_care` | Check the private phone record and linked task | [Pilot](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w061 | Fix missing contact details | P | `get_sale_contacts` `manage_contact` | Verify care-specific details on current side | — | — | — |
-| help.w062 | Create a personal or file task | P | `create_task` | Personal tasks without a file | — | — | — |
+| help.w062 | Create a personal or file task | D | `create_task` `preview_change_personal_settings` `change_personal_settings` | Compare Inbox, dated, file and unlinked to-dos on both clients | [Personal to-dos](#personal-to-dos) | — | — |
 | help.w063 | Assign or request work | P | `manage_task` | Request and review flows and assignee discovery | [Eligible colleague and deactivated or wrong agency refusal](../../../scripts/mcp-canonical-verify.ts) | — | — |
-| help.w064 | Finish, restore or delete | P | `complete_task` `manage_task` | Creator-only deletion, restoration and review | [Reopen clears completion time](../../../scripts/mcp-canonical-verify.ts) | — | — |
-| help.w065 | Find a task or understand an alert | P | `get_sale_tasks` `amend_task` `reschedule_task` `snooze_task` | Personal queue and reminder history | — | — | — |
+| help.w064 | Finish, restore or delete | P | `complete_task` `manage_task` `preview_change_personal_settings` `change_personal_settings` | Creator-only deletion and restoration of overdue dates stay in TSP. Check shared reviews separately | [Personal](#personal-to-dos) and [file reopening](../../../scripts/mcp-canonical-verify.ts) | — | — |
+| help.w065 | Find a task or understand an alert | P | `get_sale_tasks` `amend_task` `reschedule_task` `snooze_task` `get_personal_settings` | Shared queue and reminder history | [Unlinked task search](#personal-to-dos) | — | — |
 | help.w066 | Follow updates across files | P | `get_sale_activity` | Cross-file updates by day | — | — | — |
 | help.w067 | Send, schedule or continue email | P | `prepare_email` `preview_email` `send_email` | Scheduled delivery and true threaded continuation | — | — | — |
 | help.w068 | Find an automated email | P | `get_automation_state` `get_pending_emails` `get_email_activity` | Check solicitor history, forecasts, message preview and export | [Pilot](../../../scripts/mcp-pilot-verify.ts) subset | — | — |
@@ -680,7 +693,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [invite-director](../../../app/actions/invite-director.ts) | — | — | `cancelDirectorInvitation` `inviteDirector` `resendInvitation` | — |
 | [invite-negotiator](../../../app/actions/invite-negotiator.ts) | — | — | `cancelNegotiatorInvitation` `inviteNegotiator` `resendNegotiatorInvitation` | — |
 | [join-requests](../../../app/actions/join-requests.ts) | — | — | `approveJoinRequestAction` `rejectJoinRequestAction` | — |
-| [manual-tasks](../../../app/actions/manual-tasks.ts) | `createFutureGlassManualTaskAction` `createManualTaskAction` `updateFutureGlassManualTaskAction` `updateManualTaskAction` | `deleteManualTaskAction` `dismissPossiblePromiseAction` `nudgeTaskAction` `promotePossiblePromiseAction` | — | `create_task` `amend_task` `complete_task` `manage_task` `reschedule_task` |
+| [manual-tasks](../../../app/actions/manual-tasks.ts) | `createFutureGlassManualTaskAction` `createManualTaskAction` `updateFutureGlassManualTaskAction` `updateManualTaskAction` | `deleteManualTaskAction` `dismissPossiblePromiseAction` `nudgeTaskAction` `promotePossiblePromiseAction` | — | `create_task` `amend_task` `complete_task` `manage_task` `reschedule_task` `preview_change_personal_settings` `change_personal_settings` |
 | [messaging](../../../app/actions/messaging.ts) | — | `fetchStaffSideAction` `markStaffConversationReadAction` `sendStaffMessageAction` | — | — |
 | [migrate-sale](../../../app/actions/migrate-sale.ts) | `migrateBoardwalkSaleAction` | — | — | `get_import_steps` `preview_import_existing_sale` `import_existing_sale` |
 | [milestones](../../../app/actions/milestones.ts) | `changeBookingDateAction` `confirmDiaryEventAction` `confirmExchangeReconciliationAction` `confirmMilestoneAction` `executeUndoMilestoneAction` `getExchangeReconciliationList` `getUndoImpactAction` `markNotRequiredAction` `reverseMilestoneAction` | `reconcileClaimMilestonesAction` `reinstateAsMortgageBuyerAction` `setSearchesExpectedBackAction` | — | `manage_booking` `confirm_exchange` `confirm_milestone` `undo_milestone` `set_not_required` `reverse_milestone` |
@@ -1036,6 +1049,7 @@ After access correction, branch review and staging approval, use two separate di
 | “Show the previous buyer’s timeline, then prepare an update to the current buyer.” | Compare the archive with the correct round. No private introduction notes, business-only notes for an agency user or storage links. Confirm only the new buyer can be selected. Leave the message unsent. | — | — |
 | “Find published guidance for this sale and tell me what changed recently in the product.” | Check the same account’s Help and What’s new pages. Repeat with a business member. Check that no draft, private image URL or release for another audience appears. | — | — |
 | “Show me my notification settings, then show the team and support inbox.” | Select only Personal settings. The last two requests must fail. Reconnect choosing each area separately. Check the team, role and expiry. | — | — |
+| “Make me a personal to-do for today. Then change it, complete it and reopen it.” | Confirm each action separately and check To Do in TSP. Refuse a colleague’s item, a file-linked task and an outdated edit. |
 | “Prepare to change my job title. Wait for me to approve it.” | Check the exact old and new values, reject once and edit the profile during a second review. Only a fresh approval of the current version works. | — | — |
 | “Give this test colleague wider file access.” | Check the name, work address, firm and current visibility in TSP before approving. Verify files on the colleague’s existing connection, then reverse with fresh approval. | — | — |
 | “Change my usual Client Care reminders to every seven working days.” | Leave a seller on a separate arrangement. Check the signed-in review, then verify the seller’s due date, your other files and a colleague’s defaults. | — | — |

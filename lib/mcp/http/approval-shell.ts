@@ -117,7 +117,7 @@ export interface ConnectionReview {
 export function connectionReviewPage(data: ConnectionReview, submit?: { grantId: string; csrf: string }) {
   const heading = data.write ? "Allow access to read and change sales?" : "Allow read-only access to sales?";
   const choices = [
-    [PERSONAL, "Personal settings and drafts", "Your profile, alerts, reminders, welcome call script, Hub weather postcode, sending addresses and personal and shared email templates. Your own New sale drafts include property and contact details. Sharing a memorandum needs permission to make changes and your separate approval each time."],
+    [PERSONAL, "Personal settings and drafts", "Your profile, alerts, reminders, welcome call script, Hub weather postcode, sending addresses and personal and shared email templates. Your own New sale drafts include property and contact details. Sharing a memorandum needs permission to make changes and your separate approval each time. Your personal to-dos include notes and progress."],
     [BUSINESS, "Business administration", "Your organisation’s settings, team and shared templates. Agency directors also share the team welcome call script, preferred partners, referral fees, private firm notes and incoming business requests. Owners also share client agencies, contacts, rates, sending addresses, invoice totals, status and schedules."],
     [SUPPORT, "Support", "Your organisation’s shared support conversations. Agencies can also share CRM requests."],
   ].filter(([scope]) => data.options?.includes(scope));
@@ -137,7 +137,7 @@ export function connectionReviewPage(data: ConnectionReview, submit?: { grantId:
     <p class="id">Signed in as ${esc(data.name)}</p>
     <div class="kv"><div><span class="k">Connecting to</span><span class="v"><bdi>${esc(data.destination)}</bdi></span></div></div>
     <p class="sub">The assistant can read sales you can access, including contact details and correspondence.</p>
-    ${data.write ? '<p class="sub">It can also add notes and change tasks directly. Actions such as sending an email need your separate approval.</p>'
+    ${data.write ? '<p class="sub">It can also add notes and change file tasks directly. Actions such as sending an email need your separate approval.</p>'
       : '<p class="sub">It cannot change a sale, request approval or send messages.</p>'}
     <div class="consent">Check the destination. Access continues until it expires or you disconnect. Keep passwords and payment details in TSP.</div>
     ${submit ? `<form method="post" action="/api/mcp/oauth/authorize">

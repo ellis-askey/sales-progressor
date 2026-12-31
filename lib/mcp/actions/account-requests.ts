@@ -27,7 +27,22 @@ export function isTemplateChange(change: PersonalChange | BusinessChange): chang
   return ["saveTemplate", "duplicateTemplate", "removeTemplate", "templateVisibility"].includes(change.operation);
 }
 
+const taskTitle = z.string().trim().min(1).max(400);
+const taskNote = z.string().trim().min(1).max(4000);
+const taskDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe("Today or later in the UK, YYYY-MM-DD.");
+export const privateTask = z.object({
+  operation: z.literal("personalTask"),
+  task: z.discriminatedUnion("type", [
+    z.object({ type: z.literal("create"), title: taskTitle, notes: taskNote.optional(), dueDate: taskDay.optional() }).strict(),
+    z.object({ type: z.literal("update"), taskRef: id, version: z.string().datetime(), title: taskTitle.optional(),
+      notes: taskNote.nullable().optional(), dueDate: taskDay.nullable().optional(),
+      status: z.enum(["open", "done"]).optional(), progress: taskNote.nullable().optional() }).strict(),
+  ]),
+}).strict();
+export type PrivateTaskChange = z.infer<typeof privateTask>;
+
 export const personalChange = z.discriminatedUnion("operation", [
+  privateTask,
   welcomeCall, saveTemplate, duplicateTemplate, removeTemplate,
   z.object({ operation: z.literal("weatherPostcode"), postcode: z.string().trim().max(32).nullable()
     .describe("Your UK postcode. Use null to clear this Hub setting.") }).strict(),
@@ -150,6 +165,7 @@ export type AccountPlan = {
   apply: (ref: string) => Promise<{
     templateRef?: string;
     draft?: DraftResult;
+    personalTask?: { taskRef: string; version: string };
     conversationRef?: string;
     messageId?: string;
     paths?: [string, ("layout" | "page")?][];

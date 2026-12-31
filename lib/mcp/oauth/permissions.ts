@@ -29,7 +29,7 @@ export interface Membership {
 // administration from wider file visibility or a sales write grant.
 // Reconnect when the account consent text introduces new data. Sales-only
 // grants do not carry this binding and keep their original permissions.
-const CONSENT_VERSION = 11;
+const CONSENT_VERSION = 12;
 export function membershipKey(user: Membership) {
   if (user.agencyId && !user.progressionBusinessId && ["director","negotiator"].includes(user.role)) {
     return JSON.stringify(["agency", user.agencyId, user.role, CONSENT_VERSION]);

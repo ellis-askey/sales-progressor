@@ -119,10 +119,12 @@ async function signInForConsent(page: Page, email: string) {
     if (scope.includes("personal:settings")) {
       await expect(boxes).toHaveCount(3);
       await expect(page.getByText(/reminders, welcome call script, Hub weather postcode, sending addresses and personal and shared email templates/)).toBeVisible();
-      await expect(page.getByText(/Your own New sale drafts include property and contact details. Sharing a memorandum needs permission to make changes and your separate approval each time/)).toBeVisible();
+      await expect(page.getByText(/Your own New sale drafts include property and contact details. Sharing a memorandum needs permission to make changes and your separate approval each time. Your personal to-dos include notes and progress/)).toBeVisible();
       await expect(page.getByText(/preferred partners, referral fees, private firm notes and incoming business requests/)).toBeVisible();
       await expect(page.getByText(/Owners also share client agencies, contacts, rates, sending addresses, invoice totals, status and schedules/)).toBeVisible();
       await expect(page.getByText(/Agencies can also share CRM requests/)).toBeVisible();
+      await expect(page.getByText("Each change needs your approval in TSP.", { exact: false })).toHaveCount(scope.includes("sales:write") ? 1 : 0);
+      await expect(page.getByText("Approve each change in TSP.", { exact: false })).toHaveCount(0);
       for (const box of await boxes.all()) await expect(box).not.toBeChecked();
       for (const choice of choices) {
         const box = page.getByRole("checkbox", { name: new RegExp(choice, "i") });
@@ -394,6 +396,56 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     }));
     expect(stored.template).toMatchObject({ scope: "personal", message: template.message });
     console.log("Approved personal template visible in TSP and the connector with variable preserved.");
+
+    {
+      const dueDate = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/London",
+        year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+      const task = { type: "create", title: "Check the example diary", dueDate, notes: "No sale linked" };
+      const change = { operation: "personalTask", task };
+      const proposal = js<{ approvalRef: string; approvalUrl: string }>(await account.callTool({
+        name: "preview_change_personal_settings", arguments: { change },
+      }));
+      await page.goto(proposal.approvalUrl);
+      await expect(page.getByRole("heading", { name: "Create a personal to-do" })).toBeVisible();
+      await expect(page.getByText(task.title, { exact: true })).toBeVisible();
+      await expect(page.getByText(task.notes, { exact: true })).toBeVisible();
+      await page.screenshot({ path: "../personal-task-review.png", fullPage: true, animations: "disabled" });
+      await page.getByRole("button", { name: "Approve", exact: true }).click();
+      await expect(page.getByRole("heading", { name: "Action approved" })).toBeVisible();
+      const saved = js<{ executed: boolean; personalTask: { taskRef: string } }>(await account.callTool({
+        name: "change_personal_settings", arguments: { change, approvalRef: proposal.approvalRef },
+      }));
+      expect(saved.executed).toBe(true);
+      await page.goto(BASE + "/agent/to-do", { timeout: 180000 });
+      await expect(page.getByText(task.title, { exact: true }).first()).toBeVisible({ timeout: 60000 });
+      const current = js<{ personalTask: { title: string; dueDate: string; notes: string; version: string } }>(await account.callTool({
+        name: "get_personal_settings", arguments: { section: "personalTasks", taskRef: saved.personalTask.taskRef },
+      }));
+      expect(current.personalTask).toMatchObject({ title: task.title, notes: task.notes, dueDate });
+      console.log("One reviewed personal to-do appeared in TSP Today with no linked sale.");
+
+      const edit = { operation: "personalTask", task: { type: "update", taskRef: saved.personalTask.taskRef,
+        version: current.personalTask.version, title: "Check the diary with the team", dueDate: null } };
+      const next = js<{ approvalRef: string; approvalUrl: string }>(await account.callTool({
+        name: "preview_change_personal_settings", arguments: { change: edit },
+      }));
+      await page.goto(next.approvalUrl);
+      await expect(page.getByRole("heading", { name: "Change your personal to-do" })).toBeVisible();
+      for (const row of ["Current title", "New title", edit.task.title, "Current due date", dueDate, "New due date", "Clear this field"]) {
+        await expect(page.getByText(row, { exact: true })).toBeVisible();
+      }
+      await page.screenshot({ path: "../personal-task-edit.png", fullPage: true, animations: "disabled" });
+      await page.getByRole("button", { name: "Approve", exact: true }).click();
+      await expect(page.getByRole("heading", { name: "Action approved" })).toBeVisible();
+      expect(js<{executed: boolean}>(await account.callTool({
+        name: "change_personal_settings", arguments: { change: edit, approvalRef: next.approvalRef },
+      })).executed).toBe(true);
+      const edited = js<{ personalTask: { title: string; dueDate: null; notes: string } }>(await account.callTool({
+        name: "get_personal_settings", arguments: { section: "personalTasks", taskRef: saved.personalTask.taskRef },
+      }));
+      expect(edited.personalTask).toMatchObject({ title: edit.task.title, notes: task.notes, dueDate: null });
+      console.log("Separate approval showed both titles and moved the personal task back to Inbox.");
+    }
 
     const draftInput = { operation: "start", street: "17 Example Grove", town: "Exampletown",
       postcode: "AB1 2CD", pricePounds: "254000", tenure: "Freehold", funding: "Cash" };

@@ -78,14 +78,14 @@ it.each([[], ["personal:settings"], ["business:admin"], ["support:messages"], fu
     expect(request.html.match(/type="checkbox"/g)).toHaveLength(3);
     expect(request.html).not.toContain(" checked");
     expect(request.html).toContain("reminders, welcome call script, Hub weather postcode, sending addresses and personal and shared email templates");
-    expect(request.html).toContain("Your own New sale drafts include property and contact details. Sharing a memorandum needs permission to make changes and your separate approval each time.");
+    expect(request.html).toContain("Your own New sale drafts include property and contact details. Sharing a memorandum needs permission to make changes and your separate approval each time. Your personal to-dos include notes and progress.");
     expect(request.html).toContain("team welcome call script, preferred partners, referral fees, private firm notes and incoming business requests");
     expect(request.html).toContain("Owners also share client agencies, contacts, rates, sending addresses, invoice totals, status and schedules.");
     expect(request.html).toContain("Agencies can also share CRM requests.");
     expect((await decide(request, "allow", base, options)).status).toBe(303);
     const grant = await prisma.mcpOAuthGrant.findUniqueOrThrow({ where: { id: request.grant } });
     expect(grant.scopes).toEqual(["sales:read", "sales:write", ...options]);
-    expect(grant.accountBinding).toEqual(options.length ? JSON.stringify(["agency", agencyId, "director", 11]) : null);
+    expect(grant.accountBinding).toEqual(options.length ? JSON.stringify(["agency", agencyId, "director", 12]) : null);
   });
 it("rejects additional, repeated, unavailable and changed-role options", async () => {
   const request = await parked("sales:read personal:settings");
@@ -106,6 +106,7 @@ it("rejects additional, repeated, unavailable and changed-role options", async (
 it("cancellation returns no code and cannot be reversed by resubmission", async () => {
   const request = await parked();
   expect(request.html).toContain("read-only");
+  expect(request.html).not.toContain("Approve each change in TSP.");
   const cancelled = await decide(request, "deny");
   expect(cancelled.headers.get("referrer-policy")).toBe("no-referrer");
   const url = new URL(cancelled.headers.get("location")!);

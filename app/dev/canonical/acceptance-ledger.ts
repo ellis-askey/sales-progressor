@@ -281,13 +281,13 @@ export const SPECIMEN_REVIEWS: Readonly<Record<string, Review>> = {
     }],
   },
   "mcp-connection-review": {
-    revision: "MCP draft memorandum · 2026-12-30",
+    revision: "MCP personal tasks · 2026-12-31",
     requirements: [{
       state: "verified", requirement: "responsive.reflow", component: "mcp-connection-review",
-      revision: "MCP draft memorandum · 2026-12-30", variant: "Personal read access and three options with sales changes",
+      revision: "MCP personal tasks · 2026-12-31", variant: "Personal to-dos, drafts and the two other opt-ins",
       theme: "both", viewport: { width: 360, height: 780 }, accountRole: "Synthetic agency director",
       evidence: ["browser", "responsive", "automated"],
-      artifacts: ["e2e/mcp-auth-roundtrip.spec.ts", "docs/active/connected-intelligence/62-professional-workflows.md"],
+      artifacts: ["e2e/mcp-auth-roundtrip.spec.ts", "docs/active/connected-intelligence/evidence/personal-tasks/light.png", "docs/active/connected-intelligence/evidence/personal-tasks/dark.png"],
       note: "Chromium at 360 × 780 in light mode and 1280 × 960 in dark mode. Options start clear and work by keyboard. Vertical scrolling is available. Screen reader, physical device and owner review remain open.",
     }],
   },

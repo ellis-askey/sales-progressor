@@ -1631,6 +1631,80 @@ async function main() {
         email: "script@example.invalid", agencyId: FIC.agencyA, mcpEnabled: true } });
       const colleague = (await login(negotiator.id, negotiator.sessionVersion, extraScope, ["personal:settings"])).access_token;
       assert.deepEqual((await myScript(colleague)).points, teamInput.points);
+      const privateList = (token: string, opts = {}) => invoke(token, "get_personal_settings", { section: "personalTasks", ...opts });
+      const taskPlan = (task: object, token = extras.access_token) =>
+        previewAccount("change_personal_settings", { operation: "personalTask", task }, token);
+      {
+        const view = readExtras.access_token;
+        const fields = { type: "create", title: "Review synthetic diary", notes: "Private synthetic notes" };
+        const denied = async (task: object, token = extras.access_token) =>
+          !(await invoke(token, "preview_change_personal_settings", { change: { operation: "personalTask", task } })).approvalRef;
+        const count = () => prisma.manualTask.count({ where: { createdById: id, title: fields.title, transactionId: null } });
+        const previous = await login(id, user.sessionVersion, extraScope, ["personal:settings"]);
+        await prisma.mcpOAuthGrant.update({ where: { id: previous.grantId },
+          data: { accountBinding: JSON.stringify(["agency", FIC.agencyA, "director", 11]) } });
+        check("Previous personal access cannot list personal tasks until reconnection",
+          (await rpc("tools/list", {}, previous.access_token)).status === 401);
+        check("Personal tasks require a specific section, valid day and fresh approval for every write",
+          !(await invoke(view, "get_personal_settings")).personalTasks && await blocked(view, "preview_change_personal_settings") &&
+          await denied({ ...fields, dueDate: "2021-06-01" }) && await denied({ ...fields, dueDate: "2032-02-31" }));
+        const plan = await taskPlan(fields);
+        check("Proposing a task creates nothing, including when executed too early", !(await plan.apply()).executed && await count() === 0);
+        await approve(plan.approvalRef);
+        check("A reviewed personal task cannot change wording or switch account",
+          !(await plan.apply({ operation: "personalTask", task: { ...fields, notes: "Swapped" } })).executed &&
+          !(await plan.apply(undefined, colleague)).executed && await count() === 0);
+        const created = (await plan.apply()).personalTask;
+        const { taskRef, version } = created;
+        const value = async (token = view) => (await privateList(token, { taskRef })).personalTask;
+        const change = { type: "update", taskRef, version, dueDate: "2033-06-16", title: "Check tomorrow", progress: "Waiting" };
+        const own = await privateList(view, { query: "synthetic diary" });
+        const saved = await prisma.manualTask.findUniqueOrThrow({ where: { id: taskRef } });
+        check("The creator sees one Inbox item. Notes require one task. A colleague cannot open or change it",
+          saved.agencyId === FIC.agencyA && !saved.transactionId && !saved.assignedToId && !saved.isInternalSelfAssigned &&
+          !saved.dueDate && await count() === 1 && !(await plan.apply()).executed && own.personalTasks.length === 1 &&
+          !JSON.stringify(own).includes(fields.notes) && (await value()).notes === fields.notes &&
+          !(await value(colleague)) && await denied(change, colleague));
+        const excluded = await Promise.all([
+          { isAgentRequest: true }, { isPossible: true }, { isReview: true },
+          { assignedToId: negotiator.id }, { agencyId: FIC.agencyB },
+        ].map(reason => prisma.manualTask.create({ data: {
+          title: "Excluded appointment", createdById: id, agencyId: FIC.agencyA, ...reason,
+        } })));
+        const hidden = await privateList(view, { query: "Excluded appointment" });
+        for (const row of excluded) {
+          assert(!(await privateList(view, { taskRef: row.id })).personalTask);
+          assert(await denied({ ...change, taskRef: row.id, version: row.updatedAt.toISOString() }));
+        }
+        check("Personal access cannot surface requests, suggestions, reviews, delegated tasks or a different agency",
+          hidden.personalTasks.length === 0);
+        await prisma.manualTask.deleteMany({ where: { id: { in: excluded.map(r => r.id) } } });
+        const one = await taskPlan(change);
+        const stale = await taskPlan({ ...change, status: "done" });
+        await approve(one.approvalRef);
+        await approve(stale.approvalRef);
+        const set = (await one.apply()).personalTask;
+        check("The approved edit sets the day and progress. A competing completion requires a new review",
+          set.title === change.title && set.progress === change.progress && set.dueDate === change.dueDate &&
+          !(await stale.apply()).executed && await denied(change) && (await value()).status === "open");
+        const finish = await taskPlan({ type: "update", taskRef, version: set.version, status: "done" });
+        await approve(finish.approvalRef);
+        const closed = (await finish.apply()).personalTask;
+        const reopen = await taskPlan({ type: "update", taskRef, version: closed.version, status: "open", progress: null, notes: null, dueDate: null });
+        await approve(reopen.approvalRef);
+        const back = (await reopen.apply()).personalTask;
+        const row = await prisma.manualTask.findUniqueOrThrow({ where: { id: taskRef } });
+        check("Completing and reopening match TSP. Cleared dates and progress stay clear",
+          !!closed.completedAt && closed.status === "done" && !back.completedAt && back.status === "open" &&
+          !back.progress && !back.dueDate && !back.notes && !row.progressorNoteAt);
+        const save = await taskPlan({ ...change, version: back.version });
+        await approve(save.approvalRef);
+        await prisma.manualTask.update({ where: { id: taskRef }, data: { transactionId: FIC.saleA2 } });
+        check("A task attached to a file disappears from the personal list and closes the old approval",
+          !(await value()) && !(await save.apply()).executed &&
+          !(await privateList(view, { query: change.title })).personalTasks.some((r: { taskRef: string }) => r.taskRef === taskRef));
+        await prisma.manualTask.delete({ where: { id: taskRef } });
+      }
       const addresses = async (token: string, offset?: number) => (await invoke(token, "get_personal_settings",
         { section: "sendingAddresses", offset })).sendingAddresses;
       {
@@ -2638,6 +2712,17 @@ async function main() {
         check("External owners and staff can check only their own personal addresses",
           (await addresses(staffToken)).workAddress === progressor.email && (await addresses(ownerToken)).workAddress === owner.email &&
           (await addresses(staffToken)).addresses.length === 0 && (await addresses(ownerToken)).addresses.length === 0);
+        {
+          const proposal = await taskPlan({ type: "create", title: "Private progressor diary" }, staffToken);
+          await approve(proposal.approvalRef, progressor.id);
+          const { taskRef } = (await proposal.apply()).personalTask;
+          const task = await prisma.manualTask.findUniqueOrThrow({ where: { id: taskRef } });
+          check("A progressor's personal task needs no agency. Even the owner cannot read it",
+            task.createdById === progressor.id && task.isInternalSelfAssigned && !task.agencyId && !task.transactionId &&
+            (await privateList(staffToken, { taskRef })).personalTask.title === task.title &&
+            !(await privateList(ownerToken, { taskRef })).personalTask);
+          await prisma.manualTask.delete({ where: { id: taskRef } });
+        }
         const draftStart = { operation: "start", street: "7 Example Path", clientRef };
         const newDraft = await previewAccount("change_sale_draft", draftStart, staffToken);
         await approve(newDraft.approvalRef, progressor.id);
