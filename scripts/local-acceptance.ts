@@ -631,7 +631,15 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       AND source='jan04-mail-retry' AND ((guide='help.w070' AND version=5))`)).rows.length === 1 &&
       (await count()) === original + ids.length + 136 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
 
+    const forecastTargetDraft = migration("20261231163000_help_forecast_target");
+    await admin.query(forecastTargetDraft);
+    await admin.query(forecastTargetDraft);
+    check("Help: forecast target instructions stay private", (await admin.query(`SELECT guide FROM "HelpRevision" WHERE decision='draft' AND actor IS NULL
+      AND source='jan04-forecast-target' AND ((guide='help.w076' AND version=2))`)).rows.length === 1 &&
+      (await count()) === original + ids.length + 137 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
+
     await admin.query("ROLLBACK TO SAVEPOINT seeded");
+    newGuides.push("help.w076");
     newGuides.push("help.w070");
     newGuides.push("help.w039", "help.w067");
     newGuides.push("help.w039");
@@ -729,6 +737,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     await admin.query(directBookingDraft);
     await admin.query(surveyAccessDraft);
     await admin.query(mailRetryDraft);
+    await admin.query(forecastTargetDraft);
     check("Help: edited or released assistant guidance is protected", (await count()) === protectedCount);
     check("Help: no changes to edited, released, rejected, stale or superseded guides",
       JSON.stringify(before) === JSON.stringify(await history()));

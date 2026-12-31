@@ -41,7 +41,7 @@ export async function businessSnapshot(db: Prisma.TransactionClient, user: Opera
   if (!director && !owner) throw new Error();
   const settings = director
     ? await db.agency.findFirstOrThrow({ where: { id: agencyId, mcpEnabled: true },
-      select: { name: true, ...portal, aiExplainEmailEnabled: true, autoInviteClientsOnAdd: true } })
+      select: { name: true, monthlyFeeTargetPence: true, ...portal, aiExplainEmailEnabled: true, autoInviteClientsOnAdd: true } })
     : await db.progressionBusiness.findFirstOrThrow({ where: { id: businessId!, isTsp: false, mcpEnabled: true },
       select: { name: true, shortName: true, ...portal, showTimeOnFileToAgents: true, chaseClientsEnabled: true,
         chaseSolicitorsEnabled: true, chaseEnquiriesEnabled: true, weeklyClientUpdatesEnabled: true, chainUpdatesEnabled: true,
@@ -79,6 +79,24 @@ export async function businessPlan(db: Prisma.TransactionClient, user: Operator,
   if (change.operation === "agencyOption" || change.operation === "clientTiming" || change.operation === "clientHandBack" ||
       change.operation === "resetClientTiming" || change.operation === "clientPreset") {
     return chasePlan(db, agencyId ? { agencyId } : { businessId: businessId! }, automation, change, rows);
+  }
+  if (change.operation === "forecastTarget") {
+    if (!agencyId || user.role !== "director" || !("monthlyFeeTargetPence" in settings)) throw new Error();
+    const current = settings.monthlyFeeTargetPence;
+    const next = change.monthlyFeeTargetPence;
+    const pounds = (pence: number | null) => pence === null ? "No target" :
+      (pence / 100).toLocaleString("en-GB", { style: "currency", currency: "GBP" });
+    compare(pounds(current), pounds(next));
+    rows.push({ label: "Applies to", value: "Every month in the agency’s Forecast. Fees and invoices stay unchanged." });
+    return { heading: next === null ? "Remove the monthly fee target" : "Set the monthly fee target",
+      rows, state: { agencyId, name: settings.name, current, next }, apply: async () => {
+        const saved = await db.agency.updateMany({
+          where: { id: agencyId, mcpEnabled: true, name: settings.name, monthlyFeeTargetPence: current },
+          data: { monthlyFeeTargetPence: next },
+        });
+        if (saved.count !== 1) throw new Error();
+        return { paths: [["/agent/transactions"]] };
+      } };
   }
   if (change.operation === "memberAccess") {
     const member = team.find(m => m.memberRef === change.memberRef);

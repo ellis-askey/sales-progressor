@@ -324,10 +324,11 @@ export function registerCanonicalBusinessTools(server: McpServer, scope: AccessS
     {
       title: "Book health, completion diary and performance",
       description:
+        "Use view exchangeForecast for the next 12 months of predicted exchanges starting this month, including the agency target if available. Only offset and limit apply to the forecast file list. " +
         "Use view completionDiary for exchanged sales awaiting completion, completedSales for the completed list, or completionPerformance for 30-day totals and 180-day performance. Filter either list by address and inclusive UK dates. " +
         "Book-level reporting across the LIVE book (exact counts): the canonical fall-through RISK distribution (high/medium/low/no_data/exchanged — the same engine the app renders), the fee pipeline (sum of agreed agent fees on live files that have one), and a weekly-brief-equivalent (exchanges + new files in the last 7 days, files on hold). Counts only; recorded facts, not a financial forecast.",
       inputSchema: {
-        view: z.enum(["completionDiary", "completedSales", "completionPerformance"]).optional(),
+        view: z.enum(["completionDiary", "completedSales", "completionPerformance", "exchangeForecast"]).optional(),
         fromDate: z.string().date().optional(), toDate: z.string().date().optional(),
         address: z.string().trim().min(1).max(150).optional(),
         bucket: z.enum(["overdue", "this_week", "next_week", "later", "no_date"]).optional().describe("Diary only. Weeks are rolling 7-day groups."),
@@ -339,6 +340,13 @@ export function registerCanonicalBusinessTools(server: McpServer, scope: AccessS
         return run("get_reporting", {}, () => canonicalReporting(mcp, scope, { nowMs: Date.now() }), (d) => `${d.liveFiles} live, risk ${JSON.stringify(d.risk)}`);
       }
       return run("get_reporting", { view, ...rest, hasAddress: !!address }, async () => {
+        if (view === "exchangeForecast") {
+          if (address || rest.fromDate || rest.toDate || rest.bucket) {
+            return { available: false, note: "Forecast uses a fixed 12-month period. Only offset and limit apply." };
+          }
+          const { readExchangeForecast } = await import("@/lib/services/mcp-forecast");
+          return readExchangeForecast(mcp, scope, actor.userId, rest);
+        }
         if (!view) return { available: false, note: "Choose completionDiary or completedSales to filter the list." };
         try {
           const { readCompletionReport } = await import("@/lib/services/mcp-completions");

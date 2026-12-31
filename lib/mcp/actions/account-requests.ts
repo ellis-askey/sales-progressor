@@ -137,6 +137,10 @@ export const businessChange = z.discriminatedUnion("operation", [
   z.object({ operation: z.literal("portal"), field: z.enum(["showPortalKeyDates", "showPortalCosts",
     "showPortalProgressPercent", "showPortalWelcomeSheet", "aiExplainEmailEnabled", "autoInviteClientsOnAdd"]), enabled: z.boolean() }).strict(),
   z.object({ operation: z.literal("invitationMode"), mode: z.enum(["auto", "agent_only", "manual"]) }).strict(),
+  z.object({ operation: z.literal("forecastTarget"),
+    monthlyFeeTargetPence: z.number().int().min(0).max(2147483647).nullable()
+      .describe("The agency’s monthly fee target for predicted exchanges, in whole pence. Use null only to remove the target."),
+  }).strict(),
   z.object({ operation: z.literal("agencyOption"), field: z.enum(["client", "solicitor", "enquiries", "weekly", "chain", "stepConfirm"]),
     enabled: z.boolean() }).strict(),
   z.object({ operation: z.literal("clientHandBack"), afterChases: z.number().int().min(1).max(6) }).strict(),

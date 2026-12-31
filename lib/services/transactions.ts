@@ -45,6 +45,7 @@ export async function listTransactions(
   opts?: { allAgentFiles?: boolean; firmName?: string | null },
   scope?: AccessScope,
   clientPortfolio?: { agencyId: string; showFees: boolean },
+  restrictTo?: Prisma.PropertyTransactionWhereInput,
 ) {
   const now = new Date();
   const totalMilestones = await prisma.milestoneDefinition.count({ where: { code: { notIn: [...RETIRED_ENQUIRY_CODES] } } }); // exclude retired enquiry steps
@@ -78,6 +79,7 @@ export async function listTransactions(
   // `buyerRoundId IN [activeRoundIds]` — which is equivalent to "row's
   // buyerRoundId === its own tx's activeBuyerRoundId" because BuyerRound
   // ids are globally unique cuids.
+  if (restrictTo) whereClause = { AND: [whereClause, restrictTo] };
   const activeRoundIds = await loadActiveRoundIds(whereClause);
 
   // External progression business viewer: the workspace fee is their per-client

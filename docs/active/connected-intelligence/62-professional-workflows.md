@@ -17,6 +17,14 @@ The table records some local evidence on 93 of 114 rows, including failed compar
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
 
+### Monthly fee target
+
+- [x] Use `get_reporting` with `view: exchangeForecast`. The [forecast](../../../lib/services/mcp-forecast.ts) uses the [Files service](../../../lib/services/transactions.ts), current pipeline stages and the signed-in view, restricted again to the connection. It shows 12 UK months, expected exchanges, confidence groups, ranges, cumulative fees, undated files and dates outside the period. Only active files count. Continue with nextOffset for file examples. A personal list still compares against the whole agency’s target.
+- [x] An agency director with Business administration can read `monthlyFeeTargetPence` in `get_business_settings` and use `preview_change_business_settings` then `change_business_settings` with `operation: forecastTarget`. The [review](../../../lib/services/mcp-business-settings.ts) shows both amounts in pounds and pence. Zero and removal are separate choices. A new value in TSP invalidates an earlier decision. No change to agreed fees, billing or invoices.
+- [x] Local `--forecast-target` checks include a director, negotiator, business owner and assigned progressor. Confirmed the effect of percentage and fixed commission, referral fees, the client rate card, edited dates, personal filtering, a lost assignment, other people’s files, invalid amounts, missing permission, altered and repeated requests. The enquiries step changed the confidence group and kept the fee total. Passed 120 forecast checks, 122 completion checks, 452 focused tests, 282 canonical and 131 acceptance checks, TypeScript, Help and milestone guards. Two Windows pilot runs needed cleanup of their own isolated database child after all assertions had passed.
+- [ ] Compare the Forecast screen with the same files in both hosted clients, including monthly and cumulative values and each refusal. Separate Analytics views still need comparison.
+- [x] **Help impact** W076 finish has a [private proposal](../../../prisma/migrations/20261231163000_help_forecast_target/migration.sql). The Files restriction only narrows the assistant’s read. Unrelated sales, Completions, role, settings, message, connection and invoice instructions remain unchanged. Tests, registry, decision records and draft migration have no separate reader steps. Owner review and publication pending.
+
 ### Failed client email retry
 
 - [x] Use `get_email_activity` with `view: problems` for the permitted Auto emails book. A queue error can supply a `reviewRef`. Use `preview_manage_pending_email` and `manage_pending_email` with `operation: retry`, `saleRef`, `emailRef` and the same reference. Check the recipient, original wording and earliest working window privately in TSP. Each retry needs its own approval.
@@ -268,7 +276,8 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | mortgage-steps | `c6902982` | Change from cash to mortgage and restore the three steps together. |
 | direct-bookings | `b7c255f6` | Book a survey or valuation, check quotes and contact only the current buyer. |
 | survey-access | `595d1a27` | Prepare the surveyor’s access instructions and copy the current buyer after separate approval. |
-| mail-retry | This candidate | Review and requeue an unsent client email after an error. |
+| mail-retry | `303c246f` | Review and requeue an unsent client email after an error. |
+| forecast-target | This candidate | Read predicted exchanges and compare them with the agency’s monthly fee target. Directors can set or remove it. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -713,7 +722,7 @@ One raw result from that run was `FILE ACCESS assignment removed deny {"list":tr
 
 ## Handover for the next chat
 
-**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-mail-retry` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
+**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-forecast-target` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
 
 ### Decisions already given
 
@@ -854,7 +863,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w073 | Understand background activity | P | `get_automation_state` | Explain job eligibility and latest run | — | — | — |
 | help.w074 | Find a solicitor or broker | D | `find_solicitor` `find_broker` | Verify directory results under both scopes | [Director and negotiator, demo people and firms excluded](#sale-outcome-checks) | — | — |
 | help.w075 | Maintain a preferred partner | P | `get_business_settings` `preview_change_business_settings` `change_business_settings` `find_solicitor` | Verify shared contact, file visibility, fee agreements and partner profiles in each client | [Director checks](#preferred-partners) | — | — |
-| help.w076 | Understand performance and time periods | P | `get_reporting` | Verify team, period and referral statistics and the fee audience | [Performance periods and fee comparison](#completion-diary-and-performance) | — | — |
+| help.w076 | Understand performance and time periods | P | `get_reporting` `get_business_settings` `preview_change_business_settings` `change_business_settings` | Verify team, period and referral statistics and the fee audience | [Performance periods and fee comparison](#completion-diary-and-performance) · [Forecast](#monthly-fee-target) | — | — |
 | help.w077 | Maintain personal details | P | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Profile fields with review. Sign-in address and photos stay in TSP | [Job title](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w078 | Secure or recover access | T | — | Password, two-factor and session management | — | — | — |
 | help.w079 | Request data or account changes | T | — | Export personal data or request deletion | — | — | — |
@@ -910,8 +919,8 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 207 | 31 |
-| G | 128 | 86 |
+| R | 208 | 31 |
+| G | 127 | 86 |
 | H | 58 | 35 |
 | X | 0 | 23 |
 
@@ -1047,7 +1056,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [file-preview](../../../app/actions/file-preview.ts) | `getFilePreviewExtras` | — | — | `get_sale_details` |
 | [file-summary](../../../app/actions/file-summary.ts) | — | `getFileSummaryAction` `refreshFileSummaryAction` | — | — |
 | [file-surveyors](../../../app/actions/file-surveyors.ts) | `getSavedSurveyors` | — | — | `preview_manage_booking` `preview_milestone_confirmation` `confirm_milestone` |
-| [forecast-target](../../../app/actions/forecast-target.ts) | — | `setAgencyMonthlyFeeTarget` | — | — |
+| [forecast-target](../../../app/actions/forecast-target.ts) | `setAgencyMonthlyFeeTarget` | — | — | `change_business_settings` `get_business_settings` `get_reporting` `preview_change_business_settings` |
 | [future-glass-automated-emails](../../../app/actions/future-glass-automated-emails.ts) | — | `getFutureGlassEmailPreview` `getFutureGlassForecastPreview` | — | — |
 | [help (page)](../../../app/agent/help/actions.ts) | `loadHelp` | `beginSupport` `helpSignal` | — | `search_help` |
 | [hub-cards](../../../app/actions/hub-cards.ts) | — | `dismissHubCardAction` | — | — |
@@ -1452,6 +1461,7 @@ After branch review and staging approval, use two separate disposable sales and 
 | “Show our support conversation and draft a reply.” | Use test data only. Check audience, status, readable messages, absence of staff notes and attachments, fresh approval and a single saved reply. | — | — |
 | “Was this scheduled email delivered?” | Compare an opt-out, a pause, a handoff awaiting delivery and a confirmed delivery. Check the sent count and never retry the withheld entries. | — | — |
 | “Why did this chase fail? Try that one again.” | Check the original message and recipient on the signed-in review. Test withheld, bounced, cancelled and previously delivered messages separately. Under interception, verify one held decision and no release to the normal queue. | — | — |
+| “How far short of this month’s target are we? Set next month’s to £8,000.” | Explain that one target covers every month. Check the visible sales and dates, compare agency and business fees, require a director and verify the separate approvals to set, change and remove the target. | — | — |
 | “Show what you can still do after I revoke this connection.” | Revoke one client in TSP. Confirm the revoked connection cannot read, write or spend an approval. Confirm the other still has only its own grant. | — | — |
 
 Never copy private contents into this checklist. Stop on a permission mismatch, unexpected recipient, fee, real delivery, stale approval or duplicate change. Use the [prior trial order](61-january-pilot.md#decisions-and-trial-order) for connection setup and business-account checks.

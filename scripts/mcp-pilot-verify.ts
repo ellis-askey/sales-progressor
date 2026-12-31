@@ -330,6 +330,127 @@ async function main() {
       check("The queue drain leaves one unsent email on hold with a correspondence record", drained.sent === 0 &&
         drained.skipped === 1 && row.sentAt === null && row.errorAt === null && !!row.outboundMessageId);
       const other = await login();
+      if (process.argv.includes("--forecast-target")) {
+        const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+        const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+        const full = "sales:read sales:write business:admin";
+        const business = ["business:admin"];
+        const director = (await login(id, user.sessionVersion, full, business)).access_token;
+        const second = (await login(id, user.sessionVersion, full, business)).access_token;
+        const viewOnly = (await login(id, user.sessionVersion, "sales:read business:admin", business)).access_token;
+        const api = async (name: string, args: Record<string, unknown> = {}, token = director) =>
+          JSON.parse((await call(name, args, token))[1].text);
+        const settings = async () => (await api("get_business_settings", {}, viewOnly)).settings.monthlyFeeTargetPence;
+        const request = (monthlyFeeTargetPence: number | null) => ({ operation: "forecastTarget", monthlyFeeTargetPence });
+        const preview = (amount: number | null, token = director) =>
+          api("preview_change_business_settings", { change: request(amount) }, token);
+        const apply = async (approvalRef: string, amount: number | null, token = director) =>
+          (await api("change_business_settings", { change: request(amount), approvalRef }, token)).executed;
+        const saved = async (agencyId: string = FIC.agencyA) => (await prisma.agency.findUniqueOrThrow({ where: { id: agencyId } })).monthlyFeeTargetPence;
+        const set = (monthlyFeeTargetPence: number | null) => prisma.agency.update({
+          where: { id: FIC.agencyA }, data: { monthlyFeeTargetPence },
+        });
+        const blocked = async (token: string, change: object) => {
+          const r = await (await rpc("tools/call", { name: "preview_change_business_settings", arguments: { change } }, token)).json();
+          return !!r.error || r.result?.isError || !JSON.parse(r.result?.content?.[1]?.text ?? "{}").approvalRef;
+        };
+        check("Only writable administration can preview a different valid target", await settings() === null &&
+          await blocked(other.access_token, request(0)) && await blocked(viewOnly, request(0)) &&
+          await blocked(director, request(-1)) && await blocked(director, request(0.5)) &&
+          await blocked(director, request(2147483648)) && await blocked(director, { ...request(100), agencyId: FIC.agencyB }) &&
+          !(await preview(null)).approvalRef);
+        const before = await preview(800012);
+        const detail = await loadApproval(prisma, before.approvalRef);
+        assert(detail && await canReviewApproval(detail, id) && !await canReviewApproval(detail, FIC.userBDirector));
+        const display = JSON.stringify(detail.display);
+        check("Review displays exact pounds and pence. An unapproved change does nothing",
+          display.includes("£8,000.12") && display.includes("No target") &&
+          !(await apply(before.approvalRef, 800012)) && await saved() === null);
+        assert(await simulateReview(before.approvalRef));
+        await set(500000);
+        check("The original decision expires after a change in TSP", !(await apply(before.approvalRef, 800012)) && await saved() === 500000);
+        const approve = async (pence: number | null) => {
+          const plan = await preview(pence);
+          assert(plan.approvalRef && await simulateReview(plan.approvalRef));
+          return plan.approvalRef;
+        };
+        const approved = await approve(800012);
+        check("Only the approved amount and connection can set the agency target once",
+          !await apply(approved, null) && !await apply(approved, 800012, second) && await apply(approved, 800012) &&
+          !await apply(approved, 800012) && await settings() === 800012 && await saved(FIC.agencyB) === null);
+
+        const report = (token: string, args: object = {}) => api("get_reporting", { view: "exchangeForecast", ...args }, token);
+        const month = (i: number) => new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() + i, 15, 12));
+        const agent = await prisma.user.create({ data: { role: "negotiator", agencyId: FIC.agencyA, mcpEnabled: true,
+          email: "forecast-agent@example.invalid", name: "Forecast colleague", canViewAllFiles: false } });
+        await assert.rejects(() => login(agent.id, agent.sessionVersion, full, business));
+        const token = (await login(agent.id, agent.sessionVersion, "sales:read")).access_token;
+        const sale = (name: string, expectedExchangeDate: Date | null, owner = agent.id) => prisma.propertyTransaction.create({
+          data: { propertyAddress: name, agencyId: FIC.agencyA, agentUserId: owner, expectedExchangeDate,
+            purchaseType: "mortgage", tenure: "freehold", status: "active", serviceType: "self_managed",
+            purchasePrice: 20000000, agentFeePercent: 1.25, referralFee: 10000, brokerReferralFee: 5000, onwardBrokerReferralFee: 1000,
+            photoStoragePath: "private/forecast" },
+        });
+        const agreed = await sale("First", month(0));
+        const moved = await sale("Overridden", month(1));
+        await prisma.propertyTransaction.update({ where: { id: moved.id }, data: { overridePredictedDate: month(0), agentFeeAmount: 12200 } });
+        await sale("Outside", month(12));
+        await sale("Missing date", null);
+        await sale("Last", month(11));
+        const held = await sale("Paused", month(0));
+        await prisma.propertyTransaction.update({ where: { id: held.id }, data: { status: "on_hold" } });
+        const secret = await sale("Manager only", month(0), id);
+        const summary = await report(token, { limit: 2 });
+        const current = summary.months[0];
+        check("Negotiator sees the shared target against only their active files. Overrides, commission, referrals and fixed fees match Forecast",
+          summary.monthlyFeeTargetPence === 800012 && summary.totalActive === 5 && current.files === 2 &&
+          current.feesPence === 294200 && current.differencePence === -505812 && current.atRiskFiles === 2 && current.likelyFiles === 0 &&
+          current.earliest && current.latest && summary.months[1].feesPence === 0 && !JSON.stringify(summary).includes(secret.id));
+        check("All 12 months, cumulative shortfall, undated files, horizon and pagination are explicit",
+          summary.months.length === 12 && summary.months[11].cumulativeFiles === 3 &&
+          summary.months[11].cumulativeDifferencePence === 560200 - 12 * 800012 &&
+          summary.noDate === 1 && summary.outsidePeriod === 1 && summary.items.length === 2 &&
+          summary.nextOffset === 2 && (await report(token, { offset: 2 })).items.length === 3 &&
+          !(await report(token, { address: "First" })).available && !JSON.stringify(summary).includes("private/forecast"));
+        const enquiries = await prisma.milestoneDefinition.findFirstOrThrow({ where: { code: "PM14" } });
+        await prisma.milestoneCompletion.create({ data: { transactionId: agreed.id, milestoneDefinitionId: enquiries.id,
+          state: "complete", completedAt: new Date() } });
+        const advanced = (await report(token)).months[0];
+        check("Moving only one file into enquiries changes confidence without changing total fees",
+          advanced.likelyFeesPence === 266000 && advanced.likelyFiles === 1 && advanced.atRiskFeesPence === 28200 &&
+          advanced.atRiskFiles === 1 && advanced.feesPence === current.feesPence);
+        check("Ordinary sales access cannot edit a target but can see Forecast on the director’s own book",
+          JSON.stringify(await report(readonly.access_token)).includes(secret.id) && await blocked(token, request(100)));
+        await prisma.user.update({ where: { id }, data: { agentPreferences: { fileViewMode: "mine" } } });
+        check("Just mine removes other users’ files from the director’s forecast", !JSON.stringify(await report(director)).includes(agreed.id));
+
+        const firm = await prisma.progressionBusiness.create({ data: { name: "Forecast firm", isTsp: false, mcpEnabled: true } });
+        await prisma.progressionBusinessClient.create({ data: { progressionBusinessId: firm.id, agencyId: FIC.agencyA,
+          feeModel: { type: "flat", pence: 12345 } } });
+        const employee = (role: "owner" | "progressor") => prisma.user.create({ data: { name: "Test worker", role: "sales_progressor",
+          progressionBusinessId: firm.id, progressionBusinessRole: role,
+          email: role + "@forecast.example.invalid", mcpEnabled: true, canViewAllFiles: false } });
+        const worker = await employee("progressor");
+        const owner = await employee("owner");
+        const assigned = (await login(worker.id, worker.sessionVersion, "sales:read")).access_token;
+        const manager = (await login(owner.id, owner.sessionVersion, full, business)).access_token;
+        await prisma.propertyTransaction.updateMany({ where: { id: { in: [agreed.id, moved.id] } }, data: {
+          serviceType: "outsourced", progressionBusinessId: firm.id } });
+        await prisma.propertyTransaction.update({ where: { id: agreed.id }, data: { assignedUserId: worker.id } });
+        const own = await report(assigned);
+        const portfolio = await report(manager);
+        check("Client rates replace agency fees. One assignment for the worker, both for the owner, no agency target or power to change it",
+          own.feeAudience === "business" && own.totalActive === 1 && own.months[0].feesPence === 12345 &&
+          portfolio.totalActive === 2 && portfolio.months[0].feesPence === 24690 && own.monthlyFeeTargetPence === null &&
+          portfolio.monthlyFeeTargetPence === null && !JSON.stringify(own).includes("266000") && !(await preview(10, manager)).approvalRef);
+        await prisma.propertyTransaction.update({ where: { id: agreed.id }, data: { assignedUserId: null } });
+        check("Unassigning a file removes it from both rows and totals", (await report(assigned)).totalActive === 0);
+        check("Zero differs from removal and each requires approval", await apply(await approve(0), 0) &&
+          await settings() === 0 && (await report(token)).months[0].differencePence === 294200 &&
+          await apply(await approve(null), null) && await settings() === null && (await report(token)).months[0].differencePence === null);
+        console.log("FORECAST TARGET CHECKS PASSED", passed);
+        return;
+      }
       if (process.argv.includes("--mail-retry")) {
         const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
         const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
