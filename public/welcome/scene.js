@@ -4,12 +4,17 @@ const $=s=>document.querySelector(s), all=s=>[...document.querySelectorAll(s)]
 const world=$('#world'), stage=$('#stage'), orb=$('#orb'), cv=$('canvas'), spare=$('#backup'), room=$('#room div')
 const welcome=$('#welcome'), heads=$('#heads'), hub=$('#hub'), close=$('#close'), go=$('#go'), skip=$('#skip'), next=$('#next'), theme=$('#theme'),choose=$('#choose'),handover=$('#handover-action'),tools=$('#tools')
 const reduce=matchMedia('(prefers-reduced-motion:reduce)')
-const quietFrames=[1.87,5.04,10.18,13.86,15.56,17.28,18.71,21.96,23.64,25.63,27.85]
+// Film seconds, shared by live playback, scrubbing and chapter jumps.
+const film={
+ start:10,end:22.45,choice:33.45,
+ focus:2.32,mail:4.72,write:5.12,portal:9.26,press:10.955,confirmed:12.48,
+ clear:13.92,legal:14.94,late:17.60,hub:18.40,call:20.74
+}
+const quietFrames=[1.78,4.45,8.94,10.46,12.02,13.59,14.61,17.2,18.13,20.12,film.end]
 const clamp=n=>Math.min(1,Math.max(0,n)),mix=(a,b,k)=>a+(b-a)*k, sin=Math.sin,cos=Math.cos,pi=Math.PI
 const ease=v=>v*v*(3-2*v),smooth=(t,a,b)=>ease(clamp((t-a)/(b-a)))
 const out=v=>1-(1-v)**4, flow=v=>v*v*v*(v*(v*6-15)+10)
 const bump=(v,c,w)=>Math.exp(-(((v-c)/w)**2))
-const settle=n=>1-Math.cos(n*6.6)*(1-n)**3.6
 const fixed=n=>n.toFixed(3)
 const applied=new WeakMap()
 function style(el,key,s){
@@ -75,7 +80,11 @@ function layout(){
  bodyX=wide?214:0;copyX=wide?-208:0
  low=H-18-Math.max(0,H-530)*.13-(quiet?58:0)
  top=wide?H*.46:Math.min(56,H*.061)
- fileY=low-271;dueY=low-250;paperY=low-296;buyerY=low-298;legalY=low-246;hubY=low-(wide?255:268)
+ fileY=low-271;paperY=low-296;hubY=low-(wide?255:268)
+ // Both expansions retain the top edge of the property's list row.
+ dueY=fileY
+ legalY=fileY+30
+ buyerY=paperY
  const introH=welcome.offsetHeight
  opening=wide?(H-introH)/2:H-introH-34-(H-510)*.1
  startY=wide?H*.49:opening*.478
@@ -90,7 +99,7 @@ theme.onclick=()=>switchThemeFrom(theme)
 window.refreshWelcomeTheme=()=>{setThemeLabel();if(window.cutReview)window.cutReview.repaint?.();else wake()}
 setThemeLabel()
 const headings=all('.headline').map(element=>({element,words:[...element.querySelectorAll('span')]}))
-const times=[.14,2.74,6.02,12.85,16.07,19.04,24.14,26.17]
+const times=[.13,film.focus,film.write,film.portal,film.confirmed,film.legal,film.hub,film.call]
 const voice=[
  'Three sales need a follow-up. 14 Rose Lane, 6 The Crescent and 8 Maple Court.',
  'Alex hasn’t confirmed his solicitor. Your follow-up is due.',
@@ -118,12 +127,11 @@ function titles(t){
  n=i
  let z=smooth(t,b-.29,b+.03)
  alpha(element,1-z)
- words.forEach((word,j)=>{
- const relay=i===5||i===6
- const u=out(clamp((t-a-(relay?.024:.035)*j)/(relay?.42:.51)))
- place(word,0,(relay?8:14)*(1-u)-8*z,1-.018*(1-u))
+ words.forEach(word=>{
+ const line=word.parentElement===element.firstElementChild?0:1
+ const u=out(clamp((t-a-.055*line)/.47))
+ place(word,0,11*(1-u)-6*z)
  alpha(word,u)
- blur(word,(1-u)*(relay?1.25:3.5)+(relay?.8:1.8)*z)
  })
  })
  if(mode==='story'&&n!==-1)announce(n)
@@ -134,7 +142,7 @@ const first=$('#first-detail'),second=$('#second-detail'),digits=all('.digits sp
 let reminders=3,needs=0
 function counts(t){
  if(window.cutReview){
-   for(const [name,at] of [['files',17.87],['hub',24.87]]){
+   for(const [name,at] of [['files',film.clear],['hub',hubCountAt]]){
      const u=out(clamp((t-at)/.185))
      const pair=$('[data-figure="'+name+'"]').children
      for(let i=0;i<2;i++){
@@ -144,7 +152,7 @@ function counts(t){
    }
    return
  }
- const r=t>=17.87?2:3,h=t>=24.87?1:0
+ const r=t>=film.clear?2:3,h=t>=hubCountAt?1:0
  if(r!==reminders){reminders=r;setCount.files(r)}
  if(h!==needs){needs=h;setCount.hub(h)}
 }
@@ -165,101 +173,101 @@ function card(i,settings){
  style(el,'height',fixed(h)+'px');blur(el,soft)
 }
 
-const chase=$('#schedule'),due=$('#deadline'),mail=$('.mail-icon'),response=$('#response'),leafLights=all('.reflection')
-const turns=[20.82,21.63,22.44]
-// Same property, different destination. Anchor both address rows to the
-// same track while the deadline folds away and the Hub header opens above it.
-const hubProgress=t=>flow(clamp((t-24)/.81))
-const hubSeam=24.404
-const roll=(t,at)=>flow(clamp((t-at+.222)/.467))
-function responseBadge(t){
- const wait=smooth(t,20.47,20.93)+smooth(t,22.31,22.76)
+const chase=$('#schedule'),due=$('#deadline'),mail=$('.mail-icon'),response=$('#response')
+const turns=[16.06,16.81,film.late]
+const press=(t,at)=>quiet?0:smooth(t,at-.038,at+.071)*(1-smooth(t,at+.071,at+.213))
+const hubBadge=$('#hub .badge')
+const hubSeam=18.96,hubCountAt=19.02
+const hubProgress=t=>flow(clamp((t-18.35)/1.14))
+const addressY=t=>mix(legalY,hubY+55,hubProgress(t))
+const overdueRise=t=>flow(clamp((t-18.46)/.55))
+const roll=(t,at)=>flow(clamp((t-at+.195)/.39))
+const daysElapsed=t=>turns.reduce((n,at)=>n+roll(t,at),0)
+function responseBadge(t,fold){
+ const wait=smooth(t,15.96,16.43)+smooth(t,17.48,17.88)
  const j=wait>=1?1:0,frac=wait-j
  const widths=[88,132,95],bg=['--mint','--cream','--blush'],fc=['--green','--amber','--red']
  const colour=palette=>'color-mix(in srgb,var('+palette[j]+') '+fixed(100*(1-frac))+'%,var('+palette[j+1]+'))'
- style(response,'width',fixed(mix(widths[j],widths[j+1],frac))+'px')
+ const rise=overdueRise(t)
+ // Carry the existing deadline to the address. The date leaves a space
+ // for the Hub badge. The action takes the vacated row.
+ const width=mix(mix(widths[j],widths[j+1],frac),badgeWidth,rise)
+ style(response,'width',fixed(width)+'px')
+ place(response,rise,-78.5*rise+14*fold)
  style(response,'backgroundColor',colour(bg));style(response,'color',colour(fc))
- const missed=bump(t,22.753,.163)
- style(response,'boxShadow',missed<.005?'none':'0 0 0 '+fixed(4*missed)+'px rgba(255,106,68,'+fixed(.13*missed)+')')
+ const icon=badges[2].querySelector('svg')
+ alpha(icon,1-smooth(rise,.22,.82))
+ style(icon,'width',fixed(15*(1-rise))+'px')
+ style(badges[2],'gap',fixed(5*(1-rise))+'px')
  badges.forEach((b,i)=>{
- const v=wait-i
- alpha(b,1-smooth(Math.abs(v),.09,.78));place(b,0,-v*13,1-.04*Math.abs(v));blur(b,Math.abs(v)*1.42)
+   const v=wait-i
+   alpha(b,1-smooth(Math.abs(v),.09,.78));place(b,0,-v*11,1-.025*Math.abs(v))
  })
- checkmark(badges[0],t,19.14,.27)
+ checkmark(badges[0],t,15.26,.28)
 }
 function sales(t){
- const focus=flow(clamp((t-2.47)/.93)),send=smooth(t,5.696,6.483),away=smooth(t,11.19,11.99)
- const back=smooth(t,15.94,16.73),done=flow(clamp((t-17.84)/.67)),lift=flow(clamp((t-18.87)/.96))
- const hubLift=hubProgress(t)
- const shelf=$('#list-label')
- const label=smooth(t,16.12,16.64)*(1-smooth(t,18.88,19.31))
- alpha(shelf,label);place(shelf,bodyX,fileY-40+31*done+10*(1-label))
- const arrived=smooth(t,16.46,16.53)
- alpha(clear,arrived)
- const land=bump(t,16.586,.09)
- place(clear,0,1.18*land,1+.085*land-.018*bump(t,16.74,.07))
- clear.style.setProperty('--reveal',fixed(smooth(t,16.48,16.68)))
+ const focus=flow(clamp((t-2.12)/.85)),send=flow(clamp((t-4.9)/.78))
+ const back=smooth(t,12.44,13.23),done=flow(clamp((t-13.78)/.69)),lift=flow(clamp((t-14.8)/.86))
+ const shelf=$('#list-label'),label=smooth(t,12.62,13.14)*(1-smooth(t,14.81,15.18))
+ alpha(shelf,label);place(shelf,bodyX,fileY-40+31*done+8*(1-label))
+ alpha(clear,smooth(t,12.96,13.03))
+ clear.style.setProperty('--reveal',fixed(smooth(t,12.98,13.18)))
  alpha(calendar[0],1-back)
- alpha(calendar[1],1-smooth(t,24.18,24.40))
- const detailOut=1-smooth(t,2.597,2.965)
- alpha(files[2].querySelector('.address'),Math.max(detailOut,smooth(t,16.57,16.823)*(1-smooth(t,18.94,19.35))))
- alpha(files[1].querySelector('.address'),Math.max(detailOut,smooth(t,16.45,16.701)))
- alpha(files[0].querySelector('.address'),(1-smooth(t,5.78,5.984))+smooth(t,16.488,16.564))
- const open=focus*(1-send)*(1-back)
- date(0,smooth(t,3.22,3.76),false)
- date(1,1+turns.reduce((n,a)=>n+roll(t,a),0),t>22.43);date(2,4,false)
- alpha(first,smooth(open,.71,.965));place(first,0,(1-open)*-13)
- const fold=smooth(t,24.04,hubSeam)
- alpha(second,smooth(lift,.686,.966));place(second,0,-16*(1-lift)-14*fold)
+ alpha(calendar[1],1-smooth(t,18.31,18.59))
+ place(calendar[1],0,-7*smooth(t,18.31,18.59))
+ const detailOut=1-smooth(t,2.25,2.71)
+ alpha(files[2].querySelector('.address'),Math.max(detailOut,smooth(t,13.07,13.323)*(1-smooth(t,14.91,15.26))))
+ alpha(files[1].querySelector('.address'),Math.max(detailOut,smooth(t,12.95,13.201)))
+ alpha(files[0].querySelector('.address'),(1-smooth(t,4.98,5.26))+smooth(t,12.988,13.064))
+ date(0,smooth(t,2.89,3.3),false)
+ date(1,1+daysElapsed(t),t>=film.late);date(2,4,false)
+ alpha(first,smooth(focus,.48,.97)*(1-smooth(t,5.01,5.29)))
+ place(first,0,-12*(1-focus)-6*send)
+ const fold=smooth(t,18.39,hubSeam)
+ alpha(second,smooth(lift,.48,.98))
+ place(second,0,-12*(1-lift)-14*fold)
  style(second,'borderTopColor',fold?'color-mix(in srgb,var(--line) '+fixed(100*(1-fold))+'%,transparent)':'')
- alpha(second.querySelector('small'),1-smooth(t,24.24,hubSeam))
- alpha(response,1-smooth(t,24.25,hubSeam))
- const strike=bump(t,3.23,.146),ring=bump(t,4.4,.135),spark=bump(t,5.36,.162)
- place(calendar[0],0,2.3*strike,1-.088*strike+.046*bump(t,3.48,.144))
- alpha(leafLights[0],strike*.74)
- const flip=turns.reduce((n,a)=>n+bump(t,a+.11,.14),0)
- place(calendar[1],0,-1.8*flip,1+.04*flip)
- alpha(leafLights[1],.46*flip+.6*bump(t,19.97,.142))
- ribbon(chase,1-smooth(t,4.29,5.59))
- place(chase,0,0,1-.012*ring+.008*spark)
- place(mail,0,-3.1*spark,1+.17*spark,9*sin((t-5.36)*14)*spark)
+ alpha(second.querySelector('small'),1-smooth(t,18.56,18.86))
+ const load=press(t,film.mail)
+ const release=quiet?0:bump(t,film.mail+.24,.09)
+ place(chase,3.1*load-release,0,1-.016*load)
+ place(mail,1.6*load,0,1-.09*load+.05*release)
+ ribbon(chase,smooth(t,4.67,5.22))
  digits.forEach((el,i)=>{
- const v=i<3?0:flow(clamp((t-4.29-.038*(4-i))/.436))
- for(let j=0;j<2;j++){
- let e=el.children[j];alpha(e,1-Math.abs(v-j));place(e,0,(j-v)*22);blur(e,1.45*sin(pi*v))
- }
+   const v=i<3?0:roll(t,4.08+.065*(4-i))
+   for(let j=0;j<2;j++){
+     const e=el.children[j]
+     alpha(e,1-Math.abs(v-j));place(e,0,(j-v)*22);blur(e,.9*sin(pi*v))
+   }
  })
- responseBadge(t)
- const light=smooth(t,19.28,19.94)+smooth(t,22.17,22.83)
- ribbon(due,light>1?2-light:light)
- alpha(due,1-smooth(t,24.015,24.305))
- place(due,0,-18*hubLift,1-.019*bump(t,22.48,.109))
+ responseBadge(t,fold)
+ const late=smooth(t,17.42,17.89)
+ due.style.setProperty('color','color-mix(in srgb, var(--red) '+fixed(late*100)+'%, var(--fg))')
+ alpha(due,1-smooth(t,18.29,18.62))
+ place(due,0,-12*fold)
+ // The other two sheets recede behind the first one. They return beneath
+ // the same property as soon as the buyer confirms.
  for(let i=0;i<3;i++){
- const a=clamp((t-.105*i-.02)/.96),fly=settle(a)
- const bounce=bump(t,1.11+.217*(2-i),.16)
- let v=[[-5,7,-3][i]+(1-fly)*[92,-84,90][i],fileY+i*92+(1-fly)*102-1.7*bounce,.94+.045*fly+.006*bounce,[-1.86,1.35,-.935][i]+(1-fly)*[8,-12,9][i],81,smooth(a,0,.49),18*(1-fly),[5,-4,2][i]*(2-fly),5*(1-clamp(a*2))]
- v=blend(v,i===0?[0,dueY,1,0,224,1,0,0,0]:
- [i===1?2:-4,dueY+145+i*12,1-.05*i,i===1?1:-1.5,81,.84,0,0,.2*i],focus)
- v=blend(v,[0,paperY+((i===0)?15:177),.94-i*.025,-2+i*1.4,81,0,2,0,i],send)
- v=blend(v,[0,paperY+94,.67,0,81,0,42,0,4],away)
- if(t>15.72){
- const s=i===0?flow(clamp((t-15.98)/.61)):smooth(t,16.06+.048*i,16.71+.047*i)
- v=blend(i===0?[0,buyerY,.99,0,285,0,0,0,0]:[0,buyerY+146,.86,0,82,0,14,0,1.5],
- [0,fileY+i*92,1,0,81,1,0,0,0],s)
- if(i===0)v=blend(v,[0,fileY-19,.94,0,64,0,3,0,1.65],done)
- else {
- v[5]*=smooth(t,16.17+.068*i,16.452+.103*i); v[1]-=(62*done+2.6*bump(t,18.48,.128))
- v=blend(v,i===1?[0,legalY,1,0,224,1,0,0,0]:[0,legalY+156,.952,-1.65,81,.74,0,0,.45],lift)
- v=blend(v,[0,hubY+55,1,0,141,i===1?1:0,0,0,0],hubLift)
- if(i===1&&t>=24){
-   v[4]=mix(224,141,fold)
-   if(t>=hubSeam)v[5]=0
- }
- if(i!==1)v[5]*=1-fold
- }
- }
- files[i].style.setProperty('--glint',(-122+245*smooth(t,.53+(2-i)*.21,1.28+(2-i)*.21))+'%')
- stack(files[i],4-i);card(i,v)
+   const a=clamp((t-.105*i-.025)/.79),fly=out(a)
+   let v=[(1-fly)*[16,-10,9][i],fileY+i*92+(1-fly)*53,.964+.036*fly,(1-fly)*[2,-1.6,1][i],81,smooth(a,0,.53),7*(1-fly),0,2*(1-fly)]
+   v=blend(v,i===0?[0,dueY,1,0,224,1,0,0,0]:[0,dueY+145+i*8,1-.044*i,0,81,.82,0,0,.35*i],focus)
+   v=blend(v,i===0?[0,paperY,1,0,293,0,0,0,0]:[0,paperY+192,.89,0,81,0,0,0,0],send)
+   if(t>12.2){
+     const s=i===0?flow(clamp((t-12.48)/.61)):smooth(t,12.56+.048*i,13.21+.047*i)
+     v=blend(i===0?[0,buyerY,1,0,294,0,0,0,0]:[0,buyerY+146,.86,0,82,0,0,0,1.5],
+       [0,fileY+i*92,1,0,81,1,0,0,0],s)
+     if(i===0)v=blend(v,[0,fileY-20,.959,0,68,0,0,0,1.2],done)
+     else{
+       v[5]*=smooth(t,12.67+.068*i,12.952+.103*i)
+       v[1]-=62*done
+       v=blend(v,i===1?[0,addressY(t),1,0,224,1,0,0,0]:[0,legalY+151,.95,0,81,.69,0,0,.45],lift)
+       if(i===1){
+         v[4]=mix(v[4],141,fold)
+         if(t>=hubSeam)v[5]=0
+       }else v[5]*=1-fold
+     }
+   }
+   stack(files[i],4-i);card(i,v)
  }
 }
 
@@ -311,58 +319,65 @@ function prepareLetter(){
  message=script(source,source.dataset.line,1.62,1)
 }
 prepareLetter()
-const paper=$('#letter'),underline=$('.task-ink path'),item=$('.task-ink'),signoff=$('#signoff span'),sent=$('#sent'),portal=$('#portal'),profile=$('#profile'),portrait=$('.portal-image img')
+const paper=$('#letter'),underline=$('.task-ink path'),item=$('.task-ink'),signoff=$('#signoff span'),sent=$('#sent')
+const portal=$('#portal'),profile=$('#profile'),portrait=$('.portal-image img')
 stack(paper,5);stack(portal,6)
+for(const el of all('#lower,#flap,#fold'))alpha(el,0)
+style(item,'transformOrigin','0 50%')
+// The underlined request in the email becomes the buyer's task heading.
+// The two lines share the same baseline at the moment of transfer.
+const handoffEdge=t=>flow(clamp((t-9.12)/.76))
+const transfer=9.59
 function email(t){
- const unfold=flow(clamp((t-5.82)/.86)),op=smooth(t,5.871,6.22)*(1-smooth(t,11.79,12.015))
- alpha(paper,op)
- if(op>0){
- const topFold=smooth(t,10.99,11.48),bottomFold=smooth(t,11.14,11.64)
- const tuck=flow(clamp((t-11.39)/.65))
- const emerge=1-unfold
- // The seal and both folded thirds actually arrive at the glass seam.
- place(paper,bodyX-9*emerge,paperY+emerge*45-124*tuck,1-.084*emerge-.61*tuck,2.7*emerge+2*sin(tuck*pi),-7*emerge+18*sin(pi*tuck),-4*sin(pi*tuck))
- let top=8*emerge+33.295*(1-Math.max(0,cos(pi*topFold))),bottom=8*emerge+33.295*(1-Math.max(0,cos(pi*bottomFold)))
- style(paper,'clipPath',top+bottom<.2?'none':'inset('+fixed(top)+'% 0 '+fixed(bottom)+'% 0 round '+fixed(22-9*bottomFold)+'px)')
- alpha($('#fold'),emerge*.46+sin(topFold*pi)*.28)
- alpha($('#flap'),smooth(t,11.1,11.21))
- alpha($('#lower'),smooth(t,11.24,11.36))
- $('#lower').style.setProperty('--turn',fixed(180*bottomFold)+'deg')
- $('#flap').style.setProperty('--turn',fixed(-180*topFold)+'deg')
- blur(paper,1.6*smooth(t,11.84,12.01))
- const brand=out(clamp((t-6.14)/.44))
- alpha($('.sender'),brand);place($('.sender'),0,(1-brand)*14)
- const rec=smooth(t,6.32,6.6)
- alpha($('.recipient'),rec);place($('.recipient'),6*(1-rec),0)
- subject(t-6.46);message(t-7.08)
- const inscribe=out(clamp((t-8.58)/.44))
- alpha(item,inscribe);place(item,0,7*(1-inscribe))
- underline.style.strokeDashoffset=1-flow(clamp((t-8.79)/.57))
- const c=clamp((t-8.99)/.57)
- alpha(signoff,smooth(c,0,.63));place(signoff,0,(1-settle(c))*13,.94+.06*settle(c))
+ const open=flow(clamp((t-4.9)/.78)),lift=flow(clamp((t-9.04)/.54))
+ alpha(paper,t>=transfer?0:smooth(t,5.04,5.43))
+ if(t>4.9&&t<transfer){
+   place(paper,bodyX,mix(dueY,paperY,open))
+   const crop=69*(1-open)
+   style(paper,'clipPath',crop?'inset(0 0 '+fixed(crop)+'px 0 round 23px)':'none')
+   const leave=smooth(t,8.97,9.29)
+   const brand=out(clamp((t-5.27)/.39))
+   alpha($('.sender'),brand*(1-leave));place($('.sender'),0,9*(1-brand)-8*leave)
+   const rec=smooth(t,5.45,5.71)
+   alpha($('.recipient'),rec*(1-leave));place($('.recipient'),5*(1-rec),-8*leave)
+   for(const el of [$('#subject'),$('#message')]){
+     alpha(el,1-leave);place(el,0,-12*leave)
+   }
+   subject(t-5.72);message(t-6.33)
+   const inscribe=out(clamp((t-7.88)/.44))
+   const size=1+lift*4/14
+   alpha(item,inscribe);place(item,-10*lift*size,6*(1-inscribe)-107.75*lift,size)
+   alpha(item.querySelector('i'),1-lift)
+   underline.style.strokeDashoffset=1-flow(clamp((t-8.04)/.54))-lift
+   const c=out(clamp((t-8.13)/.41))
+   alpha(signoff,c*(1-smooth(t,9.22,9.55)));place(signoff,0,9*(1-c))
  }
- const note=smooth(t,11.83,12.106)*(1-smooth(t,12.804,13.054))
- alpha(sent,note);place(sent,bodyX,paperY+149+10*(1-note))
- checkmark(sent,t,11.85,.344)
+ const note=smooth(t,8.63,8.91)*(1-smooth(t,10.09,10.46))
+ alpha(sent,note);place(sent,bodyX,paperY-31+6*(1-note))
+ checkmark(sent,t,8.72,.33)
 }
+
 const relay=$('#relay'),touch=$('#touch'),confirm=$('#confirm'),success=$('#success'),answer=$('#success span:last-child')
 function buyer(t){
- const enter=flow(clamp((t-12.48)/.72)),leave=flow(clamp((t-15.98)/.61))
- const opacity=smooth(t,12.68,13.15)*(1-smooth(t,16.56,16.728))
+ const enter=handoffEdge(t),leave=flow(clamp((t-film.confirmed)/.61))
+ const opacity=t<=9.16?0:1-smooth(t,13.06,13.228)
  alpha(portal,opacity)
  // Carry the same pen mark to its row as the portal folds back into the list.
- const carried=quiet?0:smooth(t,15.933,15.989)*(1-smooth(t,16.654,16.728))
+ const carried=quiet?0:smooth(t,12.433,12.489)*(1-smooth(t,13.154,13.228))
  alpha(relay,carried)
  if(carried>0){
-   const u=clamp((t-15.934)/.589),v=ease(u),arch=sin(v*pi)
+   const u=clamp((t-12.434)/.589),v=ease(u),arch=sin(v*pi)
    const start=-((answer.offsetWidth+9)*.5)
-   place(relay,bodyX+mix(start,131,v),mix(buyerY+252,fileY+40.5,v)+arch*21+1.18*bump(t,16.586,.09),.917+.078*bump(t,16.586,.09)+.164*arch,arch*-11)
+   place(relay,bodyX+mix(start,131,v),mix(buyerY+252,fileY+40.5,v)+arch*21+1.18*bump(t,13.086,.09),.917+.078*bump(t,13.086,.09)+.164*arch,arch*-11)
  }
  if(!opacity)return
- place(portal,bodyX+(1-enter)*-12,mix(buyerY,fileY,leave)+(1-enter)*64,.90+.10*enter,2*(1-enter),7*(1-enter),-4*(1-enter))
+ place(portal,bodyX,mix(buyerY,fileY,leave))
+ const photo=flow(clamp((t-9.16)/.42))
+ style(portal,'clipPath',t>=transfer?'none':'inset(0 0 '+fixed(294-112*photo)+'px 0)')
+ alpha($('#home-name'),smooth(t,9.46,9.65))
  style(portal,'height',fixed(294-213*leave)+'px')
  const windowBox=$('.portal-image')
- const crop=flow(clamp((t-15.977)/.515))
+ const crop=flow(clamp((t-12.477)/.515))
  windowBox.style.width=fixed(338-285*crop)+'px'
  windowBox.style.height=fixed(112-59*crop)+'px'
  place(windowBox,16*crop,14*crop)
@@ -375,27 +390,26 @@ function buyer(t){
  windowBox.style.setProperty('--bottom',fixed(.86*smooth(boundary,-4,57)))
  place(name,60*shrink,-54*shrink,scaleName)
  name.style.setProperty('--edge',fixed(boundary/scaleName)+'px')
- const details=smooth(t,16.312,16.51)
+ const details=smooth(t,12.812,13.01)
  alpha(job,details);place(job,0,4*(1-details))
- alpha(profile,1-smooth(t,15.98,16.22))
- alpha($('.confirm-wrap'),1-smooth(t,16.01,16.29))
- place(portrait,0,0,1.085-.085*out(clamp((t-12.56)/3.37)))
- const ring=bump(t,13.27,.124)
- const wavelet=out(clamp((t-13.19)/.83))
- place(profile,0,0,.84+.16*enter+.13*ring-.035*bump(t,13.48,.124))
- alpha($('.echo'),.84*(1-wavelet)*smooth(t,13.16,13.25));place($('.echo'),0,0,1+.85*wavelet)
- profile.style.boxShadow='0 4px 15px #23161319, 0 0 '+fixed(32*ring)+'px '+fixed(9*ring)+'px rgba(255,195,129,'+fixed(.69*ring)+')'
- const copy=out(clamp((t-12.99)/.71))*(1-smooth(t,16.032,16.246))
- alpha($('.confirm-copy'),copy);place($('.confirm-copy'),0,12*(1-copy)-32*leave)
+ alpha(profile,smooth(t,9.59,9.84)*(1-smooth(t,12.48,12.72)))
+ alpha($('.confirm-wrap'),1-smooth(t,12.51,12.79))
+ place(portrait,0,0,1.085-.085*out(clamp((t-9.06)/3.37)))
+ place(profile,0,4*(1-enter),.94+.06*enter)
+ alpha($('.echo'),0)
+ const copy=1-smooth(t,12.532,12.746)
+ alpha($('.confirm-copy'),copy);place($('.confirm-copy'),0,-32*leave)
+ const question=out(clamp((t-transfer)/.38))
+ alpha($('.confirm-copy p'),question);place($('.confirm-copy p'),0,6*(1-question))
  // Stay fully readable through the press. The ink changes in the same
  // surface and the paper springs back, without closing to a blank centre.
- const hit=bump(t,14.455,.100),returning=bump(t,14.64,.098)
- const ready=out(clamp((t-13.11)/.373))
- const switched=flow(clamp((t-14.492)/.354))
+ const hit=bump(t,film.press,.100),returning=bump(t,11.14,.098)
+ const ready=out(clamp((t-9.56)/.36))
+ const switched=flow(clamp((t-10.992)/.354))
  const k=1-.033*hit+.008*returning
  const entering=10*(1-ready)
- const tapPoint=smooth(t,14.245,14.45)*(1-smooth(t,14.484,14.681))
- const wave=out(clamp((t-14.393)/.732))
+ const tapPoint=smooth(t,10.745,10.95)*(1-smooth(t,10.984,11.181))
+ const wave=out(clamp((t-10.893)/.732))
  // Roll the two opaque faces in one mask. Never dissolve one label over the other.
  const face=$('.confirm-wrap')
  place(face,0,entering+1.2*hit,k)
@@ -403,47 +417,46 @@ function buyer(t){
  alpha(confirm,switched===1?0:ready)
  place($('#confirm span'),0,-26*switched,1-.025*hit)
  success.style.clipPath=switched<1?'inset('+fixed(100*(1-switched))+'% 0 0 0)':'none'
- alpha($('#confirm i'),(1-smooth(t,14.46,14.79))*smooth(t,14.38,14.46))
+ alpha($('#confirm i'),(1-smooth(t,10.96,11.29))*smooth(t,10.88,10.96))
  place($('#confirm i'),0,0,.07+wave*1.57)
  alpha(touch,tapPoint*.86)
  place(touch,2*(1-tapPoint),2+4*(1-tapPoint),1-.4*hit)
  alpha(success,switched>0?1:0)
  place(answer,0,26*(1-switched))
- checkmark(success,t,14.644,.406,26*(1-switched))
- if(t>=15.932)alpha(success.querySelector('.proof'),1-smooth(t,15.933,16.014))
+ checkmark(success,t,11.144,.406,26*(1-switched))
+ alpha(success.querySelector('.proof'),1-smooth(t,12.433,12.514))
 }
 
 function finish(t){
- const arrive=hubProgress(t),reply=out(clamp((t-24.47)/.45))
- // A matched cut avoids two copies of the type showing through the glass.
+ // Exchange identical photo and address rows at their shared position.
+ // The header opens upwards and the button occupies the old status slot.
  alpha(hub,t>=hubSeam?1:0)
- place(hub,bodyX,mix(legalY-55,hubY,arrive))
- const bound=55*(1-smooth(t,hubSeam,24.79))
- hub.style.clipPath=(bound>.01)?'inset('+fixed(bound)+'px 0 0 round 23px)':'none'
- const title=smooth(t,24.495,24.745)
- alpha($('.hubTitle'),title);place($('.hubTitle'),0,9*(1-title))
- const badge=$('#hub .badge'),arrived=out(clamp((t-hubSeam)/.326))
- alpha(badge,arrived);place(badge,0,10*(1-arrived))
- alpha($('#hub .person small'),arrived)
+ const header=flow(clamp((t-hubSeam)/.57))
+ place(hub,bodyX,addressY(t)-55*header)
+ style($('.hubTitle'),'marginTop',fixed(-55*(1-header))+'px')
+ const title=smooth(t,19.21,19.47)
+ alpha($('.hubTitle'),title);place($('.hubTitle'),0,6*(1-title))
+ const entered=out(clamp((t-hubSeam)/.39))
+ const receipt=$('#hub .person small')
+ alpha(receipt,entered);place(receipt,0,4*(1-entered))
  const task=$('.actionRow .task')
- if(task){alpha(task,reply);place(task,0,5*(1-reply),.94+.06*reply)}
- const bell=$('.ringer')
- const swing=clamp((t-24.779)/.82),spark=bump(t,24.853,.113)
- place(bell,0,0,1+.15*spark,sin(swing*3.5*pi)*-23*(1-swing)**2)
- bell.style.setProperty('--spread',fixed(1.34+2.18*smooth(t,24.755,25.18)))
- bell.style.setProperty('--peal',fixed(spark))
- interactive(hub,t>25.01)
- const final=out(clamp((t-26.16)/.78))
- alpha(close,final);place(close,copyX,(wide?H*.399:top)+12*(1-final))
- blur(close,(1-final)*3)
- const under=out(clamp((t-26.45)/.81))
- alpha($('#close p'),under);place($('#close p'),0,9*(1-under))
- const repeat=out(clamp((t-26.82)/.71))
- alpha(handover,repeat);place(handover,copyX,(wide?H*.4+127:hubY+220)+(1-repeat)*12)
- interactive(handover,t>=26.97)
- hub.classList.toggle('companion',t>=26.81)
+ if(task){
+   const offer=flow(clamp((t-18.99)/.48))
+   alpha(task,offer)
+   place(task,0,8*(1-offer),.956+.044*offer)
+ }
+ interactive(hub,t>19.6)
+ const final=out(clamp((t-film.call)/.68))
+ alpha(close,final);place(close,copyX,(wide?H*.399:top)+10*(1-final))
+ const under=out(clamp((t-20.97)/.67))
+ alpha($('#close p'),under);place($('#close p'),0,7*(1-under))
+ const repeat=out(clamp((t-21.32)/.64))
+ alpha(handover,repeat);place(handover,copyX,(wide?H*.4+127:hubY+220)+(1-repeat)*10)
+ interactive(handover,t>=21.56)
+ hub.classList.toggle('companion',t>=21.37)
  if(final>.5)announce(7)
 }
+
 function intro(t){
  const v=1-smooth(t,0,.43)
  alpha(welcome,v)
@@ -457,145 +470,71 @@ function intro(t){
 }
 
 
-// The card edges and the light share one coordinate system. The weight stays in the
-// body while its leading edge makes contact with a particular piece of the sale.
-let keys=[],routes=[],head
+// One contact sets the chase in motion. During replies and escalation the
+// glass gives the card space, leaving the decision with the agent.
+let keys=[],badgeWidth=68
 function direct(){
- head=wide?8:top+74
+ badgeWidth=hubBadge.offsetWidth||68
+ const head=wide?8:top+74
  const mid=(y,q=.5)=>mix(head,y,q)
- const fit=(y,max,f=1.19)=>Math.min(max,Math.max(96,(y-head)*f))
+ const fit=(y,max)=>Math.max(72,Math.min(max,(y-head)*.88))
  const start=wide?424:Math.min(363,opening*1.15)
- const silver=fit(fileY,326,1.23)
- const read=fit(dueY,326,1.24)
- const work=fit(paperY,275,1.44)
- const noteY=mid(paperY,.516)
- const receive=paperY+24
- const openY=mid(buyerY,.503),buyerSize=fit(buyerY,252,1.12)
- const at=buyerY+112
- const clearY=mid(fileY-37,.477),rest=fit(fileY-37,260,1.10)
- const dial=fit(legalY,297,1.167),dialY=mid(legalY,.49)
- const lastSize=fit(hubY,292,1.108)
- const seal=Math.min(309,work*1.36)
- const dateX=130.5,alarmY=dueY+41.5
- const small=clamp((H-510)/175)
- // [second, horizontal, vertical, diameter, bank]. Digits and locations below
- // match their receipts even on short screens, in landscape and at large type.
+ const rest=fit(fileY,243),home=mid(fileY,.49)
+ const compose=fit(paperY-12,194),reading=fit(paperY-41,148)
+ const penY=mid(paperY-12),readY=mid(paperY-41,.49)
+ const reset=fit(fileY-38,170),resetY=mid(fileY-38,.485)
+ const dueSize=fit(legalY,169),dueRest=mid(legalY,.465)
+ const exit=fit(hubY,127),last=fit(hubY,221)
+ // Scale the travel to the free space above the message. On very short
+ // screens keep the lower edge clear of the sent receipt.
+ const space=clamp((paperY-41-head)/160)
+ const dip=10*space,reach=13+8*space
+ const away=mid(hubY,.43)
  keys=[
- [0,0,startY,start,0],
- [.66,0,mid(fileY,.55),silver*.91,0],
- [1.5,0,mid(fileY,.49),silver,-2],
- [2.19,3,mid(fileY,.49),silver,-2],
- [2.54,0,mid(fileY,.46),silver*1.04,-4],
- [2.99,42,mid(dueY,.66),read*.887,-19],
- [3.235,67,mid(dueY,.743),read*.732,-24],
- [3.73,36,mid(dueY,.53),read*1.072,-5],
- [4.42,11,mid(dueY,.49),read*1.15,1],
- [4.94,4,mid(dueY,.5),read*1.144,0],
- [5.42,-31,mid(dueY,.615),read*.973,9],
- [5.796,-51,mid(dueY,.74),read*.835,17],
- [6.28,-6,noteY+12,work*1.14,-3],
- [6.78,0,noteY,work,0],
- [9.95,0,noteY,work,0],
- [10.94,0,noteY,work,0],
- [11.33,0,noteY-4,work*1.048,1],
- [11.886,0,receive,seal*.945,0],
- [12.11,0,receive-6,seal,0],
- [12.29,-5,receive-11,seal*.956,-4],
- [12.57,-32,receive-42,138,-20],
- [12.79,-73,receive-59,55,7],
- [12.942,-63,receive-1,39,-24],
- [13.07,22,at-6,29,-64],
- [13.235,121,at,23,-100],
- [13.335,121,at,4,-81],
- [13.51,118,buyerY+41,59,-12],
- [13.967,5,openY+1,buyerSize*.994,3],
- [14.21,0,openY,buyerSize,0],
- [14.489,0,openY+8,buyerSize*.933,0],
- [14.92,0,openY,buyerSize*.99,0],
- [15.94,0,openY,buyerSize,0],
- [16.655,12,clearY+8,rest*.9,-7],
- [17.143,0,clearY,rest,0],
- [17.895,0,clearY,rest,0],
- [18.49,0,clearY+13,rest*1.07,0],
- [18.93,0,clearY+13,rest*1.07,0],
- [19.61,27,dialY+25,dial*.87,-10],
- [19.94,46,mid(legalY,.69),dial*.813,-18],
- [20.341,0,dialY-3,dial*1.022,1],
- [20.57,0,dialY,dial,0],
- // Follow the last page, catch the overdue signal on the near fold,
- // then make one answering swing towards the bell on the opposite side.
- [22.43,0,dialY,dial,0],
- [22.70,9,dialY+4,dial*.957,3],
- [23.113,32,mid(legalY,.584),dial*.822,12],
- [23.238,29,mid(legalY,.565),dial*.843,9],
- [23.65,5,dialY-5,dial*.963,-5],
- [23.971,2,dialY-2,dial*.924,-2],
- [24.218,-8,dialY-5,dial*.90,2],
- [24.608,-39,mid(hubY,.588),lastSize*.757,14],
- [24.733,-41,mid(hubY,.599),lastSize*.733,15],
- [25.239,1,endY-1,lastSize*1.008,-1],
- [25.71,0,endY,lastSize,0],
- [27.84,0,endY,lastSize,0]
+   [0,0,startY,start,0],
+   [1.17,0,home,rest,0],
+   [2.08,0,home,rest,0],
+   [2.97,-38,mid(dueY,.52),rest*.82,-4],
+   [3.67,-82,mid(dueY,.62),rest*.69,-7],
+   [4.04,-143,dueY-34,107,-14],
+   [4.32,-159,dueY+54,77,-7],
+   [4.56,-160,dueY+143,72,7],
+   [film.mail,-151,dueY+178,72,0],
+   [4.80,-148,dueY+178,72,0],
+   [5.04,-159,mix(dueY,paperY,.16)+81,77,7],
+   [5.36,-122,paperY-21,104,11],
+   // Follow the line of writing in one slow stroke. Lift as it is sent.
+   [5.86,-reach,penY+3,compose*.98,2],
+   [6.29,-.83*reach,penY,compose,1],
+   [7.98,.34*reach,penY+.6*dip,compose,-4],
+   [8.93,.48*reach,readY,reading,-1],
+   // Wait for the buyer. Give slightly under the press, then open out.
+   [10.18,.71*reach,readY,reading,-2],
+   [film.press,.71*reach,readY,reading,-2],
+   [film.press+.27,.45*reach,readY+dip,.96*reading,2],
+   [12.02,-4,readY-.24*dip,reading,0],
+   [film.confirmed,-4,readY-.24*dip,reading,0],
+   [13.22,.68*reach,resetY,reset,-3],
+   [14.62,0,resetY,reset,0],
+   // The deadline sits on the right. Leave the action to the agent.
+   [15.66,-3,dueRest,dueSize,0],
+   [film.late-.13,.35*reach,dueRest+.23*dip,dueSize,-1],
+   [film.late+.39,reach,dueRest+dip,dueSize*.975,-5],
+   [film.hub,reach,dueRest+dip,dueSize*.975,-5],
+   [19.63,0,away,exit,0],
+   [20.45,0,away,exit,0],
+   [21.91,0,endY,last,0],
+   [film.end,0,endY,last,0]
  ]
- // The light travels in the margins. It catches a rim when the object
- // reacts. No track passes over the clock, the recipient or the status.
- const edge=165
- routes=[
- {hue:0,tail:.207,k:.96,pts:[[2.91,64,mid(dueY,.682)],[3.042,94,dueY-28],[3.184,123,dueY+5],[3.251,dateX,dueY+15]]},
- {hue:0,tail:.24,k:.87,pts:[[3.743,149,alarmY+19],[3.925,edge,alarmY+51],[4.159,edge,dueY+144],[4.305,157,dueY+168],[4.405,149,dueY+174]]},
- {hue:0,tail:.235,k:.93,pts:[[5.344,-144,dueY+173],[5.554,-edge,dueY+138],[5.735,-edge,dueY+29],[5.914,-128,dueY-16],[6.054,-31,mid(dueY,.648)]]},
- {hue:0,tail:.178,k:.86,flight:true,pts:[[12.618],[13.216]]},
- {hue:0,tail:.207,k:.77,pts:[[19.708,149,legalY+175],[19.854,edge,legalY+136],[19.996,157,legalY+45],[20.155,106,legalY-16],[20.294,4,dialY+14]]},
- {hue:2,tail:.166,k:.71,pts:[[22.72,151,legalY+111],[22.84,edge,legalY+82],[22.965,edge-5,legalY+14],[23.09,122,legalY-21],[23.195,32+dial*.146,mid(legalY,.578)+dial*.16]]},
- {hue:2,tail:.162,k:.76,pts:[[24.43,-25-lastSize*.145,mid(hubY,.529)+lastSize*.138],[24.57,-101,hubY-36-27*small],[24.729,-133,hubY-11],[24.837,-142.5,hubY+27]]}
- ]
+ if(quiet)keys=[[0,0,startY,start,0],[1.78,0,home,rest,0],[4.45,0,home,rest,0],
+   [8.94,0,readY,reading,0],[10.46,0,readY,reading,0],[12.02,0,readY,reading,0],
+   [13.59,0,resetY,reset,0],[14.61,0,resetY,reset,0],[17.20,0,dueRest,dueSize,0],
+   [18.13,0,dueRest,dueSize,0],[20.12,0,mid(hubY,.43),exit,0],[film.end,0,endY,last,0]]
 }
 function track(t){return path(t,keys)}
-const trail=$('#comet'),paths=all('#comet path'),glow=$('#glow'),tint=$('#threadGlass')
-let hue=-1
-function streak(t){
- const route=routes.find(v=>t>=v.pts[0][0]&&t<=v.pts.at(-1)[0]+v.tail)
- if(!route||quiet){alpha(trail,0);alpha(glow,0);return}
- const {pts,k,tail,flight}=route,first=pts[0][0],last=pts.at(-1)[0]
- const a=Math.max(first,t-tail),b=Math.min(t,last)
- const strength=smooth(t,first,first+.086)*(1-smooth(t,last,last+tail))
- if(hue!==route.hue){
-   hue=route.hue
-   const colors=hue===0?['#9995c9','#757cbe','#aad9ed']:['#f6ad99','#f5684b','#ffdec0']
-   for(const [i,name] of ['--trailing','--leading','--tip'].entries())world.style.setProperty(name,colors[i])
- }
- const spline=flight?keys:pts
- const at=n=>path(mix(a,b,n),spline)
- const [x,y]=at(1),[sx,sy]=at(0)
- const dist=Math.hypot(x-sx,y-sy)
- if(dist<.22){alpha(trail,0);alpha(glow,0);return}
- const terminal=bump(t,last,.078)
- alpha(glow,terminal*(flight?0:.68*k))
- place(glow,bodyX+x,y,.86+.26*terminal)
- place(trail,bodyX,0)
- alpha(trail,strength*k)
- for(const [name,value] of [['x1',sx],['y1',sy],['x2',x],['y2',y]])tint.setAttribute(name,fixed(value))
- // Construct a lens travelling tangent to the curve. A dark bevel and a
- // white edge converge on the tip. Both fade through the surface together.
- const samples=24,upper=[],lower=[],line=[],shadow=[]
- const breadth=Math.min(1,dist/48)*(.71+.29*strength)*(flight?1.28:hue===2?.66:1)
- for(let i=0;i<=samples;i++){
-   const u=i/samples
-   const [px,py]=at(u),[xx,yy]=at(Math.min(1,u+.02)),[ox,oy]=at(Math.max(0,u-.02))
-   const width=breadth*Math.pow(Math.max(0,sin(u*pi)),.7)*(.61+2.44*u)
-   const denom=Math.max(.0001,Math.hypot(xx-ox,yy-oy))
-   const nx=-(yy-oy)*width/denom,ny=(xx-ox)*width/denom
-   const coord=z=>fixed(px+nx*z)+' '+fixed(py+ny*z)
-   upper.push(coord(1));lower.push(coord(-1))
-   if(i>5)line.push(coord(.49))
-   if(i>10)shadow.push(coord(-.83))
- }
- const hull='M'+upper.join('L')+'L'+lower.reverse().join('L')+'Z'
- paths[0].setAttribute('d',hull)
- paths[1].setAttribute('d',hull)
- paths[2].setAttribute('d','M'+line.join('L'))
- paths[3].setAttribute('d','M'+shadow.join('L'))
-}
+const trail=$('#comet'),glow=$('#glow')
+alpha(trail,0)
+
 // Contact is a force, not a change of origin. Only relative movement contributes to rotation.
 const c={turn:0,pitch:0,x:0,y:0,h:0,sx:0,sy:0,sh:0,pulse:0}
 let down=false,tx=0,ty=0,px=0,py=0,dx=0,dy=0,prev=0,releaseTime=8
@@ -636,94 +575,91 @@ function pressure(dt){
  c.sh+=(c.h-c.sh)*f(9);c.sx+=(c.x-c.sx)*f(9);c.sy+=(c.y-c.sy)*f(9)
  c.pulse=quiet?0:sin(Math.min(1,releaseTime*4)*1.57)*Math.exp(-releaseTime*3.4)
 }
-let glass=null,reliefs=null
+let glass=null,cloth=null
 function fallback(){
  spare.hidden=true
- if(reliefs){reliefs.forEach(el=>el.hidden=false);return}
- reliefs=Array.from({length:6},(_,i)=>{
- const el=new Image()
- el.alt='';el.className='relief';el.src='/welcome/2-'+i+'.png'
- el.style.opacity='0'
- orb.appendChild(el);return el
- })
+ if(!cloth){
+   const canvas=document.createElement('canvas')
+   orb.appendChild(canvas)
+   cloth=window.makeWelcomeCloth(canvas)
+ }
+ cloth.canvas.hidden=false
 }
 function startGlass(){
  try {glass=window.makeCurrent(cv)}catch(e){console.warn(e);glass=null}
- cv.hidden=!glass;if(!glass)fallback();else if(reliefs)reliefs.forEach(el=>el.hidden=true)
+ cv.hidden=!glass
+ if(!glass)fallback()
+ else if(cloth)cloth.canvas.hidden=true
 }
 cv.addEventListener('webglcontextlost',ev=>{ev.preventDefault();glass=null;cv.hidden=true;fallback();wake();window.cutReview?.repaint?.()})
 cv.addEventListener('webglcontextrestored',()=>{startGlass();wake();window.cutReview?.repaint?.()})
 function sculpture(t,dt){
  let [x,y,w,tilt]=track(t)
  const nod=quiet?0:bump(ackTime,.25,.152)-.41*bump(ackTime,.478,.133)
- y+=13*nod;tilt-=6*nod;w*=1-.074*nod
+ y+=7*nod;tilt-=4*nod;w*=1-.045*nod
  const lift=quiet?1:out(clamp(age/1.04))
  place(orb,bodyX+x,y+(1-lift)*18,w/356*(.76+.24*lift),tilt)
  alpha(orb,lift)
  interactive(orb,mode!=='story'&&!!glass)
- stack(orb,(t>11.983&&t<13.303)?10:1)
+ const contact=quiet?0:smooth(t,3.82,4.13)*(1-smooth(t,5.36,5.74))
+ stack(orb,contact>0?10:1)
  const sun=$('#ambient'),shadow=$('#floor')
- const catchLight=smooth(t,22.901,23.779),passLight=smooth(t,24.064,24.773)
- const a=smooth(t,23.064,23.59)*(1-smooth(t,24.408,25.11))
- const gather=smooth(t,2.104,3.413)*(1-smooth(t,5.02,5.959))+.41*Math.max(0,nod)
- const flight=smooth(t,12.33,12.78)*(1-smooth(t,13.248,13.517))
- const work=smooth(t,5.14,5.87)*(1-smooth(t,6.161,6.87))
- const letter=smooth(t,6.03,6.881)*(1-smooth(t,12.203,12.713))
- const clock=smooth(t,19.638,20.376)*(1-smooth(t,22.962,23.36))
- // The minute hand gathers speed, then catches at the top as each leaf turns.
- const handPhase=2*pi*turns.reduce((s,c)=>s+flow(clamp((t-c+.525)/.789)),0)
- const wind=-.24*bump(t,2.896,.284)+.32*bump(t,3.69,.375)-.462*bump(t,5.846,.278)+.515*bump(t,12.632,.228)-.469*bump(t,19.887,.313)+.168*bump(t,23.18,.24)-.192*bump(t,24.427,.24)
- const angle=1.18*wind
- const typing=.43*bump(t,6.872,.22)+.38*bump(t,7.50,.15)+.45*bump(t,8.118,.29)+.46*bump(t,8.64,.17)+.61*bump(t,9.31,.142)
- const caught=bump(t,11.923,.185)
- const resolved=smooth(t,14.78,15.44)*(1-smooth(t,17.59,18.911))+.86*bump(ackTime,.47,.376)
- // Project the attraction into the local coordinates of the banked glass.
- const pivot=smooth(t,23.45,24.316)
- const goal=t<4.88?[130.5,dueY+40.5]:t<6.27?[-128,dueY+180]:t<12.56?[0,paperY+108]:
- t<14.05?[121,buyerY+112]:t<16.15?[-76,buyerY+252]:t<18.8?[131,fileY+40]:
- [mix(130,-142.5,pivot),mix(legalY+41+74*smooth(t,22.445,22.84),hubY+28,pivot)]
- const direction=Math.atan2(y-goal[1],goal[0]-x)+tilt*pi/180
- const lean=.97*bump(t,2.997,.259)+.87*bump(t,5.828,.237)+.47*bump(t,11.55,.178)+.43*bump(t,13.704,.191)+.47*bump(t,14.497,.175)+.713*bump(t,16.535,.286)+.84*bump(t,20.004,.282)+.85*bump(t,24.508,.279)
- const recoil=.59*bump(t,3.415,.224)+.72*bump(t,6.041,.278)+.68*caught+.62*bump(t,13.81,.22)+.66*bump(t,15.13,.231)+.56*bump(t,16.935,.22)+.42*bump(t,20.32,.2)+.51*bump(t,24.941,.198)
- const data={t:phase,day:dayTheme(),gather,work,alert:a,letter,clock,wind,angle,funnel:smooth(t,2.24,4.46),rise:catchLight+passLight,hands:handPhase,flight,
- reach:[cos(direction),sin(direction),lean+.69*bump(t,23.086,.249),recoil+.49*bump(t,23.369,.174)],response:[typing,caught,resolved,0]}
- place(shadow,bodyX+x*.7,y+w*.403,w/350*(1+.14*gather))
- alpha(shadow,.74*lift*(1-flight))
- place(sun,bodyX+x,y,w/263*(1+.24*a+.135*gather))
- alpha(sun,lift*(1-.51*letter))
- const heat=a*(.65+.35*catchLight)*(1-passLight)
- sun.style.setProperty('--ray',heat>0?'rgba(255,'+Math.round(172-41*heat)+','+Math.round(102-22*heat)+','+fixed((data.day?.42:.4)-.08*heat)+')':resolved>0?'rgba(91,240,186,'+(.4*resolved)+')':'')
- const ref=smooth(t,1.79,2.68)*(1-smooth(t,5.54,6.21))
- files[0].style.setProperty('--br',fixed(ref*(.46+.39*gather)))
- files[0].style.setProperty('--x',fixed(50+.53*x)+'%')
- files[1].style.setProperty('--br',fixed(.47*bump(t,22.98,.21)+.62*bump(t,20.152,.189)))
- files[1].style.setProperty('--x',fixed(87-13*catchLight)+'%')
- hub.style.setProperty('--br',fixed(.9*bump(t,24.787,.307)))
- hub.style.setProperty('--x',fixed(6+84*smooth(t,24.8,25.616))+'%')
+ const gather=.68*smooth(t,2.3,4.24)*(1-smooth(t,4.85,5.96))
+ const work=.28*smooth(t,5.36,5.96)*(1-smooth(t,6.82,8.46))
+ const wind=-.22*bump(t,3.84,.39)+.27*bump(t,5.16,.34)
+ const typing=.19*smooth(t,5.72,6.24)*(1-smooth(t,7.84,8.44))
+ const resolved=.65*smooth(t,11.3,11.94)*(1-smooth(t,13.74,14.78))+.86*bump(ackTime,.47,.376)
+
+ // Pressure points into the target before impact and relaxes as it yields.
+ // Only a stationary reflection remains at the point of contact.
+ const hit=!quiet&&Math.abs(t-film.mail)<.285
+ let direction=0,lean=0,recoil=0,load=0,stop=0,contactWeight=0
+ if(hit){
+   const at=film.mail,hx=-135,hy=dueY+178,nx=1,ny=0
+   direction=Math.atan2(-ny,nx)+tilt*pi/180
+   load=press(t,at)
+   lean=.37*bump(t,at-.052,.092)
+   recoil=.67*bump(t,at+.105,.075)
+   // Distance to the target plane in the renderer's -1..1 coordinates.
+   // Apply the inverse of the canvas compression before passing it on.
+   const gap=(hx-x)*nx+(hy-y)*ny
+   stop=2*(gap+2+3*load)/(w*(1-.15*load))
+   contactWeight=smooth(t,at-.138,at-.034)*(1-smooth(t,at+.068,at+.193))
+   place(glow,bodyX+hx,hy,.4+.42*load)
+ }else if(!quiet&&t>5.9&&t<19.58){
+   // Draw just the leading folds towards the work. The mass catches up
+   // on the path above. Only the original contact can press the card.
+   const stroke=smooth(t,5.94,7.7)*(1-smooth(t,7.92,8.72))
+   const reply=smooth(t,film.press,film.press+.20)*(1-smooth(t,film.press+.23,film.press+.77))
+   const tick=smooth(t,film.confirmed,film.confirmed+.44)*(1-smooth(t,13.02,13.61))
+   const due=smooth(t,film.late,film.late+.33)*(1-smooth(t,film.hub,19.36))
+   direction=tilt*pi/180-pi/2+.84*stroke+.94*tick+.67*due
+   lean=.19*stroke+.29*reply+.21*tick+.28*due
+   recoil=.13*bump(t,film.press+.48,.2)+.09*bump(t,film.hub+.51,.32)
+ }
+ alpha(glow,.28*load)
+ const stretch=1-.15*load,spread=1+.12*load
+ const surface=glass?cv:cloth.canvas
+ style(surface,'transform',load>0?'rotate('+fixed(-direction)+'rad) scale('+fixed(stretch)+','+fixed(spread)+') rotate('+fixed(direction)+'rad)':'none')
+ const data={t:phase,day:dayTheme(),gather,work,alert:0,letter:0,clock:0,wind,angle:wind*1.12,
+   funnel:smooth(t,1.6,4.3),rise:0,hands:0,flight:0,stop,contactWeight,
+   reach:[cos(direction),sin(direction),lean,recoil],response:[typing,0,resolved,0]}
+ stack(shadow,contact>0?8:0)
+ place(shadow,bodyX+x,y+w*(.395-.14*contact),w/360)
+ alpha(shadow,lift*(.53-.36*contact))
+ place(sun,bodyX+x,y,w/285)
+ alpha(sun,lift*.76)
+ sun.style.setProperty('--ray',resolved>.01?'rgba(91,240,186,'+fixed(.34*resolved)+')':'')
+ const nearCard=smooth(t,1.94,2.73)*(1-smooth(t,4.13,4.86))
+ files[0].style.setProperty('--br',fixed(.48*nearCard))
+ files[0].style.setProperty('--x',fixed(50+.30*x)+'%')
  const spill=$('#spill')
- place(spill,bodyX+x*.9,y+w*.24,w/260,tilt)
- alpha(spill,.84*ref+.34*heat)
- const dusk=turns.reduce((s,c)=>s+bump(t,c-.165,.22),0)
- room.style.setProperty('--dusk',fixed(dusk*(economise ? .62 : .81)))
+ place(spill,bodyX+x,y+w*.24,w/260,tilt)
+ alpha(spill,.36*nearCard)
  pressure(dt)
  lastShape=data
  if(glass)glass.draw(data,c)
- else{
- // On devices without WebGL, keep one silhouette while the bell holds.
- // Let the dial reveal it directly, then dissolve to the resting form.
- const warning=smooth(t,22.83,23.04)*(1-smooth(t,24.46,24.931))
- const sample=[1,gather,work,warning,letter,clock]
- let base=1
- for(let i=5;i>=0;i--){
- const k=sample[i]
- const opacity=k*base
- base*=1-k
- const tile=reliefs[i]
- if(i===3&&opacity>.01)style(tile,'filter','saturate('+fixed(.62+.20*heat)+')')
- alpha(tile,opacity)
- if(opacity>.01)place(tile,0,0,1-.05*gather+.03*a+.026*recoil,wind*23+(quiet?0:3*sin(phase*.77)))
- }
- }
+ else cloth.draw(data)
 }
 
 let ackTime=10
@@ -776,12 +712,12 @@ window.acknowledge=on=>{
  }
  wake()
 }
-const endTime=27.84
-// Accelerate matter during turns, not during reading. The text and dwell times
-// stay on a wall clock even when only the undercurrent is moving.
-const tempo=v=>.99*v+.105*sin(1.46*v)+.92*smooth(v,2.42,3.89)+1.13*smooth(v,5.06,6.533)
- -1.681*smooth(v,6.28,10.986)+.87*smooth(v,11.56,12.85)-.92*smooth(v,13.234,15.96)+.482*smooth(v,16.077,16.951)+.63*smooth(v,18.757,20.21)
- -.91*smooth(v,20.45,22.646)+.35*smooth(v,22.936,23.481)-.549*smooth(v,23.42,24.52)
+const endTime=film.end,choiceTime=film.choice
+// A slow current at reading distance. A single, quicker movement carries
+// the glass into the scheduled chase, then releases it above the message.
+const tempo=t=>.54*t+.075*sin(1.32*t)+1.30*smooth(t,2.4,4.84)+.75*smooth(t,4.84,5.98)
+ -.56*smooth(t,6.2,9.0)-.68*smooth(t,9.62,12.2)+.38*smooth(t,12.2,13.47)
+ -.72*smooth(t,15.08,18.56)+.35*smooth(t,20.65,22.45)
 let lost=0,frames=0,slow=0
 
 // Stay in the same room and keep the same glass, including its phase and inertia.
@@ -832,6 +768,8 @@ window.glassReturn=el=>{
  wake()
 }
 function trustSculpture(dt){
+ style(glass?cv:cloth.canvas,'transform','none')
+ stack($('#floor'),0)
  if(!journey||!dock)return
  const {from,start,duration,kind}=journey
  const u=quiet?1:clamp((elapsed-start)/duration),moving=u<1,landing=kind==='arrival',release=kind==='saved'
@@ -893,10 +831,12 @@ function trustSculpture(dt){
    if(cut.streak>.01)data.reach=[cos(cut.angle),sin(cut.angle),cut.streak,.35*cut.light]
    data.response[0]+=cut.light*.91
  }
- // Even a mid-film skip unwinds the current form, without cutting to a different shape.
- if(landing&&lastShape&&u<.64){
+ // Keep the glass continuous when the introduction is skipped.
+ if(landing&&lastShape&&!quiet&&u<.64){
    const m=smooth(u,0,.64)
-   for(const key of ['gather','work','letter','alert','clock','wind','angle','hands','flight','funnel','rise'])data[key]=mix(lastShape[key],data[key],m)
+   data.stop=lastShape.stop
+   data.contactWeight=lastShape.contactWeight*(1-m)
+   for(const key of ['gather','work','letter','alert','clock','wind','angle','flight','funnel','rise'])data[key]=mix(lastShape[key],data[key],m)
    data.response=blend(lastShape.response,data.response,m)
    data.reach=blend(lastShape.reach,data.reach,m)
  }
@@ -907,7 +847,7 @@ function trustSculpture(dt){
  sun.style.setProperty('--ray',resolved>.01?'rgba(86,235,178,'+fixed(.5*resolved)+')':'')
  pressure(dt)
  if(glass)glass.draw(data,c)
- else if(reliefs)reliefs.forEach((el,i)=>{alpha(el,i?0:1);if(!i)place(el,0,0,1+impulse*.35,wind*25+(quiet?0:3*sin(phase*.77)))})
+ else cloth.draw(data)
  waking=cut?.live || moving || f<1 || breath>.01 || releaseTime<1
 }
 // Travel with the actual glass card. Dissolve its three rows inside its own
@@ -946,7 +886,7 @@ function handCard(to){
 function enterTrust(quick=false){
  if(window.exitAfterFilm){window.exitAfterFilm();return}
  if(mode==='trust'||review.open)return
- const handoff=!quick&&!quiet&&(mode==='end'||moment>25.05)
+ const handoff=!quick&&!quiet&&(mode==='end'||moment>19.93)
  const [x,y,w,a]=track(moment)
  basis=[bodyX+x,y,w,a];down=false;dx=dy=0
  window.acknowledge(false)
@@ -992,21 +932,21 @@ function render(dt){
  if(mode==='trust'){trustSculpture(dt);return}
  const t=moment
 
- skip.hidden=mode!=='story'||t>=25.2
+ skip.hidden=mode!=='story'||t>=20.16
  $('#next-wrap').hidden=!quiet||mode!=='story'
- const push=.025*smooth(t,2,5)-.021*smooth(t,11,13.7)+.016*smooth(t,18,22)-.02*smooth(t,24,27.7)
- const drift=quiet?0:sin(elapsed*.42)*.012
- if(!economise)room.style.transform='scale('+(1.033+push+drift)+') translateX('+(-push*24)+'%)'
- if(t!==drawn||age<1.3||mode==='story'&&!quiet){
- const crosses=(a,b)=>drawn===-1||t<a&&drawn>=a||t>b&&drawn<=b||t>=a&&t<=b
- if(crosses(0,.46))intro(t)
- titles(t);counts(t)
- if(t<6.56||t>=15.85&&t<24.82||drawn===-1||drawn<=6.56||drawn>=15.85&&drawn<=24.82||drawn>t)sales(t)
- if(crosses(5.84,13.05))email(t)
- if(crosses(12.6,16.78))buyer(t)
- if(crosses(23.93,27.8))finish(t)
- streak(t)
- drawn=t
+ if(!economise&&!quiet){
+   const push=.013*smooth(t,1.5,5.2)-.012*smooth(t,9,13.6)+.008*smooth(t,15,18)-.009*smooth(t,18,22)
+   room.style.transform='scale('+(1.033+push)+') translateX('+(-push*18)+'%)'
+ }
+ if(t!==drawn||age<1.3){
+   const crosses=(a,b)=>drawn===-1||t<a&&drawn>=a||t>b&&drawn<=b||t>=a&&t<=b
+   if(crosses(0,.46))intro(t)
+   titles(t);counts(t)
+   if(crosses(0,5.95)||crosses(12.2,19.85))sales(t)
+   if(crosses(4.8,10.6))email(t)
+   if(crosses(9.1,13.3))buyer(t)
+   if(crosses(18,film.end))finish(t)
+   drawn=t
  }
  sculpture(t,dt)
  if(ackTime<1.6)receipt(ackTime)
@@ -1051,7 +991,7 @@ function frame(ms){
  age+=dt;elapsed+=dt;ackTime+=dt
  if(!quiet){
  if(mode==='trust')phase+=dt*(.72+.103*sin(phase*1.02))*(1-.52*breath);else if(mode==='story'&&!review.open){
- moment=Math.min(endTime,moment+dt*(1-.17*smooth(moment,16.5,17.3)*(1-smooth(moment,21.7,22.7))))
+ moment=Math.min(endTime,moment+dt)
  phase=origin+tempo(moment)
  if(moment>=endTime)end(false)
  }else phase+=dt*(1.12+.21*sin(phase*1.35)-.53*c.h)
@@ -1116,7 +1056,7 @@ function reviewFrame(plan,local,seconds,changed){
    render(0)
    return
  }
- const after=seconds-39
+ const after=seconds-choiceTime
  moment=endTime
  if(changed){
    mode='trust'
@@ -1124,7 +1064,7 @@ function reviewFrame(plan,local,seconds,changed){
    const front=[bodyX+x,y,w,angle]
    const arriving=id==='choices'&&!!holder.querySelector('.pool')
    if(arriving){
-      age=33;phase=origin+tempo(endTime)+(29-endTime)*1.12
+      age=33;phase=origin+tempo(endTime)+(choiceTime-film.start-endTime)*1.12
       mode='end';drawn=-1;render(0);mode='trust'
       handCard(holder.querySelector('.pool').getBoundingClientRect())
       for(const el of [close,handover]){
@@ -1170,7 +1110,7 @@ function reviewFrame(plan,local,seconds,changed){
  if(id==='hub')return
  if(!journey||!dock)return
  journey.start=elapsed-local
- phase=origin+tempo(endTime)+(29-endTime)*1.12+after*.72+.085*sin(after*.8)
+ phase=origin+tempo(endTime)+(choiceTime-film.start-endTime)*1.12+after*.72+.085*sin(after*.8)
  if(id==='saving')breath=1-Math.exp(-local*7.4)
  if(id==='saved')breath=Math.exp(-local*9)
  render(0)
@@ -1181,13 +1121,13 @@ function launch(){
  layout()
  phase=3.6
  ready=true
- if(reel){world.classList.add('ready');reel.start(reviewFrame);return}
+ if(reel){world.classList.add('ready');reel.start(reviewFrame,film);return}
  render(0)
  world.classList.add('ready')
  if(['#choices','#progressor','#exchange','#postcode','#exchange-postcode','#start','#start-postcode','#memo'].includes(window.startView))enterTrust(true)
  else if(window.startView==='#handover'){
   if(quiet)end(true)
-  else {begin();moment=22.18;phase=origin+tempo(moment)}
+  else {begin();moment=17.21;phase=origin+tempo(moment)}
  }
  wake()
 }

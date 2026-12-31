@@ -142,9 +142,9 @@ function makeArt(root){
   const lift=s(2.26,3)*(1-s(7.22,7.68)),mid=pop(4.88,.39)
   show(reflection,lift*(1-.68*mid))
   reflection.style.transform='translateY('+r(11*mid)+'px) scaleX('+r((.33+.67*lift)*(1-2*cross))+')'
-  show(join,key*.68)
+  show(join,key*.52)
   join.style.transform='scaleY('+r(1.015*s(3.68,3.97))+')'
-  show(light,.24*spark+.25*pop(7.62,.185))
+  show(light,.18*spark)
   light.style.transform='scale('+r(.15+1.45*s(3.68,4.17)-s(7.24,7.78))+')'
   for(const {f,i,s:dir,page,rim,plot,photo,spec,cast,thick,strands} of items){
     const time=t-i*.102*(1-s(2.45,3.62))+i*.077*s(7.19,7.62),at=curve.bind(null,time)
@@ -154,11 +154,13 @@ function makeArt(root){
     f.style.transform='translate3d('+r(x)+'px,'+r(y)+'px,'+r(z)+'px) rotateZ('+r(rot)+'deg) rotateY('+r(yaw)+'deg) rotateX('+r(pitch)+'deg) scale('+r(mag)+')'
     thick.style.transform='translate('+r(-.64-3.5*sin(yaw*.01745))+'px,'+r(1.85+sin(pitch*.01745))+'px)'
     // Two ink strokes, each picked up at a different moment by the same pen light.
-    const a=s(2.705+i*.202,3.64+i*.2)
-    page.sign(cut(pow(a,.84)+.011*sin(a*PI*6)))
-    const specular=-126+247*s(2.21+i*.29,3.5+i*.2)-266*s(4.25+i*.217,5.39+i*.28)+258*s(7.07+i*.075,7.84)
+    const a=s(2.64+i*.30,3.58+i*.245)
+    page.sign(pow(a,.86))
+    // A single reflection settles at the join, leaving the ink clear in the exchange.
+    const specular=dir*(114-163*s(2.69,3.89))
+    spec.style.opacity=r(.47*s(2.69,3.46)*(1-s(3.87,4.16)))
     spec.style.transform='translateX('+r(specular)+'%) skewX('+r(-17+yaw*.47)+'deg)'
-    rim.style.opacity=r(.33+.49*key+.23*mid)
+    rim.style.opacity=r(.29+.36*key+.12*mid)
     // Project the leading, warm copy across the cool copy at the crossing.
     cast.style.opacity=r(i?0:.76*mid)
     cast.style.transform='translate3d('+r(1.9*at(1))+'px,'+r(1.34*at(2))+'px,0) rotate('+r(rot*-1.45)+'deg)'
@@ -294,16 +296,16 @@ window.directExchange=(root,org,fast,completed)=>{
   // then flow back up through the same material as both counterparts close.
   const path=s(3.55,4.355),arc=s(4.29,5.43),thread=sin(PI*arc)
   const comeHome=s(7.13,7.855),rise=s(1.79,2.34)
-  const dx=x*rise+k*(-11*pulse(2.27,.197)+7*pulse(2.65,.227)+thread*(39-79*arc)-9*pulse(7.542,.156))
-  const dy=y*rise+k*(-116*shrink+245*path+12*thread-129*comeHome)
-  const energy=pulse(2.15,.3)+pulse(3.85,.25)+.65*thread+.58*pulse(7.47,.32)
-  const small=83-24*pulse(3.88,.24)+7*s(5.415,6.02)
-  const width=mix(w*(1+.073*pulse(1.981,.163)),small*k,shrink)
+  const dx=x*rise+k*thread*(19-38*arc)
+  const dy=y*rise+k*(-116*shrink+245*path+5*thread-129*comeHome)
+  const energy=.5*pulse(2.15,.3)+.78*pulse(3.85,.25)+.35*thread+.32*pulse(7.47,.32)
+  const small=83-16*pulse(3.88,.24)+7*s(5.415,6.02)
+  const width=mix(w,small*k,shrink)
   const strength=mix(width,final,returning)
-  const streak=.63*pulse(2.225,.23)+1.07*pulse(3.894,.3)+.58*thread+.84*pulse(7.54,.25)
-  return held={dx:mix(dx,ex,rest),dy:mix(dy,ey,rest),width:strength*(1+.046*pulse(8,.16)),live:t<8.43,
-    energy,streak,angle:1.56+1.37*thread-3.13*s(6.73,7.4),twist:-24*pulse(2.2,.284)+12*pulse(2.613,.3)+16*sin(arc*2*PI)+21*pulse(7.66,.278),
-    draw:.44*shrink*(1-returning),light:pulse(3.89,.155)+.72*pulse(7.585,.25),
+  const streak=.32*pulse(2.225,.23)+.74*pulse(3.894,.3)+.22*thread+.43*pulse(7.54,.25)
+  return held={dx:mix(dx,ex,rest),dy:mix(dy,ey,rest),width:strength,live:t<8.43,
+    energy,streak,angle:1.56+.63*thread-3.13*s(6.73,7.4),twist:-8*pulse(2.2,.33)+7*sin(arc*2*PI)+8*pulse(7.66,.32),
+    draw:.34*shrink*(1-returning),light:.7*pulse(3.89,.155)+.25*pulse(7.585,.25),
     shadow:1-s(2.04,2.49)+s(7.66,8.03),opacity:1-.15*pulse(3.914,.17)}
  }
  return {tick,measure,close,advance}
