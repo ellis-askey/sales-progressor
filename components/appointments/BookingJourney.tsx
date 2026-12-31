@@ -19,6 +19,13 @@ import {
   type ClientPanel,
 } from "./ClientPortal";
 type Stage = "pick" | "review" | "confirmed" | "moved" | "cancel" | "cancelled" | "portal";
+
+function clearBookingFragment() {
+  if (location.hash && location.pathname === "/portal/appointments") {
+    history.replaceState(null, "", location.pathname);
+  }
+}
+
 export function BookingJourney({ initial, portal }: { initial?: ClientView; portal?: string }) {
   const [v, set] = useState(initial);
   const [stage, go] = useState<Stage>(portal ? "portal" : "pick");
@@ -89,9 +96,14 @@ export function BookingJourney({ initial, portal }: { initial?: ClientView; port
     if (!first.current || portal) return;
     first.current = false;
     const token = window.location.hash.slice(1);
-    if (token) history.replaceState(null, "", location.pathname);
+    clearBookingFragment();
     void run("read", token || undefined);
   }, [portal, run]);
+  // A server action that sets the booking cookie can restore the initial URL
+  // when the router commits. Clear it again after that commit, without a new read.
+  useEffect(() => {
+    if (!portal && !saving) clearBookingFragment();
+  }, [portal, saving, v, issue]);
   function start() {
     show(null);
     pick(undefined);

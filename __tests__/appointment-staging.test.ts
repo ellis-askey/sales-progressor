@@ -244,7 +244,9 @@ test.each(["accepted", "ambiguous", "other-recipient"])(
       outcome === "accepted" ? "done" : outcome === "ambiguous" ? "review" : "cancelled",
     );
     expect(stamp).toHaveBeenCalledTimes(outcome === "accepted" ? 1 : 0);
-    if (outcome === "accepted")
+    if (outcome === "accepted") {
+      expect(mail.mock.calls[0][0].disableClickTracking).toBe(true);
       expect(mail.mock.calls[0][0].text).toContain(pilotOrigin + "/portal/appointments#" + token);
+    }
   },
 );

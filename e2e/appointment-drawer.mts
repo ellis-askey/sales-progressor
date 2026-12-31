@@ -110,13 +110,19 @@ export async function exerciseDrawers(
         );
         return { value: { replay: result.receipt.replay, captured: !!result.captured } };
       });
-    await page.goto("https://drawer.invalid/");
+    const sampleCode = "x".repeat(43);
+    const bookingPath = "https://drawer.invalid/portal/appointments";
+    await page.goto(invitation ? bookingPath + "#" + sampleCode : "https://drawer.invalid/");
     if (invitation) {
       let token = invitation;
       await page.setViewportSize({ width: 390, height: 844 });
-      await page.exposeFunction("manage", async (input) => {
+      await page.exposeFunction("manage", async (input, fragment?: string) => {
+        if (input.action === "read") expect(fragment).toBe(sampleCode);
+        expect(page.url()).toBe(bookingPath);
         const { management, ...result } = await clientAction(client, { kind: "link", token }, input);
         if (management) token = management;
+        // Reproduce the initial URL being restored on a cookie-setting response.
+        await page.evaluate((code) => history.replaceState(null, "", "#" + code), sampleCode);
         return result;
       });
       await page.evaluate(() => {
@@ -143,12 +149,14 @@ export async function exerciseDrawers(
     if (invitation) {
       const choose = async () => {
         await page.locator(".slots button").first().click();
+        await expect(page).toHaveURL(bookingPath);
         await page.getByRole("button", { name: /Continue with/ }).click();
       };
       await choose();
       await page.getByRole("textbox").fill("Check survey date");
       await click("Confirm booking");
       await expect(button("Reschedule")).toBeVisible();
+      await expect(page).toHaveURL(bookingPath);
       await expect(page.locator(".bookingChanges")).toHaveCSS("display", "flex");
       await expect(page.locator(".hw-cal-face")).toHaveCSS("flex-direction", "column");
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
@@ -158,9 +166,11 @@ export async function exerciseDrawers(
       await expect(page.getByRole("textbox")).toHaveValue("Check survey date");
       await click("Confirm new time");
       await expect(page.getByRole("heading", { name: "Call rescheduled" })).toBeVisible();
+      await expect(page).toHaveURL(bookingPath);
       await click("Cancel booking");
       await click("Yes, cancel my call");
       await expect(button("Book again")).toBeVisible();
+      await expect(page).toHaveURL(bookingPath);
       expect((await check()).call.status).toBe("Cancelled");
       await click("Book again");
       await expect(page.locator(".slots button").first()).toBeVisible();

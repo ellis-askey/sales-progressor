@@ -59,5 +59,19 @@ describe("sendEmail Message-ID header", () => {
     });
     const payload = lastPayload();
     expect(payload.headers).toBeUndefined();
+    expect(payload.trackingSettings).toBeUndefined();
+  });
+
+  it("disables click tracking in both versions of a private email on request", async () => {
+    await sendEmail({
+      to: "solicitor@agency.co.uk",
+      subject: "Booking",
+      text: "Choose a time",
+      html: "<p>Choose a time</p>",
+      disableClickTracking: true,
+    });
+    expect(lastPayload().trackingSettings).toEqual({
+      clickTracking: { enable: false, enableText: false },
+    });
   });
 });

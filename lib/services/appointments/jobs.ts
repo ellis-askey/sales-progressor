@@ -526,6 +526,7 @@ async function deliver(client: PrismaClient, now: Date, appointmentId?: string) 
       sending = true;
       const result = await sendEmail({
         to: mail.to,
+        disableClickTracking: true,
         subject: mail.subject,
         html: mail.html,
         text: mail.text,
