@@ -1,5 +1,21 @@
 # Appointment data, access and availability
 
+## Phase 4 · Direct booking in isolated tests
+
+Only the disposable database harness opts into `APPOINTMENT_DIRECT_TEST=true` alongside the Phase 3 switch. The adapter refuses production, Vercel and non-loopback URLs. This is a test harness boundary, never a rollout mechanism. Do not set it on a shared server or point it at a tunnel. No new tables, provider requests, external sends, scheduled jobs, portal changes or invitation generation. Canonical remains on fixtures.
+
+The reviewed Future Glass [contact actions and introduction](../../../components/appointments/DirectBooking.tsx) and the [Hub diary](../../../app/agent/hub/workspace/HubWorkspaceLive.tsx) share the server adapters in [appointments.ts](../../../app/actions/appointments.ts). Opening either picker reads the current client and UK availability. Leaving before confirmation makes no booking. Buyer scratchpad saves are checked against the locked sale, principal and active buyer round. New purchaser notes start empty and use the encrypted round record. The video action never completes the introduction.
+
+The [direct reader](direct.ts) and [writer](direct-change.ts) require the named principal, active file, current operator and assigned host. The database trigger requires that host. A setting naming a different colleague cannot redirect this call. Only Manual links offers times. The host checks external commitments separately. We accept Zoom, Teams and Google Meet participant URLs and store the chosen platform on the occurrence. Only opening Join after another authorisation decrypts the current link. Capture returns a local message to the test harness when the recipient is eligible. The action reduces it to a boolean. No real queue or email record claims delivery.
+
+The writer locks the sale, users, contact and policy, then rechecks the appointment, schedule and settings versions and calculates slots again using database time. A move excludes only its own verified booking. Holding and confirming run in one transaction with one public operation ID. A failed move rolls back both steps. A successful booking consumes a previous invitation. The confirmation, schedule and day attended are separate. Recording an outcome needs an actual elapsed appointment. Unscheduled attendance and changing the assigned host need a separate model decision before expanding this boundary.
+
+The existing staff audit timeline receives one entry per action. Private joining links stay out of history. Optional outcome notes are ordinary staff notes on the sale, marked business-only for an independent operator. A manual follow-up uses the existing To-Do service, in the same transaction. Today's diary shows each host their own confirmed calls, including calls awaiting an outcome. Read again on open to check whether the call has ended. Reminders and automated outcome tasks belong to Phase 7.
+
+Run the Phase 2 command below with `APPOINTMENT_BROWSER=true` in the test process to include the two drawer sizes. `APPOINTMENT_SHOTS` optionally points at a local output directory. Playwright supplies the session transport and simulated introduction data. The shared booking service runs against the same disposable PostgreSQL instance as the other cases. See [render evidence](../../../app/dev/canonical/appointments/README.md). No signed-in environment was used.
+
+Before any shared writer, connect and rehearse all lifecycle hooks below, including changes of assignment, offboarding, hold, relisting and closure. Validate the real Next session and cache boundaries, draft recovery and Hub on eligible and restricted test accounts. Remove the local capture boundary only under a separate approval. Disabling the test switch removes the entry points. It does not cancel previously saved appointments.
+
 ## Phase 3 · Team settings and availability
 
 The server flag `APPOINTMENT_SETTINGS_ENABLED` is off unless explicitly set to `true`. Do not enable it in a shared environment before migration and release approval. The flag exposes only account settings. The Canonical gallery uses local samples regardless of that flag. No provider calls, client endpoints, real invitations, booking buttons, milestone writes or background workers were enabled.

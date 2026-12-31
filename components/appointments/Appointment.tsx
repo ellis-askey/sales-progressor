@@ -27,6 +27,7 @@ import { DateField } from "@/components/ui/DateField";
 import { AgentTextarea } from "@/components/ui/AgentTextarea";
 import { Input } from "@/components/arc/input/input";
 import css from "./appointment.module.css";
+import { validJoiningLink } from "@/lib/services/appointments/meeting-link";
 
 export type Status =
   | "Not invited"
@@ -95,7 +96,7 @@ export function AppointmentContactDate({ call }: { call: Appointment }) {
   return (
     <time className={css.bookedDate} dateTime={id}>
       <VideoCamera size={12} aria-hidden />
-      {shortDay.format(new Date(id.slice(0, 10) + "T12:00Z"))} · {time}
+      {shortDay.format(calendarDate(id))} · {time}
     </time>
   );
 }
@@ -160,8 +161,12 @@ const providerMarks = new Map([
 ]);
 
 function calendarDate(value: string) {
-  // Slot times are already in UK wall time. Don't shift the date to the viewer's zone.
-  return new Date(value.slice(0, 10) + "T12:00Z");
+  // Server slots are instants. A summer midnight in London is the previous UTC day.
+  // The existing gallery also supplies date-only and local UK wall-clock values.
+  const day = value.endsWith("Z")
+    ? new Date(value).toLocaleDateString("en-CA", { timeZone: "Europe/London" })
+    : value.slice(0, 10);
+  return new Date(day + "T12:00Z");
 }
 function dateLabel(value: string) {
   return calendarDate(value).toLocaleDateString("en-GB", {
@@ -180,7 +185,7 @@ function MeetingDetails({ call, hold }: { call: Appointment; hold?: Slot }) {
     <section className={css.meeting} aria-label="Meeting details">
       {scheduled && active && day && (
         <div className={css.schedule}>
-          <time className={css.calendar} dateTime={scheduled.id.slice(0, 10)} aria-hidden>
+          <time className={css.calendar} dateTime={day.toISOString().slice(0, 10)} aria-hidden>
             <span>{day.toLocaleDateString("en-GB", { month: "short", timeZone: "UTC" })}</span>
             {day.getUTCDate()}
           </time>
@@ -235,27 +240,13 @@ function Disclosure({ label, children }: { label: string; children: ReactNode })
 const canOffer = (status: Status) =>
   status === "Not invited" || status === "No-show" || status === "Cancelled";
 
-// A manual time needs the participant link before the client can be notified.
-// This is a form check only. No URL is opened, fetched or added to history.
-export function validJoiningLink(value: string, medium: string) {
-  try {
-    const url = new URL(value);
-    if (url.protocol !== "https:" || url.username || url.password || url.port) return false;
-    const domain = (name: string) => url.hostname === name || url.hostname.endsWith("." + name);
-    if (medium === "Zoom") return (domain("zoom.us") || domain("zoom.com")) &&
-      /^\/(j\/\d{9,11}|my\/[\w.-]+)\/?$/.test(url.pathname) && !url.searchParams.has("zak");
-    if (medium === "Google Meet") return url.hostname === "meet.google.com" && /^\/[a-z]{3}-[a-z]{4}-[a-z]{3}\/?$/.test(url.pathname);
-    return medium === "Microsoft Teams" && (domain("teams.microsoft.com") || domain("teams.live.com")) &&
-      /^\/(l\/meetup-join|meet)\/.+/.test(url.pathname);
-  } catch {
-    return false;
-  }
-}
+export { validJoiningLink } from "@/lib/services/appointments/meeting-link";
 
 function useJoiningLink(call: Appointment) {
   const [value, setValue] = useState("");
   const [touched, touch] = useState(false);
-  const valid = !call.manualLink || validJoiningLink(value.trim(), call.medium);
+  const medium = call.status === "Cancelled" || call.status === "No-show" ? "Video call" : call.medium;
+  const valid = !call.manualLink || validJoiningLink(value.trim(), medium);
   return {
     valid,
     value: call.manualLink && valid ? value.trim() : undefined,
@@ -263,7 +254,7 @@ function useJoiningLink(call: Appointment) {
     field: call.manualLink && (
       <div className={css.field}>
         <Input
-          label={call.medium + " joining link"}
+          label={medium === "Video call" ? "Joining link" : medium + " joining link"}
           type="url"
           required
           autoComplete="off"
@@ -273,8 +264,10 @@ function useJoiningLink(call: Appointment) {
           onBlur={() => touch(true)}
           onChange={(e) => setValue(e.target.value)}
           onPaste={() => touch(true)}
-          description={touched && !valid ? undefined : "Use a new link for this call. We’ll include it in the confirmation."}
-          error={touched && !valid ? "Paste a " + call.medium + " invitation link for participants, starting with https://." : undefined}
+          description={touched && !valid ? undefined : medium === "Video call"
+            ? "Use a new Zoom, Teams or Google Meet link. Check your calendar separately."
+            : "Use a new link for this call. Check your calendar separately."}
+          error={touched && !valid ? "Paste a " + (medium === "Video call" ? "Zoom, Teams or Google Meet" : medium) + " invitation link for participants, starting with https://." : undefined}
         />
       </div>
     ),
@@ -312,10 +305,11 @@ function AppointmentTimes({ slots, choice, choose }: {
 }
 
 // Keep the agent's script, scroll position and draft answers mounted during booking.
-export function IntroAppointment({ call, slots, onChange }: {
+export function IntroAppointment({ call, slots, onChange, saving = false }: {
   call: Appointment;
   slots: Slot[];
-  onChange: (change: Change) => void;
+  onChange: (change: Change) => void | Promise<boolean>;
+  saving?: boolean;
 }) {
   const [choosing, setChoosing] = useState(false);
   const link = useJoiningLink(call);
@@ -362,14 +356,14 @@ export function IntroAppointment({ call, slots, onChange }: {
       </div>
       <Collapse open={choosing}>
         <div className={css.inlinePicker} inert={!choosing} aria-hidden={!choosing}>
-          <AppointmentTimes slots={slots} choice={choice} choose={choose} />
+          <AppointmentTimes slots={choosing ? slots : []} choice={choice} choose={choose} />
           {slots.length > 0 && link.field}
           <div className={css.offerButtons}>
-            <Button size="sm" variant="ghost" onClick={stopChoosing}>Cancel</Button>
-            <Button size="sm" disabled={!slot || !link.valid} onClick={() => {
+            <Button size="sm" variant="ghost" disabled={saving} onClick={stopChoosing}>Cancel</Button>
+            <Button size="sm" loading={saving} disabled={!slot || !link.valid} onClick={async () => {
               if (!slot || !link.valid) return;
-              stopChoosing();
-              onChange({ action: "book", slot, joiningLink: link.value });
+              const saved = await onChange({ action: "book", slot, joiningLink: link.value });
+              if (saved !== false) stopChoosing();
             }}>
               Confirm time
             </Button>
@@ -403,6 +397,7 @@ export function AppointmentDrawer({
   recovery,
   changeRecipient,
   freshContact = false,
+  direct,
 }: {
   call: Appointment;
   property?: string;
@@ -421,6 +416,7 @@ export function AppointmentDrawer({
   recovery?: Recovery;
   changeRecipient?: () => void;
   freshContact?: boolean;
+  direct?: { saving: boolean; canPick: boolean; nextDuration?: number };
 }) {
   const link = useJoiningLink(call);
   const [mobile, setMobile] = useState(false);
@@ -435,7 +431,7 @@ export function AppointmentDrawer({
     [date, setDate] = useState(call.occurred || today),
     [note, write] = useState(call.notes ?? ""),
     [task, setTask] = useState("");
-  const offered = slots.filter((s) => s.id !== call.scheduled?.id);
+  const offered = slots.filter((s) => call.status !== "Appointment booked" || s.id !== call.scheduled?.id);
   const [choice, choose] = useState<string>();
   const slot = offered.find((s) => s.id === choice);
   const { status, scheduled } = call,
@@ -475,7 +471,7 @@ export function AppointmentDrawer({
           <Button onClick={recovery.check}>Check booking status</Button>
         </div>
       ) : (
-        <div className={css.actions}>
+        <div className={css.actions} inert={direct?.saving} aria-busy={direct?.saving}>
           {panel !== "details" && (
             <Button variant="ghost" onClick={() => show("details")}>
               Back
@@ -486,9 +482,9 @@ export function AppointmentDrawer({
               {eligible && !call.manualLink && !delivery && (
                 <Button variant="secondary" onClick={() => go("invite")}>Send booking link</Button>
               )}
-              {waiting && <Button variant="secondary" onClick={() => go("resend")}>Resend invitation</Button>}
-              {(eligible || waiting) && <Button onClick={() => show("move")}>Book now</Button>}
-              {booked && <Button variant="secondary" onClick={() => show("move")}>Reschedule</Button>}
+              {waiting && !direct && <Button variant="secondary" onClick={() => go("resend")}>Resend invitation</Button>}
+              {(eligible || waiting) && direct?.canPick !== false && <Button onClick={() => show("move")}>Book now</Button>}
+              {booked && direct?.canPick !== false && <Button variant="secondary" onClick={() => show("move")}>Reschedule</Button>}
               {due && !diary && <Button variant="secondary" onClick={() => show("missed")}>Record no-show</Button>}
               {booked && <Button onClick={() => show("join")}>Join {call.medium}</Button>}
               {due && (
@@ -624,19 +620,19 @@ export function AppointmentDrawer({
                 </dl>
               )}
             </section>
-            {booked && diary && (
+            {booked && diary && !direct && (
               <Button variant="secondary" onClick={() => show("reminder")}>
                 <Clock aria-hidden />
                 {reminder ? "Reminder · " + reminder + " min before" : "Set reminder"}
               </Button>
             )}
             <div className={css.sections}>
-              {!done && !skipped && (
+              {!done && !skipped && !(direct && due) && (
                 <Disclosure label="More actions">
                   {eligible && allowBoth && !call.manualLink && !delivery && (
                     <Button variant="secondary" onClick={() => go("both")}>Invite both</Button>
                   )}
-                  {!due && (
+                  {!due && (!direct || status === "No-show") && (
                     <Button variant="secondary" onClick={() => show("complete")}>
                       Record video attendance
                     </Button>
@@ -663,7 +659,7 @@ export function AppointmentDrawer({
         )}
         {panel === "move" && (
           <>
-            <small>{call.medium} · {call.duration} min · {call.host}{!booked && " · UK time"}</small>
+            <small>{direct && !booked ? "Video call" : call.medium} · {direct?.nextDuration ?? call.duration} min · {call.host}{!booked && " · UK time"}</small>
             <AppointmentTimes slots={offered} choice={choice} choose={choose} />
             {offered.length > 0 && link.field}
             {booked && <small>Your original time stays booked until you confirm.</small>}

@@ -17,7 +17,7 @@ type Options = {
   override?: { hostUserId?: string; platform?: AppointmentPlatform; durationMin?: number };
 };
 
-export async function forSale(db: DB, access: Access, provider: Provider, options: Options, now: Date) {
+export async function forSale(db: DB, access: Access, provider: Provider, options: Options, now: Date, moving?: string) {
   const { binding } = access;
   const policy = await loadPolicy(db, binding);
   const hostId = options.override?.hostUserId ?? policy.settings.hostUserId ?? binding.hostUserId;
@@ -54,7 +54,15 @@ export async function forSale(db: DB, access: Access, provider: Provider, option
     override: options.override,
   });
   if (terms.problem) check(false, terms.problem === "disabled" ? "disabled" : "denied");
-  const occupied = await occupancy(db, hostId, now, schedule.aheadDays);
+  if (moving) {
+    const original = await db.appointment.findFirst({
+      where: { ...binding, id: moving, hostUserId: hostId, status: "booked", reviewRequiredAt: null,
+        occurrences: { some: { state: "confirmed" }, none: { state: { in: ["held","releasing"] } } } },
+      select: { id: true },
+    });
+    check(original, "stale");
+  }
+  const occupied = await occupancy(db, hostId, now, schedule.aheadDays, moving);
   const days = availability({
     schedule,
     durationMin: terms.durationMin,

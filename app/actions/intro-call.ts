@@ -5,7 +5,10 @@ import { requireSession } from "@/lib/session";
 import { getAccessScope, scopeOwnershipWhere } from "@/lib/security/access-scope";
 import { prisma } from "@/lib/prisma";
 import { isActiveRoundContact } from "@/lib/contacts/round-scope";
-import { logActivity } from "@/lib/services/activity";
+import { appendAudit, logActivity } from "@/lib/services/activity";
+import { directEnabled, locked } from "@/lib/services/appointments/direct";
+import { changeIntroduction, readIntroduction } from "@/lib/services/appointments/introduction";
+import { identity } from "@/lib/services/appointments/records";
 import { getOnwardTrackerView } from "@/lib/services/onward";
 import type { MoveInfo } from "@/lib/services/portal-info";
 import type { PurchaseType, Tenure } from "@prisma/client";
@@ -39,6 +42,7 @@ const INTRO_ROLE_LABEL: Record<string, string> = {
 };
 
 export type IntroCallData = {
+  buyerBinding?: { round: string | null; contactId: string | null };
   transactionId: string;
   introDone: boolean;            // legacy aggregate — either side done
   introDoneVendor: boolean;      // seller intro complete
@@ -121,7 +125,7 @@ function rowToMoveInfo(row: {
 }
 
 // Load everything the drawer prefills from + decides its adaptive question set on.
-export async function getIntroCallDataAction(transactionId: string): Promise<IntroCallData> {
+export async function getIntroCallDataAction(transactionId: string, selectedContact?: string): Promise<IntroCallData> {
   const session = await requireSession();
   const scope = getAccessScope(session);
   const solFirmSelect = { select: { id: true, name: true } };
@@ -167,11 +171,27 @@ export async function getIntroCallDataAction(transactionId: string): Promise<Int
 
   // Active-round buyer only — on a relisted file an archived previous buyer
   // must never be the one the agent is shown to phone/email (2026-09-28).
-  const vendor = tx.contacts.find((c) => c.roleType === "vendor" && c.isPrincipal)
+  const selected = directEnabled() && selectedContact ? tx.contacts.find(c => c.id === selectedContact && c.isPrincipal) : undefined;
+  const vendor = selected?.roleType === "vendor" ? selected : tx.contacts.find((c) => c.roleType === "vendor" && c.isPrincipal)
     ?? tx.contacts.find((c) => c.roleType === "vendor") ?? null;
-  const purchaser = tx.contacts.find((c) => c.roleType === "purchaser" && c.isPrincipal && isActiveRoundContact(c, tx.activeBuyerRoundId))
+  const purchaser = selected?.roleType === "purchaser" && isActiveRoundContact(selected,tx.activeBuyerRoundId) ? selected :
+    tx.contacts.find((c) => c.roleType === "purchaser" && c.isPrincipal && isActiveRoundContact(c, tx.activeBuyerRoundId))
     ?? tx.contacts.find((c) => c.roleType === "purchaser" && isActiveRoundContact(c, tx.activeBuyerRoundId)) ?? null;
 
+  const buyerBinding = directEnabled() ? { round: tx.activeBuyerRoundId, contactId: purchaser?.id ?? null } : undefined;
+  let notesPurchaser = { text: tx.introCallPurchaserNotes ?? "", updatedAt: tx.introCallPurchaserNotesAt?.toISOString() ?? null };
+  if (buyerBinding) {
+    // Never fall through to the previous buyer's legacy scratchpad.
+    const blank = { text: "", updatedAt: null };
+    if (!buyerBinding.round || !buyerBinding.contactId) notesPurchaser = blank;
+    else {
+      const target = { transactionId, side: "purchaser", buyerRoundId: buyerBinding.round, contactId: buyerBinding.contactId };
+      notesPurchaser = await locked(prisma, session, target, async (db, access) => {
+        const { replacementNotes } = await readIntroduction(db, access);
+        return replacementNotes ? { text: replacementNotes.text, updatedAt: replacementNotes.updatedAt?.toISOString() ?? null } : notesPurchaser;
+      }).catch(() => blank);
+    }
+  }
   let chainIntel: IntroCallData["chainIntel"] = null;
   if (tx.chainLinkId) {
     const link = await prisma.chainLink.findUnique({
@@ -213,7 +233,7 @@ export async function getIntroCallDataAction(transactionId: string): Promise<Int
     introVendorBy: introActor(tx.introCallVendorCompletedById, tx.introCallVendorCompletedAt),
     introPurchaserBy: introActor(tx.introCallPurchaserCompletedById, tx.introCallPurchaserCompletedAt),
     notesVendor: { text: tx.introCallVendorNotes ?? "", updatedAt: tx.introCallVendorNotesAt?.toISOString() ?? null },
-    notesPurchaser: { text: tx.introCallPurchaserNotes ?? "", updatedAt: tx.introCallPurchaserNotesAt?.toISOString() ?? null },
+    notesPurchaser, buyerBinding,
     hasVendor: !!vendor,
     hasPurchaser: !!purchaser,
     vendor: vendor ? { id: vendor.id, name: vendor.name, phone: vendor.phone, email: vendor.email } : null,
@@ -253,6 +273,7 @@ export async function saveClientCostsAgentAction(
     firstTimeBuyer?: boolean | null;
     additionalProperty?: boolean | null;
   },
+  buyer?: IntroCallData["buyerBinding"],
 ): Promise<void> {
   const session = await requireSession();
   const scope = getAccessScope(session);
@@ -272,7 +293,10 @@ export async function saveClientCostsAgentAction(
   if (input.firstTimeBuyer !== undefined) data.clientFirstTimeBuyer = input.firstTimeBuyer;
   if (input.additionalProperty !== undefined) data.clientAdditionalProperty = input.additionalProperty;
 
-  await prisma.propertyTransaction.update({ where: { id: transactionId }, data });
+  if (buyer || directEnabled()) {
+    await withCurrentBuyer(session, transactionId, buyer, db =>
+      db.propertyTransaction.update({ where: { id: transactionId }, data }));
+  } else await prisma.propertyTransaction.update({ where: { id: transactionId }, data });
   revalidatePath(`/agent/transactions/${transactionId}`);
 }
 
@@ -281,6 +305,7 @@ export async function saveMoveInfoAgentAction(
   transactionId: string,
   side: Side,
   patch: Partial<MoveInfo>,
+  buyer?: IntroCallData["buyerBinding"],
 ): Promise<void> {
   const session = await requireSession();
   const scope = getAccessScope(session);
@@ -310,12 +335,22 @@ export async function saveMoveInfoAgentAction(
   if (p.vacantBeforeCompletion !== undefined) data.vacantBeforeCompletion = p.vacantBeforeCompletion;
   if (p.progressorNote !== undefined) data.progressorNote = p.progressorNote;
 
-  await prisma.clientMoveInfo.upsert({
+  const save = (db: import("@prisma/client").Prisma.TransactionClient) => db.clientMoveInfo.upsert({
     where: { transactionId_side: { transactionId, side } },
     create: { transactionId, side, ...data } as never,
     update: data as never,
   });
+  if (side === "purchaser" && (buyer || directEnabled())) await withCurrentBuyer(session, transactionId, buyer, save);
+  else await save(prisma);
   revalidatePath(`/agent/transactions/${transactionId}`);
+}
+
+async function withCurrentBuyer<T>(
+  session: Awaited<ReturnType<typeof requireSession>>, transactionId: string,
+  buyer: IntroCallData["buyerBinding"], write: (db: import("@prisma/client").Prisma.TransactionClient) => Promise<T>,
+) {
+  if (!buyer?.round || !buyer.contactId) throw new Error("Reopen this sale.");
+  return locked(prisma, session, { transactionId, side: "purchaser", buyerRoundId: buyer.round, contactId: buyer.contactId }, write);
 }
 
 // Save the progressor's free-text call notes for ONE side. Returns the server
@@ -325,8 +360,26 @@ export async function saveIntroCallNotesAction(
   transactionId: string,
   side: Side,
   text: string,
+  buyer?: IntroCallData["buyerBinding"],
 ): Promise<{ updatedAt: string }> {
   const session = await requireSession();
+  if (side === "purchaser" && (buyer || directEnabled())) {
+    if (!buyer?.round || !buyer.contactId) throw new Error("Reopen this sale.");
+    const target = { transactionId, side, buyerRoundId: buyer.round, contactId: buyer.contactId };
+    return locked(prisma, session, target, async (db, access, bound, now) => {
+      if (access.replacement) {
+        const { version } = await readIntroduction(db, access);
+        const command = { ...bound, source: "introduction" as const, requestId: crypto.randomUUID(), version,
+          action: "round_notes_updated" as const, text };
+        await changeIntroduction(db, access, identity(access, command), command, now);
+      } else {
+        if (!bound.buyerRoundId) throw new Error("Reopen this sale.");
+        await db.propertyTransaction.update({ where: { id: transactionId, activeBuyerRoundId: bound.buyerRoundId },
+          data: { introCallPurchaserNotes: text.trim() ? text : null, introCallPurchaserNotesAt: now } });
+      }
+      return { updatedAt: now.toISOString() };
+    });
+  }
   const scope = getAccessScope(session);
   const tx = await prisma.propertyTransaction.findFirst({
     where: scopeOwnershipWhere(scope, transactionId),
@@ -348,8 +401,22 @@ export async function saveIntroCallNotesAction(
 // Stamp ONE side's introduction as complete + timeline note. Buyer and seller
 // intros are separate conversations, so completing one never marks the other.
 // The legacy introCallCompletedAt is kept as the "either side done" aggregate.
-export async function completeIntroCallAction(transactionId: string, side: Side): Promise<void> {
+export async function completeIntroCallAction(transactionId: string, side: Side, buyer?: IntroCallData["buyerBinding"]): Promise<void> {
   const session = await requireSession();
+  if (side === "purchaser" && (buyer || directEnabled())) {
+    if (!buyer?.round || !buyer.contactId) throw new Error("Reopen this sale.");
+    await locked(prisma, session, { transactionId, side, buyerRoundId: buyer.round, contactId: buyer.contactId },
+      async (db, access, bound, now) => {
+        if (access.introductionAt) return;
+        if (!bound.buyerRoundId) throw new Error("Reopen this sale.");
+        const where = { id: transactionId, activeBuyerRoundId: bound.buyerRoundId };
+        await db.propertyTransaction.update({ where, data: { introCallPurchaserCompletedAt: now, introCallPurchaserCompletedById: access.staffId } });
+        await db.propertyTransaction.updateMany({ where: { ...where, introCallCompletedAt: null }, data: { introCallCompletedAt: now, introCallCompletedById: access.staffId } });
+        await appendAudit(db, transactionId, "Buyer introduction call completed.", access.staffId);
+      });
+    revalidatePath(`/agent/transactions/${transactionId}`);
+    return;
+  }
   const scope = getAccessScope(session);
   const tx = await prisma.propertyTransaction.findFirst({
     where: scopeOwnershipWhere(scope, transactionId),

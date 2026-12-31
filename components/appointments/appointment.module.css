@@ -74,6 +74,27 @@
 .inlinePicker {
   padding: 14px 4px 3px;
 }
+.days {
+  max-height: min(38dvh, 380px);
+  align-items: start;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+}
+.inlinePicker .days {
+  /* Leave the manual URL, both actions and the script visible together. */
+  max-height: clamp(94px, calc(55dvh - 315px), 260px);
+}
+.days > [role="group"] > strong {
+  position: sticky;
+  top: -4px;
+  background: var(--gd-surface);
+  padding-block: 4px;
+  z-index: 1;
+}
+.days button {
+  scroll-margin-block-start: 34px;
+}
 .inlinePicker .offerButtons {
   justify-content: flex-end;
 }

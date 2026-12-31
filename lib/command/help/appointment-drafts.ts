@@ -1,9 +1,17 @@
 import type { Copy } from "./registry";
 
-// Command-only, version zero. Both are new workflows in the dark Phase 3 build.
+// Command-only, version zero. New workflows in the gated Phase 3 and local Phase 4 builds.
 // No prior reader copy. Registry keys, audience, routes and evidence are the
 // review contract. Never insert a revision or publish instructions at build time.
 export const appointmentDrafts: Record<string, Copy> = {
+  "appointments.direct": {
+    title: "How do I book a video call for a client?",
+    answer: "Open the video icon beside the client or choose Book now during their introduction. You can carry on taking notes. Booking leaves the introduction open.",
+    book: "Check the host’s calendar separately. Choose a UK time, paste a new Zoom, Teams or Google Meet participant link and confirm. In local testing, confirmations stay in the test environment.",
+    change: "Open the video appointment to reschedule or cancel. Your original time stays booked until the change succeeds.",
+    result: "After the call, record the date attended or choose Record no-show. You can book a fresh time after a missed call.",
+    retry: "If another booking took the time, choose another. If the sale or host changed, reopen the sale and check the client before continuing.",
+  },
   "appointments.availability": {
     title: "How do I set my hours for video calls?",
     answer: "Open Availability in settings. Choose your working days, then open a day to set hours and a break. Select Apply hours.",

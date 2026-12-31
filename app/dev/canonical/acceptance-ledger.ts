@@ -85,15 +85,15 @@ function remindersEvidence(
 
 export const PAGE_REVIEWS: Readonly<Record<string, Review>> = {
   appointments: {
-    revision: "Appointments · Phase 3 settings · 2026-12-31",
+    revision: "Appointments · Phase 4 direct booking · 2026-12-31",
     requirements: [{
       state: "not_verified", component: "appointments", requirement: "page.manual-evidence",
-      revision: "Appointments · Phase 3 settings · 2026-12-31", variant: "Availability, team policy and client preview",
-      theme: "both", viewport: { width: 390, height: 844 }, accountRole: "Canonical reviewer with sample data",
-      evidence: ["browser", "responsive", "static"], artifacts: ["app/dev/canonical/appointments/README.md"],
-      note: "Checked duration changes, closed Wednesday, calendar recovery, save retries and the progression company in dark mode. Physical touch, full keyboard and destination checks remain open.",
+      revision: "Appointments · Phase 4 direct booking · 2026-12-31", variant: "Manual call during introduction and mobile reschedule",
+      theme: "light", viewport: { width: 390, height: 844 }, accountRole: "Synthetic director with a local test sale",
+      evidence: ["browser", "responsive", "static"], artifacts: ["app/dev/canonical/appointments/README.md","e2e/appointment-drawer.mts"],
+      note: "Checked 1280 × 820 booking and draft retention, 390 × 844 move and cancellation against local PostgreSQL. Fixture transport and introduction actions. Signed-in destinations, dark mode, physical touch and assistive technology remain open.",
     }],
-    blockers: [{ description: "UI review and destination checks outstanding", artifact: "app/dev/canonical/appointments/README.md", resolved: false }],
+    blockers: [{ description: "Existing UI confirmed. Signed-in destinations and release checks outstanding", artifact: "app/dev/canonical/appointments/README.md", resolved: false }],
   },
   // Existing revision entries below retain their recorded evidence and outstanding blockers.
   ...Object.fromEntries(clientExamples.map(({id:component,title})=>[component,{

@@ -1,0 +1,160 @@
+// Optional companion to appointments-db.mts. Runs real shared drawers against
+// the same disposable DB, using Playwright bindings in place of Next transport.
+import { build } from "esbuild";
+import { chromium, expect } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import type { PrismaClient } from "@prisma/client";
+import type { Session } from "next-auth";
+import { readDirect, type DirectTarget } from "../lib/services/appointments/direct";
+import { changeDirect } from "../lib/services/appointments/direct-change";
+
+export async function exerciseDrawers(client: PrismaClient, session: Session, target: DirectTarget) {
+  const bundle = await build({
+    stdin: {
+      resolveDir: process.cwd(),
+      loader: "tsx",
+      contents: `
+      import {createRoot} from 'react-dom/client';
+      import {ShellFeedbackProvider} from '@/components/layout/futureglass/shell-feedback';
+      import {useDirectBooking} from '@/components/appointments/DirectBooking';
+      import {AppointmentContactAction} from '@/components/appointments/Appointment';
+      function Sale(){
+        const {open,drawer}=useDirectBooking();
+        return <><button onClick={()=>open(window.initial.target,'Test sale','intro')}>Introduction</button>
+          <AppointmentContactAction call={window.initial.call} onOpen={()=>open(window.initial.target,'Test sale')}/>{drawer}</>
+      }
+      createRoot(document.getElementById('fixture')).render(<ShellFeedbackProvider><Sale/></ShellFeedbackProvider>);
+    `,
+    },
+    platform: "browser",
+    bundle: true,
+    write: false,
+    outfile: "appointment.js",
+    jsx: "automatic",
+    define: { "process.env": "{}", "process.env.NODE_ENV": '"production"' },
+    logLevel: "silent",
+    loader: { ".css": "empty", ".module.css": "local-css" },
+    plugins: [
+      {
+        name: "isolated",
+        setup(ctx) {
+          ctx.onResolve(
+            { filter: /^(next\/(navigation|image|link)|@\/app\/actions\/|.*\/app\/actions\/)/ },
+            (args) => ({ path: args.path, namespace: "local" }),
+          );
+          ctx.onLoad({ filter: /.*/, namespace: "local" }, ({ path }) => {
+            const code =
+              path === "next/navigation"
+                ? 'const r={refresh(){},push(){},prefetch(){}};export const useRouter=()=>r,useSearchParams=()=>new URLSearchParams(),usePathname=()=>"/",useParams=()=>({})'
+                : path === "next/image"
+                  ? "export default function Picture(){return null}"
+                  : path === "next/link"
+                    ? "export default function Link({children}){return children}"
+                    : path === "@/app/actions/appointments"
+                      ? 'export const openAppointment=window.read,changeSaleAppointment=window.save,bookDuringIntroduction=window.book,changeDiaryAppointment=window.save,appointmentLink=()=>{throw Error("No external requests")}'
+                      : path === "@/app/actions/intro-call" || path === "@/app/actions/welcome-call-script"
+                        ? 'const sample=require("@/app/dev/canonical/appointments/fixtures.js").introFixture("Vendor");module.exports={...sample.actions,getIntroCallDataAction:async(id,c)=>({...sample.info,transactionId:id,vendor:{...sample.info.vendor,id:c}})}'
+                        : 'module.exports=new Proxy({},{get:()=>async()=>{throw Error("Unavailable in fixture")}})';
+            return { contents: code, resolveDir: process.cwd() };
+          });
+        },
+      },
+    ],
+  });
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage({ viewport: { width: 1280, height: 820 }, reducedMotion: "reduce" });
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.setDefaultTimeout(7000);
+  const css = [
+    "app/globals.css",
+    "app/agent/styles/themes.css",
+    "app/agent/styles/agent-system.css",
+    "app/agent/styles/shell-futureglass.css",
+    "components/futureglass/futureglass.css",
+    "app/agent/styles/glass-drawer.css",
+    "components/layout/futureglass/shell-feedback.css",
+    "components/ui/DateField.css",
+  ]
+    .map((f) => readFileSync(f, "utf8"))
+    .join("\n");
+  const check = async () => readDirect(client, session, target);
+  try {
+    await page.route("**/*", (route) =>
+      route.request().isNavigationRequest()
+        ? route.fulfill({
+            contentType: "text/html",
+            body: '<!doctype html><html data-appearance="futureglass" data-theme="light"><body><main id="fixture" class="agent-shell-root" data-appearance="futureglass"></main></body></html>',
+          })
+        : route.abort(),
+    );
+    await page.exposeFunction("read", async () => ({ value: await check() }));
+    for (const name of ["book", "save"])
+      await page.exposeFunction(name, async (request) => {
+        const result = await changeDirect(
+          client,
+          session,
+          name === "book" ? "introduction" : "sale",
+          request,
+        );
+        return { value: { replay: result.receipt.replay, captured: !!result.captured } };
+      });
+    await page.goto("https://drawer.invalid/");
+    await page.evaluate((v) => Object.assign(window, { initial: v }) && true, await check());
+    await page.addStyleTag({
+      content: css + "\n" + bundle.outputFiles.find((f) => f.path.endsWith(".css"))?.text,
+    });
+    await page.addScriptTag({ content: bundle.outputFiles.find((f) => f.path.endsWith(".js"))!.text });
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    const click = (name: string) => button(name).click();
+    const select = async () => {
+      await page.locator('[role="group"] button[aria-pressed]').first().click();
+      await page.locator('input[type="url"]').fill("https://zoom.us/j/00000000000");
+      await expect(button("Confirm time")).toBeEnabled();
+    };
+    const shot = async (name: string) => {
+      if (process.env.APPOINTMENT_SHOTS)
+        await page.screenshot({ path: process.env.APPOINTMENT_SHOTS + "/" + name + ".png" });
+    };
+    await click("Introduction");
+    const text = page.getByPlaceholder(/Jot down/);
+    await text.fill("Keep this draft");
+    await click("Book now");
+    await select();
+    await expect(button("Confirm time")).toBeInViewport({ratio:1});
+    await shot("intro");
+    await click("Cancel");
+    await expect(text).toHaveValue("Keep this draft");
+    expect((await check()).call.status).toBe("Not invited");
+    await click("Book now");
+    await select();
+    await click("Confirm time");
+    await expect(page.locator("[data-intro-appointment]")).toContainText("Booked");
+    await expect(text).toHaveValue("Keep this draft");
+    await shot("booked");
+    await page.keyboard.press("Escape");
+    await expect(text).toHaveCount(0);
+    const video = page.getByRole("button", { name: /Arrange video call/ });
+    await video.click();
+    await click("Reschedule");
+    await select();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(button("Confirm time")).toBeInViewport();
+    await shot("move");
+    await click("Confirm time");
+    await expect(button("Confirm time")).toHaveCount(0);
+    await video.click();
+    await click("More actions");
+    await click("Cancel appointment");
+    await click("Confirm cancellation");
+    await expect(button("Confirm cancellation")).toHaveCount(0);
+    expect((await check()).call.status).toBe("Cancelled");
+    expect(errors).toEqual([]);
+  } catch (e) {
+    await page.screenshot({ path: "../phase4-drawer-error.png" });
+    console.log("Browser errors", errors.slice(0, 3));
+    throw e;
+  } finally {
+    await browser.close();
+  }
+}

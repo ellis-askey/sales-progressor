@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { media, participantPlatform } from "@/lib/services/appointments/meeting-link";
 import {
   AppointmentContactDate,
   AppointmentContactAction,
@@ -132,7 +133,10 @@ export function AgentExamples({ id, index, option, layout = false }) {
       diary ? (nextDay ? moved : first) : undefined,
     );
     if (provider) call.medium = provider;
-    if (option === "Manual joining link") call.manualLink = true;
+    if (option === "Manual joining link") {
+      call.manualLink = true;
+      call.medium = media.manual;
+    }
     if (issue === "meeting") call.medium = "Microsoft Teams";
     const purchaserStatus = diary
       ? recorded
@@ -208,6 +212,8 @@ export function AgentExamples({ id, index, option, layout = false }) {
     } else {
       const actionDay = diary ? "14 Jan" : "12 Jan";
       const next = changeCall(call, data, actionDay);
+      const platform = data.joiningLink && participantPlatform(data.joiningLink);
+      if (platform) next.medium = media[platform];
       if (side === "Vendor" && issue) setIssue(undefined);
       setCalls({
         ...calls,
@@ -598,6 +604,7 @@ export function AgentExamples({ id, index, option, layout = false }) {
                 }
           }
           diary={diary}
+          direct={call.manualLink ? { saving: false, canPick: true } : undefined}
           initialPanel={panel}
           today={today}
           allowBoth={!issue && option !== "Choose recipient" && !other.manualLink && ["Not invited", "Cancelled", "No-show"].includes(other.status)}

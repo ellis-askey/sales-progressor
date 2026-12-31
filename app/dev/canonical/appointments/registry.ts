@@ -1,7 +1,7 @@
 import type { CanonicalComponent } from "../discovery";
 import { sections } from "./examples";
 
-// Only settings have account destinations. All fixtures remain isolated.
+// Settings and the local direct workflow have destinations. Fixtures remain isolated.
 const modules: Record<string, [string, string]> = {
   sale: ["Appointment.tsx", "AgentExamples"],
   booking: ["ClientBooking.tsx", "ClientExamples"],
@@ -93,6 +93,10 @@ export const appointmentEntries: Record<string, CanonicalComponent> = Object.fro
           page: "appointments",
           consumer: page === "availability" || page === "appointments"
             ? "components/appointments/AppointmentSettings.jsx"
+            : renderer === "AppointmentDrawer" || renderer === "IntroCallDrawer"
+            ? "components/appointments/DirectBooking.tsx"
+            : renderer === "AppointmentDiary" && id === "hub-today-s-diary"
+            ? "app/agent/hub/workspace/HubWorkspaceLive.tsx"
             : shared[renderer] ?? "app/dev/canonical/appointments/AppointmentGallery.tsx",
           renderedIn,
           fixture: { source: renderedIn, exportName: adapter },

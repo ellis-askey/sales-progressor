@@ -354,6 +354,11 @@ export function IntroCallDrawer({
   // The server actions still persist; this keeps the in-drawer view in sync
   // without waiting for a refetch.
   const [data, setData] = useState<IntroCallData>(initialData);
+  const saveBoundNotes = useCallback<typeof saveIntroCallNotesAction>((id, side, text) =>
+    saveIntroCallNotesAction(id, side, text, data.buyerBinding).catch(error => {
+      setErr("Couldn’t save these notes. Check the client before trying again.");
+      throw error;
+    }), [data.buyerBinding, saveIntroCallNotesAction]);
   const scriptFade = useVerticalEdgeFade();    // soft edge on the script page (#292)
   const questionsFade = useVerticalEdgeFade(); // soft edge on the questions page (#292)
   const { theme, isNight } = usePortalTheme();
@@ -414,11 +419,11 @@ export function IntroCallDrawer({
     setData((d) => side === "vendor"
       ? { ...d, moveVendor: { ...d.moveVendor, ...patch } }
       : { ...d, movePurchaser: { ...d.movePurchaser, ...patch } });
-    run(() => saveMoveInfoAgentAction(tx, side, patch));
+    run(() => saveMoveInfoAgentAction(tx, side, patch, data.buyerBinding));
   };
   const saveCosts = (patch: CostsPatch) => {
     setData((d) => ({ ...d, costs: { ...d.costs, ...patch } }));
-    run(() => saveClientCostsAgentAction(tx, patch));
+    run(() => saveClientCostsAgentAction(tx, patch, data.buyerBinding));
   };
 
   // Chain intel is saved as a whole object; keep a live copy.
@@ -448,7 +453,7 @@ export function IntroCallDrawer({
   async function complete() {
     setCompleting(true);
     try {
-      await completeIntroCallAction(tx, side);
+      await completeIntroCallAction(tx, side, data.buyerBinding);
       onCompleted();
     } catch {
       setErr("Couldn't mark it complete. Try again.");
@@ -554,7 +559,7 @@ export function IntroCallDrawer({
           </button>
 
           <CallNotes
-            saveNotes={saveIntroCallNotesAction}
+            saveNotes={data.buyerBinding ? saveBoundNotes : saveIntroCallNotesAction}
             transactionId={tx}
             side={side}
             initialText={side === "vendor" ? data.notesVendor.text : data.notesPurchaser.text}

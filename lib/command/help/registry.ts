@@ -87,6 +87,18 @@ const pilot: Guide[] = [
     access:"Agency directors and progression business owners with appointment settings enabled.",
     parts:[...steps,{key:"agency",label:"Self-managed sales",for:["director"]},
       {key:"business",label:"Progression team",for:["owner"]},{key:"overrides",label:"Host defaults"},recovery],
+  },{
+    id:"appointments.direct",workflow:"W114",area:"Appointments",path:"/agent/transactions/[id]",
+    aliases:["book now","video appointment","joining link","no-show","record outcome"],
+    evidence:["app/actions/appointments.ts","app/actions/intro-call.ts","components/contacts/ContactsSection.tsx",
+      "components/appointments/Appointment.tsx","components/appointments/DirectBooking.tsx","components/appointments/Diary.tsx",
+      "components/transaction/IntroCallDrawer.tsx","lib/services/appointments/direct.ts","lib/services/appointments/sale-availability.ts",
+      "lib/services/appointments/booking.ts","lib/services/appointments/meeting-link.ts","app/agent/hub/hub-view.tsx",
+      "lib/services/appointments/direct-change.ts","app/agent/hub/workspace/HubWorkspaceLive.tsx",
+      "components/transaction/OverviewPanel.tsx","app/agent/transactions/[id]/page.tsx","lib/services/activity.ts"],
+    reason:"A direct booking is separate from the introduction and requires explicit attendance.",
+    access:"Eligible operators on an active sale with local direct booking enabled.",
+    parts:[...steps,{key:"book",label:"Choose a time"},{key:"change",label:"Change a booking"},{key:"result",label:"After the call"},recovery],
   }
 ];
 // Command preview only. Never changes application permissions.

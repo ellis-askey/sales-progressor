@@ -6,7 +6,7 @@ export { appointmentDrafts } from "./appointment-drafts";
 export function canPreviewReader(g:Guide,person:Person){
   const copy=Object.fromEntries(g.parts.map(p=>[p.key,p.key]));
   return forReader([{guide:g.id,version:1,copy,fingerprint:"sample"}],{[g.id]:"sample"},{
-    person,queue:true,migration:true,messages:true,news:true,mailbox:true,first:false,appointmentSettings:true,
+    person,queue:true,migration:true,messages:true,news:true,mailbox:true,first:false,appointmentSettings:true,directBooking:true,
     hasClients:true,file:"sample",path:"/agent/hub"
   }).length>0;
 }

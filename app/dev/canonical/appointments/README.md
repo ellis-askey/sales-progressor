@@ -1,6 +1,21 @@
 # Appointments in Canonical
 
+## Wiring Phase 4 · 31 December 2026
+
+The existing UI was confirmed before wiring. The gallery retains sample actions. See [manual appointment](/dev/canonical?view=appointments&immersive=1&area=sale&example=sale-video-appointment-drawer&state=22) or [book during the introduction](/dev/canonical?view=appointments&immersive=1&area=sale&example=sale-introduction-notes&state=5). The manual field accepts a Zoom, Teams or Google Meet participant link. The service used in the local harness is documented [here](../../../../lib/services/appointments/README.md).
+
+| Canonical entry | Verification |
+| --- | --- |
+| sale-contact-rows, appointment-contact-action, appointment-contact-date | The existing ContactRow takes the extra action and booked date. The test browser opened the video action. UK midnight has a separate date regression test. |
+| sale-introduction-notes, appointment-intro-offer | At 1280 × 820, typed notes, abandoned the picker, reopened it and confirmed. The note survived and the introduction remained open. Limited the list height after a full week's times pushed confirmation below the visible panel. Confirm time was fully visible on the second run. |
+| sale-video-appointment-drawer | The same drawer selected another slot, moved at 390 × 844, then cancelled. The service tests also exercise competing bookings, independent operator access, no-show, rebooking and correcting attendance. |
+| sale-activity-history, sale-activity-notes, hub-today-s-diary, hub-call-details | Checked internal audit, To-Do and diary data on synthetic files. Inspect the integrated signed-in layouts before a pilot. |
+
+Reproduce with [the optional Chromium test](../../../../e2e/appointment-drawer.mts) from [the disposable database runner](../../../../e2e/appointments-db.mts). The drawer test uses light appearance, reduced motion, a synthetic director, browser bindings in place of Next transport and local introduction actions. There is no delivery. Full signed-in, dark destination, physical touch, keyboard and screen reader checks are outstanding. The private Command draft `appointments.direct` adds title, answer, book, change, result and retry. No published Help text changed.
+
 ## Wiring Phase 3 · 31 December 2026
+
+Earlier ledger evidence remains at revision 503e88b0. The Canonical review used both appearances at 390 × 844, including duration changes, a closed Wednesday, calendar recovery, retries and the progression team. It did not verify signed-in destinations, physical touch or the full keyboard flow.
 
 [Review Phase 3](/dev/canonical?view=appointments&area=phase3) or [change a schedule in context](/dev/canonical?view=appointments&immersive=1&area=availability&example=availability-booking-rules&state=5). The filter keeps the original card IDs and option indices so existing links, resets and review marks continue to work. Isolated cards have separate drafts. Open a card in layout to share a draft across the settings page. All times and actions in Canonical are local examples. The account destinations and disabled switch are documented in the [service notes](../../../../lib/services/appointments/README.md).
 

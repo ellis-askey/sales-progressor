@@ -1,5 +1,5 @@
-// Server-side domain boundary. No route, action, queue consumer or Canonical
-// fixture enables this. The caller must supply a trusted session and policy.
+// Internal domain boundary. Only the local direct adapter accepts staff input.
+// Never pass an untrusted command, session or schedule through this interface.
 import type { Session } from "next-auth";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { AppointmentError, authorize, check, type DB, type Target } from "./access";
@@ -39,6 +39,11 @@ export async function submit(client: PrismaClient, context: Context, command: Co
   try {
     return await client.$transaction((db) => execute(db, context, command));
   } catch (error) {
+    return translateConflict(error);
+  }
+}
+
+export function translateConflict(error: unknown): never {
     if (error instanceof Prisma.PrismaClientKnownRequestError) {
       if (error.code === "P2034" || error.code === "P2025") throw new AppointmentError("stale");
       if (
@@ -49,7 +54,6 @@ export async function submit(client: PrismaClient, context: Context, command: Co
       }
     }
     throw error;
-  }
 }
 
 export async function introduction(client: PrismaClient, context: Context, target: Target) {

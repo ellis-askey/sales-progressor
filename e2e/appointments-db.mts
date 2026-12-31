@@ -542,9 +542,9 @@ await suite("Isolated appointments database", async (t) => {
       assert.equal((await client.appointment.findUniqueOrThrow({ where: { id: reserved.id } })).contactId, null);
     });
     await test("direct booking from an existing invitation removes its booking authority", async () => {
-      const file = await makeSale("direct");
-      const invited = await run(file, invite("direct-v"));
-      const held = await run(file, { ...after(invited), ...hold("direct-v", at(400)) });
+      const file = await makeSale("invited-direct");
+      const invited = await run(file, invite("invited-direct-v"));
+      const held = await run(file, { ...after(invited), ...hold("invited-direct-v", at(400)) });
       const result = await confirm(file, held);
       const token = await client.appointmentGrant.findFirstOrThrow({ where: { appointmentId: result.id } });
       assert.ok(token.consumedAt);
@@ -824,6 +824,179 @@ await suite("Isolated appointments database", async (t) => {
       await assert.rejects(run(file, invite("transfer-v"), operator), { code: "denied" });
       assert.equal(await current(client, as("competitor") as any, file), null);
     });
+    const { readDirect, joinDirect, contactCalls, directDiary, directEnabled } = await import("../lib/services/appointments/direct.ts");
+    const { changeDirect } = await import("../lib/services/appointments/direct-change.ts");
+    const active = staff.session as any;
+    const own = { ...await makeSale("direct"), contactId:"direct-v" };
+    const second = { ...await makeSale("second-call"), contactId:"second-call-v" };
+    const firstLink = "https://zoom.us/j/00000000000";
+    const req = (view:any, change:any) => ({requestId:crypto.randomUUID(), target:view.target,stamp:view.stamp,change});
+    const commit = (input:any) => changeDirect(client,active,"sale",input);
+    const view = (target:any=own) => readDirect(client,active,target);
+    const book = (v:any, start=v.slots[0].id) => req(v,{action:"book",start,link:firstLink});
+    const team = {...initialPolicy,enabled:true};
+    const weekly={...initialSchedule,week:Array(7).fill({start:0,end:1440,breaks:[]}),noticeHours:0,dailyLimit:20,aheadDays:7};
+    await test("direct test gate requires settings and a local database",async()=>{
+      assert.equal(directEnabled(),false);
+      await assert.rejects(view(),{code:"disabled"});
+      process.env.APPOINTMENT_SETTINGS_ENABLED="true";
+      process.env.APPOINTMENT_DIRECT_TEST="true";
+      process.env.DATABASE_URL="postgresql://remote.invalid/postgres";
+      assert.equal(directEnabled(),false);
+      process.env.DATABASE_URL=url;
+      await client.appointmentPolicy.update({where:{agencyId:"agency"},data:{settings:team,version:{increment:1}}});
+      await client.appointmentAvailability.update({where:{hostUserId:"host"},data:{schedule:weekly,version:{increment:1}}});
+      assert.equal((await contactCalls(client,active,"direct")).length,2);
+      assert.equal((await contactCalls(client,as("rival").session as any,"direct")).length,0);
+      await assert.rejects(view({...own,contactId:"direct-h"}),{code:"recipient"});
+      await assert.rejects(view({...own,side:"purchaser",buyerRoundId:"other"}),{code:"stale"});
+    });
+    await test("abandon, forged time or host, stale settings and non-participant links cannot book",async()=>{
+      const v=await view();
+      assert.equal(v.call.status,"Not invited");
+      const request=book(v);
+      await assert.rejects(commit({...request,stamp:{...v.stamp,hostUserId:"other"}}),{code:"stale"});
+      await assert.rejects(commit(book(v,new Date(Date.parse(v.slots[0].id)+123).toISOString())),{code:"busy"});
+      await assert.rejects(commit(req(v,{...request.change,link:"https://zoom.us.bad.invalid/j/00000000000"})),{code:"invalid"});
+      await assert.rejects(commit({...request,context:staff}),{code:"invalid"});
+      await client.appointmentAvailability.update({where:{hostUserId:"host"},data:{version:{increment:1}}});
+      await assert.rejects(commit(request),{code:"stale"});
+      assert.equal(await client.appointment.count({where:{transactionId:"direct"}}),0);
+    });
+    await test("introduction can book, retry and see history without completing or inviting",async()=>{
+      const v=await view();
+      const request=book(v,v.slots[2].id);
+      const result=await changeDirect(client,active,"introduction",request);
+      assert.equal(result.receipt.status,"booked");
+      assert.equal(result.captured?.to,"v@example.invalid");
+      assert.ok(result.captured?.body.includes(firstLink));
+      const retry=await changeDirect(client,active,"introduction",request);
+      assert.equal(retry.receipt.replay,true);
+      assert.equal(retry.captured,null);
+      await assert.rejects(changeDirect(client,active,"introduction",{...request,change:{...request.change,start:v.slots[6].id}}),{code:"stale"});
+      const next=await view();
+      assert.equal(next.call.scheduled?.id,request.change.start);
+      assert.ok(!JSON.stringify(next).includes(firstLink));
+      assert.equal(await joinDirect(client,active,own,next.stamp),firstLink);
+      await assert.rejects(joinDirect(client,as("rival").session as any,own,next.stamp),{code:"denied"});
+      const sale=await client.propertyTransaction.findUniqueOrThrow({where:{id:"direct"}});
+      assert.equal(sale.introCallVendorCompletedAt,null);
+      assert.equal(sale.introCallPurchaserNotes,"Previous free text");
+      const log=await client.outboundMessage.findMany({where:{transactionId:"direct"}});
+      assert.equal(log.length,1);
+      assert.ok(log[0].isAuditNote && !log[0].visibleToClient && !log[0].content.includes(firstLink));
+      assert.equal(await client.appointmentGrant.count({where:{appointmentId:result.receipt.id}}),0);
+    });
+    await test("move failure keeps original, successful overlapping move swaps once, cancellation revokes access",async()=>{
+      const v=await view();
+      const move=(start:string)=>commit(req(v,{action:"move",start,link:"https://zoom.us/j/11111111111"}));
+      await assert.rejects(move(v.call.scheduled!.id),{code:"busy"});
+      assert.equal(await joinDirect(client,active,own,v.stamp),firstLink);
+      const replacement=v.slots.find(s=>Math.abs(Date.parse(s.id)-Date.parse(v.call.scheduled!.id))===900000)!;
+      const result=await move(replacement.id);
+      assert.match(result.captured!.subject,/moved/);
+      await assert.rejects(move(replacement.id),{code:"stale"});
+      const moved=await view();
+      assert.equal(moved.call.scheduled?.id,replacement.id);
+      assert.equal((await client.appointmentOccurrence.count({where:{appointmentId:result.receipt.id,state:"confirmed"}})),1);
+      assert.equal((await commit(req(moved,{action:"cancel"}))).receipt.status,"cancelled");
+      await assert.rejects(joinDirect(client,active,own,moved.stamp),{code:"stale"});
+      assert.ok((await view()).slots.some(s=>s.id===replacement.id));
+    });
+    await test("two authorised staff contest a single host slot across different sales",async()=>{
+      await client.user.create({data:{id:"second-director",role:"director",agencyId:"agency",email:"second@example.invalid",name:"Second"}});
+      const officer={user:{...active.user,id:"second-director"}};
+      const a=await view(),b=await view(second);
+      const instant=a.slots[6].id;
+      const race=await Promise.allSettled([commit(book(a,instant)),changeDirect(client,officer,"sale",book(b,instant))]);
+      assert.equal(race.filter(r=>r.status==="fulfilled").length,1);
+      assert.equal((race.find(r=>r.status==="rejected") as PromiseRejectedResult).reason.code,"busy");
+      const winner=race[0].status==="fulfilled"?own:second;
+      await commit(req(await view(winner),{action:"cancel"}));
+    });
+    await test("skip and restore, explicit no-show, rebook and correct an outcome with one follow-up",async()=>{
+      const v=await view();
+      await commit(req(v,{action:"skip"}));
+      const skip=await view();
+      assert.equal(skip.call.status,"Not required");
+      await commit(req(skip,{action:"restore"}));
+      // Occurrences are immutable. Seed elapsed records rather than rewriting a future time.
+      const pastCall=(hours:number)=>client.$transaction(async db=>{
+        const end=new Date(Date.now()-hours*3600000),start=new Date(+end-1800000);
+        const row=await db.appointment.create({data:{...own,kind:"follow_up_video",operator:"agency",
+          operatorAgencyId:"agency",hostUserId:"host",status:"booked"}});
+        const slot=await db.appointmentOccurrence.create({data:{appointmentId:row.id,sequence:1,hostUserId:"host",
+          state:"confirmed",platform:"zoom",zone:weekly.zone,startsAt:start,endsAt:end,bufferBeforeMin:0,
+          bufferAfterMin:0,blockedFrom:start,blockedUntil:end,confirmedAt:new Date(+start-30000),
+          createdAt:new Date(+start-60000),holdExpiresAt:start}});
+        await db.appointmentEvent.create({data:{appointmentId:row.id,occurrenceId:slot.id,revision:1,
+          actor:"system",action:"booked",source:"worker",statusAfter:"booked",
+          requestDigest:randomBytes(32),requestKey:crypto.randomUUID()}});
+        return row;
+      });
+      const booked=await pastCall(1);
+      const due=await view();
+      assert.equal(due.call.status,"Outcome required");
+      const elapsed = new Date(due.call.scheduled!.id);
+      const londonDay = (date:Date)=>date.toLocaleDateString("en-CA",{timeZone:"Europe/London"});
+      assert.equal((await directDiary(client,active)).some(d=>d.target.contactId===own.contactId),londonDay(elapsed)===londonDay(new Date()));
+      await commit(req(due,{action:"missed"}));
+      const missed=await view();
+      assert.equal(missed.call.status,"No-show");
+      const again=await commit(book(missed,missed.slots[6].id));
+      assert.notEqual(again.receipt.id,booked.id);
+      await commit(req(await view(),{action:"cancel"}));
+      await pastCall(8);
+      const secondDue=await view();
+      const outcome=req(secondDue,{action:"complete",occurred:secondDue.today,task:"Check dates",notes:"Survey timing"});
+      await changeDirect(client,active,"hub",outcome);
+      await changeDirect(client,active,"hub",outcome);
+      assert.equal(await client.manualTask.count({where:{transactionId:"direct"}}),1);
+      const completed=await view();
+      assert.equal(completed.call.notes,"Survey timing");
+      await commit(req(completed,{action:"complete",occurred:completed.today,notes:"Updated"}));
+      assert.equal((await view()).call.notes,"Updated");
+      assert.equal((await client.appointment.findUniqueOrThrow({where:{id:booked.id}})).status,"no_show");
+    });
+    await test("assigned independent host can book a purchaser, other operators and former buyers cannot open it",async()=>{
+      const sale=await makeSale("independent-direct","external","business");
+      const target={...sale,side:"purchaser",contactId:"independent-direct-p",buyerRoundId:"independent-direct-1"};
+      await client.appointmentPolicy.update({where:{businessId:"business"},data:{settings:team,version:{increment:1}}});
+      await client.appointmentAvailability.update({where:{hostUserId:"external"},data:{schedule:weekly,version:{increment:1}}});
+      const operator=auth("external");
+      const v=await readDirect(client,operator,target);
+      const request=req(v,{action:"book",start:v.slots[4].id,link:"https://meet.google.com/abc-defg-hij"});
+      const saved=await changeDirect(client,operator,"introduction",request);
+      assert.equal(saved.captured?.to,"p@example.invalid");
+      const live=await readDirect(client,operator,target);
+      assert.equal(live.call.medium,"Google Meet");
+      assert.equal((await readDirect(client,operator,{...sale,contactId:"independent-direct-v"})).call.status,"Not invited");
+      for(const id of ["host","competitor","tsp","viewer","admin"]) {
+        await assert.rejects(joinDirect(client,auth(id),target,live.stamp),{code:"denied"});
+      }
+      await client.$transaction(async db=>{
+        await retire(db,as("external") as any,target as any,"relist");
+        await db.propertyTransaction.update({where:{id:sale.transactionId},data:{activeBuyerRoundId:null}});
+      });
+      await assert.rejects(joinDirect(client,operator,target,live.stamp),{code:"stale"});
+      await assert.rejects(changeDirect(client,operator,"introduction",request),{code:"stale"});
+    });
+    await test("policy change blocks stale booking, switching hosts cannot silently redirect the call",async()=>{
+      const v=await view(second);
+      const set=async(hostUserId:string|null)=>client.appointmentPolicy.update({where:{agencyId:"agency"},
+        data:{settings:{...team,hostUserId},version:{increment:1}}});
+      await set("other");
+      await assert.rejects(view(second),{code:"disabled"});
+      await set(null);
+      await assert.rejects(commit(book(v)),{code:"stale"});
+      assert.equal((await view(second)).stamp.hostUserId,"host");
+    });
+    if(process.env.APPOINTMENT_BROWSER==="true")await test("intro note draft, abandon, book, move on mobile and cancel through the reviewed drawers",async()=>{
+      const {exerciseDrawers}=await import("./appointment-drawer.mts");
+      await exerciseDrawers(client,active,{...await makeSale("browser"),contactId:"browser-v"});
+    });
+    delete process.env.APPOINTMENT_DIRECT_TEST;
+    delete process.env.APPOINTMENT_SETTINGS_ENABLED;
     await test("sale offboarding cascades only its own records and leaves previous sales untouched", async () => {
       await client.propertyTransaction.delete({ where: { id: "one" } });
       assert.equal(await client.appointment.count({ where: { transactionId: "one" } }), 0);

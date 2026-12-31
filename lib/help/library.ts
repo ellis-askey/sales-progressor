@@ -1,5 +1,6 @@
 import { readerSource } from "@/lib/help/reader-source";
 import { settingsAccess, settingsEnabled } from "@/lib/services/appointments/settings";
+import { contactCalls } from "@/lib/services/appointments/direct";
 import "server-only";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/session";
@@ -37,6 +38,8 @@ export async function readLibrary(path:string){
   ]);
   return forReader(rows,proof.fingerprints,{person,queue,news:news.visible,first:!!appearance?.enabled&&!client,
     appointmentSettings:settingsEnabled() && !!settingsAccess(session),
+    directBooking:!!file && rows.some(r=>r.guide==="appointments.direct") &&
+      (await contactCalls(prisma,session,file.id).catch(()=>[])).length>0,
     hasClients:clients,mailbox:!!mailbox,migration:canMigrateSale(session),
     messages:!!file&&canUseMessages(session)&&fileInMessagesPilot(file.id),file:file?.id,path});
 }

@@ -17,7 +17,7 @@ type Property = { address: string; photoUrl: string | null };
 type Entry = Property & { id: string; call: Appointment; caption: string; joinable: boolean };
 type Open = (id: string, panel: Panel) => void;
 
-function AppointmentRow({ entry, first, onOpen }: { entry: Entry; first: boolean; onOpen: Open }) {
+export function AppointmentRow({ entry, first, onOpen }: { entry: Entry; first: boolean; onOpen: Open }) {
   const { call, id, joinable } = entry;
   const due = call.status === "Outcome required";
   const booked = call.status === "Appointment booked";

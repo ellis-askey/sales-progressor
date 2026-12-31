@@ -49,6 +49,8 @@ import { ComposeEmailButton } from "@/components/compose/ComposeEmailButton";
 import { ComposeEmailModal } from "@/components/compose/ComposeEmailModal";
 import { useRouter } from "next/navigation";
 import { IntroCallDrawer } from "@/components/transaction/IntroCallDrawer";
+import { AppointmentContactAction, AppointmentContactDate } from "@/components/appointments/Appointment";
+import { useDirectBooking } from "@/components/appointments/DirectBooking";
 import { getIntroCallDataAction, type IntroCallData } from "@/app/actions/intro-call";
 import { logPortalLinkCopiedAction } from "@/app/actions/comms";
 import { copyToClipboard } from "@/lib/utils/clipboard";
@@ -745,6 +747,7 @@ export function ContactsSection({
   embedded = false,
   isInternalStaff = false,
   allowIntroCall = isInternalStaff,
+  appointments = [],
   glass = false,
 }: {
   transactionId: string;
@@ -757,6 +760,7 @@ export function ContactsSection({
   // sale, since they progress it themselves. A progressor-managed file leaves
   // the call to the progressor, so the agent doesn't get it there.
   allowIntroCall?: boolean;
+  appointments?: import("@/lib/services/appointments/direct").DirectView[];
   // When true, render without the outer GlassCard shell (the PeoplePanel
   // wrapper provides the card + toggle). 2026-08-10.
   embedded?: boolean;
@@ -829,6 +833,7 @@ export function ContactsSection({
   // buyer -> buyer sections) but it stays one intro record for the file. We
   // preload the state so the menu item hides once the intro is done.
   const [introData, setIntroData] = useState<IntroCallData | null>(null);
+  const direct = useDirectBooking(false, () => void loadIntro());
   const [introSide, setIntroSide] = useState<"vendor" | "purchaser" | null>(null);
 
   const loadIntro = useCallback(async () => {
@@ -1323,6 +1328,7 @@ export function ContactsSection({
             const isExiting = exitingId === contact.id;
             const role = contact.roleType;
             const canOpenIntro = allowIntroCall && (role === "vendor" || role === "purchaser");
+            const video = appointments.find(item => item.target.contactId === contact.id);
 
             return (
               <div
@@ -1332,6 +1338,9 @@ export function ContactsSection({
                 {!isEditing && !isExiting && (
                   <ContactRow
                     contact={contact}
+                    glassActions={!!video}
+                    extraAction={video && <AppointmentContactAction call={video.call} onOpen={() => void direct.open(video.target, address)} />}
+                    detail={video && <AppointmentContactDate call={video.call} />}
                     expanded={expandedIds.has(contact.id)}
                     onToggle={() => toggleExpand(contact.id)}
                     lastViewed={portalViewDates[contact.id]}
@@ -1344,7 +1353,7 @@ export function ContactsSection({
                     onEmailLink={() => { window.location.href = emailHref(contact.email!, contact.roleType, address); }}
                     onEdit={() => startEdit(contact)}
                     onDelete={() => requestDelete(contact)}
-                    onIntroCall={canOpenIntro ? () => void openIntro(role) : undefined}
+                    onIntroCall={canOpenIntro ? () => video ? void direct.open(video.target, address, "intro") : void openIntro(role) : undefined}
                     introDone={!!(role === "vendor" ? introData?.introDoneVendor : introData?.introDonePurchaser)}
                     portal={{
                       onSendInvite: () => contact.portalToken && sendInvite(contact.portalToken, contact.id),
@@ -1480,6 +1489,7 @@ export function ContactsSection({
           intro; completing it marks only that side done. Opens whether or not
           the side is already done — once done it's "View intro" (read / edit the
           captured answers), the drawer footer shows the completed state. */}
+      {direct.drawer}
       {introSide && introData && (
         <IntroCallDrawer
           data={introData}

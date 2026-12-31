@@ -144,14 +144,26 @@ function loadCards() {
     const { ClientAppointment } = require("../components/appointments/ClientPortal.tsx");
     const { BookingNotice } = require("../components/appointments/ClientBooking.tsx");
     const { ClientExamples } = require("../app/dev/canonical/appointments/ClientExamples.jsx");
-    const { validJoiningLink } = require("../components/appointments/Appointment.tsx");
-    return { ClientAppointment, BookingNotice, ClientExamples, validJoiningLink };
+    const { validJoiningLink, AppointmentContactDate } = require("../components/appointments/Appointment.tsx");
+    return { ClientAppointment, BookingNotice, ClientExamples, validJoiningLink, AppointmentContactDate };
   } finally {
     if (css) require.extensions[".css"] = css;
     else delete require.extensions[".css"];
   }
 }
-const { ClientAppointment, BookingNotice, ClientExamples, validJoiningLink } = loadCards();
+const { ClientAppointment, BookingNotice, ClientExamples, validJoiningLink, AppointmentContactDate } = loadCards();
+
+test("a late UTC start displays the next London date on a summer booking", () => {
+  const call = {status:"Appointment booked", scheduled:{id:"2027-07-01T23:30:00.000Z", time:"00:30"}};
+  assert.match(renderCard(AppointmentContactDate, {call}), /Fri 2 Jul · 00:30/);
+});
+
+test("manual link mode identifies only supported participant URLs", () => {
+  for (const url of ["https://zoom.us/j/00000000000","https://teams.microsoft.com/meet/00000000000","https://meet.google.com/abc-defg-hij"])
+    assert.ok(validJoiningLink(url, "Video call"));
+  for (const url of ["https://zoom.us/j/00000000000?ZAK=host","https://attendee@zoom.us/j/00000000000","https://meet.google.com.bad.invalid/abc-defg-hij"])
+    assert.equal(validJoiningLink(url, "Video call"), false);
+});
 
 test("an anonymous invitation never renders a host, property or contact, even in context", () => {
   for (const layout of [false, true]) {
