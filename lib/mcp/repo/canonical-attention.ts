@@ -352,7 +352,7 @@ export async function canonicalWorkQueue(mcp: McpPrisma, scope: AccessScope, opt
 
 // ── get_enquiries ────────────────────────────────────────────────────────────────
 
-const enquiryRowOut = (t: TrackerClockRow, address: string, nowMs: number) => {
+const enquiryRowOut = (t: TrackerClockRow & { snoozeKind?: string | null }, address: string, nowMs: number) => {
   const now = new Date(nowMs);
   const quietSince = t.lastMovementAt ?? t.openedAt;
   const needsAttention = enquiryNeedsAttention(t, now);
@@ -385,7 +385,8 @@ const enquiryRowOut = (t: TrackerClockRow, address: string, nowMs: number) => {
     // hold explicitly. snoozedUntil is the dated hold / expected-replies date (set via set_expected);
     // awaitingPackSince marks an OPEN-ENDED pack hold (resumes when the pack is logged, no date).
     snoozedUntil: t.snoozedUntil?.toISOString() ?? null,
-    expectedRepliesBy: t.snoozedUntil?.toISOString() ?? null,
+    expectedRepliesBy: t.snoozeKind === "personal" ? null : t.snoozedUntil?.toISOString() ?? null,
+    personalReminderAt: t.snoozeKind === "personal" ? t.snoozedUntil?.toISOString() ?? null : null,
     awaitingPackSince: t.awaitingPackAt?.toISOString() ?? null,
     openedAt: t.openedAt.toISOString(),
     escalated: !!t.escalatedAt,
@@ -398,19 +399,22 @@ export async function canonicalEnquiries(mcp: McpPrisma, scope: AccessScope, opt
     // inspectable when investigated directly. One short scoped transaction.
     const saleRef = opts.saleRef;
     return mcp.withScope(scope, async (tx) => {
-      const saleRows = await tx.$queryRaw<Array<{ id: string; propertyAddress: string }>>`
-        SELECT id, "propertyAddress" FROM "PropertyTransaction" WHERE id = ${saleRef}`;
+      const saleRows = await tx.$queryRaw<Array<{ id: string; propertyAddress: string; activeBuyerRoundId: string | null }>>`
+        SELECT id, "propertyAddress", "activeBuyerRoundId" FROM "PropertyTransaction" WHERE id = ${saleRef}`;
       const sale = saleRows[0];
       if (!sale) return null; // not-found / out of scope
       const t = await tx.enquiryTracker.findFirst({
         where: { transactionId: saleRef },
-        select: { id: true, transactionId: true, openedAt: true, lastMovementAt: true, lastChasedAt: true, lastTouchAt: true, escalatedAt: true, snoozedUntil: true, closedAt: true, awaitingPackAt: true, chaseCount: true, outstandingNote: true, currentlyWith: true, partialRepliesAt: true },
+        select: { id: true, transactionId: true, openedAt: true, lastMovementAt: true, lastChasedAt: true, lastTouchAt: true, escalatedAt: true, snoozedUntil: true, snoozeKind: true, closedAt: true, awaitingPackAt: true, chaseCount: true, outstandingNote: true, currentlyWith: true, partialRepliesAt: true },
       });
       if (!t) {
         return { saleRef: sale.id, address: sale.propertyAddress, hasTracker: false, note: "No enquiry loop has been opened on this sale yet (the enquiries stage has not started, or none has been raised)." };
       }
+      const roundStart = sale.activeBuyerRoundId
+        ? await (await import("@/lib/services/enquiries")).enquiryRoundStart(scope, saleRef, sale.activeBuyerRoundId)
+        : null;
       const movements = await tx.enquiryMovement.findMany({
-        where: { trackerId: t.id, status: "accepted" },
+        where: { trackerId: t.id, status: "accepted", ...(roundStart ? { occurredAt: { gte: roundStart } } : {}) },
         orderBy: { occurredAt: "desc" },
         take: MAX_MOVEMENTS,
         select: { note: true, kind: true, occurredAt: true, source: true, flipsCourtTo: true },
@@ -424,26 +428,30 @@ export async function canonicalEnquiries(mcp: McpPrisma, scope: AccessScope, opt
       // movements (a send writes no movement; record_chase writes a movement but no OutboundMessage),
       // so there is no double-count.
       const chaseSends = await tx.outboundMessage.findMany({
-        where: { transactionId: saleRef, isEnquiryChase: true },
+        where: { transactionId: saleRef, isEnquiryChase: true,
+          OR: [{ buyerRoundId: null }, { buyerRoundId: sale.activeBuyerRoundId }],
+          ...(roundStart ? { createdAt: { gte: roundStart } } : {}) },
         orderBy: { createdAt: "desc" },
         take: MAX_MOVEMENTS,
-        select: { createdAt: true, sentAt: true, status: true, recipientName: true, subject: true },
+        select: { createdAt: true, sentAt: true, failedAt: true, status: true, recipientName: true, subject: true },
       });
       const movementHistory = movements.map((m) => ({ at: m.occurredAt.toISOString(), kind: m.kind as string, note: m.note as string | null, source: m.source as string, flipsCourtTo: m.flipsCourtTo ?? null, delivery: undefined as "sent" | "held" | undefined }));
       const chaseHistory = chaseSends.map((c) => {
-        const held = !c.sentAt && c.status === "queued";
+        const delivery = c.status === "failed" || c.failedAt ? "failed" : c.status === "bounced" ? "bounced"
+          : c.status === "cancelled" ? "cancelled" : c.sentAt ? "sent" : c.status === "queued" ? "held" : "unconfirmed";
         return {
           at: c.createdAt.toISOString(),
           kind: "chased" as string,
-          note: `Enquiry chase ${held ? "held (intercepted — not sent)" : "sent"}${c.recipientName ? ` to ${c.recipientName}` : ""}${c.subject ? ` — "${c.subject}"` : ""}`,
+          note: `Enquiry chase ${delivery === "held" ? "held or unconfirmed" : delivery}${c.recipientName ? ` to ${c.recipientName}` : ""}${c.subject ? ` — "${c.subject}"` : ""}`,
           source: "chase_send" as string,
           flipsCourtTo: null as string | null,
-          delivery: (held ? "held" : "sent") as "sent" | "held" | undefined,
+          delivery,
         };
       });
       const history = [...movementHistory, ...chaseHistory]
         .sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0))
         .slice(0, MAX_MOVEMENTS);
+      if (!await tx.propertyTransaction.count({ where: { id: saleRef, activeBuyerRoundId: sale.activeBuyerRoundId } })) return null;
       const row = enquiryRowOut(t, sale.propertyAddress, opts.nowMs);
       return {
         hasTracker: true,
@@ -455,7 +463,7 @@ export async function canonicalEnquiries(mcp: McpPrisma, scope: AccessScope, opt
         ...row,
         history,
         historyShown: history.length,
-        note: "The enquiry reply-loop for this sale. status/restingReason/needsAttention/stalled/nextChaseAt are DERIVED from the same canonical tracker rules the app uses. status 'chasing' with restingReason 'chased' means we chased and are waiting out the short chase leash — nextChaseAt is the next chase date, and snoozedUntil is null (that is NOT an explicit snooze). status 'snoozed' means an EXPLICIT hold: a dated snoozedUntil/expectedRepliesBy (e.g. set_expected), or awaitingPack (open-ended until the management pack is logged, awaitingPackSince). chaseCount is the CURRENT reply-loop counter (it can differ from the count of history rows — e.g. after a court flip resets the clock). `history` is newest-first, bounded, and includes BOTH tracker movements AND chase sends: a chase-send entry has source 'chase_send' and a delivery of 'sent' or 'held' ('held' = intercepted and NOT actually sent). `note` fields are recorded internal staff notes.",
+        note: "The enquiry reply-loop for this sale. status/restingReason/needsAttention/stalled/nextChaseAt are DERIVED from the same canonical tracker rules the app uses. status 'chasing' with restingReason 'chased' means we chased and are waiting out the short chase leash — nextChaseAt is the next chase date, and snoozedUntil is null (that is NOT an explicit snooze). status 'snoozed' means an EXPLICIT hold: a dated snoozedUntil/expectedRepliesBy (e.g. set_expected), or awaitingPack (open-ended until the management pack is logged, awaitingPackSince). chaseCount is the CURRENT reply-loop counter (it can differ from the count of history rows — e.g. after a court flip resets the clock). `history` is newest-first, bounded, and includes BOTH tracker movements AND chase sends: a chase-send entry has source 'chase_send' and a delivery status. A held or unconfirmed chase has no confirmed send. Check TSP before retrying. Only the current buyer round is included. `note` fields are recorded internal staff notes.",
       };
     });
   }
@@ -473,7 +481,7 @@ export async function canonicalEnquiries(mcp: McpPrisma, scope: AccessScope, opt
     (tx, after, size) =>
       tx.enquiryTracker.findMany({
         where: { closedAt: null, transaction: liveScopeWhere(scope), ...(after ? { id: { gt: after } } : {}) },
-        select: { id: true, transactionId: true, openedAt: true, lastMovementAt: true, lastChasedAt: true, lastTouchAt: true, escalatedAt: true, snoozedUntil: true, closedAt: true, awaitingPackAt: true, transaction: { select: { propertyAddress: true } } },
+        select: { id: true, transactionId: true, openedAt: true, lastMovementAt: true, lastChasedAt: true, lastTouchAt: true, escalatedAt: true, snoozedUntil: true, snoozeKind: true, closedAt: true, awaitingPackAt: true, transaction: { select: { propertyAddress: true } } },
         orderBy: { id: "asc" },
         take: size,
       }),

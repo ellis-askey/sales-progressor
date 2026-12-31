@@ -80,15 +80,7 @@ export async function rescheduleChaseThread(
       where: { id: input.transactionId },
       select: { activeBuyerRoundId: true },
     });
-    const updated = await db.milestoneCompletion.updateMany({
-      where: {
-        transactionId: input.transactionId,
-        buyerRoundId: tx?.activeBuyerRoundId ?? null,
-        milestoneDefinition: { is: { code: "PM14" } },
-        state: { not: "complete" },
-      },
-      data: { expectedDate: hold },
-    });
+    const updated = await setRaiseChaseDate(db, input.transactionId, tx?.activeBuyerRoundId ?? null, hold);
     if (updated.count === 0) return { ok: false, error: "This chase has already finished." };
   } else {
     const updated = await db.enquiryTracker.updateMany({
@@ -99,4 +91,19 @@ export async function rescheduleChaseThread(
   }
 
   return { ok: true };
+}
+
+// Same non-confirming PM14 date write for a chase move or a reviewed reminder.
+// A reviewed reminder additionally pins the exact completion and revision.
+export function setRaiseChaseDate(db: InjectableDb, transactionId: string, buyerRoundId: string | null,
+  hold: Date, reviewed?: { id: string; updatedAt: Date }) {
+  return db.milestoneCompletion.updateMany({
+    where: {
+      transactionId,
+      buyerRoundId,
+      milestoneDefinition: { is: { code: "PM14" } },
+      ...(reviewed ? { id: reviewed.id, updatedAt: reviewed.updatedAt, state: "available" as const } : { state: { not: "complete" as const } }),
+    },
+    data: { expectedDate: hold },
+  });
 }

@@ -372,6 +372,18 @@ export async function getOpenEnquiries(scope: AccessScope, opts?: { transactionI
 // The chase-history timeline for one file's open loop — assembled from movements
 // (with their kind), the chase emails already logged to the file, and the raise
 // event. Scoped: verifies the file is in the caller's scope. Newest first.
+// The connector has already checked the sale through its restricted connection.
+// Resolve only the pinned round's start, using the same ownership check as the
+// history screen. A replacement in between those reads invalidates the request.
+export async function enquiryRoundStart(scope: AccessScope, transactionId: string, roundId: string) {
+  const active = await prisma.propertyTransaction.findFirst({
+    where: { AND: [scopeOwnershipWhere(scope, transactionId), { activeBuyerRoundId: roundId }] },
+    select: { activeBuyerRound: { select: { createdAt: true, transactionId: true } } },
+  });
+  if (active?.activeBuyerRound?.transactionId !== transactionId) throw new Error("Check the current sale in TSP.");
+  return active.activeBuyerRound.createdAt;
+}
+
 export async function getEnquiryHistory(scope: AccessScope, transactionId: string, timeline = false): Promise<EnquiryHistoryEntry[]> {
   const tx = await prisma.propertyTransaction.findFirst({
     where: scopeOwnershipWhere(scope, transactionId),

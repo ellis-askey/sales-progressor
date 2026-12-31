@@ -454,9 +454,9 @@ export async function markEnquiryChased(args: {
   return true;
 }
 
-export async function setEnquiryOutstandingNote(transactionId: string, note: string | null): Promise<void> {
+export async function setEnquiryOutstandingNote(transactionId: string, note: string | null, db: InjectableDb = prisma): Promise<void> {
   const clean = note && note.trim() ? note.trim() : null;
-  await prisma.enquiryTracker.updateMany({ where: { transactionId }, data: { outstandingNote: clean } });
+  await db.enquiryTracker.updateMany({ where: { transactionId }, data: { outstandingNote: clean } });
 }
 
 // Snooze the chase for N working days (or clear the snooze with null). audit 5.1:

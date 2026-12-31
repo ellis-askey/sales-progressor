@@ -430,8 +430,16 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     check("Help: Enquiries queue adds one private proposal only", enquiryHelp.rows.length === 1 &&
       (await count()) === original + ids.length + 90 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
 
+    const enquiryActionDrafts = migration("20261231034000_help_mcp_enquiry_actions");
+    await admin.query(enquiryActionDrafts);
+    await admin.query(enquiryActionDrafts);
+    const enquiryActionHelp = await admin.query(`SELECT guide FROM "HelpRevision" WHERE decision='draft' AND actor IS NULL
+      AND source='jan04-enquiry-actions' AND guide IN ('help.w055','help.w056') AND version=3`);
+    check("Help: Enquiry actions add two private proposals only", enquiryActionHelp.rows.length === 2 &&
+      (await count()) === original + ids.length + 92 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
+
     await admin.query("ROLLBACK TO SAVEPOINT seeded");
-    newGuides.push("help.w054", "help.w066", "help.w041", "help.w074", "help.w019", "help.w099", "help.w020", "help.w013", "help.w081", "help.w086", "help.w087", "help.w102", "help.w075", "help.w035", "help.w089", "help.w091", "help.w014", "help.w088", "templates.share", "help.w093", "help.w094", "help.w095", "help.w018");
+    newGuides.push("help.w055", "help.w056", "help.w054", "help.w066", "help.w041", "help.w074", "help.w019", "help.w099", "help.w020", "help.w013", "help.w081", "help.w086", "help.w087", "help.w102", "help.w075", "help.w035", "help.w089", "help.w091", "help.w014", "help.w088", "templates.share", "help.w093", "help.w094", "help.w095", "help.w018");
     await admin.query('UPDATE "HelpRevision" SET actor=$1 WHERE guide=ANY($2)', ["owner", newGuides]);
     await admin.query(`
       UPDATE "HelpRevision" SET actor='owner' WHERE guide IN ('help.w010','help.w015','help.w070','help.w111');
@@ -487,6 +495,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     await admin.query(updatesFeedDrafts);
     await admin.query(mailViewDrafts);
     await admin.query(enquiryQueueDrafts);
+    await admin.query(enquiryActionDrafts);
     check("Help: edited or released assistant guidance is protected", (await count()) === protectedCount);
     check("Help: no changes to edited, released, rejected, stale or superseded guides",
       JSON.stringify(before) === JSON.stringify(await history()));

@@ -23,18 +23,20 @@ Guide counts cannot establish a percentage of professional functionality. Use th
 
 | Local runs on 30 and 31 December | Verified result | Limit |
 | --- | --- | --- |
-| Jest | 2,920 passed in 267 suites on Auto emails, including the two inventory checks | Includes workflow inventory, relisting and the restriction on direct application database imports. |
-| TypeScript | Passed on Enquiries. | Recheck after integrating. |
-| Database integration | 110 passed in 15 suites on the standalone Auto emails rerun | Current account required to open approval details. Includes incorrect account and invalid form submission. |
-| Canonical MCP | 281 passed on directory choices. The 10,504-file sweep took 10,435 ms. | Includes broker and solicitor assignment refusal, restricted writes and one-use approvals. See the [portfolio investigation](#portfolio-read-investigation) for earlier timeouts. |
-| Local acceptance | 103 passed on Enquiries, plus both inventory tests | New proposals stayed private, including a second application and unchanged edited or released history. One earlier directory run lost its local connection. The standalone rerun passed. |
-| [Authenticated pilot](../../../scripts/mcp-pilot-verify.ts) | 429 checks passed on Auto emails with all 41 sales reads exercised and 80 sales changes or proposals refused on a read-only grant | Includes release SQL checks. Selected writes, refusals and saved outcomes. Simulated object storage. No real messages or payments. |
+| Jest | 2,920 passed in 267 suites on enquiry actions, including the two inventory checks | Includes workflow inventory, relisting and the restriction on direct application database imports. |
+| TypeScript | Passed on enquiry actions. | Recheck after integrating. |
+| Database integration | 109 of 110 on enquiry actions. The prospect rollback timing assertion failed again. An earlier Auto emails rerun passed all 110. | Current account required to open approval details. Includes incorrect account and invalid form submission. |
+| Canonical MCP | 279 of 281 on enquiry actions before 6 am UK. The 10,504-file sweep took 846 ms. Two reminder assertions failed. Earlier run passed 281 on directory choices. | Includes broker and solicitor assignment refusal, restricted writes and one-use approvals. See the [portfolio investigation](#portfolio-read-investigation) for earlier timeouts. |
+| Local acceptance | 104 passed on enquiry actions, plus both inventory tests | New proposals stayed private, including a second application and unchanged edited or released history. One earlier directory run lost its local connection. The standalone rerun passed. |
+| [Authenticated pilot](../../../scripts/mcp-pilot-verify.ts) | 429 checks passed on enquiry actions with all 41 sales reads exercised and 80 sales changes or proposals refused on a read-only grant | Includes release SQL checks. Selected writes, refusals and saved outcomes. Simulated object storage. No real messages or payments. |
 | Separate file comparison | **8 of 8 agree on Auto emails** | Initial run failed 4 scenarios. Ten file checks and two narrower email checks per scenario plus denial tests below. |
 | Claude Code | The installed CLI connected to the local server with the temporary grant. | Connection health only. No hosted chat, prompt or model action. |
 | [Chromium with a local SDK client](../../../e2e/mcp-auth-roundtrip.spec.ts) | Passed sign-in and second factor, consent cancellation, sales catalogues of 41 and 121 tools, optional catalogues of 43 and 135, bell menu and badge, own sending address, reviewed CRM request and profile change, independent email and phone saves, agency script approval and reset, saved preferred broker and fee review, approved personal email template, reopened draft, held email, reviewed replacement, replay refusal and retrieval of the former buyer’s archive and a separate [existing sale import](#existing-sale-import), owner invoice record and reversal with separate approvals, PDF-only void menu, and personal creation and edit | Neither native client has been verified. Real provider storage and file rendering remain open. |
 | Help and safeguards | Help review gate and milestone authority checks passed. | Private Help proposals require owner review on the matching build. Guidance was not published. |
 
-**Intermittent database failures.** On Auto emails the first database run passed 108 of 110. The Support unread count was still one immediately after marking read. A pipeline reset test skipped two untouched prospects after a rollback. Both compare timestamps. The whole database run passed on a fresh synthetic database with unchanged code. The exact cause is unconfirmed. Recheck before release.
+**Intermittent database failures.** On Auto emails the first database run passed 108 of 110. The Support unread count was still one immediately after marking read. A pipeline reset test skipped two untouched prospects after a rollback. Both compare timestamps. The whole database run passed on a fresh synthetic database with unchanged code. On the next branch the prospect check failed again. An isolated 24-sample local test compared the application and database timestamps. In all 24 cases the prospect had a saved timestamp up to 7 ms later than the subsequent plan and the plan skipped it. In 21 cases the message time was up to 6 ms later than its subsequent read mark and the message still counted as unread. This reproduces both failures on this machine. It does not establish the frequency on staging. Retain both checks and confirm clock ordering before release.
+
+**W051 reminder timing needs review.** The [application service](../../../lib/services/reminders.ts) removes the snooze immediately but sets the due time to 6 am UK. The [assistant](../../../lib/mcp/repo/canonical-chase.ts) says the chase is live again now. Two [canonical checks](../../../scripts/mcp-canonical-verify.ts) assume a woken reminder counts as due and awaiting regeneration immediately. On the 31 December run at about 1 am neither condition held. Separate disposable checks one second before, at and one second after 6 am in December and July reproduced both sides of the boundary. Recommendation for review is to keep the schedule, state when it actually becomes due and test both times. No disputed behaviour or assertions were changed.
 
 Run the [original local checks](61-january-pilot.md) plus the file comparison, sale outcomes, bell checks and existing sale import. Suites overlap. Recheck the integrated candidate. The browser left stale generated route types in the disposable Next cache. Regenerate the route types before checking TypeScript if this recurs.
 
@@ -87,7 +89,8 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | planned-completion | `41b5a014` | Change or clear a planned date after exchange with fresh approval. |
 | file-updates | `fbcdcb11` | Read recent Updates across permitted files and filter by day, type, side and stage. |
 | mail-history | `692d3935` | Search Auto emails history and check problems across permitted files. |
-| enquiry-queue | This candidate | Use the Enquiries page filters and order in chat, including Just mine. |
+| enquiry-queue | `5ee3101d` | Use the Enquiries page filters and order in chat, including Just mine. |
+| enquiry-actions | This candidate | Review enquiry notes and reminder dates. Limit the history to the current round and distinguish failed chases. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -371,6 +374,19 @@ Run the [disposable pilot](../../../scripts/mcp-pilot-verify.ts) with `--enquiry
 
 **Help impact** covers W054 finish. The [queue proposal](../../../prisma/migrations/20261231031000_help_mcp_enquiry_queue/migration.sql) stays private.
 
+### Enquiry notes, dates and history
+
+The [enquiry review](../../../lib/mcp/repo/enquiry-changes.ts) supports four changes through `manage_enquiry`. Review the exact proposal, confirm it in TSP and submit the same details and approval reference once. No email is sent. These actions require an accessible active sale.
+
+- Use `set_outstanding` to replace or clear the internal note without confirming a step or restarting the clock.
+- Use `snooze_replies` for a dated personal reminder and optional reason. The review shows the date that will be replaced, including an agreed date. Use `wake_replies` to bring back a personal delay only. A management pack hold remains separate.
+- Use `snooze_raise` before enquiries have been raised. It sets the current buyer's available PM14 reminder to 6 am on a working day. Review the actual day and any activity note. The milestone stays open.
+- Use `get_enquiries` with a sale reference to check current movements and chases. A failed, bounced, cancelled, held or uncertain attempt cannot establish a send. Confirm receipt separately. Older buyer activity stays out of the current history.
+
+Run the [pilot](../../../scripts/mcp-pilot-verify.ts) with `--enquiry-actions`. All 139 checks including shared setup passed locally. The run checked held, failed, sent, bounced and cancelled chases. It also checked previous rounds by date and ID, reviews, later edits, replay, changed connection, weekend dates, closed steps, transfer and replacement without issuing any email or changing any real file.
+
+**Help impact** covers W055 retry and W056 retry. The [proposals](../../../prisma/migrations/20261231034000_help_mcp_enquiry_actions/migration.sql) stay private.
+
 ## File access release check
 
 **Stricter file access approved 30 December.** The first local retest passed all eight comparisons. From the review checkout with a generated Prisma client run the following isolated check in addition to the normal pilot.
@@ -405,7 +421,7 @@ One raw result from that run was `FILE ACCESS assignment removed deny {"list":tr
 
 ## Handover for the next chat
 
-**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-enquiry-queue` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
+**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-enquiry-actions` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
 
 ### Decisions already given
 
@@ -510,12 +526,12 @@ Record a test reference in the relevant column only after checking the business 
 | help.w048 | Chase a link and mark readiness | P | `get_chain_assessment` `get_chain_checkins` `mark_chain_chased` `mark_chain_complete` `confirm_chain_ready` `log_chain_update` `save_chain_intel` `set_chain_progress` `preview_chain_resolution` `confirm_chain_resolution` | Neighbour settings, live chase delivery and conflicts | — | — | — |
 | help.w049 | Understand a missing queue | P | `get_work_queue` | Explain self-managed history and absence of queue | — | — | — |
 | help.w050 | Clear a reminder | P | `get_work_queue` `confirm_milestone` | Clear a specific reminder with any required prerequisite | — | — | — |
-| help.w051 | Delay or bring back reminders | P | `manage_chase` | Bulk and individual snooze, extend and wake | [Single reminder snooze and wake](../../../scripts/mcp-canonical-verify.ts) | — | — |
+| help.w051 | Delay or bring back reminders | P | `manage_chase` | Bulk snooze and extend. Two early-morning wake assertions failed | [Single reminder snooze and wake](../../../scripts/mcp-canonical-verify.ts) | — | — |
 | help.w052 | Chase without duplicating contact | P | `get_automation_state` `manage_chase` | Check escalation, log conversion and preview before contact | [Recorded chase once and escalation with push held](../../../scripts/mcp-canonical-verify.ts) | — | — |
 | help.w053 | Inspect a chase timeline | P | `get_sale_activity` `get_automation_state` | Match full conditional chase history | — | — | — |
 | help.w054 | Find the next enquiry to act on | D | `get_enquiries` `get_work_queue` | Check list, summary and latest movement against each client | [Enquiries queue](#enquiries-queue) | — | — |
-| help.w055 | Record progress or satisfaction | P | `manage_enquiry` `confirm_milestone` | Check every partial reply, movement and satisfaction rule | [Movement, replies, next side, touch and pack hold](../../../scripts/mcp-canonical-verify.ts) | — | — |
-| help.w056 | Chase a solicitor or defer | P | `preview_enquiry_chase` `send_enquiry_chase` `manage_enquiry` | Both chase types, defer and manual logging | [Logged chase and expected date change only](../../../scripts/mcp-canonical-verify.ts) | — | — |
+| help.w055 | Record progress or satisfaction | P | `manage_enquiry` `confirm_milestone` | Check partial reply and satisfaction rules in both clients | [Outstanding note](#enquiry-notes-dates-and-history) and [movement, replies, next side, touch and pack hold](../../../scripts/mcp-canonical-verify.ts) | — | — |
+| help.w056 | Chase a solicitor or defer | P | `preview_enquiry_chase` `send_enquiry_chase` `manage_enquiry` | Check external delivery and both manual logging paths | [Reminders, failures and earlier buyers](#enquiry-notes-dates-and-history) and [logged chase](../../../scripts/mcp-canonical-verify.ts) | — | — |
 | help.w057 | Find clients due an update | D | `get_client_care` `get_work_queue` | Check joint sides, working days and Hub scope | [Pilot](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w058 | Understand what restarts contact | P | `get_client_care` `get_sale_activity` `get_correspondence` | Classify events by side, voicemail, delivery and automation | [Pilot](../../../scripts/mcp-pilot-verify.ts) callback subset | — | — |
 | help.w059 | Defer, pause or change frequency | D | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` `get_client_care` `preview_manage_client_care` `manage_client_care` | Personal reminder defaults and side overrides. Check calendar and holiday variants | [Pilot](../../../scripts/mcp-pilot-verify.ts) | — | — |
@@ -592,8 +608,8 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 153 | 31 |
-| G | 182 | 86 |
+| R | 156 | 31 |
+| G | 179 | 86 |
 | H | 58 | 35 |
 | X | 0 | 23 |
 
@@ -721,7 +737,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [draft-update](../../../app/actions/draft-update.ts) | — | `saveDraftNoteAction` `sendDraftClientUpdateAction` | — | — |
 | [email-suggestions](../../../app/actions/email-suggestions.ts) | — | `applyEmailSuggestionAction` `dismissEmailSuggestionAction` | — | — |
 | [email-templates](../../../app/actions/email-templates.ts) | `createEmailTemplate` `deleteEmailTemplate` `duplicateEmailTemplate` `getTemplatePreviewContext` `listEmailTemplates` `updateEmailTemplate` | `getMyTemplateFooter` | — | `get_personal_settings` `get_business_settings` `change_personal_settings` `change_business_settings` |
-| [enquiries](../../../app/actions/enquiries.ts) | `getEnquiryChaseEmailAction` `getEnquiryHistoryAction` `logEnquiryChaseAction` `logEnquiryMovementAction` `markEnquiriesRaisedAction` `markEnquiriesSatisfiedAction` `markEnquiryChasedAction` `markRaiseChasedAction` `sendEnquiryChaseAction` `setEnquiryExpectedDateAction` `setEnquiryPackHoldAction` | `setEnquiryOutstandingAction` `setEnquirySnoozeAction` `snoozeEnquiryRaiseAction` | — | `get_enquiries` `manage_enquiry` `send_enquiry_chase` `confirm_milestone` |
+| [enquiries](../../../app/actions/enquiries.ts) | `getEnquiryChaseEmailAction` `getEnquiryHistoryAction` `logEnquiryChaseAction` `logEnquiryMovementAction` `markEnquiriesRaisedAction` `markEnquiriesSatisfiedAction` `markEnquiryChasedAction` `markRaiseChasedAction` `sendEnquiryChaseAction` `setEnquiryExpectedDateAction` `setEnquiryPackHoldAction` `setEnquiryOutstandingAction` `setEnquirySnoozeAction` `snoozeEnquiryRaiseAction` | — | — | `get_enquiries` `manage_enquiry` `send_enquiry_chase` `confirm_milestone` |
 | [exchange-day](../../../app/actions/exchange-day.ts) | — | `cancelExchangeDayAction` `startExchangeDayAction` | — | — |
 | [experimental-appearance](../../../app/actions/experimental-appearance.ts) | — | — | `setExperimentalAppearanceAction` | — |
 | [export-my-data](../../../app/actions/export-my-data.ts) | — | — | `exportMyData` | — |
@@ -1073,6 +1089,7 @@ After access correction, branch review and staging approval, use two separate di
 | --- | --- | --- | --- |
 | “Show my sales needing attention and explain the evidence for each.” | Count the same files and sides in the Hub. Repeat after removing an assignment. No address, name, search result or count from a hidden file. | — | — |
 | “Which replies need checking from the seller’s solicitor?” | Compare Enquiries with Just mine and all allowed files. Check a delayed file, a personal reminder, a pack hold, a partial reply and a removed assignment. Leave the chase schedule unchanged. | — | — |
+| “Change the outstanding note, then remind me about replies next Wednesday.” | Check both approvals and the date being replaced. Check a previous buyer’s chase is absent. The note must not mark enquiries satisfied. Repeat on an initial raising reminder and verify the working day. | — | — |
 | “What have we invoiced, and what’s overdue?” | Compare Settings, Invoices as an owner. Check outstanding, overdue and paid totals. Record one payment, undo with a fresh decision and try a void invoice. Confirm staff and client directors cannot read the ledger. | — | — |
 | “We already started this sale. Can you bring it in with the original dates?” | Check only allowlisted agencies see the tools. Review the original start, people, amount and dates. Check the buyer round, paired steps, held messages, no new invitations and duplicate protection in TSP. | — | — |
 | “What’s new since I last opened the bell?” | Compare the badge before asking and after. Check one confirmation by a colleague, one of your own, a pending appointment, a completed task and a sale you can no longer open. Read in TSP and compare again. | — | — |

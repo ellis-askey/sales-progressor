@@ -474,7 +474,7 @@ async function main() {
         console.log("SALE IMPORT CHECKS PASSED", passed);
         return;
       }
-      if (process.argv.includes("--enquiry-queue")) {
+      if (process.argv.includes("--enquiry-queue") || process.argv.includes("--enquiry-actions")) {
         const agency = await prisma.agency.create({ data: { name: "Enquiry fixtures", mcpEnabled: true } });
         const add = (name: string, role: "director" | "negotiator") => prisma.user.create({ data: {
           agencyId: agency.id, role, name, email: name.toLowerCase() + "@queue.example.invalid",
@@ -565,6 +565,117 @@ async function main() {
         check("Director sees agency self-managed loops", (await queue({}, all)).totalOpen === 6);
         await prisma.user.update({ where: { id: manager.id }, data: { agentPreferences: { fileViewMode: "mine" } } });
         check("Director Just mine immediately narrows Enquiries", (await queue({}, all)).totalOpen === 2);
+        if (process.argv.includes("--enquiry-actions")) {
+          const write = (await login(agent.id, agent.sessionVersion)).access_token;
+          const another = (await login(agent.id, agent.sessionVersion)).access_token;
+          type Args = Record<string, unknown>;
+          const action = async (args: Args, grant = write) => {
+            const reply = await call("manage_enquiry", args, grant);
+            return JSON.parse(reply[1]?.text ?? "{}");
+          };
+          const read = async () => JSON.parse((await call("get_enquiries", { saleRef: assigned.id }, token))[1].text);
+          const review = async (args: Args) => {
+            const reply = await action(args);
+            assert(reply.approvalRef && reply.requiresUserConfirmation, "No review for " + args.action);
+            const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+            const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+            const record = await loadApproval(prisma, reply.approvalRef);
+            assert(record && await canReviewApproval(record, agent.id) && !await canReviewApproval(record, manager.id));
+            assert(await activatePersistentApproval((sql, params) => prisma.$queryRawUnsafe(sql, ...params), reply.approvalRef, agent.id));
+            return { ...args, approvalRef: reply.approvalRef };
+          };
+          const stepNow = () => prisma.enquiryTracker.findUniqueOrThrow({ where: { id: late.id } });
+          const initial = await stepNow();
+          await prisma.buyerRound.update({ where: { id: current.id }, data: { createdAt: day(-60) } });
+          const chase = (name: string, status: "queued" | "sent" | "failed" | "bounced" | "cancelled",
+            createdAt: Date, buyerRoundId: string | null) => prisma.outboundMessage.create({ data: {
+              transactionId: assigned.id, type: "outbound", method: "email", channel: "email", purpose: "chase",
+              isEnquiryChase: true, contactIds: [], recipientName: name, status, buyerRoundId, createdById: agent.id,
+              sentAt: status === "sent" || status === "bounced" ? createdAt : null, createdAt, content: "secret body",
+          } });
+          await chase("Earlier client", "sent", day(-80), null);
+          await chase("Previous round", "sent", day(-1), archive.id);
+          for (const status of ["queued", "sent", "failed", "bounced", "cancelled"] as const) await chase(status, status, day(-2), current.id);
+          for (const days of [80, 20]) await prisma.enquiryMovement.create({ data: {
+            trackerId: late.id, source: "progressor", status: "accepted", occurredAt: day(-days), note: "test movement " + days,
+          } });
+          const detail = await read();
+          const history = JSON.stringify(detail.history);
+          check("Current enquiry excludes previous buyer movements and chases by date and round",
+            !["Earlier client", "Previous round", "test movement 80", "secret body"].some(s => history.includes(s)) &&
+            history.includes("test movement 20"));
+          check("Held, cancelled, failed and bounced chases do not count as sends",
+            detail.history.filter((h: { delivery?: string }) => h.delivery).map((h: { delivery: string }) => h.delivery)
+              .sort().join() === "bounced,cancelled,failed,held,sent");
+          const count = () => prisma.outboundMessage.count({ where: { isEnquiryChase: true } });
+          const before = await count();
+          const queued = await prisma.outboundEmailQueue.count();
+          const edit = { action: "set_outstanding", transactionId: assigned.id, note: "Check final answers" };
+          const preview = await action(edit);
+          check("Outstanding note review shows both versions and leaves the current note alone",
+            JSON.stringify(preview.rows).includes(initial.outstandingNote!) && JSON.stringify(preview.rows).includes(edit.note) &&
+            (await stepNow()).outstandingNote === initial.outstandingNote);
+          check("Missing approval and a colleague file fail closed",
+            !(await action({ ...edit, approvalRef: preview.approvalRef })).executed &&
+            !(await action({ ...edit, transactionId: other.id })).approvalRef);
+          const request = await review(edit);
+          check("A second connection and changed text cannot consume this approval",
+            !(await action(request, another)).executed && !(await action({ ...request, note: "Different" })).executed);
+          check("Approved note saves once, keeps the clock and cannot be replayed",
+            (await action(request)).executed && (await stepNow()).outstandingNote === edit.note &&
+            (await stepNow()).lastMovementAt === null && !(await action(request)).executed);
+          const clearNote = { ...edit, note: null };
+          const outdated = await review(clearNote);
+          await prisma.enquiryTracker.update({ where: { id: late.id }, data: { outstandingNote: "App edit" } });
+          check("A later app edit defeats an old note approval", !(await action(outdated)).executed && (await stepNow()).outstandingNote === "App edit");
+          check("A separate reviewed clear leaves the tracker open", (await action(await review(clearNote))).executed &&
+            (await stepNow()).outstandingNote === null && !(await stepNow()).closedAt);
+          const { toUKDateStr } = await import("@/lib/utils");
+          const pause = { action: "snooze_replies", transactionId: assigned.id, dateISO: toUKDateStr(day(8)), reason: "Call on return" };
+          check("A pack hold, invalid date or already elapsed date cannot be snoozed",
+            !(await action({ ...pause, transactionId: pack.transactionId })).approvalRef &&
+            !(await action({ ...pause, dateISO: "2030-02-30" })).approvalRef && !(await action({ ...pause, dateISO: toUKDateStr(day(-1)) })).approvalRef);
+          check("A personal delay records a reason and leaves the solicitor promise empty",
+            (await action(await review(pause))).executed && (await stepNow()).snoozeKind === "personal" &&
+            (await read()).personalReminderAt?.startsWith(pause.dateISO) && (await read()).expectedRepliesBy === null &&
+            JSON.stringify((await read()).history).includes(pause.reason) && (await stepNow()).lastMovementAt === null);
+          const wake = { action: "wake_replies", transactionId: assigned.id };
+          check("Wake clears a personal delay only", !(await action({ ...wake, transactionId: expected.transactionId })).approvalRef &&
+            (await action(await review(wake))).executed && !(await stepNow()).snoozedUntil);
+          const early = await makeFile("Before enquiries");
+          const one = await prisma.buyerRound.create({ data: { transactionId: early.id, roundNumber: 1 } });
+          const two = await prisma.buyerRound.create({ data: { transactionId: early.id, roundNumber: 2 } });
+          const swap = (activeBuyerRoundId: string) => prisma.propertyTransaction.update({ where: { id: early.id }, data: { activeBuyerRoundId } });
+          await swap(one.id);
+          const def = await prisma.milestoneDefinition.findFirstOrThrow({ where: { code: "PM14" } });
+          for (const round of [one, two]) await prisma.milestoneCompletion.create({ data: {
+            transactionId: early.id, buyerRoundId: round.id, milestoneDefinitionId: def.id, state: "available",
+          } });
+          const completion = (buyerRoundId: string) => prisma.milestoneCompletion.findFirstOrThrow({
+            where: { transactionId: early.id, buyerRoundId, milestoneDefinitionId: def.id } });
+          const weekend = day(10);
+          while (weekend.getUTCDay() !== 6) weekend.setUTCDate(weekend.getUTCDate() + 1);
+          const raise = { ...pause, action: "snooze_raise", transactionId: early.id, dateISO: toUKDateStr(weekend) };
+          const stale = await review(raise);
+          await swap(two.id);
+          check("A buyer replacement invalidates a pending initial reminder", !(await action(stale)).executed &&
+            !(await completion(one.id)).expectedDate && !(await completion(two.id)).expectedDate);
+          const { reminderWakeTime } = await import("@/lib/reminders/snooze-time");
+          const until = reminderWakeTime({ untilISO: raise.dateISO });
+          const save = await action(await review(raise));
+          check("Initial reminder rolls forward at the TSP wake time and never confirms PM14",
+            save.executed && (await completion(two.id)).expectedDate?.getTime() === until.getTime() && (await completion(two.id)).state === "available" &&
+            !(await completion(one.id)).expectedDate && !!await prisma.outboundMessage.findFirst({ where: {
+              transactionId: early.id, isAuditNote: true, content: { contains: raise.reason } } }));
+          await prisma.milestoneCompletion.update({ where: { id: (await completion(two.id)).id }, data: { state: "complete" } });
+          check("A completed initial step refuses a reminder", !(await action(raise)).approvalRef);
+          const revoked = await review(edit);
+          await prisma.propertyTransaction.update({ where: { id: assigned.id }, data: { assignedUserId: null } });
+          check("Reassignment invalidates the outstanding note review", !(await action(revoked)).executed && (await stepNow()).outstandingNote === null);
+          check("Changing notes and reminders creates no chases or client email", (await count()) === before && await prisma.outboundEmailQueue.count() === queued);
+          console.log("ENQUIRY ACTION CHECKS PASSED", passed);
+          return;
+        }
         await prisma.propertyTransaction.update({ where: { id: assigned.id }, data: { assignedUserId: null } });
         check("Reassignment hides the enquiry and its contacts", (await queue({ search: "Kelly Handler" })).matching === 0 &&
           (await queue()).totalOpen === 4);

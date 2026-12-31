@@ -116,7 +116,7 @@ export async function handleMcpRequest(
   });
   registerCanonicalBusinessTools(server, scope, actor, mcpDb);
   registerCanonicalChaseTools(server, scope, actor, mcpDb);
-  registerCanonicalEnquiryTools(server, scope, actor, mcpDb, baseUrl);
+  registerCanonicalEnquiryTools(server, scope, actor, mcpDb, baseUrl, fileContext);
   registerCanonicalCheckpointTools(server, scope, actor, mcpDb, baseUrl);
   registerCanonicalContactTools(server, scope, actor, mcpDb, baseUrl);
   registerCanonicalProfessionalTools(server, scope, actor, mcpDb, baseUrl);

@@ -4,7 +4,8 @@
 // run on the restricted tsp_mcp role through the SAME canonical tracker services the UI
 // uses (made injectable in commit 1), never reimplemented.
 //
-//   manage_enquiry: log_movement · touch · record_chase · set_expected · pack_hold   (all class D)
+//   manage_enquiry: log_movement · touch · record_chase · set_expected · pack_hold (class D)
+//   Plus separately reviewed note and reminder actions (class C).
 //
 // NOT here (by design, same discipline as Batch 2A's chase_now):
 //   - raise (PM14) / satisfy (PM20): these ARE milestone confirmations. markEnquiriesRaisedAction
@@ -22,6 +23,8 @@
 // runs AFTER commit and honours the staging delivery intercept (held, never sent), reported honestly.
 
 import { z } from "zod";
+import type { FileContext } from "@/lib/mcp/actions/reviewed-file";
+import { reviewActions, reviewEnquiry } from "./enquiry-changes";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { AccessScope } from "@/lib/security/access-scope";
 import type { McpActor } from "@/lib/mcp/audit";
@@ -53,12 +56,12 @@ function agencyOf(scope: AccessScope): string {
   return scope.kind === "agency" ? scope.agencyIds[0] : scope.kind === "business" ? scope.businessId : "";
 }
 
-const ENQ_ACTIONS = ["log_movement", "touch", "record_chase", "set_expected", "pack_hold"] as const;
+const ENQ_ACTIONS = ["log_movement", "touch", "record_chase", "set_expected", "pack_hold", ...reviewActions] as const;
 type EnqAction = (typeof ENQ_ACTIONS)[number];
 // Kinds that mirror to the client portal (replies-in). The others stay internal.
 const ECHO_KINDS = new Set<EnquiryMovementKind>(["replies_sent", "partial_replies", "raised"]);
 
-export function registerCanonicalEnquiryTools(server: McpServer, scope: AccessScope, actor: McpActor, mcp: McpPrisma, baseUrl?: string): void {
+export function registerCanonicalEnquiryTools(server: McpServer, scope: AccessScope, actor: McpActor, mcp: McpPrisma, baseUrl?: string, fileContext?: FileContext): void {
   const idem = { idempotencyKey: z.string().optional().describe("Pass so a retry cannot double-apply") };
   const agencyId = agencyOf(scope);
   const approvalUrl = (ref: string): string | null => {
@@ -112,22 +115,27 @@ export function registerCanonicalEnquiryTools(server: McpServer, scope: AccessSc
         "record_chase (log that you chased the solicitor, e.g. by phone - NO email sent); " +
         "set_expected (hold the chase until a date the solicitor promised replies by - pass dateISO; omit to clear); " +
         "pack_hold (held:true pauses the loop 'waiting on the management pack'; held:false lifts it, which records a 'Management pack received' movement, resets the quiet clock to 0 and restarts the chase cadence from now). " +
+        "For set_outstanding (note or null to clear), snooze_replies (personal dateISO), wake_replies (personal only) or snooze_raise (delay the initial PM14 reminder to dateISO), call once to preview. Obtain approval in TSP and repeat only the same action and details with approvalRef. Each snooze can include reason. " +
         "To RAISE enquiries, confirm PM14; to mark enquiries SATISFIED, confirm PM20 - both via preview_milestone_confirmation then confirm_milestone (the approval-gated path, which fires the client email + exchange gate). To SEND a chase email to the court solicitor, that path is handled separately. " +
         "Canonical write through the restricted role; idempotent via idempotencyKey; audited.",
       inputSchema: {
         action: z.enum(ENQ_ACTIONS),
         transactionId: z.string().min(1).describe("The sale id"),
-        note: z.string().optional().describe("A short human description (log_movement / record_chase)"),
+        note: z.string().nullable().optional().describe("Text for log_movement / record_chase / set_outstanding. Null clears the outstanding note."),
+        reason: z.string().trim().min(1).max(500).optional().describe("Optional activity reason for a snooze"),
+        approvalRef: z.string().min(1).max(128).optional().describe("After separate approval for this same note or reminder change"),
         kind: z.enum(["replies_sent", "replies_received", "partial_replies", "solicitors_spoken", "update", "correction", "raised"]).optional().describe("Movement kind (log_movement)"),
         flipsCourtTo: z.enum(["seller_solicitor", "buyer_solicitor"]).optional().describe("Who now holds the ball (log_movement, when it changes hands)"),
         occurredAt: z.string().optional().describe("Backdate the movement (yyyy-mm-dd)"),
-        dateISO: z.string().optional().describe("Expected-replies date (set_expected); omit to clear"),
+        dateISO: z.string().optional().describe("YYYY-MM-DD for snooze_replies or snooze_raise. An agreed reply date uses set_expected (omit to clear)"),
         held: z.boolean().optional().describe("pack_hold: true to hold for the management pack, false to lift"),
         ...idem,
       },
     },
     async (a) => {
       const action = a.action as EnqAction;
+      if (reviewActions.some(item => item === action)) return reviewEnquiry(fileContext, a);
+      if (a.approvalRef || a.reason || a.note === null) return out("Check the fields for this enquiry action.");
       const transactionId = String(a.transactionId);
       const idempotencyKey = a.idempotencyKey ? String(a.idempotencyKey) : undefined;
       const corr = idempotencyKey ?? `manage_enquiry:${action}:${transactionId}`;
