@@ -85,13 +85,13 @@ function remindersEvidence(
 
 export const PAGE_REVIEWS: Readonly<Record<string, Review>> = {
   appointments: {
-    revision: "Appointments · Phase 1 review · 2026-12-31",
+    revision: "Appointments · Phase 3 settings · 2026-12-31",
     requirements: [{
       state: "not_verified", component: "appointments", requirement: "page.manual-evidence",
-      revision: "Appointments · Phase 1 review · 2026-12-31", variant: "Phase 1 states, gallery and grouped layouts",
-      theme: "both", viewport: { width: 1280, height: 800 }, accountRole: "Canonical reviewer with sample data",
+      revision: "Appointments · Phase 3 settings · 2026-12-31", variant: "Availability, team policy and client preview",
+      theme: "both", viewport: { width: 390, height: 844 }, accountRole: "Canonical reviewer with sample data",
       evidence: ["browser", "responsive", "static"], artifacts: ["app/dev/canonical/appointments/README.md"],
-      note: "Phase 1 sampled milestone skip, restore and completion, recipient correction, joining links, booking holds, delivery retries, new buyer and anonymous recovery. Desktop and narrow browser evidence and the earlier 48-card baseline are in the README. Full theme coverage, physical touch, reduced motion, accessibility and destination checks remain open.",
+      note: "Checked duration changes, closed Wednesday, calendar recovery, save retries and the progression company in dark mode. Physical touch, full keyboard and destination checks remain open.",
     }],
     blockers: [{ description: "UI review and destination checks outstanding", artifact: "app/dev/canonical/appointments/README.md", resolved: false }],
   },

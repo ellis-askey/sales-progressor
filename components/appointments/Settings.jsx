@@ -1,5 +1,6 @@
 "use client";
 import { Input } from "@/components/arc/input/input";
+import { durations as lengths } from "@/lib/services/appointments/availability";
 import { OutlookLogo } from "@/components/account/provider-logos";
 import {
   CalendarBlank,
@@ -11,6 +12,7 @@ import {
   Plus,
   SlidersHorizontal,
   PlugsConnected,
+  LockSimple,
   Eye,
   VideoCamera,
   PaperPlaneTilt,
@@ -32,6 +34,8 @@ import { Checkbox } from "@/components/ui/Checkbox";
 import { DateField } from "@/components/ui/DateField";
 import { FutureGlassSelect } from "@/components/ui/Select";
 import { Button } from "@/components/arc/button/button";
+import { AvailableTimes, BookingReview, BookingNotice } from "./ClientBooking";
+import { appointmentAccent } from "./ClientPortal";
 const names = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const pad = (n) => String(n).padStart(2, "0");
 const hm = (n) => pad(Math.floor(n / 60)) + ":" + pad(n % 60);
@@ -118,9 +122,9 @@ function Editor({ title, children, close }) {
     </GlassDrawer>
   );
 }
-export function WeeklyHours({ days, onChange, initialDay = null, onDismiss }) {
+export function WeeklyHours({ days, onChange, initialDay = null, initialDraft, onDismiss }) {
   const [day, setDay] = useState(initialDay),
-    [draft, D] = useState(days[initialDay ?? 0]);
+    [draft, D] = useState(() => ({ ...days[initialDay ?? 0], ...initialDraft }));
   const edit = (o) => D((v) => ({ ...v, ...o }));
   const updateDay = (i, values, all = false) =>
     onChange(days.map((w, j) => (i === j || (all && w.on) ? { ...w, ...values } : w)));
@@ -132,7 +136,9 @@ export function WeeklyHours({ days, onChange, initialDay = null, onDismiss }) {
     draft.start >= draft.end
       ? "Choose an end time after the start."
       : draft.pause && (draft.from <= draft.start || draft.to >= draft.end || draft.to <= draft.from)
-        ? "Keep the break within working hours."
+        ? draft.to <= draft.from
+          ? "Finish the break after it starts."
+          : "Keep the break within working hours."
         : "";
   return (
     <Surface>
@@ -142,6 +148,11 @@ export function WeeklyHours({ days, onChange, initialDay = null, onDismiss }) {
         headerAction={<span className="tz">London</span>}
         bodyStyle={{ marginTop: 12 }}
       >
+        {!days.some((d) => d.on) && (
+          <p className="muted" role="status">
+            Turn on a day to offer times to clients.
+          </p>
+        )}
         {names.map((n, i) => {
           const w = days[i],
             expanded = day === i && w.on;
@@ -228,23 +239,39 @@ export function WeeklyHours({ days, onChange, initialDay = null, onDismiss }) {
     </Surface>
   );
 }
-export function TimeOff({ off, now, onChange, initialOpen = false, onDismiss }) {
+export function TimeOff({ off, now, onChange, initialOpen = false, initialDraft, bookings = [], onDismiss }) {
   const [open, show] = useState(initialOpen);
   const fresh = () => ({ start: now, end: now, all: true, from: 540, to: 720 });
-  const [draft, D] = useState(fresh);
+  const [draft, D] = useState(() => ({ ...fresh(), ...initialDraft }));
   const edit = (o) => D((v) => ({ ...v, ...o }));
   const close = () => {
     show(false);
     onDismiss?.();
   };
   const error =
-    !draft.start ||
-    !draft.end ||
-    draft.start < now ||
-    draft.end < draft.start ||
-    (!draft.all && draft.from >= draft.to)
-      ? "Check the dates and times."
-      : "";
+    !draft.start || !draft.end || draft.start < now || draft.end < draft.start
+      ? "Choose dates from today onwards, in order."
+      : !draft.all && draft.from >= draft.to
+        ? "Choose an end time after the start."
+        : "";
+  const overlaps = bookings.filter((b) =>
+    (open && !error ? [...off, draft] : off).some(
+      (o) => b.date >= o.start && b.date <= o.end && (o.all || (b.from < o.to && b.to > o.from)),
+    ),
+  );
+  const warning = !!overlaps.length && (
+    <div className="private agent-reveal-in" role="status">
+      <b>{overlaps.length === 1 ? "This call stays booked" : "These calls stay booked"}</b>
+      {overlaps.map((b) => (
+        <div key={b.date + "-" + b.from}>
+          <span>{fmt(b.date)}</span>
+          <span>
+            {hm(b.from)} – {hm(b.to)}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
   return (
     <Surface>
       <Card
@@ -317,8 +344,8 @@ export function TimeOff({ off, now, onChange, initialOpen = false, onDismiss }) 
               )}
             </div>
             {!draft.all && <Pair o={draft} a="from" b="to" set={edit} />}
-            <p className="muted">Existing appointments stay booked.</p>
-            {error && <p role="alert">{error}</p>}
+            {warning || <p className="muted">Existing appointments stay booked.</p>}
+            {open && error && <p role="alert">{error}</p>}
             <div className="actionsA">
               <Button size="sm" variant="ghost" onClick={close}>
                 Cancel
@@ -337,16 +364,34 @@ export function TimeOff({ off, now, onChange, initialOpen = false, onDismiss }) 
             </div>
           </div>
         </Collapse>
+        {!open && warning}
       </Card>
     </Surface>
   );
 }
-export function BookingRules({ rules: s, onChange: patch }) {
+export function BookingRules({ rules: s, onChange: patch, allowedLengths = lengths }) {
   return (
     <Surface>
       <Card title="Booking rules" icon={<SlidersHorizontal />} bodyStyle={{ marginTop: 10 }}>
+        {s.personalDuration ? (
+          <Choice
+            name="Call length"
+            value={s.duration ?? "team"}
+            change={(value) => patch({ duration: value === "team" ? null : Number(value) })}
+            options={[
+              { value: "team", label: "Team · " + s.length },
+              ...allowedLengths.map((n) => ({ value: String(n), label: n + " min" })),
+            ]}
+          />
+        ) : (
+          <div className="choice5">
+            Call length
+            <span className="lockedLength">
+              <LockSimple aria-hidden /> {s.length} · Set by team
+            </span>
+          </div>
+        )}
         {Object.entries({
-          duration: ["Call length", [15, 20, 30, 45, 60, 90]],
           pre: ["Buffer before", [0, 5, 10, 15, 20, 30, 45, 60]],
           post: ["Buffer after", [0, 5, 10, 15, 20, 30, 45, 60]],
           notice: ["Minimum notice", [0, 1, 2, 4, 8, 12, 24, 48, 72]],
@@ -388,9 +433,11 @@ export function CalendarSummary({ connected, summary, onOpen }) {
         title="Calendar & video"
         icon={<PlugsConnected />}
         headerAction={
-          <Button size="sm" variant="secondary" onClick={() => onOpen()}>
-            {connected ? "Manage" : "Connect"}
-          </Button>
+          onOpen && (
+            <Button size="sm" variant="secondary" onClick={() => onOpen()}>
+              {connected ? "Manage" : "Connect"}
+            </Button>
+          )
         }
         bodyStyle={{ marginTop: 10 }}
       >
@@ -399,10 +446,28 @@ export function CalendarSummary({ connected, summary, onOpen }) {
     </Surface>
   );
 }
-export function AvailabilityPreview({ day, now, onDate, duration, times, reason, remaining, busy = [] }) {
+export function AvailabilityPreview({
+  day,
+  now,
+  onDate,
+  duration,
+  times,
+  reason,
+  remaining,
+  busy = [],
+  alternative,
+  checking,
+  onRetry,
+  onPreview,
+  sample = true,
+}) {
   return (
     <Surface>
-      <Card icon={<Eye />} title="What clients see" headerAction={<span className="sample">Sample</span>}>
+      <Card
+        icon={<Eye />}
+        title="What clients see"
+        headerAction={sample ? <span className="sample">Sample</span> : null}
+      >
         <div className="dateNav">
           <button
             type="button"
@@ -430,8 +495,25 @@ export function AvailabilityPreview({ day, now, onDate, duration, times, reason,
           </button>
         </div>
         <div aria-live="polite" key={day} className="agent-reveal-in">
-          {reason ? (
-            <p className="none">{reason}</p>
+          {checking ? (
+            <div className="centre">
+              <Button size="sm" variant="ghost" loading disabled>
+                Checking calendar
+              </Button>
+            </div>
+          ) : reason ? (
+            <div className="none previewReason">
+              <span>{reason}</span>
+              {onRetry ? (
+                <Button size="sm" variant="secondary" onClick={onRetry}>
+                  Try again
+                </Button>
+              ) : alternative ? (
+                <Button size="sm" variant="secondary" onClick={() => onDate(alternative)}>
+                  Show {fmt(alternative)}
+                </Button>
+              ) : null}
+            </div>
           ) : (
             <div className="times">
               {times.map((a) => (
@@ -441,8 +523,17 @@ export function AvailabilityPreview({ day, now, onDate, duration, times, reason,
           )}
           <div className="muted centre">
             {duration} min · UK time
-            {!reason ? " · " + remaining + " " + (remaining === 1 ? "booking" : "bookings") + " left" : ""}
+            {!reason && !checking
+              ? " · Up to " + remaining + (remaining === 1 ? " more call" : " more calls")
+              : ""}
           </div>
+          {onPreview && !reason && !checking && (
+            <div className="centre">
+              <Button size="sm" variant="ghost" className="link6" onClick={onPreview}>
+                Client preview <CaretRight />
+              </Button>
+            </div>
+          )}
         </div>
         {!!busy.length && (
           <div className="private">
@@ -459,20 +550,50 @@ export function AvailabilityPreview({ day, now, onDate, duration, times, reason,
     </Surface>
   );
 }
-export function SettingsActions({ onPreview, onDiscard, onSave, dirty, saved, label = "Preview times" }) {
+export function SettingsActions({
+  onPreview,
+  onDiscard,
+  onSave,
+  dirty,
+  saved,
+  saving,
+  error,
+  changeNotice,
+  onReview,
+  label = "Preview times",
+  reviewLabel = "Use new default",
+}) {
   return (
     <Surface>
-      <div className="actionsA">
-        <Button variant="secondary" size="sm" onClick={onPreview}>
-          {label}
-        </Button>
+      <div className="actionsA" data-dirty={!!dirty}>
+        {error && <p role="alert">{error}</p>}
+        {changeNotice && <p role="status">{changeNotice}</p>}
+        {onPreview && (
+          <Button variant="secondary" size="sm" disabled={saving} onClick={onPreview}>
+            {label}
+          </Button>
+        )}
         {dirty && (
-          <Button variant="ghost" size="sm" onClick={onDiscard}>
+          <Button variant="ghost" size="sm" disabled={saving} onClick={onDiscard}>
             Discard
           </Button>
         )}
-        <Button size="sm" disabled={!dirty} variant="accountPrimary" onClick={onSave}>
-          {saved ? "Saved" : "Save changes"}
+        <Button
+          size="sm"
+          disabled={(!dirty && !onReview) || saving}
+          loading={saving}
+          variant="accountPrimary"
+          onClick={onReview ?? onSave}
+        >
+          {saving
+            ? "Saving"
+            : onReview
+              ? reviewLabel
+              : error
+                ? "Try again"
+                : saved
+                  ? "Saved"
+                  : "Save changes"}
         </Button>
       </div>
     </Surface>
@@ -493,22 +614,42 @@ export function AppointmentPolicy({ settings: s, onChange: patch, owner, organis
         title="Video appointments"
         icon={<VideoCamera />}
         subtitle={
-          !s.on
-            ? "New invitations and follow-ups are paused. Existing bookings stay in place."
-            : owner
-              ? organisation + " manages invitations after handover."
-              : organisation +
-                " manages invitations for its own sales. Outsourced sales follow the progression company’s settings."
+          !s.on && s.firstSetup
+            ? "Switch on to book calls. Your team chooses when to send invitations."
+            : !s.on
+              ? "New invitations and follow-ups are paused. Existing bookings stay in place."
+              : owner
+                ? organisation + " manages invitations after handover."
+                : organisation +
+                  " manages invitations for its own sales. Outsourced sales follow the progression company’s settings."
         }
         headerAction={
           <Toggle checked={s.on} ariaLabel="Video appointments" onChange={(on) => patch({ on })} />
         }
-      />
+      >
+        <Switch
+          name="Show introduction milestone"
+          checked={s.showIntro}
+          change={(showIntro) => patch({ showIntro })}
+        />
+        {!s.showIntro && <p className="hint5">Introduction notes stay available on the sale.</p>}
+      </Card>
     </Surface>
   );
 }
 export function InvitationRules({ settings: s, onChange: patch, owner }) {
   const manual = s.when === "Manual";
+  if (s.platform === "Manual links")
+    return (
+      <Surface>
+        <Card title="Invitations" icon={<PaperPlaneTilt />}>
+          <p className="muted">
+            Staff book each call directly and add its meeting link. Choose a video service to send
+            invitations.
+          </p>
+        </Card>
+      </Surface>
+    );
 
   return (
     <Surface>
@@ -584,11 +725,20 @@ export function AppointmentDefaults({ settings: s, onChange: patch, hosts, onAva
     <Surface>
       <Card title="Appointment defaults" icon={<Clock />} bodyStyle={{ marginTop: 8 }}>
         {choice("Host", "host", hosts)}
-        {choice("Duration", "length", ["15 min", "20 min", "30 min", "45 min", "60 min"])}
-        {choice("Video platform", "platform", ["Zoom", "Microsoft Teams", "Google Meet"])}
-        <Button className="link6" variant="ghost" size="sm" onClick={onAvailability}>
-          Personal availability <CaretRight />
-        </Button>
+        {choice(
+          "Duration",
+          "length",
+          lengths.map((n) => n + " min"),
+        )}
+        {choice("Video platform", "platform", ["Zoom", "Microsoft Teams", "Google Meet", "Manual links"])}
+        {s.platform === "Manual links" && (
+          <p className="hint5">Direct bookings only. Add a meeting link for each call.</p>
+        )}
+        {onAvailability && (
+          <Button className="link6" variant="ghost" size="sm" onClick={onAvailability}>
+            Personal availability <CaretRight />
+          </Button>
+        )}
       </Card>
     </Surface>
   );
@@ -612,11 +762,17 @@ export function PortalVisibility({ settings: s, onChange: patch }) {
   );
 }
 export function StaffOverrides({ settings: s, onChange: patch }) {
-  const { choice, toggle } = controls(s, patch);
+  const { toggle } = controls(s, patch);
   return (
     <Surface>
       <Card title="Staff overrides" icon={<UsersThree />} bodyStyle={{ marginTop: 8 }}>
-        <p className="hint5">Choose what staff can change for each invitation.</p>
+        {toggle("Personal call length", "personalDuration")}
+        <p className="muted">
+          {s.personalDuration
+            ? "Staff can set their usual length in Availability."
+            : "Everyone uses the team duration."}
+        </p>
+        <p className="who5">Allow changes per invitation</p>
         {toggle("Host", "hostOverride")}
         {toggle("Duration", "durationOverride")}
         {toggle("Video platform", "platformOverride")}
@@ -634,11 +790,11 @@ function Mark({ name }) {
     <span className={"mark6 m" + j}>
       {
         [
-          <OutlookLogo size={30} />,
-          <GoogleLogo weight="bold" />,
-          <VideoCamera weight="fill" />,
-          <UsersThree weight="fill" />,
-          <VideoCamera weight="fill" />,
+          <OutlookLogo key="outlook" size={30} />,
+          <GoogleLogo key="calendar" weight="bold" />,
+          <VideoCamera key="zoom" weight="fill" />,
+          <UsersThree key="teams" weight="fill" />,
+          <VideoCamera key="meet" weight="fill" />,
         ][j]
       }
     </span>
@@ -896,12 +1052,57 @@ export function PolicyWalkthrough({ address, summary, clients, onStep, onClose }
           <p>{client.status}</p>
           <p className="hint5">{client.info}</p>
           {client.action && (
-            <Button size="sm" variant="secondary" onClick={() => onStep(client.party)}>
+            <Button size="sm" variant="secondary" onClick={() => onStep(client.party, client.step)}>
               {client.action}
             </Button>
           )}
         </section>
       ))}
     </Editor>
+  );
+}
+
+// A rehearsal never creates an appointment. Keep provider or calendar metadata
+// out of this component, even when it is mounted inside the signed-in account.
+export function ClientTimesPreview({ host, days, selectedDay, onClose, accent, client = "Sam" }) {
+  const [date, change] = useState(selectedDay);
+  const [slot, select] = useState(null);
+  const [review, show] = useState(false);
+  const [note, write] = useState("");
+  return (
+    <GlassDrawer open futureGlassForm title="Client preview" width={540} onClose={onClose}>
+      <div data-appointment-client-preview {...appointmentAccent(accent)}>
+        {!days.length ? (
+          <BookingNotice issue="unavailable" host={host} onAction={onClose} />
+        ) : review ? (
+          <BookingReview
+            host={host}
+            slot={slot}
+            note={note}
+            onNote={write}
+            onBack={() => show(false)}
+            onKeep={onClose}
+            onConfirm={onClose}
+          />
+        ) : (
+          <AvailableTimes
+            host={host}
+            client={client}
+            side="purchase"
+            days={days}
+            selected={slot}
+            date={date}
+            conflict={false}
+            onSelect={select}
+            onKeep={onClose}
+            onDay={(d) => {
+              change(d);
+              select(null);
+            }}
+            onNext={() => show(true)}
+          />
+        )}
+      </div>
+    </GlassDrawer>
   );
 }

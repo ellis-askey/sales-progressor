@@ -14,12 +14,25 @@ type Group = (typeof sections)[number];
 type Card = Group["cards"][number];
 // Filter existing examples. Preserve the full gallery's state numbers, review
 // ticks and deep links so either view always opens the same fixture.
-const reviewStates: Record<string, number[]> = {
+const phase1States: Record<string, number[]> = {
   "sale-introduction-milestone": [2, 3, 4, 5],
   "sale-video-appointment-drawer": [21, 22, 23, 24, 25, 26],
   "sale-introduction-notes": [5, 6],
   "booking-booking-review": [3, 4],
   "exceptions-invitation-link": [0, 1, 3, 4],
+};
+const phase3States: Record<string, number[]> = {
+  "availability-weekly-hours": [4, 5, 3, 2],
+  "availability-booking-rules": [4, 5, 6],
+  "availability-time-off": [4, 3, 5, 1],
+  "availability-what-clients-see": [4, 5, 6, 7, 8, 9, 10, 11, 1, 2, 3],
+  "availability-calendar-video": [0, 1, 2],
+  "availability-save-changes": [4, 5, 6, 3, 1, 2],
+  "appointments-video-appointments": [3, 4, 5, 0, 1, 2],
+  "appointments-invitations": [1, 2, 3, 0],
+  "appointments-appointment-defaults": [3, 0, 1, 2],
+  "appointments-staff-overrides": [2, 3, 0, 1],
+  "appointments-sample-sale": [3, 4, 5, 1, 2],
 };
 function emptyReason(id: string, option: string) {
   if (
@@ -193,7 +206,8 @@ export function AppointmentGallery({
   initialState?: string;
 }) {
   const { immersive } = useCanonicalEnv();
-  const review = !immersive && initialArea === "phase1";
+  const review = !immersive && (initialArea === "phase1" || initialArea === "phase3");
+  const reviewStates = initialArea === "phase3" ? phase3States : phase1States;
   const groups = review
     ? sections.map((section) => ({ ...section, cards: section.cards.filter((card) => reviewStates[card.id]) }))
         .filter((section) => section.cards.length)
@@ -235,6 +249,10 @@ export function AppointmentGallery({
   }, [area, current.id, shownState, immersive]);
   function jump(id: string) {
     const group = sections.find((g) => g.cards.some((c) => c.id === id));
+    if (review && group && !reviewStates[id]) {
+      location.assign(`?view=appointments&immersive=1&area=${group.page}&example=${id}&state=0`);
+      return;
+    }
     if (group) {
       showArea(group.page);
       if (immersive) focus(id);
@@ -246,7 +264,9 @@ export function AppointmentGallery({
   return (
     <div className={styles.gallery} data-context={immersive}>
       <div className={styles.heading}>
-        <h2 className="text-xl font-semibold">{review ? "Appointments · Phase 1" : "Appointments"}</h2>
+        <h2 className="text-xl font-semibold">
+          {review ? `Appointments · Phase ${initialArea === "phase3" ? 3 : 1}` : "Appointments"}
+        </h2>
         <a
           href={
             immersive || review
@@ -259,6 +279,7 @@ export function AppointmentGallery({
       </div>
       <nav aria-label="Appointment sections">
         {!review && !immersive && <a href="?view=appointments&area=phase1">Phase 1 review</a>}
+        {!review && !immersive && <a href="?view=appointments&area=phase3">Phase 3 review</a>}
         {groups.map((g) => (
           <a
             href={"#appointments-" + g.page}

@@ -32,6 +32,7 @@ export function AccountShell({
   roleLabel,
   isOwner = true,
   businessGlass = false,
+  appointmentAccess,
   children,
 }: {
   role: UserRole;
@@ -49,6 +50,7 @@ export function AccountShell({
    *  self-service tabs (Profile / Connections / Notifications / Security). */
   isOwner?: boolean;
   businessGlass?: boolean;
+  appointmentAccess?: { personal: boolean; manages: boolean } | null;
   children: React.ReactNode;
 }) {
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -115,9 +117,10 @@ export function AccountShell({
 
         <div className="account-nav-scroll">
           {variant === "business" ? (
-            <BusinessSettingsNav isOwner={isOwner} onNavigate={() => setMobileOpen(false)} />
+            <BusinessSettingsNav isOwner={isOwner} appointmentAccess={appointmentAccess} onNavigate={() => setMobileOpen(false)} />
           ) : (
             <AccountLeftNav
+              appointmentAccess={appointmentAccess}
               role={role}
               agencyHasDirector={agencyHasDirector}
               onNavigate={() => setMobileOpen(false)}

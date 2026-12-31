@@ -184,6 +184,100 @@ await suite("Isolated appointments database", async (t) => {
     await client.user.createMany({ data: users });
     const as = (id: string) => ({ enabled: true, rules, session: { user: users.find((u) => u.id === id)! } });
     const staff = as("host");
+    const settingsMigration = readFileSync("prisma/migrations/20261231123600_appointment_settings/migration.sql", "utf8");
+    await test("settings install rolls back atomically, adds two private tables and leaves existing sales untouched", async () => {
+      await denied(settingsMigration.replace(/COMMIT;\s*$/, "SELECT 1/0; COMMIT;"), "22012");
+      await query("ROLLBACK");
+      assert.equal((await signature()).length, 5);
+      await query(settingsMigration);
+      const rows = (await signature()).filter((row) => ["AppointmentPolicy", "AppointmentAvailability"].includes(row.relname));
+      console.table(rows);
+      assert.equal(rows.length, 2);
+      assert.ok(rows.every((row) => row.relrowsecurity && !row.anon_read && !row.browser_write));
+      assert.equal(await client.appointmentPolicy.count(), 0);
+      assert.equal(await client.appointmentAvailability.count(), 0);
+      assert.deepEqual(await history(), before);
+      await denied(`INSERT INTO "AppointmentPolicy" (id,operator,settings,"updatedAt")
+        VALUES ('unscoped','agency','{}',now())`);
+    });
+    const { readSettings, saveSettings, previewSettings } = await import("../lib/services/appointments/settings.ts");
+    const { initialPolicy, initialSchedule } = await import("../lib/services/appointments/settings-model.ts");
+    const auth = (id: string) => as(id).session as any;
+    const teamRequest = {
+      section: "appointments", policyVersion: 0, data: { ...initialPolicy, enabled: true, platform: "teams" },
+    };
+    const availabilityRequest = {
+      section: "availability", policyVersion: 1, version: 0,
+      data: { ...initialSchedule, week: Array(7).fill({
+        start: 540, end: 1020, breaks: [{ from: 750, to: 810 }],
+      }) },
+    };
+    process.env.APPOINTMENT_SETTINGS_ENABLED = "false";
+    await test("off by default, then role-scoped settings and verified tenant membership", async () => {
+      await assert.rejects(readSettings(client, auth("host"), "appointments"), { code: "disabled" });
+      await assert.rejects(saveSettings(client, auth("host"), teamRequest), { code: "disabled" });
+      process.env.APPOINTMENT_SETTINGS_ENABLED = "true";
+      for (const id of ["viewer", "other", "ghost"]) {
+        await assert.rejects(saveSettings(client, auth(id), teamRequest), { code: "denied" });
+      }
+      await assert.rejects(readSettings(client, auth("viewer"), "availability"), { code: "denied" });
+      const forged = { user: { ...auth("host").user, agencyId: "agency2" } };
+      await assert.rejects(saveSettings(client, forged, teamRequest), { code: "denied" });
+      await assert.rejects(saveSettings(client, auth("host"), { ...teamRequest, agencyId: "agency2" }), { code: "invalid" });
+      await assert.rejects(saveSettings(client, auth("host"), {
+        ...teamRequest, data: { ...teamRequest.data, hostUserId: "rival" },
+      }), { code: "denied" });
+      const start = await readSettings(client, auth("host"), "appointments");
+      assert.equal(start.policy.enabled, false);
+      assert.equal(start.policy.trigger, "manual");
+      assert.equal(start.policy.otherParty, "private");
+      await saveSettings(client, auth("host"), teamRequest);
+      await assert.rejects(saveSettings(client, auth("host"), teamRequest), { code: "stale" });
+      assert.equal((await readSettings(client, auth("rival"), "appointments")).policy.enabled, false);
+    });
+    await test("a host only edits their own hours and cannot defeat locked duration or stale versions", async () => {
+      const personal = auth("other");
+      await assert.rejects(saveSettings(client, personal, {
+        ...availabilityRequest, data: { ...availabilityRequest.data, personalDuration: 45 },
+      }), { code: "denied" });
+      await assert.rejects(saveSettings(client, personal, {
+        ...availabilityRequest, data: { ...availabilityRequest.data, aheadDays: -1 },
+      }), { code: "invalid" });
+      assert.deepEqual(await saveSettings(client, personal, availabilityRequest), { version: 1, policyVersion: 1 });
+      assert.equal((await readSettings(client, auth("host"), "availability")).version, 0);
+      assert.equal((await readSettings(client, personal, "availability")).version, 1);
+      const writes = await Promise.allSettled([1, 2].map(() =>
+        saveSettings(client, personal, { ...availabilityRequest, version: 1 })));
+      assert.equal(writes.filter((x) => x.status === "fulfilled").length, 1);
+      assert.equal(writes.filter((x) => x.status === "rejected" && x.reason.code === "stale").length, 1);
+      const preview = await previewSettings(client, personal, { ...availabilityRequest, version: 2 });
+      assert.ok(preview.offers[1].slots.length);
+      const blocked = await previewSettings(client, personal, { ...availabilityRequest, version: 2 }, { status: "unavailable" });
+      assert.ok(blocked.offers.every((o) => o.slots.length === 0));
+      await saveSettings(client, auth("host"), { ...teamRequest, policyVersion: 1, data: {
+        ...teamRequest.data, durationMin: 45, allowPersonalDuration: true,
+      } });
+      await assert.rejects(saveSettings(client, personal, { ...availabilityRequest, version: 2 }), { code: "stale" });
+    });
+    await test("independent owner sets handover rules, team members edit only themselves", async () => {
+      process.env.PROGRESSION_BUSINESSES_ENABLED = "true";
+      await client.user.create({ data: { id: "owner", role: "sales_progressor", progressionBusinessRole: "owner",
+        progressionBusinessId: "business", name: "Owner", email: "owner@example.invalid" } });
+      const owner = { user: { ...auth("external").user, id: "owner", progressionBusinessRole: "owner" } };
+      const member = { user: { ...auth("external").user, progressionBusinessRole: "progressor" } };
+      const change = { ...teamRequest, data: { ...teamRequest.data, trigger: "handover" } };
+      await assert.rejects(saveSettings(client, member, change), { code: "denied" });
+      await assert.rejects(saveSettings(client, auth("rival"), change), { code: "invalid" });
+      await saveSettings(client, owner, change);
+      assert.equal((await readSettings(client, owner, "appointments")).policy.trigger, "handover");
+      await client.user.update({ where: { id: "external" }, data: { progressionBusinessRole: "progressor" } });
+      await saveSettings(client, member, availabilityRequest);
+      assert.equal((await readSettings(client, member, "availability")).version, 1);
+      assert.equal((await readSettings(client, auth("host"), "appointments")).policy.trigger, "manual");
+      await client.user.update({ where: { id: "owner" }, data: { progressionBusinessRole: "progressor" } });
+      await assert.rejects(readSettings(client, owner, "appointments"), { code: "denied" });
+    });
+    delete process.env.APPOINTMENT_SETTINGS_ENABLED;
     const makeSale = async (
       id: string,
       assignedUserId: string | null = null,
@@ -238,6 +332,41 @@ await suite("Isolated appointments database", async (t) => {
     const other = await makeSale("two");
     const independent = await makeSale("out", "external", "business");
     const tsp = await makeSale("internal", "tsp");
+    await test("settings, purchaser and vendor share one slot calculation and expose only available times", async () => {
+      const { saleAvailability } = await import("../lib/services/appointments/sale-availability.ts");
+      const provider = { hostUserId: "host", calendar: { status: "internal" }, lengths: { teams: [15, 30, 45, 60] } } as const;
+      const options = { mode: "invitation" } as const;
+      await assert.rejects(saleAvailability(client, auth("host"), sale, provider, options), { code: "disabled" });
+      process.env.APPOINTMENT_SETTINGS_ENABLED = "true";
+      const request = { ...availabilityRequest, policyVersion: 2 };
+      await saveSettings(client, auth("host"), request);
+      const personal = await previewSettings(client, auth("host"), { ...request, version: 1 });
+      const expected = personal.offers[1].slots.map((s) => s.id);
+      assert.equal(personal.duration, 45);
+      for (const target of [sale, buyer]) {
+        const result = await saleAvailability(client, auth("host"), target, provider, options);
+        const date = result.days.find((d) => d.day === personal.offers[1].day)!;
+        assert.deepEqual(date.slots.map((s) => s.startsAt.toISOString()), expected);
+        assert.deepEqual(Object.keys(date), ["day", "slots"]);
+      }
+      const taken = new Date(expected[1]);
+      const withBusy = await saleAvailability(client, auth("host"), sale, { ...provider,
+        calendar: { status: "ready", busy: [{ from: taken, to: new Date(taken.getTime() + 60000) }] },
+      }, options);
+      assert.ok(!withBusy.days.flatMap((d) => d.slots).some((s) => +s.startsAt === +taken));
+      await assert.rejects(saleAvailability(client, auth("rival"), sale, provider, options), { code: "denied" });
+      await assert.rejects(saleAvailability(client, auth("host"), sale, provider, {
+        ...options, override: { durationMin: 60 },
+      }), { code: "denied" });
+      const holiday = personal.offers[1].day;
+      await saveSettings(client, auth("host"), { ...request, version: 1, data: {
+        ...request.data, personalDuration: 30, off: [{ start: holiday, end: holiday }],
+      } });
+      const after = await saleAvailability(client, auth("host"), sale, provider, options);
+      assert.equal(after.durationMin, 30);
+      assert.ok(!after.days.some((d) => d.day === holiday));
+      delete process.env.APPOINTMENT_SETTINGS_ENABLED;
+    });
     let next = 0;
     const command = (target: any, data: any) => ({
       ...target,

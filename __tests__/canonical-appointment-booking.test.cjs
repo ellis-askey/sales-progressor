@@ -4,6 +4,84 @@ const assert = require("node:assert/strict");
 const {
   activityEntries, appointment, changeCall, first, moved, host, introFixture,
 } = require("../app/dev/canonical/appointments/fixtures.js");
+const { sampleSchedule, today } = require("../app/dev/canonical/appointments/availability.js");
+const { formValues, changeValues, toRequest, saleExamples } = require("../components/appointments/settings-form.js");
+const { initialPolicy, initialSchedule, saveRequest } = require("../lib/services/appointments/settings-model.ts");
+
+test("the same account fields round-trip defaults without trusting names or owner IDs", () => {
+  const policy = { ...initialPolicy, platform: "teams", enabled: true, trigger: "handover",
+    followUp: { days: 1, count: 2 }, hostUserId: "host-id", portal: true, otherParty: "status" };
+  const team = { section: "appointments", policyVersion: 4, policy };
+  const account = { section: "availability", policyVersion: 4, version: 2, personal: initialSchedule, policy };
+  for (const record of [team, account]) {
+    const request = saveRequest.parse(toRequest(record, formValues(record)));
+    assert.deepEqual(request.data, record.personal ?? record.policy);
+  }
+  const manual = changeValues(formValues(team), { platform: "Manual links" });
+  assert.equal(manual.chase, false);
+  assert.equal(manual.when, "Manual");
+  assert.equal(saleExamples(manual, { Vendor: "Example" }, {})[0].status, "Direct booking only");
+  assert.equal(changeValues(manual, { portal: false }).share, "Private");
+});
+
+function preview(changes = {}, day = "2027-01-13", state, prefs = { read: [], errors: [] }) {
+  return sampleSchedule({
+    days: Array.from({ length: 7 }, (_, i) => ({
+      on: i < 5, start: 540, end: 1020, pause: true, from: 750, to: 810,
+    })),
+    on: true, length: "30 min", limit: 5, notice: 4, ahead: 7, off: [], pre: 0, post: 15,
+    ...changes,
+  }, day, prefs, state);
+}
+
+test("the preview and client picker share the same times without private calendar blocks", () => {
+  const { days, current, selected } = preview({}, undefined, "ready", { read: [0], errors: [] });
+  const booking = days.find((day) => day.date === selected);
+  assert.deepEqual(booking.slots.map((slot) => slot.time), current.times);
+  assert.ok(current.busy.some((x) => x.label.startsWith("Outlook")));
+  assert.doesNotMatch(JSON.stringify(days), /Break|Outlook|TSP appointment|busy/);
+  assert.ok(current.times.includes("09:15"));
+  for (const start of ["09:30", "10:00", "12:00", "13:15", "14:00", "15:00"]) {
+    assert.ok(!current.times.includes(start), start);
+  }
+  assert.ok(current.times.includes("15:15"));
+});
+
+test("a host can follow the team, set a personal duration if permitted, or have it locked", () => {
+  assert.equal(preview({ duration: 45, personalDuration: false }).duration, 30);
+  assert.equal(preview({ duration: null, personalDuration: true, length: "20 min" }).duration, 20);
+  const longer = preview({ duration: 45, personalDuration: true });
+  assert.equal(longer.duration, 45);
+  assert.ok(!longer.current.times.includes("11:45"));
+  assert.equal(longer.days.find((day) => day.date === longer.selected).slots[0].end, "09:45");
+});
+
+test("time off, limits, notice and the window change both staff and client previews", () => {
+  const off = { start: "2027-01-13", end: "2027-01-13" };
+  const partial = preview({ off: [{ ...off, from: 840, to: 960 }] });
+  assert.ok(!partial.current.times.includes("15:15"));
+  assert.ok(partial.current.times.includes("16:00"));
+  assert.ok(partial.current.busy.some((x) => x.label === "TSP appointment"));
+  for (const sample of [preview({ off: [{ ...off, all: true }] }), preview({ limit: 1 })]) {
+    assert.equal(sample.selected, "2027-01-14");
+    assert.equal(sample.current.times.length, 0);
+    assert.ok(!sample.days.some((day) => day.date === off.start));
+  }
+  assert.match(preview({ notice: 24 }, today).current.reason, /notice/);
+  assert.equal(preview({}, "2027-01-20").selected, "2027-01-19");
+});
+
+test("no client times leak through a failed or pending calendar, a pause or manual links", () => {
+  for (const sample of [
+    preview({ on: false }), preview({ platform: "Manual links" }),
+    preview({}, undefined, "failed"), preview({}, undefined, "checking"), preview({}, undefined, "retry"),
+    preview({}, undefined, "ready", { read: [0], errors: ["Outlook"] }),
+  ]) {
+    assert.ok(sample.current.reason);
+    assert.deepEqual(sample.current.times, []);
+    assert.deepEqual(sample.days, []);
+  }
+});
 
 for (const party of ["Vendor", "Purchaser"]) {
   test(party + " can book during an unfinished introduction without an invitation", async () => {

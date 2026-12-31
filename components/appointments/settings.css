@@ -1,3 +1,20 @@
+.appointmentSettingsPage {
+  container-type: inline-size;
+  padding-bottom: 48px;
+}
+.appointmentSettingsPage > .appointmentContext,
+.appointmentSettingsPage > .appointmentContext > div {
+  display: grid;
+  min-width: 0;
+  gap: 16px;
+  align-items: start;
+}
+@container (min-width: 760px) {
+  .appointmentSettingsPage > .appointmentContext {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+  }
+}
 :root[data-theme="dark"] .appointment-settings input[type="time"],
 .gdw-root[data-gd-theme="dark"] .appointment-settings input[type="time"] {
   color-scheme: dark;
@@ -151,6 +168,44 @@
   }
   & .dayEdit .actionsA {
     margin-top: 6px;
+  }
+  & .dayEdit .private {
+    margin-top: 0;
+    padding-top: 9px;
+  }
+  @container (max-width: 365px) {
+    & > .actionsA[data-dirty="true"]:has(> button:nth-of-type(3)) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+    }
+    & > .actionsA[data-dirty="true"]:has(> button:nth-of-type(3)) > :is(p, button:first-of-type) {
+      grid-column: 1 / -1;
+    }
+    & > .actionsA[data-dirty="true"]:has(> button:nth-of-type(3)) > button {
+      width: 100%;
+    }
+  }
+  & .actionsA > p {
+    flex-basis: 100%;
+    font-size: 14px;
+    padding: 3px 6px;
+    text-wrap: pretty;
+  }
+  & .previewReason,
+  & .lockedLength {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    font-size: 14px;
+  }
+  & .previewReason {
+    margin: 12px 0;
+    justify-content: space-between;
+  }
+  & .lockedLength {
+    color: var(--muted);
+    justify-content: flex-end;
   }
   & .bookingChoice {
     display: grid;

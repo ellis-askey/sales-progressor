@@ -25,6 +25,7 @@ import { progressionBusinessesEnabled } from "@/lib/progression/flags";
 import { resolveBusinessMember } from "@/lib/services/progression-clients";
 import { prisma } from "@/lib/prisma";
 import { AccountShell } from "@/components/account/chrome/AccountShell";
+import { settingsAccess, settingsEnabled } from "@/lib/services/appointments/settings";
 import { brandThemeCss } from "@/lib/agent/brand-theme";
 import { IconModeProvider } from "@/components/icons/shim-core";
 import { ICON_MIGRATION_ENABLED } from "@/components/icons/flag";
@@ -57,6 +58,7 @@ export default async function BusinessSettingsLayout({ children }: { children: R
       <style dangerouslySetInnerHTML={{ __html: brandThemeCss(brandColor) }} />
       <IconModeProvider mode={ICON_MIGRATION_ENABLED ? "solar" : "current"}>
         <AccountShell
+          appointmentAccess={settingsEnabled() ? settingsAccess(session) : null}
           role={role}
           agencyHasDirector={true}
           displayName={displayName}

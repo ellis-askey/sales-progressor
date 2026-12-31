@@ -4,7 +4,7 @@ body:has(.gallery):has(button[aria-label="Fire a critique note"]) :global(.gdw-p
   padding-bottom: max(56px, env(safe-area-inset-bottom));
 }
 @media (max-width: 1024px) {
-  body:has(.gallery):has(button[aria-label="Fire a critique note"]) :global(.gdw-panel--side):has([data-intro-appointment]) {
+  body:has(.gallery):has(button[aria-label="Fire a critique note"]) :global(.gdw-panel--side):has([data-intro-appointment], [data-appointment-client-preview]) {
     bottom: 64px;
   }
 }

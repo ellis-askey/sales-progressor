@@ -1,8 +1,7 @@
 import type { CanonicalComponent } from "../discovery";
 import { sections } from "./examples";
 
-// Canonical is currently the only consumer. Replace these host references at
-// cutover, keeping the same component exports and the safe example adapters.
+// Only settings have account destinations. All fixtures remain isolated.
 const modules: Record<string, [string, string]> = {
   sale: ["Appointment.tsx", "AgentExamples"],
   booking: ["ClientBooking.tsx", "ClientExamples"],
@@ -58,6 +57,10 @@ const dependencies: Record<string, string[]> = {
     "shared-single-line-input",
   ],
   AppointmentPolicy: ["shared-future-glass-switch"],
+  AvailabilityPreview: ["shared-date-field", "shared-action-buttons", "booking-available-times"],
+  CalendarSummary: ["shared-action-buttons"],
+  SettingsActions: ["shared-action-buttons", "client-feedback", "booking-available-times", "booking-booking-review"],
+  AppointmentDefaults: ["shared-action-buttons"],
   InvitationRules: ["client-glass-tabs"],
   FollowUpRules: ["shared-future-glass-switch"],
   StaffOverrides: ["shared-future-glass-switch"],
@@ -88,7 +91,9 @@ export const appointmentEntries: Record<string, CanonicalComponent> = Object.fro
         gallery: true,
         composition: {
           page: "appointments",
-          consumer: shared[renderer] ?? "app/dev/canonical/appointments/AppointmentGallery.tsx",
+          consumer: page === "availability" || page === "appointments"
+            ? "components/appointments/AppointmentSettings.jsx"
+            : shared[renderer] ?? "app/dev/canonical/appointments/AppointmentGallery.tsx",
           renderedIn,
           fixture: { source: renderedIn, exportName: adapter },
         },

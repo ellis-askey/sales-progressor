@@ -1,4 +1,25 @@
-# Appointment data and access · Phase 2
+# Appointment data, access and availability
+
+## Phase 3 · Team settings and availability
+
+The server flag `APPOINTMENT_SETTINGS_ENABLED` is off unless explicitly set to `true`. Do not enable it in a shared environment before migration and release approval. The flag exposes only account settings. The Canonical gallery uses local samples regardless of that flag. No provider calls, client endpoints, real invitations, booking buttons, milestone writes or background workers were enabled.
+
+| Surface | Agency | Progression business |
+| --- | --- | --- |
+| Team defaults | Director at `/agent/account/appointments` | Owner at `/agent/settings/appointments` |
+| Personal schedule | Director or negotiator at `/agent/account/availability` | Owner or member at `/agent/settings/availability` |
+
+Internal progressors use personal account availability. Internal admins manage platform defaults in the account area. Independent businesses also require the existing progression business gate. The authority for the active file is still `authorize` in `access.ts`. Membership and current roles are rechecked before each save. A team policy is scoped by operator with exclusive agency or business ownership and one platform row. Personal settings belong to the signed-in host. No row defaults to an active schedule. A null host uses the assigned staff member. An absent policy disables video and the optional introduction row. No automatic invitations, portal sharing or follow-ups are selected at first use.
+
+The [settings migration](../../../prisma/migrations/20261231123600_appointment_settings/migration.sql) adds two private tables. Version zero in the form means a first insert. Conflicting inserts or changes return a stale response. Policy and availability versions are separate. The schema keeps the validated settings together so the editor can replace them atomically. The time zone is restricted to Europe/London for this phase. A personal week is Monday first, with one editable interval and optional break per day. Time off is inclusive by date or a partial single day. No backfill or edits to saved occurrence terms.
+
+`previewSettings` accepts only the current user's draft. `saleAvailability` resolves the active operator, host, permitted duration and provider limits for a sale. It returns free slots with UTC instants, without busy reasons. The same pure calculation also runs on the gallery's fixed samples. The calculation preserves held and releasing intervals, the existing occurrence's actual buffers and distinct appointment counts. It skips a call crossing a clock change and labels the repeated hour BST or GMT. The settings page checks TSP occupancy only. Tests inject simulated busy calendars. No availability read reserves a time.
+
+Before Phase 4, call the locked calculation again at reservation with server-derived provider capabilities, lock the actual selected host and enforce appointment and settings versions. Do not trust a time, alternative host, platform or policy from the UI. Only exclude the verified original when moving a call. The Phase 2 command interface remains internal. It has no live writer. Delivery, notifications, joining URLs and real calendar consent remain later phases.
+
+Local verification on 31 December 2026 used the disposable PostgreSQL harness below. Both rows in the permission probe returned `relrowsecurity=true`, `anon_read=false` and `browser_write=false`. The pre-commit failure probe rolled back both tables. Team and personal data started empty and the sale and milestone snapshot was unchanged. The new cases exercise a concurrent save, independent handover, cross-team denial and shared times for a purchaser, vendor and host.
+
+## Phase 2 · Foundation
 
 The booking service is dormant. The existing pages, Canonical fixtures, introduction completion fields, milestone engine, provider credentials and outbound queue have no new callers or configuration. No data import or backfill. The work follows the Phase 2 schema review and the [Phase 1 states](../../../app/dev/canonical/appointments/README.md).
 

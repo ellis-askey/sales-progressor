@@ -22,6 +22,7 @@ model AgencyExchangeOffer {
 }
 
 model Agency {
+  appointmentPolicy AppointmentPolicy?
   operatedAppointments Appointment[]
   saleIntakes SaleIntake[]
   exchangeOffer AgencyExchangeOffer?
@@ -282,6 +283,7 @@ enum AgencyModeProfile {
 // progressionBusinessId on a transaction means TSP (no backfill of existing
 // files) — see lib/progression/business.ts. See docs/active/progression-businesses/.
 model ProgressionBusiness {
+  appointmentPolicy AppointmentPolicy?
   operatedAppointments Appointment[]
   id               String    @id @default(cuid())
   name             String
@@ -593,6 +595,7 @@ enum ProgressionBusinessRole {
 }
 
 model User {
+  appointmentAvailability AppointmentAvailability?
   hostedAppointments Appointment[]
   appointmentSlots   AppointmentOccurrence[]
   appointmentActions AppointmentEvent[]
@@ -8875,6 +8878,29 @@ model SaleIntake {
 // The migration adds partial uniqueness, same-file constraints and host exclusions.
 enum AppointmentKind {
   follow_up_video
+}
+
+// No policy means disabled. Partial uniqueness for the platform team and
+// exclusive agency/business/platform ownership are enforced in the migration.
+model AppointmentPolicy {
+  id         String              @id @default(cuid())
+  operator   AppointmentOperator
+  agencyId   String?             @unique
+  businessId String?             @unique
+  version    Int                 @default(1)
+  settings   Json
+  updatedAt  DateTime            @updatedAt @db.Timestamptz(3)
+  agency     Agency?             @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  business   ProgressionBusiness? @relation(fields: [businessId], references: [id], onDelete: Cascade)
+}
+
+model AppointmentAvailability {
+  hostUserId String   @id
+  version    Int      @default(1)
+  zone       String   @default("Europe/London")
+  schedule   Json
+  updatedAt  DateTime @updatedAt @db.Timestamptz(3)
+  host       User     @relation(fields: [hostUserId], references: [id], onDelete: Cascade)
 }
 
 enum AppointmentOperator {

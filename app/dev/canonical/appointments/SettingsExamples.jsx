@@ -1,5 +1,15 @@
 "use client";
-import { useState } from "react";
+import { useState, useEffect, useMemo } from "react";
+import { useShellFeedback } from "@/components/layout/futureglass/shell-feedback";
+import { changeValues, saleExamples } from "@/components/appointments/settings-form";
+import {
+  today as now,
+  bookings,
+  sampleSchedule,
+  calendars as cal,
+  labels,
+  providerFor,
+} from "./availability";
 import {
   WeeklyHours,
   BookingRules,
@@ -14,6 +24,7 @@ import {
   PortalVisibility,
   StaffOverrides,
   PolicyWalkthrough,
+  ClientTimesPreview,
   ProviderSettings,
   ConnectionPreview,
   ProviderEditor,
@@ -54,7 +65,7 @@ const initial = {
     from: 750,
     to: 810,
   })),
-  duration: 30,
+  duration: null,
   pre: 0,
   post: 15,
   limit: 5,
@@ -65,52 +76,6 @@ const initial = {
   check: true,
   write: true,
 };
-const pad = (n) => String(n).padStart(2, "0");
-const hm = (n) => pad(Math.floor(n / 60)) + ":" + pad(n % 60);
-const num = (t) => +t.split(":")[0] * 60 + +t.split(":")[1];
-const iso = (d) => d.toISOString().slice(0, 10);
-const date = (n) => new Date(Date.UTC(2027, 0, 12 + n, 12));
-const fmt = (d) =>
-  new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
-const now = iso(date(0));
-function slots(s, k, prefs, blocked) {
-  const d = date(k),
-    id = iso(d),
-    w = s.days[(d.getUTCDay() + 6) % 7],
-    busy = [],
-    out = [];
-  let reason = "";
-  if (!w.on) reason = "Outside your working week";
-  if (k > s.ahead) reason = "Beyond your booking window";
-  const add = (a, b, label) => busy.push({ a, b, label });
-  if (w.pause && w.on) add(w.from, w.to, "Break");
-  if (k === 1) add(870, 900, "TSP appointment");
-  if ([1, 3, 7].includes(k))
-    for (const j of prefs.read) if (!prefs.errors.includes(providerFor(j))) add(...periods[j], labels[j]);
-  if (blocked()) reason = "New bookings paused";
-  for (const h of s.off)
-    if (id >= h.start && id <= h.end) add(h.all ? 0 : h.from, h.all ? 1440 : h.to, "Time off");
-  const remaining = s.limit - (k === 1 ? 1 : 0);
-  if (!remaining) reason = "Daily limit reached";
-  if (!reason)
-    for (let a = w.start + s.pre; a + s.duration + s.post <= w.end; a += 15) {
-      if (a + 1440 * k < 540 + s.notice * 60) continue;
-      if (
-        !busy.some(
-          (x) =>
-            a - s.pre < x.b + (x.label === "TSP appointment" ? s.post : 0) &&
-            a + s.duration + s.post > x.a - (x.label === "TSP appointment" ? s.pre : 0),
-        )
-      )
-        out.push(a);
-    }
-  return {
-    busy: busy.sort((a, b) => a.a - b.a),
-    out,
-    reason: reason || (!out.length ? "No times available" : ""),
-    remaining,
-  };
-}
 const baseline = {
   on: true,
   when: "After introduction",
@@ -127,27 +92,30 @@ const baseline = {
   platformOverride: false,
   hostOverride: false,
 };
-const cal = ["Outlook", "Google Calendar"],
-  video = ["Zoom", "Microsoft Teams", "Google Meet"],
-  providers = [...cal, ...video];
-const labels = ["Outlook · Work", "Outlook · Viewings", "Google · Work", "Google · Personal"];
-const periods = [
-  [600, 690],
-  [780, 840],
-  [960, 1020],
-  [540, 570],
-];
 const empty = () => ({ accounts: [], errors: [], read: [], dest: -1, video: "" });
-const providerFor = (i) => cal[Math.floor(i / 2)];
 export function SettingsExamples({ id, index, option, jump, layout = false }) {
   const owner = option === "Progression company" || option === "On handover";
   const organisation = owner ? "Harbour Progression" : host.agency;
+  const setup = option === "First setup";
+  const direct =
+    option === "Manual links" ||
+    option === "Direct bookings only" ||
+    (option === "Manual" && id === "availability-calendar-video");
+  const edited = ["Edited", "Saving", "Save failed", "Team default changed", "Edited elsewhere"].includes(
+    option,
+  );
+  const perInvite = option === "All allowed" || option === "Per invitation only";
+  const [check, setCheck] = useState(
+    option === "Calendar unavailable" ? "failed" : option === "Checking calendar" ? "checking" : "ready",
+  );
   const [s, set] = useState(() => ({
     ...baseline,
     ...initial,
-    on: option !== "Paused",
+    firstSetup: setup,
+    on: !["Paused", "First setup", "Introduction only", "Bookings paused"].includes(option),
+    showIntro: !setup && option !== "Video only",
     when:
-      option === "Manual"
+      option === "Manual" || setup || direct
         ? "Manual"
         : owner
           ? "On handover"
@@ -157,25 +125,34 @@ export function SettingsExamples({ id, index, option, jump, layout = false }) {
     who: option === "Vendor only" ? "Vendor" : option === "Purchaser only" ? "Purchaser" : "Both",
     days: initial.days.map((d, i) => ({
       ...d,
+      ...(option === "No times fit" && i === 2 ? { end: 575, pause: false } : {}),
       on: d.on && option !== "No working days" && !(option === "Friday off" && i === 4),
     })),
     off: option === "Holiday" ? [{ all: true, start: "2027-01-13", end: "2027-01-15" }] : [],
     limit: ["One per day", "Daily limit reached"].includes(option) ? 1 : 5,
-    duration: option === "Longer calls" ? 60 : 30,
-    post: option === "No buffers" ? 0 : 15,
-    share: option === "Status only" ? "Status only" : option === "Status and date" ? option : "Private",
-    portal: option !== "Email only",
-    chase: option !== "Off",
+    personalDuration: id.startsWith("availability")
+      ? option !== "Set by team"
+      : ["All allowed", "Personal length only"].includes(option),
+    duration: option === "Longer calls" ? 60 : option === "Personal length" ? 45 : null,
+    post: option === "No buffers" ? 0 : edited ? 30 : 15,
+    pre: option === "Break and buffers" ? 15 : 0,
+    notice: option === "Minimum notice" ? 24 : 4,
+    ahead: option === "Beyond booking window" ? 7 : 28,
+    share: option === "Status only" || option === "Status and date" ? option : "Private",
+    portal: !setup && option !== "Email only",
+    chase: !setup && !direct && option !== "Off",
     max: option === "One reminder" ? "1" : "2",
-    platform: ["Google Meet", "Microsoft Teams"].includes(option) ? option : "Zoom",
-    hostOverride: option === "All allowed",
-    durationOverride: option === "All allowed",
-    platformOverride: option === "All allowed",
+    platform: direct ? "Manual links" : ["Google Meet", "Microsoft Teams"].includes(option) ? option : "Zoom",
+    hostOverride: perInvite,
+    durationOverride: perInvite,
+    platformOverride: perInvite,
   }));
-  const [day, setDay] = useState("2027-01-13"),
+  const [day, setDay] = useState(
+      option === "Minimum notice" ? now : option === "Beyond booking window" ? "2027-01-20" : "2027-01-13",
+    ),
     [editing, show] = useState(false),
-    [dirty, edit] = useState(option === "Edited"),
-    [saved, save] = useState(option === "Saved"),
+    [dirty, edit] = useState(edited),
+    [status, save] = useState(option),
     [steps, act] = useState({});
   const [provider, open] = useState(""),
     [prefs, put] = useState(() =>
@@ -188,6 +165,8 @@ export function SettingsExamples({ id, index, option, jump, layout = false }) {
         "Expired",
         "Unused service expired",
         "Multiple calendars",
+        "Checking calendar",
+        "Calendar unavailable",
       ].includes(option)
         ? {
             accounts: ["Outlook", "Google Calendar", "Microsoft Teams", "Zoom"],
@@ -201,29 +180,24 @@ export function SettingsExamples({ id, index, option, jump, layout = false }) {
             dest: 0,
             video: "Zoom",
           }
-        : empty(),
+        : id.startsWith("availability") && !direct
+          ? { ...empty(), accounts: ["Zoom"], video: "Zoom" }
+          : empty(),
     );
   const patch = (o) => {
-    set({ ...s, ...o });
+    if (saving) return;
+    set(changeValues(s, o));
     act({});
     edit(true);
-    save(false);
+    if (!changed && !stale) save("");
   };
   const common = { settings: s, onChange: patch, owner, organisation };
-  const included = (party) => s.who === "Both" || s.who === party;
-  const saleStep = (party) =>
-    steps[party] ?? (included(party) && ["On sale creation", "On handover"].includes(s.when) ? 1 : 0);
   const blocked = () =>
     prefs.errors.some(
       (n) => prefs.read.map(providerFor).includes(n) || providerFor(prefs.dest) === n || prefs.video === n,
     );
-  const { busy, reason, out, remaining } = slots(
-    s,
-    Math.round((Date.parse(day) - Date.parse(now)) / 86400000),
-    prefs,
-    blocked,
-  );
-  const dates = { times: out.map(hm), busy, reason, duration: s.duration };
+  const schedule = useMemo(() => sampleSchedule(s, day, prefs, check), [s, day, prefs, check]);
+  const dates = schedule.current;
   const calendars = labels.map((name, i) => ({
     name,
     id: String(i),
@@ -248,31 +222,80 @@ export function SettingsExamples({ id, index, option, jump, layout = false }) {
       {title}
     </Button>
   );
-  const [savedSettings, remember] = useState(s);
+  const [savedSettings, remember] = useState(() => (dirty ? { ...s, post: 15 } : s));
+  const [preview, showPreview] = useState(false);
+  const [pending, setPending] = useState(false);
+  const { publish } = useShellFeedback();
+  const saving = pending || status === "Saving";
+  const changed = status === "Team default changed";
+  const stale = status === "Edited elsewhere";
+  useEffect(() => {
+    if (!pending) return;
+    const handle = publish({ kind: "pending", title: "Saving settings" });
+    let completed = false;
+    const timer = setTimeout(() => {
+      completed = true;
+      remember(s);
+      edit(false);
+      save("Saved");
+      setPending(false);
+      handle.succeed("Settings saved");
+    }, 700);
+    return () => {
+      clearTimeout(timer);
+      if (!completed) handle.remove();
+    };
+  }, [pending, publish, s]);
+  useEffect(() => {
+    if (check !== "retry") return;
+    const timer = setTimeout(() => setCheck("ready"), 800);
+    return () => clearTimeout(timer);
+  }, [check]);
+  const policy = id.startsWith("appointments-");
   const actions = (
     <SettingsActions
-      label={id.startsWith("appointments-") ? "Try a sale" : "Preview times"}
+      label={policy ? "Try a sale" : "Preview times"}
       onPreview={() => {
-        if (id.startsWith("appointments-")) {
+        if (policy) {
           act({});
           show(true);
-        } else if (layout) {
-          document.querySelector(".appointment-settings .dateNav")?.scrollIntoView({ block: "center" });
-        } else {
-          jump("availability-what-clients-see");
-        }
+        } else showPreview(true);
       }}
       dirty={dirty}
-      saved={saved}
+      saving={saving}
+      saved={status === "Saved"}
+      error={status === "Save failed" ? "We couldn’t save your changes. Your edits are still here." : ""}
+      changeNotice={
+        stale
+          ? "Settings changed elsewhere. Reload to replace your draft with the latest settings."
+          : changed
+            ? "Your team changed the call length to 45 min. Your hours stay the same."
+            : ""
+      }
+      reviewLabel={stale ? "Reload settings" : "Use new default"}
+      onReview={
+        stale
+          ? () => {
+              set(savedSettings);
+              edit(false);
+              save("");
+            }
+          : changed
+            ? () => {
+                remember({ ...savedSettings, length: "45 min" });
+                set({ ...s, length: "45 min", duration: null });
+                save("");
+              }
+            : undefined
+      }
       onDiscard={() => {
-        set(savedSettings);
+        set(changed ? { ...savedSettings, length: "45 min" } : savedSettings);
         edit(false);
-        save(false);
+        save("");
       }}
       onSave={() => {
-        remember(s);
-        edit(false);
-        save(true);
+        save("");
+        setPending(true);
       }}
     />
   );
@@ -283,7 +306,20 @@ export function SettingsExamples({ id, index, option, jump, layout = false }) {
         return (
           <WeeklyHours
             days={s.days}
-            initialDay={option === "Edit Monday" ? 0 : null}
+            initialDay={
+              option === "Edit Monday"
+                ? 0
+                : ["Break outside hours", "End before start"].includes(option)
+                  ? 2
+                  : null
+            }
+            initialDraft={
+              option === "Break outside hours"
+                ? { to: 1050 }
+                : option === "End before start"
+                  ? { end: 510 }
+                  : undefined
+            }
             onChange={(days) => patch({ days })}
           />
         );
@@ -294,12 +330,37 @@ export function SettingsExamples({ id, index, option, jump, layout = false }) {
           <TimeOff
             off={s.off}
             now={now}
-            initialOpen={option === "Add time off"}
+            bookings={bookings}
+            initialOpen={["Add time off", "Part of a day", "Overlaps a booking", "Invalid times"].includes(
+              option,
+            )}
+            initialDraft={
+              option === "Add time off"
+                ? undefined
+                : {
+                    all: false,
+                    start: "2027-01-13",
+                    end: "2027-01-13",
+                    from: option === "Overlaps a booking" ? 840 : 600,
+                    to: option === "Overlaps a booking" ? 960 : option === "Invalid times" ? 540 : 720,
+                  }
+            }
             onChange={(off) => patch({ off })}
           />
         );
       case "availability-what-clients-see":
-        return <AvailabilityPreview {...dates} day={day} now={now} remaining={remaining} onDate={setDay} />;
+        return (
+          <AvailabilityPreview
+            {...dates}
+            day={day}
+            now={now}
+            onDate={setDay}
+            alternative={schedule.selected}
+            checking={["checking", "retry"].includes(check)}
+            onRetry={check === "failed" ? () => setCheck("retry") : undefined}
+            onPreview={!layout ? () => showPreview(true) : undefined}
+          />
+        );
       case "availability-calendar-video":
         return (
           <CalendarSummary
@@ -309,7 +370,7 @@ export function SettingsExamples({ id, index, option, jump, layout = false }) {
                 ? "Calendar access expired · New bookings paused"
                 : prefs.read.length
                   ? "4 calendars checked · Zoom"
-                  : "TSP schedule only · Manual links"
+                  : "TSP schedule only · " + (prefs.video || "Manual links")
             }
             onOpen={() => jump("connections-calendars")}
           />
@@ -343,33 +404,12 @@ export function SettingsExamples({ id, index, option, jump, layout = false }) {
                 address={address}
                 summary={organisation + " · " + s.platform + " · " + s.length}
                 onClose={() => show(false)}
-                onStep={(party) => act({ ...steps, [party]: saleStep(party) + 1 })}
-                clients={Object.entries(people).map(([party, p]) => {
-                  const step = saleStep(party);
-                  if (!s.on) return { party, name: p.name, status: "Invitations paused" };
-                  const manual = s.when === "Manual" || !included(party);
-                  return {
-                    party,
-                    name: p.name,
-                    status:
-                      step === 2
-                        ? "Appointment booked"
-                        : step
-                          ? "Awaiting booking"
-                          : manual
-                            ? "Ready to invite"
-                            : "Waiting for introduction",
-                    action:
-                      step === 2
-                        ? null
-                        : step
-                          ? "Simulate booking"
-                          : manual
-                            ? "Send invitation"
-                            : "Complete introduction",
-                    info: step === 1 && s.chase ? "Follow-ups every " + s.gap + " · Maximum " + s.max : "",
-                  };
-                })}
+                onStep={(party, step) => act({ ...steps, [party]: step + 1 })}
+                clients={saleExamples(
+                  s,
+                  { Vendor: people.Vendor.name, Purchaser: people.Purchaser.name },
+                  steps,
+                )}
               />
             )}
           </>
@@ -423,16 +463,16 @@ export function SettingsExamples({ id, index, option, jump, layout = false }) {
   return (
     <>
       {layout ? (
-        <div className="appointmentContext">
+        <div className="appointmentContext" aria-busy={saving}>
           {id.startsWith("availability") ? (
             <>
-              <div>
+              <div inert={saving}>
                 {panel("availability-calendar-video")}
                 {panel("availability-weekly-hours")}
                 {panel("availability-time-off")}
               </div>
               <div>
-                {panel("availability-booking-rules")}
+                <div inert={saving}>{panel("availability-booking-rules")}</div>
                 {panel("availability-what-clients-see")}
                 {actions}
               </div>
@@ -451,15 +491,15 @@ export function SettingsExamples({ id, index, option, jump, layout = false }) {
             </>
           ) : (
             <>
-              <div>
+              <div inert={saving}>
                 {panel("appointments-video-appointments")}
                 {panel("appointments-invitations")}
-                {panel("appointments-follow-up-emails")}
+                {s.platform !== "Manual links" && panel("appointments-follow-up-emails")}
               </div>
               <div>
-                {panel("appointments-appointment-defaults")}
-                {panel("appointments-client-portal")}
-                {panel("appointments-staff-overrides")}
+                <div inert={saving}>{panel("appointments-appointment-defaults")}</div>
+                <div inert={saving}>{panel("appointments-client-portal")}</div>
+                <div inert={saving}>{panel("appointments-staff-overrides")}</div>
                 {panel("appointments-sample-sale")}
               </div>
             </>
@@ -467,6 +507,15 @@ export function SettingsExamples({ id, index, option, jump, layout = false }) {
         </div>
       ) : (
         panel()
+      )}
+      {preview && (
+        <ClientTimesPreview
+          host={{ ...host, medium: s.platform, duration: schedule.duration }}
+          accent="#147557"
+          days={schedule.days}
+          selectedDay={schedule.selected}
+          onClose={() => showPreview(false)}
+        />
       )}
       {provider && (
         <ProviderEditor

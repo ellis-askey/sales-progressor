@@ -1,5 +1,19 @@
 # Appointments in Canonical
 
+## Wiring Phase 3 · 31 December 2026
+
+[Review Phase 3](/dev/canonical?view=appointments&area=phase3) or [change a schedule in context](/dev/canonical?view=appointments&immersive=1&area=availability&example=availability-booking-rules&state=5). The filter keeps the original card IDs and option indices so existing links, resets and review marks continue to work. Isolated cards have separate drafts. Open a card in layout to share a draft across the settings page. All times and actions in Canonical are local examples. The account destinations and disabled switch are documented in the [service notes](../../../../lib/services/appointments/README.md).
+
+| Existing composition | What to check |
+| --- | --- |
+| Weekly hours, booking rules, time off | Correct the invalid Wednesday break. Try a team lock or a 45 minute personal length. Add partial leave over the 14:30 call. The warning identifies the original time, which stays booked. |
+| What clients see, calendar and video, save changes | Follow the next date from an empty day. Try a failed calendar, loading, time off, notice and daily limits. Open ClientTimesPreview from SettingsActions or AvailabilityPreview. The full drawer uses AvailableTimes and BookingReview. Check retry, team changes and concurrent edits without a real save. |
+| Video appointments, invitations, defaults, staff overrides, sample sale | Switch the introduction row separately. Compare self-managed sales with handover. Personal call length and changes per invitation have different permissions. Manual links are direct only. Try a sale creates no records. |
+
+Desktop checks covered the 45 minute picker, recovery and saved state. At 390 × 844 switching Wednesday off preserved the existing call and opened Thursday in the client picker. The phone action row and the developer launcher clearance were adjusted. A dark progression-company layout showed handover and staff policy. These are sampled browser checks. Physical touch, exhaustive keyboard and screen reader checks, and signed-in destination browser testing remain open. Do not treat these checks as production sign-off.
+
+The private Command proposals are `appointments.availability` (title, answer, hours, preview, retry) and `appointments.policy` (title, answer, agency, business, overrides, retry). Both start at version zero. The existing team, billing and Help navigation instructions retain their wording. No Help release has been approved or published.
+
 ## Wiring Phase 1 · 31 December 2026
 
 [Review 18 states](/dev/canonical?view=appointments&area=phase1#appointments-sale) across five existing examples. The same controls, state IDs, review ticks and grouped links work in [all 48 examples](/dev/canonical?view=appointments). Reset replays the selected example. Remove the Phase 1 filter when its review is complete. Retain the actual states. No sale, milestone, email, payment, meeting, calendar or portal writes.

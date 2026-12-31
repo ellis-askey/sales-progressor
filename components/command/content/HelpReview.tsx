@@ -1,6 +1,6 @@
 "use client";
 
-import { canPreviewReader, hasReader } from "@/lib/command/help/availability";
+import { appointmentDrafts, canPreviewReader, hasReader } from "@/lib/command/help/availability";
 import { isEntry,entryPages } from "@/lib/help/entry";
 import { suggest } from "@/lib/command/help/proposals";
 import { HelpTrial } from "./HelpTrial";
@@ -36,7 +36,7 @@ export function HelpReview({initial}:{initial:Snapshot}) {
   const records=guides.map(g=>{
     const history=data.history.filter(r=>r.guide===g.id);
     const latest:Revision=history[0]??{guide:g.id,version:0,decision:"draft",reason:"New guidance",source:data.source,
-      fingerprint:data.fingerprints[g.id],createdAt:"",copy:Object.fromEntries(g.parts.map(p=>[p.key,""]))};
+      fingerprint:data.fingerprints[g.id],createdAt:"",copy:appointmentDrafts[g.id] ?? Object.fromEntries(g.parts.map(p=>[p.key,""]))};
     const changed=latest && (!data.fingerprints[g.id] || latest.fingerprint!==data.fingerprints[g.id]);
     const state=!latest.version?"Missing":changed?"Check source":labels[latest.decision];
     return {g,history,latest,state,due:!!latest && Date.now()-Date.parse(latest.createdAt)>=90*86400000};

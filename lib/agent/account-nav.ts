@@ -5,6 +5,7 @@
 // negotiators see a subset. Each page ALSO enforces its gate server-side.
 
 import type { UserRole } from "@prisma/client";
+import { CalendarBlank, VideoCamera } from "@phosphor-icons/react";
 import { CreditCard, User, UsersThree, Bell, EnvelopeSimple, Lock, DeviceMobile, Gauge, PlugsConnected, Phone, ArrowsLeftRight, Stack, type Icon } from "@phosphor-icons/react";
 
 export type AccountNavTab = { href: string; label: string; Icon: Icon; roles: UserRole[] };
@@ -25,6 +26,17 @@ export const ACCOUNT_NAV_TABS: AccountNavTab[] = [
   { href: "/agent/account/security", label: "Security", Icon: Lock, roles: ["director", "negotiator"] },
 ];
 
-export function accountTabsForRole(role: UserRole): AccountNavTab[] {
-  return ACCOUNT_NAV_TABS.filter((t) => t.roles.includes(role));
+export type AppointmentAccess = { personal: boolean; manages: boolean } | null;
+export function appointmentTabs(base: "/agent/account" | "/agent/settings", access?: AppointmentAccess) {
+  return [
+    ...(access?.manages ? [{ href: base + "/appointments", label: "Appointments", Icon: VideoCamera }] : []),
+    ...(access?.personal ? [{ href: base + "/availability", label: "Availability", Icon: CalendarBlank }] : []),
+  ];
+}
+export function accountTabsForRole(role: UserRole, access?: AppointmentAccess): AccountNavTab[] {
+  const tabs = ACCOUNT_NAV_TABS.filter((t) => t.roles.includes(role));
+  const index = tabs.findIndex((t) => t.href.endsWith("/connections"));
+  tabs.splice(index < 0 ? tabs.length : index, 0,
+    ...appointmentTabs("/agent/account", access).map((t) => ({ ...t, roles: [role] })));
+  return tabs;
 }

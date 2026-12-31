@@ -1,4 +1,5 @@
 import { readerSource } from "@/lib/help/reader-source";
+import { settingsAccess, settingsEnabled } from "@/lib/services/appointments/settings";
 import "server-only";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/session";
@@ -35,6 +36,7 @@ export async function readLibrary(path:string){
     prisma.pendingInboundEmail.findFirst({where:{userId:u.id,status:"open"},select:{id:true}})
   ]);
   return forReader(rows,proof.fingerprints,{person,queue,news:news.visible,first:!!appearance?.enabled&&!client,
+    appointmentSettings:settingsEnabled() && !!settingsAccess(session),
     hasClients:clients,mailbox:!!mailbox,migration:canMigrateSale(session),
     messages:!!file&&canUseMessages(session)&&fileInMessagesPilot(file.id),file:file?.id,path});
 }
