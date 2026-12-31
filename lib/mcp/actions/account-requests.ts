@@ -66,6 +66,7 @@ export const unfiledMail = z.object({
 export type UnfiledMail = z.infer<typeof unfiledMail>;
 
 export const personalChange = z.discriminatedUnion("operation", [
+  z.object({ operation: z.literal("resetWritingStyle") }).strict(),
   privateTask, taskRequest, unfiledMail,
   welcomeCall, saveTemplate, duplicateTemplate, removeTemplate,
   z.object({ operation: z.literal("weatherPostcode"), postcode: z.string().trim().max(32).nullable()

@@ -708,6 +708,13 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       AND source='jan04-task-requests' AND ((guide='help.w063' AND version=4) OR (guide='help.w064' AND version=4) OR (guide='help.w065' AND version=5) OR (guide='help.w114' AND version=25))`)).rows.length === 4 &&
       (await count()) === original + ids.length + 155 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
 
+    const accountSetupDraft = migration("20261231211000_help_own_connections");
+    await admin.query(accountSetupDraft);
+    await admin.query(accountSetupDraft);
+    check("Help: Own connections, setup and writing style remain private proposals", (await admin.query(`SELECT guide FROM "HelpRevision" WHERE decision='draft' AND actor IS NULL
+      AND source='jan04-own-connections' AND ((guide='help.w008' AND version=2) OR (guide='help.w085' AND version=2) OR (guide='help.w104' AND version=2) OR (guide='help.w077' AND version=4) OR (guide='help.w105' AND version=3) OR (guide='help.w114' AND version=26))`)).rows.length === 6 &&
+      (await count()) === original + ids.length + 161 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
+
     const { guides, validCopy } = await import("../lib/command/help/registry");
     const proposals = await admin.query(`SELECT * FROM (
       SELECT DISTINCT ON (guide) guide, copy, source FROM "HelpRevision" ORDER BY guide,version DESC
@@ -724,6 +731,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       /document/i.test(connection.copy.finish) && /separate approval/i.test(connection.copy.finish));
 
     await admin.query("ROLLBACK TO SAVEPOINT seeded");
+    newGuides.push("help.w008", "help.w085", "help.w104", "help.w077", "help.w105", "help.w114");
     newGuides.push("help.w063", "help.w064", "help.w065", "help.w114");
     newGuides.push("help.w052");
     newGuides.push("help.w114");
@@ -843,6 +851,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     await admin.query(retiredChatDraft);
     await admin.query(reminderStepsDraft);
     await admin.query(taskRequestsDraft);
+    await admin.query(accountSetupDraft);
     check("Help: edited or released assistant guidance is protected", (await count()) === protectedCount);
     check("Help: no changes to edited, released, rejected, stale or superseded guides",
       JSON.stringify(before) === JSON.stringify(await history()));

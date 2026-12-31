@@ -472,6 +472,85 @@ async function main() {
         console.log("TASK REQUEST CHECKS PASSED", passed);
         return;
       }
+      if (process.argv.includes("--account-setup")) {
+        const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+        const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+        const scopes = "sales:read sales:write personal:settings";
+        const opts = ["personal:settings"];
+        const personal = async (uid:string, sv:number) => login(uid,sv,scopes,opts);
+        const earlier = await personal(id,user.sessionVersion);
+        await prisma.mcpOAuthGrant.update({ where:{id:earlier.grantId},
+          data:{accountBinding:JSON.stringify(["agency", FIC.agencyA, "director", 14])} });
+        check("A previous personal permission cannot reveal connection states",
+          (await rpc("tools/list",{},earlier.access_token)).status === 401);
+        const current = await personal(id,user.sessionVersion);
+        const director = current.access_token;
+        const actor = await prisma.user.create({data:{agencyId:FIC.agencyA,name:"Account agent",role:"negotiator",
+          email:"account-setup@example.invalid",mcpEnabled:true,isInHouseProgressor:true, canViewAllFiles:false,
+          createdAt:new Date(Date.now()-15*86_400_000), chaseVoiceProfile:"Hidden learned sentences",
+          chaseVoiceProfileBuiltAt:new Date(),chaseVoiceProfileSamples:7}});
+        const token = (await personal(actor.id,actor.sessionVersion)).access_token;
+        const view = (await login(actor.id,actor.sessionVersion,"sales:read personal:settings",opts)).access_token;
+        const invoke = async (name:string,args:Record<string,unknown>,t=token) => {
+          const text=await call(name,args,t);
+          return {note:text[0].text,...JSON.parse(text[1]?.text??"{}")};
+        };
+        const get=(section:string,t=token)=>invoke("get_personal_settings",{section},t);
+        const old = (await get("setup",view)).setup;
+        check("The grace period can clear setup without verification or seeing another person's files",
+          old.gracePassed && old.emailStepSatisfied && !old.hasVerifiedAddress && !old.hasSale && !old.firstSaleRef &&
+          !("agencyDomainVerified" in old) && "agencyDomainVerified" in (await get("setup",director)).setup);
+        const selected = await prisma.propertyTransaction.create({data:{agencyId:FIC.agencyA,status:"active",serviceType:"self_managed",
+          propertyAddress:"First synthetic file",assignedUserId:actor.id}});
+        await prisma.contact.create({data:{propertyTransactionId:selected.id,name:"Fictional recipient",roleType:"vendor",
+          email:"recipient@example.invalid"}});
+        const started = await get("setup");
+        check("An in-house assignment counts without disclosing the contact or claiming portal sharing",
+          started.setup.hasSale && started.setup.firstSaleRef===selected.id && started.setup.hasContactEmail &&
+          !JSON.stringify(started).includes("recipient@example"));
+        await prisma.propertyTransaction.update({where:{id:selected.id},data:{assignedUserId:id}});
+        check("The first file disappears as soon as the assignment moves",!(await get("setup")).setup.firstSaleRef);
+        const mailbox = (userId:string, suffix:string, purpose="filing")=>prisma.outlookConnection.create({data:{
+          userId,agencyId:FIC.agencyA,purpose,email:suffix+"@example.invalid",microsoftUserId:"test-"+suffix,
+          accessToken:"fictional-mailbox-data",refreshToken:"fictional-refresh",scope:"test",tokenExpiresAt:new Date(),
+          needsReconnect:true,lastError:"Hidden error from Outlook"}});
+        await mailbox(actor.id,"own-inbox");
+        await mailbox(actor.id,"outreach-inbox","outreach");
+        await mailbox(id,"office-inbox");
+        await prisma.imapConnection.create({data:{userId:actor.id,agencyId:FIC.agencyA,email:"personal@example.invalid",
+          host:"private-host.invalid",encryptedPassword:"not-a-real-credential",lastError:"Private sync error"}});
+        const status = (await get("mailboxStatus",view)).mailboxStatus;
+        check("Only own filing addresses and safe status flags appear in the assistant",
+          status.outlook.length===1 && status.outlook[0].address==="own-inbox@example.invalid" &&
+          status.outlook[0].needsReconnect && status.imap.length===1 && status.imap[0].syncProblem &&
+          status.imap[0].address==="personal@example.invalid" && status.outlook[0].syncProblem &&
+          !/private-host|Private sync error|office-inbox|outreach-inbox|fictional|credential|Hidden error|accessToken|refreshToken|smtpHost|lastError/i.test(JSON.stringify(status)));
+        const style = (await get("writingStyle")).writingStyle;
+        const clear = { operation:"resetWritingStyle" };
+        const plan=()=>invoke("preview_change_personal_settings",{change:clear});
+        const execute=(ref:string,t=token)=>invoke("change_personal_settings",{change:clear,approvalRef:ref},t);
+        const approval = await plan();
+        const display = await loadApproval(prisma,approval.approvalRef);
+        assert(display);
+        check("Writing style shows its existence only and reset needs a personal decision",
+          style.learned && await canReviewApproval(display,actor.id) && !await canReviewApproval(display,id) &&
+          !JSON.stringify([style,approval,display.display]).includes("Hidden learned") && !(await execute(approval.approvalRef)).executed);
+        const frozen = await plan();
+        const sign = (ref:string)=>activatePersistentApproval((q,params)=>prisma.$queryRawUnsafe(q,...params),ref,actor.id);
+        assert(await sign(frozen.approvalRef));
+        await prisma.user.update({where:{id:actor.id},data:{chaseVoiceProfile:"Changed after preview"}});
+        check("Learning a new style invalidates a prior review and a previous approval",
+          !await canReviewApproval(display,actor.id) && !(await execute(frozen.approvalRef)).executed &&
+          (await get("writingStyle")).writingStyle.learned);
+        const last = await plan();
+        assert(await sign(last.approvalRef));
+        check("Reset only the caller’s style, once, using the same permission and connection",
+          !(await execute(last.approvalRef,director)).executed && (await execute(last.approvalRef)).executed &&
+          !(await execute(last.approvalRef)).executed && !(await get("writingStyle")).writingStyle.learned &&
+          (await prisma.user.findUniqueOrThrow({where:{id:actor.id}})).chaseVoiceProfileSamples===0);
+        console.log("ACCOUNT SETUP CHECKS PASSED",passed);
+        return;
+      }
       if (process.argv.includes("--forecast-target")) {
         const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
         const { loadApproval } = await import("@/lib/mcp/http/confirm-page");

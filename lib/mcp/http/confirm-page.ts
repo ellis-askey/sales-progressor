@@ -64,6 +64,7 @@ export interface ApprovalDisplay {
   taskHandover?: { request: import("@/lib/services/mcp-task-requests").TaskReview; snapshot: string };
   queueEdit?: { request: import("@/lib/services/mcp-mail-preview").QueueEdit; snapshot: string };
   personMatch?: { request: import("@/lib/services/mcp-linked-people").PersonMatch; snapshot: string };
+  writingStyleReview?: { snapshot: string };
   mailReview?: { change: import("../actions/account-requests").UnfiledMail; snapshot: string };
   requestReview?: { change: Extract<import("../actions/account-requests").PersonalChange, {operation: "taskRequest"}>; snapshot: string };
   taskReview?: { change: import("../actions/account-requests").PrivateTaskChange; snapshot: string };

@@ -121,6 +121,7 @@ async function signInForConsent(page: Page, email: string) {
       await expect(page.getByText(/reminders, welcome call script, Hub weather postcode, sending addresses and personal and shared email templates/)).toBeVisible();
       await expect(page.getByText(/Your own New sale drafts include property and contact details. Sharing a memorandum needs permission to make changes and your separate approval each time. Your personal to-dos include notes and progress/)).toBeVisible();
       await expect(page.getByText(/Also share progressor names and your general task requests, notes and updates/)).toBeVisible();
+      await expect(page.getByText(/Share setup progress, inbox addresses, sync status and whether your chase writing style has been learned/)).toBeVisible();
       await expect(page.getByText(/preferred partners, referral fees, private firm notes and incoming business requests/)).toBeVisible();
       await expect(page.getByText(/Owners also share client agencies, contacts, rates, sending addresses, invoice totals, status and schedules/)).toBeVisible();
       await expect(page.getByText(/Agencies can also share CRM requests/)).toBeVisible();

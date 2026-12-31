@@ -24,6 +24,7 @@ import { getConversation, listMyConversations, markRead, sendMessage, startConve
 import { consumeApprovalOnTx, hashPayload } from "@/lib/mcp/actions/persistence";
 import { readTemplates, templatePlan } from "./mcp-email-templates";
 import { isTemplateChange, type TemplateChange } from "@/lib/mcp/actions/account-requests";
+import { ownSetup, ownConnections, writingStatus, resetStylePlan } from "./mcp-account-setup";
 import { sessionForIdentity } from "@/lib/mcp/oauth/identity";
 import type { TemplateVarValues } from "@/lib/email/templates/variables";
 import { accountPermission, membershipKey, offeredOptions, PERSONAL, samePermissions, WRITE } from "@/lib/mcp/oauth/permissions";
@@ -94,7 +95,7 @@ async function sendingAddresses(db: Tx, me: { id: string; agencyId: string | nul
 
 export type AccountRead = {
   conversationRef?: string;
-  section?: "welcomeCall" | "weather" | "productUpdates" | "emailTemplates" | "clients" | "partners" | "sender" | "sendingAddresses" | "crm" | "connections" | "invoices" | "personalTasks" | "taskRequests" | "unfiledMail";
+  section?: "setup" | "mailboxStatus" | "writingStyle" | "welcomeCall" | "weather" | "productUpdates" | "emailTemplates" | "clients" | "partners" | "sender" | "sendingAddresses" | "crm" | "connections" | "invoices" | "personalTasks" | "taskRequests" | "unfiledMail";
   taskRef?: string;
   solicitorRef?: string;
   brokerRef?: string;
@@ -116,6 +117,18 @@ export async function readAccount(subject: Subject, tool: "get_sale_drafts" | "g
   if (tool !== "get_sale_drafts" && options.section !== "personalTasks" && options.section !== "taskRequests" && options.section !== "emailTemplates" && options.section !== "clients" && options.section !== "partners" &&
       (options.query !== undefined || (options.section !== "sendingAddresses" && options.section !== "invoices" && options.offset !== undefined))) throw new Error();
   if (!await isMcpEnabledForUser(subject.identity.id)) throw new Error();
+  if (options.section === "mailboxStatus") {
+    if (tool !== "get_personal_settings" || options.conversationRef) throw new Error();
+    const permitted = async () => {
+      const { me } = await account(prisma, subject, tool, false);
+      if (me.progressionBusinessId && !progressionBusinessesEnabled()) throw new Error();
+    };
+    await permitted();
+    const result = await ownConnections(subject.identity);
+    await permitted();
+    if (!await isMcpEnabledForUser(subject.identity.id)) throw new Error();
+    return result;
+  }
   if (options.section === "weather") {
     if (tool !== "get_personal_settings") throw new Error();
     // Do not hold a transaction open across a provider request. Recheck
@@ -133,6 +146,10 @@ export async function readAccount(subject: Subject, tool: "get_sale_drafts" | "g
     const { me, actor } = await account(db, subject, tool, false);
     if (tool === "get_sale_drafts") return readSaleDrafts(db, me, options);
     const { section, conversationRef } = options;
+    if (section === "setup" || section === "writingStyle") {
+      if (tool !== "get_personal_settings" || conversationRef || (me.progressionBusinessId && !progressionBusinessesEnabled())) throw new Error();
+      return section === "setup" ? ownSetup(db, subject.identity) : writingStatus(db, me.id);
+    }
     if (section === "unfiledMail") {
       if (tool !== "get_personal_settings" || conversationRef) throw new Error();
       return readUnfiledMail(db, subject.identity);
@@ -229,6 +246,7 @@ async function personalPlan(db: Tx, id: string, role: string, change: Exclude<Pe
       } };
   }
   if (role === "sales_progressor" && !progressionBusinessesEnabled() && change.operation !== "profile") throw new Error();
+  if (change.operation === "resetWritingStyle") return resetStylePlan(db, id, role === "sales_progressor");
   if (change.operation === "emailAlert" || change.operation === "phoneAlert") {
     const labels = {
       morningDigest: "Morning digest", weeklyBrief: "Weekly brief", clientConfirmationEmails: "Client confirmations",
@@ -355,6 +373,8 @@ export async function reviewAccountChange(subject: Subject, request: AccountChan
         ? { connectionReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
       ...(request.action === "manage_support" && request.change.operation === "requestCrm"
         ? { crmReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
+      ...(request.action === "change_personal_settings" && request.change.operation === "resetWritingStyle"
+        ? { writingStyleReview: { snapshot: hashPayload(plan.state) } } : {}),
       ...(request.action === "change_personal_settings" && request.change.operation === "unfiledMail"
         ? { mailReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
       ...(request.action === "change_personal_settings" && request.change.operation === "taskRequest"
