@@ -6,6 +6,7 @@
 // derived server-side from the authenticated actor; the only tool argument is the sale id.
 
 import { z } from "zod";
+import { readReport, reportedSide, reportSchema, reviewReport } from "@/lib/services/mcp-linked-sales";
 import { readChainSetup, reviewChainSetup } from "@/lib/services/mcp-chain-setup";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { scopeTransactionWhere, type AccessScope } from "@/lib/security/access-scope";
@@ -126,10 +127,11 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
     {
       title: "Get your private chain check-ins",
       description:
-        "Check whether a sale needs setup or was confirmed as No chain. For a linked sale, read your agency’s private chain intelligence: every neighbour's plain-English direction (top of chain / above our sale / below our sale / bottom of chain), the nine conveyancing steps you've confirmed vs not-yet-confirmed on each, your private chase-log notes, when you last updated vs last chased each neighbour (these are distinct), break-chain intelligence and noted solicitors where you may see them, and which neighbours are ready to exchange. This is YOUR recorded view, never another agency's private records and never their underlying file. An unconfirmed step means you haven't recorded it, NOT that it hasn't happened. Returns not-found if the sale is out of your scope.",
-      inputSchema: { ...saleRef },
+        "For an agent report about a linked sale, give tracker for exactly one of the four sides. This shows your own recorded position, prerequisites and undo choices. For the usual chain, omit tracker. Check whether a sale needs setup or was confirmed as No chain. For a linked sale, read your agency’s private chain intelligence: every neighbour's plain-English direction (top of chain / above our sale / below our sale / bottom of chain), the nine conveyancing steps you've confirmed vs not-yet-confirmed on each, your private chase-log notes, when you last updated vs last chased each neighbour (these are distinct), break-chain intelligence and noted solicitors where you may see them, and which neighbours are ready to exchange. This is YOUR recorded view, never another agency's private records and never their underlying file. An unconfirmed step means you haven't recorded it, NOT that it hasn't happened. Returns not-found if the sale is out of your scope.",
+      inputSchema: { ...saleRef, tracker: reportedSide.optional() },
     },
     async (a) => {
+      if (a.tracker) return readReport(setupContext, String(a.saleRef), a.tracker);
       const res = await mcpChainCheckins(mcp, scope, actor.userId, String(a.saleRef), Date.now());
       if (res === null) return out(`No sale found for "${a.saleRef}" within your permitted scope.`);
       if (!res.inChain) return await readChainSetup(setupContext, String(a.saleRef)) ?? out(res.note);
@@ -816,7 +818,7 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
   //     when the chain already holds another party's claimed sale (shared structure)
   //   • self_link  -> ALWAYS class C (joins/merges into an existing chain other parties may see)
   // direction/placement is up = above (toward the top of the chain) / down = below (toward the bottom).
-  const growthAction = z.enum(["create", "add_node", "add_branch", "insert", "self_link", "confirm_no_chain", "reopen_setup"]);
+  const growthAction = z.enum(["create", "add_node", "add_branch", "insert", "self_link", "confirm_no_chain", "reopen_setup", "track"]);
   const upDown = z.enum(["up", "down"]);
   const toAboveBelow = (d: "up" | "down"): "above" | "below" => (d === "up" ? "above" : "below");
 
@@ -872,10 +874,12 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
     {
       title: "Review chain setup or linking a sale",
       description:
-        "Use confirm_no_chain for an explicitly chain-free sale or reopen_setup to undo that decision. Give only saleRef and action for the preview. Both require separate TSP approval. Preview adding to a chain and, when the change affects shared structure, mint a bound approval the user must confirm. action:create starts a new chain around one of your own sales (saleRef; add an optional first placeholder with direction+stub). action:add_node adds a placeholder to the spine (direction up=above/down=below) of the chain nodeRef belongs to. action:add_branch forks an onward purchase above the sale at nodeRef. action:insert slots a placeholder beside nodeRef (direction up=above/down=below). action:self_link links (or merges) one of your OWN sales (saleRef) into the chain containing nodeRef, beside it (direction up/down). create and an add to a wholly-unclaimed/your-own chain need NO approval (call grow_chain directly); self_link always, and any add to a chain that holds another party's claimed sale, need this approval first. Nothing changes here.",
-      inputSchema: { ...saleRef, nodeRef: z.string().optional().describe("A node in the target chain (anchor/fork for add_branch/insert/self_link, or any node to identify the chain for add_node). Omit for create."), action: growthAction, direction: upDown.optional().describe("up = above (toward the top), down = below (toward the bottom)"), ...stubShape },
+        "Use action track and report to open, set address or facts, confirm or undo a step on a reported linked property. Get the tracker from get_chain_checkins first. Always obtain separate TSP approval. Never infer a step. Use confirm_no_chain for an explicitly chain-free sale or reopen_setup to undo that decision. Give only saleRef and action for the preview. Both require separate TSP approval. Preview adding to a chain and, when the change affects shared structure, mint a bound approval the user must confirm. action:create starts a new chain around one of your own sales (saleRef; add an optional first placeholder with direction+stub). action:add_node adds a placeholder to the spine (direction up=above/down=below) of the chain nodeRef belongs to. action:add_branch forks an onward purchase above the sale at nodeRef. action:insert slots a placeholder beside nodeRef (direction up=above/down=below). action:self_link links (or merges) one of your OWN sales (saleRef) into the chain containing nodeRef, beside it (direction up/down). create and an add to a wholly-unclaimed/your-own chain need NO approval (call grow_chain directly); self_link always, and any add to a chain that holds another party's claimed sale, need this approval first. Nothing changes here.",
+      inputSchema: { ...saleRef, nodeRef: z.string().optional().describe("A node in the target chain (anchor/fork for add_branch/insert/self_link, or any node to identify the chain for add_node). Omit for create."), action: growthAction, report: reportSchema.optional(), direction: upDown.optional().describe("up = above (toward the top), down = below (toward the bottom)"), ...stubShape },
     },
     async (a) => {
+      if (a.action === "track") return reviewReport(setupContext, a, false);
+      if (a.report) return out("Use action track for a linked property report. Check the sale and choose one change.");
       if (a.action === "confirm_no_chain" || a.action === "reopen_setup") {
         return reviewChainSetup(setupContext, a, a.action, false);
       }
@@ -957,10 +961,12 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
     {
       title: "Set up a sale’s chain or link a sale",
       description:
-        "Use confirm_no_chain for an explicitly chain-free sale or reopen_setup to undo that decision. Give only saleRef and action for the preview. Both require separate TSP approval. Pass the resulting approvalRef with the same arguments. Grow a chain or link one of your own sales into it. action:create (new chain around saleRef, optional first placeholder via direction+stub), add_node (spine placeholder, direction up=above/down=below), add_branch (onward purchase forked above the sale at nodeRef), insert (placeholder beside nodeRef, direction up/down), self_link (link/merge your own sale saleRef beside nodeRef, direction up/down). create and an add to a wholly-unclaimed / your-own chain run immediately; self_link always, and an add to a chain holding another party's claimed sale, need an approvalRef from preview_grow_chain first. Idempotent. Only chains you may manage; a claimed sale is not a placeholder you can edit.",
-      inputSchema: { ...saleRef, nodeRef: z.string().optional().describe("A node in the target chain. Omit for create."), action: growthAction, direction: upDown.optional().describe("up = above / down = below"), ...stubShape, approvalRef: z.string().optional().describe("Required for confirm_no_chain, reopen_setup, self_link or an add to a shared chain. Use preview_grow_chain.") },
+        "Apply an approved track request with unchanged report and approvalRef. Use confirm_no_chain for an explicitly chain-free sale or reopen_setup to undo that decision. Give only saleRef and action for the preview. Both require separate TSP approval. Pass the resulting approvalRef with the same arguments. Grow a chain or link one of your own sales into it. action:create (new chain around saleRef, optional first placeholder via direction+stub), add_node (spine placeholder, direction up=above/down=below), add_branch (onward purchase forked above the sale at nodeRef), insert (placeholder beside nodeRef, direction up/down), self_link (link/merge your own sale saleRef beside nodeRef, direction up/down). create and an add to a wholly-unclaimed / your-own chain run immediately; self_link always, and an add to a chain holding another party's claimed sale, need an approvalRef from preview_grow_chain first. Idempotent. Only chains you may manage; a claimed sale is not a placeholder you can edit.",
+      inputSchema: { ...saleRef, nodeRef: z.string().optional().describe("A node in the target chain. Omit for create."), action: growthAction, report: reportSchema.optional(), direction: upDown.optional().describe("up = above / down = below"), ...stubShape, approvalRef: z.string().optional().describe("Required for confirm_no_chain, reopen_setup, self_link or an add to a shared chain. Use preview_grow_chain.") },
     },
     async (a) => {
+      if (a.action === "track") return reviewReport(setupContext, a, true);
+      if (a.report) return out("Use action track for a linked property report. Check the sale and choose one change.");
       if (a.action === "confirm_no_chain" || a.action === "reopen_setup") {
         return reviewChainSetup(setupContext, a, a.action, true);
       }

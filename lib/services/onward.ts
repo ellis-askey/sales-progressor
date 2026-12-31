@@ -23,7 +23,7 @@ import { isSameProgressingTeam } from "@/lib/services/progressing-team";
 import { agencySideKey } from "@/lib/chain/intel";
 import { checkInStepForMilestone, onwardCheckInLine } from "@/lib/chain/onward-checkin-bridge";
 import { CHECK_IN_STEPS } from "@/lib/chain/check-in-steps";
-import type { Tenure, PurchaseType, OnwardConfirmSource, OnwardTrackerStatus, OnwardTrackerKind, MilestoneSide } from "@prisma/client";
+import type { Prisma, Tenure, PurchaseType, OnwardConfirmSource, OnwardTrackerStatus, OnwardTrackerKind, MilestoneSide } from "@prisma/client";
 
 // Direction config — the ONE tracker runs in two directions (Law 4, reuse not
 // duplicate): a seller's onward PURCHASE (the link ABOVE, purchaser/PM steps)
@@ -268,8 +268,8 @@ export function computeStepDueTimers(
   return out;
 }
 
-async function loadDefs(side: MilestoneSide): Promise<PurchaserDef[]> {
-  const defs = await prisma.milestoneDefinition.findMany({
+async function loadDefs(side: MilestoneSide, db: Prisma.TransactionClient = prisma): Promise<PurchaserDef[]> {
+  const defs = await db.milestoneDefinition.findMany({
     where: { side },
     orderBy: { orderIndex: "asc" },
     select: { code: true, name: true, orderIndex: true, blocksExchange: true, eventDateRequired: true },
@@ -287,18 +287,19 @@ const toISODate = (d: Date | null): string | null =>
 export async function getOnwardTrackerView(
   transactionId: string,
   kind: OnwardTrackerKind = "onward_purchase",
+  db: Prisma.TransactionClient = prisma,
 ): Promise<OnwardTrackerView> {
   const dir = DIRECTION[kind];
   const surveyOptOut = (codes: string[]) =>
     dir.surveyCodes.length > 0 && codes.includes(dir.surveyCodes[0]);
-  const tracker = await prisma.onwardTracker.findUnique({
+  const tracker = await db.onwardTracker.findUnique({
     where: { transactionId_kind: { transactionId, kind } },
     include: { steps: true },
   });
 
   // Whether the neighbour sale has been claimed by another agency — drives the
   // read-only slim-down, and is needed even when no tracker row exists.
-  const neighbourClaimedByOther = await isAdjacentClaimedByOtherAgency(transactionId, kind);
+  const neighbourClaimedByOther = await isAdjacentClaimedByOtherAgency(transactionId, kind, db);
 
   if (!tracker) {
     return {
@@ -339,7 +340,7 @@ export async function getOnwardTrackerView(
     };
   }
 
-  const defs = await loadDefs(dir.side);
+  const defs = await loadDefs(dir.side, db);
   // Auto-not-required (from tenure + how they're buying) plus anything the
   // seller manually opted out of (e.g. the survey).
   const autoNr = new Set<string>([
@@ -354,8 +355,8 @@ export async function getOnwardTrackerView(
   const userIds = [...new Set(tracker.steps.map((s) => s.confirmedByUserId).filter(Boolean) as string[])];
   const contactIds = [...new Set(tracker.steps.map((s) => s.confirmedByContactId).filter(Boolean) as string[])];
   const [users, contacts] = await Promise.all([
-    userIds.length ? prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } }) : Promise.resolve([]),
-    contactIds.length ? prisma.contact.findMany({ where: { id: { in: contactIds } }, select: { id: true, name: true } }) : Promise.resolve([]),
+    userIds.length ? db.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } }) : Promise.resolve([]),
+    contactIds.length ? db.contact.findMany({ where: { id: { in: contactIds } }, select: { id: true, name: true } }) : Promise.resolve([]),
   ]);
   const userName = new Map(users.map((u) => [u.id, u.name]));
   const contactName = new Map(contacts.map((c) => [c.id, c.name]));
@@ -387,7 +388,7 @@ export async function getOnwardTrackerView(
   // reminders use), anchored on each step's confirmed prerequisite. Computed here
   // so every consumer — the file view AND the view returned after a confirm/undo
   // — carries them consistently.
-  const txRow = await prisma.propertyTransaction.findUnique({
+  const txRow = await db.propertyTransaction.findUnique({
     where: { id: transactionId },
     select: { chaseRuleSnapshot: true },
   });
@@ -396,7 +397,7 @@ export async function getOnwardTrackerView(
     // Legacy file created before chaseRuleSnapshot existed: fall back to the live
     // platform default timings so the timer still works (new files carry their
     // own snapshot, which is what keeps it non-retrospective).
-    const rules = await prisma.reminderRule.findMany({
+    const rules = await db.reminderRule.findMany({
       where: { isActive: true, targetMilestoneCode: { not: null } },
       select: { targetMilestoneCode: true, graceDays: true },
     });
@@ -407,7 +408,7 @@ export async function getOnwardTrackerView(
   const timers = computeStepDueTimers(steps, graceByCode, tracker.createdAt);
   for (const s of steps) s.dueTimer = timers.get(s.code) ?? null;
 
-  const isOwnAgencyFile = await isLinkedSaleOwnAgency(transactionId, kind);
+  const isOwnAgencyFile = await isLinkedSaleOwnAgency(transactionId, kind, db);
 
   return {
     exists: true,
@@ -440,21 +441,22 @@ export async function getOnwardTrackerView(
 export async function resolveOwnOnwardFileId(
   transactionId: string,
   kind: OnwardTrackerKind,
+  db: Prisma.TransactionClient = prisma,
 ): Promise<string | null> {
   // Only the near sides can be our own sale.
   if (kind !== "onward_purchase" && kind !== "related_sale") return null;
-  const tx = await prisma.propertyTransaction.findUnique({
+  const tx = await db.propertyTransaction.findUnique({
     where: { id: transactionId },
     select: { agencyId: true, progressionBusinessId: true, serviceType: true, chainLinkId: true },
   });
   if (!tx?.chainLinkId) return null;
-  const link = await prisma.chainLink.findUnique({
+  const link = await db.chainLink.findUnique({
     where: { id: tx.chainLinkId },
     select: { position: true, chainId: true },
   });
   if (!link) return null;
   const adjacentPosition = kind === "onward_purchase" ? link.position - 1 : link.position + 1;
-  const adjacent = await prisma.chainLink.findFirst({
+  const adjacent = await db.chainLink.findFirst({
     where: { chainId: link.chainId, position: adjacentPosition },
     select: {
       transaction: {
@@ -472,8 +474,9 @@ export async function resolveOwnOnwardFileId(
 async function isLinkedSaleOwnAgency(
   transactionId: string,
   kind: OnwardTrackerKind,
+  db: Prisma.TransactionClient = prisma,
 ): Promise<boolean> {
-  return (await resolveOwnOnwardFileId(transactionId, kind)) != null;
+  return (await resolveOwnOnwardFileId(transactionId, kind, db)) != null;
 }
 
 // Has the adjacent sale (onward above / related below) been claimed by ANOTHER
@@ -486,20 +489,21 @@ async function isLinkedSaleOwnAgency(
 async function isAdjacentClaimedByOtherAgency(
   transactionId: string,
   kind: OnwardTrackerKind,
+  db: Prisma.TransactionClient = prisma,
 ): Promise<boolean> {
-  const tx = await prisma.propertyTransaction.findUnique({
+  const tx = await db.propertyTransaction.findUnique({
     where: { id: transactionId },
     select: { agencyId: true, chainLinkId: true },
   });
   if (!tx?.chainLinkId) return false;
-  const link = await prisma.chainLink.findUnique({
+  const link = await db.chainLink.findUnique({
     where: { id: tx.chainLinkId },
     select: { position: true, chainId: true },
   });
   if (!link) return false;
   const isOnward = kind === "onward_purchase" || kind === "onward_purchase_seller";
   const adjacentPosition = isOnward ? link.position - 1 : link.position + 1;
-  const adjacent = await prisma.chainLink.findFirst({
+  const adjacent = await db.chainLink.findFirst({
     where: { chainId: link.chainId, position: adjacentPosition },
     select: { transactionId: true, transaction: { select: { agencyId: true } } },
   });
@@ -685,8 +689,9 @@ export async function getRelatedSaleSignalForFile(
 export async function openOnwardTracker(
   transactionId: string,
   kind: OnwardTrackerKind = "onward_purchase",
+  db: Prisma.TransactionClient = prisma,
 ): Promise<void> {
-  await prisma.onwardTracker.upsert({
+  await db.onwardTracker.upsert({
     where: { transactionId_kind: { transactionId, kind } },
     create: { transactionId, kind },
     update: {},
@@ -707,9 +712,10 @@ export async function setOnwardRelatedAddress(
   transactionId: string,
   kind: OnwardTrackerKind,
   address: string | null,
+  db: Prisma.TransactionClient = prisma,
 ): Promise<void> {
   const value = address?.trim() ? address.trim() : null;
-  await prisma.onwardTracker.upsert({
+  await db.onwardTracker.upsert({
     where: { transactionId_kind: { transactionId, kind } },
     create: { transactionId, kind, relatedPropertyAddress: value },
     update: { relatedPropertyAddress: value },
@@ -721,13 +727,14 @@ export async function setOnwardTypeFacts(
   // A related SALE has no buying axis, so purchaseType is optional (stored null).
   facts: { tenure: Tenure; purchaseType?: PurchaseType | null; isShareOfFreehold: boolean },
   kind: OnwardTrackerKind = "onward_purchase",
+  db: Prisma.TransactionClient = prisma,
 ): Promise<void> {
   const data = {
     tenure: facts.tenure,
     purchaseType: facts.purchaseType ?? null,
     isShareOfFreehold: facts.isShareOfFreehold,
   };
-  const tracker = await prisma.onwardTracker.upsert({
+  const tracker = await db.onwardTracker.upsert({
     where: { transactionId_kind: { transactionId, kind } },
     create: { transactionId, kind, ...data },
     update: { ...data },
@@ -737,7 +744,7 @@ export async function setOnwardTypeFacts(
   const nowNr = computeAutoNrCodes(data.purchaseType, data.tenure);
   const strandedCodes = tracker.steps.filter((s) => nowNr.has(s.milestoneCode)).map((s) => s.milestoneCode);
   if (strandedCodes.length) {
-    await prisma.onwardStepConfirmation.deleteMany({
+    await db.onwardStepConfirmation.deleteMany({
       where: { trackerId: tracker.id, milestoneCode: { in: strandedCodes } },
     });
   }
@@ -748,7 +755,7 @@ export async function setOnwardTypeFacts(
   // Never copy purchaseType (that belongs to the buying side). Direct upsert (not
   // a recursive setOnwardTypeFacts) so this can't loop.
   const siblingKind = SIBLING_KIND[kind];
-  const sib = await prisma.onwardTracker.upsert({
+  const sib = await db.onwardTracker.upsert({
     where: { transactionId_kind: { transactionId, kind: siblingKind } },
     create: { transactionId, kind: siblingKind, tenure: facts.tenure, isShareOfFreehold: facts.isShareOfFreehold },
     update: { tenure: facts.tenure, isShareOfFreehold: facts.isShareOfFreehold },
@@ -757,7 +764,7 @@ export async function setOnwardTypeFacts(
   const sibNr = computeAutoNrCodes(sib.purchaseType, facts.tenure);
   const sibStranded = sib.steps.filter((s) => sibNr.has(s.milestoneCode)).map((s) => s.milestoneCode);
   if (sibStranded.length) {
-    await prisma.onwardStepConfirmation.deleteMany({
+    await db.onwardStepConfirmation.deleteMany({
       where: { trackerId: sib.id, milestoneCode: { in: sibStranded } },
     });
   }
@@ -790,9 +797,10 @@ export async function confirmOnwardStep(
   // Survey/valuation extras (PM6/PM9). Only meaningful when the linked sale is
   // the agency's own file; the caller passes them from the gated UI.
   extra?: { keyCollectionRequired?: boolean | null; bookedSurveyorName?: string | null },
+  db: Prisma.TransactionClient = prisma,
 ): Promise<ConfirmOnwardResult> {
   const dir = DIRECTION[kind];
-  const tracker = await prisma.onwardTracker.findUnique({
+  const tracker = await db.onwardTracker.findUnique({
     where: { transactionId_kind: { transactionId, kind } },
     include: { steps: true },
   });
@@ -805,7 +813,7 @@ export async function confirmOnwardStep(
     return { ok: false, reason: "type_facts_missing" };
   }
 
-  const defs = await loadDefs(dir.side);
+  const defs = await loadDefs(dir.side, db);
   const autoNr = new Set<string>([
     ...computeAutoNrCodes(tracker.purchaseType, tracker.tenure),
     ...tracker.manualNrCodes,
@@ -823,7 +831,7 @@ export async function confirmOnwardStep(
   // before OUR sale completes, because completion funds flow up the chain. A
   // related sale (Option A) has no gate: it completes before/with our purchase.
   if (dir.completionGateOurCode && milestoneCode === dir.completionCode) {
-    const ourCompletion = await prisma.milestoneCompletion.findFirst({
+    const ourCompletion = await db.milestoneCompletion.findFirst({
       where: { transactionId, state: "complete", milestoneDefinition: { code: dir.completionGateOurCode } },
       select: { id: true },
     });
@@ -831,7 +839,7 @@ export async function confirmOnwardStep(
   }
 
   const eventDateObj = eventDate ? new Date(eventDate) : null;
-  await prisma.onwardStepConfirmation.create({
+  await db.onwardStepConfirmation.create({
     data: {
       trackerId: tracker.id,
       milestoneCode,
@@ -846,12 +854,12 @@ export async function confirmOnwardStep(
 
   // Reported exchange / completion move the tracker's own status along.
   if (milestoneCode === dir.exchangeCode) {
-    await prisma.onwardTracker.update({ where: { id: tracker.id }, data: { status: "exchanged" } });
+    await db.onwardTracker.update({ where: { id: tracker.id }, data: { status: "exchanged" } });
   } else if (milestoneCode === dir.completionCode) {
-    await prisma.onwardTracker.update({ where: { id: tracker.id }, data: { status: "completed" } });
+    await db.onwardTracker.update({ where: { id: tracker.id }, data: { status: "completed" } });
   }
 
-  await bridgeConfirmToCheckIn(transactionId, milestoneCode, kind, dir.side, confirmer);
+  await bridgeConfirmToCheckIn(transactionId, milestoneCode, kind, dir.side, confirmer, db);
 
   return { ok: true };
 }
@@ -869,9 +877,10 @@ export async function undoOnwardStep(
   transactionId: string,
   milestoneCode: string,
   kind: OnwardTrackerKind = "onward_purchase",
+  db: Prisma.TransactionClient = prisma,
 ): Promise<UndoOnwardResult> {
   const dir = DIRECTION[kind];
-  const tracker = await prisma.onwardTracker.findUnique({
+  const tracker = await db.onwardTracker.findUnique({
     where: { transactionId_kind: { transactionId, kind } },
     include: { steps: true },
   });
@@ -884,16 +893,16 @@ export async function undoOnwardStep(
   const blocker = [...confirmedSet].find((c) => (DIRECT_PREREQUISITES[c] ?? []).includes(milestoneCode));
   if (blocker) return { ok: false, reason: "has_dependents", blockingCode: blocker };
 
-  await prisma.onwardStepConfirmation.delete({ where: { id: row.id } });
+  await db.onwardStepConfirmation.delete({ where: { id: row.id } });
 
   // Roll the tracker status back if we removed the exchange/completion marker.
   if (milestoneCode === dir.completionCode && tracker.status === "completed") {
-    await prisma.onwardTracker.update({ where: { id: tracker.id }, data: { status: "exchanged" } });
+    await db.onwardTracker.update({ where: { id: tracker.id }, data: { status: "exchanged" } });
   } else if (milestoneCode === dir.exchangeCode && tracker.status === "exchanged") {
-    await prisma.onwardTracker.update({ where: { id: tracker.id }, data: { status: "active" } });
+    await db.onwardTracker.update({ where: { id: tracker.id }, data: { status: "active" } });
   }
 
-  await bridgeUndoFromCheckIn(transactionId, milestoneCode, kind, dir.side);
+  await bridgeUndoFromCheckIn(transactionId, milestoneCode, kind, dir.side, db);
 
   return { ok: true };
 }
@@ -908,11 +917,12 @@ export async function undoOnwardStep(
 
 // Resolve the adjacent chain link, our side key + agencyId, and the tracked
 // side's solicitor firm name for a tracker on `transactionId` of `kind`.
-async function resolveBridgeTarget(
+export async function resolveBridgeTarget(
   transactionId: string,
   kind: OnwardTrackerKind,
+  db: Prisma.TransactionClient = prisma,
 ): Promise<{ adjacentLinkId: string; sideKey: string; agencyId: string; solicitorName: string | null } | null> {
-  const tx = await prisma.propertyTransaction.findUnique({
+  const tx = await db.propertyTransaction.findUnique({
     where: { id: transactionId },
     select: {
       agencyId: true,
@@ -922,11 +932,11 @@ async function resolveBridgeTarget(
     },
   });
   if (!tx?.chainLinkId) return null;
-  const link = await prisma.chainLink.findUnique({ where: { id: tx.chainLinkId }, select: { position: true, chainId: true } });
+  const link = await db.chainLink.findUnique({ where: { id: tx.chainLinkId }, select: { position: true, chainId: true } });
   if (!link) return null;
   // onward kinds track the link ABOVE (position - 1); related kinds the link BELOW (+ 1).
   const isOnward = kind === "onward_purchase" || kind === "onward_purchase_seller";
-  const adjacent = await prisma.chainLink.findFirst({
+  const adjacent = await db.chainLink.findFirst({
     where: { chainId: link.chainId, position: isOnward ? link.position - 1 : link.position + 1 },
     select: { id: true },
   });
@@ -948,22 +958,23 @@ async function bridgeConfirmToCheckIn(
   kind: OnwardTrackerKind,
   side: MilestoneSide,
   confirmer: { source: "agent"; userId: string } | { source: "seller" | "buyer"; contactId: string },
+  db: Prisma.TransactionClient = prisma,
 ): Promise<void> {
   try {
     const stepKey = checkInStepForMilestone(side, milestoneCode);
     if (!stepKey) return;
-    const loc = await resolveBridgeTarget(transactionId, kind);
+    const loc = await resolveBridgeTarget(transactionId, kind, db);
     if (!loc) return;
 
     let confirmerName: string;
     let markedById: string | null;
     let authorRole: string | null = null;
     if (confirmer.source === "agent") {
-      const u = await prisma.user.findUnique({ where: { id: confirmer.userId }, select: { name: true } });
+      const u = await db.user.findUnique({ where: { id: confirmer.userId }, select: { name: true } });
       confirmerName = u?.name?.trim() || "Your team";
       markedById = confirmer.userId;
     } else {
-      const c = await prisma.contact.findUnique({ where: { id: confirmer.contactId }, select: { name: true, roleType: true } });
+      const c = await db.contact.findUnique({ where: { id: confirmer.contactId }, select: { name: true, roleType: true } });
       confirmerName = c?.name?.trim() || "The client";
       markedById = null;
       authorRole = c?.roleType ?? null; // vendor/purchaser → the side-tinted avatar on the check-in line
@@ -971,12 +982,12 @@ async function bridgeConfirmToCheckIn(
 
     const body = onwardCheckInLine({ stepKey, side, source: confirmer.source, confirmerName, solicitorName: loc.solicitorName });
 
-    await prisma.chainNodeStepMark.upsert({
+    await db.chainNodeStepMark.upsert({
       where: { chainLinkId_sideKey_stepKey: { chainLinkId: loc.adjacentLinkId, sideKey: loc.sideKey, stepKey } },
       create: { chainLinkId: loc.adjacentLinkId, sideKey: loc.sideKey, stepKey, markedById, markedByName: confirmerName },
       update: {},
     });
-    await prisma.chainLinkEntry.create({
+    await db.chainLinkEntry.create({
       data: {
         chainLinkId: loc.adjacentLinkId,
         body,
@@ -992,14 +1003,15 @@ async function bridgeConfirmToCheckIn(
 
     // All 9 beats marked for our side → flag the node ready to exchange (same
     // signal the manual "Confirm ready" sets, read by push-to-exchange).
-    const marks = await prisma.chainNodeStepMark.count({ where: { chainLinkId: loc.adjacentLinkId, sideKey: loc.sideKey } });
+    const marks = await db.chainNodeStepMark.count({ where: { chainLinkId: loc.adjacentLinkId, sideKey: loc.sideKey } });
     if (marks >= CHECK_IN_STEPS.length) {
-      await prisma.chainLink.update({
+      await db.chainLink.update({
         where: { id: loc.adjacentLinkId },
         data: { exchangeReadyConfirmedAt: new Date(), exchangeReadyConfirmedById: markedById },
       });
     }
   } catch (err) {
+    if (db !== prisma) throw err; // An approved transaction includes the matching check-in.
     console.error("[onward->checkin bridge] confirm failed", err);
   }
 }
@@ -1009,32 +1021,34 @@ async function bridgeUndoFromCheckIn(
   milestoneCode: string,
   kind: OnwardTrackerKind,
   side: MilestoneSide,
+  db: Prisma.TransactionClient = prisma,
 ): Promise<void> {
   try {
     const stepKey = checkInStepForMilestone(side, milestoneCode);
     if (!stepKey) return;
-    const loc = await resolveBridgeTarget(transactionId, kind);
+    const loc = await resolveBridgeTarget(transactionId, kind, db);
     if (!loc) return;
     // Clear the progress dot AND remove the bridged "Last update" line for this
     // beat (identified by checkInStepKey, so manual notes are never touched).
-    await prisma.chainNodeStepMark.deleteMany({
+    await db.chainNodeStepMark.deleteMany({
       where: { chainLinkId: loc.adjacentLinkId, sideKey: loc.sideKey, stepKey },
     });
-    await prisma.chainLinkEntry.deleteMany({
+    await db.chainLinkEntry.deleteMany({
       where: { chainLinkId: loc.adjacentLinkId, authorSideKey: loc.sideKey, checkInStepKey: stepKey },
     });
     // Dropping below all 9 beats means the node is no longer ready to exchange —
     // clear the flag so a client self-correcting on their portal doesn't leave a
     // stale "ready" on the agent's push-to-exchange board (mirrors the manual
     // per-pill and Confirm-ready paths).
-    const remaining = await prisma.chainNodeStepMark.count({ where: { chainLinkId: loc.adjacentLinkId, sideKey: loc.sideKey } });
+    const remaining = await db.chainNodeStepMark.count({ where: { chainLinkId: loc.adjacentLinkId, sideKey: loc.sideKey } });
     if (remaining < CHECK_IN_STEPS.length) {
-      await prisma.chainLink.updateMany({
+      await db.chainLink.updateMany({
         where: { id: loc.adjacentLinkId, exchangeReadyConfirmedAt: { not: null } },
         data: { exchangeReadyConfirmedAt: null, exchangeReadyConfirmedById: null },
       });
     }
   } catch (err) {
+    if (db !== prisma) throw err; // An approved transaction includes the matching check-in.
     console.error("[onward->checkin bridge] undo failed", err);
   }
 }

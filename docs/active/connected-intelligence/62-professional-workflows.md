@@ -17,6 +17,13 @@ The table records some local evidence on 92 of 114 rows, including failed compar
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
 
+### Linked sale reports
+
+- [x] All four tracker views, confirmations and undo paths matched the [shared TSP service](../../../lib/services/onward.ts) on synthetic files. The [local pilot](../../../scripts/mcp-pilot-verify.ts) passed 126 checks including common controls with `--linked-sales`. The seller buying onward removes No chain. Opening the buyer’s related sale left the flag alone. A buying side needs its own purchase method. Both sides share tenure. Changing to cash named the mortgage confirmations before clearing them. Checked prerequisites, dependent steps, required dates, desktop valuation and the limits on keys and surveyors.
+- [x] Checked a claim by another agency, a changed neighbour, two branches at the same position, an abandoned tracker and another connection. Two directors approved the same step. Concurrent saves left one step, one check-in and one history item. Undo cleared both linked records. No new milestone or email on the main sale.
+- [ ] Check the integrated pages, completion cascade, claim reconciliation, person matches and client nudges. Repeat with both hosted assistants.
+- [x] **Help impact** W022 finish and W048 finish have [private proposals](../../../prisma/migrations/20261231132000_help_linked_sales/migration.sql). Connection, movement and invitations in W045 and W046 are unchanged. The registry, decisions, tests and migration add no other reader steps. Owner review is outstanding.
+
 ### Hold details verification
 
 - [x] Used the [local pilot](../../../scripts/mcp-pilot-verify.ts) with `--sale-outcomes`. The run passed 165 checks including status, exchange, diary, assignment and common controls. On a standalone sale, read the open hold as a read-only user. The start date, buyer, sale status, reminder state, due date and queue did not change after separate date, reason and clear decisions.
@@ -192,7 +199,8 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | compose-mail | `9702d3a7` | Check recipients, prior conversation and send time, then review cancellation against the queue. |
 | unfiled-mail | `0fb64fc7` and `dea09462` | Review an owner’s remaining mail, the exact sales offered and the saved direction or dismissal. |
 | client-settings | `ac1c54ae` | Check step emails and the buyer and seller key dates against both sides of the portal. |
-| hold-details | This candidate | Change or clear the current hold review date and reason independently. |
+| hold-details | `864d2351` | Change or clear the current hold review date and reason independently. |
+| linked-sales | This candidate | Record linked property progress on both sides. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -637,7 +645,7 @@ One raw result from that run was `FILE ACCESS assignment removed deny {"list":tr
 
 ## Handover for the next chat
 
-**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-hold-details` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
+**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-linked-sales` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
 
 ### Decisions already given
 
@@ -720,7 +728,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w019 | Use a memorandum of sale | P | `get_sale_drafts` `preview_read_draft_memo` `read_draft_memo` | Upload, extraction, relist and promotion stay in TSP. Verify native rendering | [Current draft only](#draft-memorandum) | — | — |
 | help.w020 | Bring in an existing sale | P | `get_import_steps` `preview_import_existing_sale` `import_existing_sale` | Enabled agencies only. Self-managed history. Other agents, documents, fees, chain and professional contacts stay in TSP at import | [Existing sale import](#existing-sale-import) | — | — |
 | files.find | Find and open a file | D | `list_sales` `search_sales` `get_sale_details` | Check on a changing portfolio in both clients | [File search](#finding-sales-across-pages) and [access](#file-access-release-check) | — | — |
-| help.w022 | Understand the property file | P | `get_sale_details` `get_sale_activity` `get_sale_milestones` `get_evidence_log` | Compare all conditional panels and file history | [File overview](#property-and-personal-details) | — | — |
+| help.w022 | Understand the property file | P | `get_sale_details` `get_sale_activity` `get_sale_milestones` `get_evidence_log` `get_chain_checkins` `preview_grow_chain` `grow_chain` | Compare all conditional panels and file history | [File overview](#property-and-personal-details) and [linked properties](#linked-sale-reports) | — | — |
 | help.w023 | Finish setup | P | `amend_sale_details` | Finish setup checklist and recovery | — | — | — |
 | help.w024 | Correct property details | D | `preview_amend_sale_details` `amend_sale_details` `preview_amend_sale_price` `amend_sale_price` `preview_amend_share_of_freehold` `amend_share_of_freehold` | Check refreshed steps and reminders on staging | [Price, address, tenure and purchase variants](#property-and-personal-details) | — | — |
 | help.w025 | Update people or solicitors | P | `get_sale_contacts` `preview_contact_change` `manage_contact` `preview_assign_solicitor` `assign_solicitor` `preview_assign_broker` `assign_broker` | Check each contact role, partner and onward relationship | [Named approvals, wrong firm, demo, changed person and fees](#sale-outcome-checks) | — | — |
@@ -747,7 +755,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w045 | Connect or rearrange a link | P | `preview_manage_chain_structure` `manage_chain_structure` `set_chain_solicitor` `preview_grow_chain` `grow_chain` | Shared links, branches and alternative role checks | [No chain and ordering](#chain-setup-verification) | — | — |
 | help.w046 | Invite a neighbouring agent | D | `preview_invite_chain_neighbour` `invite_chain_neighbour` | Check audience and delivery restrictions | [Approval, held invitation, replay and link revocation](../../../scripts/mcp-canonical-verify.ts) | — | — |
 | help.w047 | Respond to an invitation | T | — | Claim, authenticate, confirm or decline invitation | — | — | — |
-| help.w048 | Chase a link and mark readiness | P | `get_chain_assessment` `get_chain_checkins` `mark_chain_chased` `mark_chain_complete` `confirm_chain_ready` `log_chain_update` `save_chain_intel` `set_chain_progress` `preview_chain_resolution` `confirm_chain_resolution` | Neighbour settings, live chase delivery and conflicts | [Private progress and chasing](#chain-setup-verification) | — | — |
+| help.w048 | Chase a link and mark readiness | P | `get_chain_assessment` `get_chain_checkins` `mark_chain_chased` `mark_chain_complete` `confirm_chain_ready` `log_chain_update` `save_chain_intel` `set_chain_progress` `preview_chain_resolution` `confirm_chain_resolution` `preview_grow_chain` `grow_chain` | Neighbour settings, live chase delivery and conflicts | [Private progress and chasing](#chain-setup-verification) and [linked sale reports](#linked-sale-reports) | — | — |
 | help.w049 | Understand a missing queue | D | `search_help` | Test hosted access explanations. Check work and delayed reminders separately. | [History and assignment](#page-shortcuts-and-reminders) | — | — |
 | help.w050 | Clear a reminder | P | `get_work_queue` `get_sale_tasks` `preview_milestone_confirmation` `confirm_milestone` | Check both clients, special approvals and reminders without a target step | [Selected task, approval and retry](#clearing-a-reminder) | — | — |
 | help.w051 | Delay or bring back reminders | D | `manage_chase` | Test named selections, skipped tasks, extension and the UK wake boundary in both clients | [Delay and wake checks](#delay-and-wake-checks) | — | — |
@@ -832,8 +840,8 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 177 | 31 |
-| G | 158 | 86 |
+| R | 198 | 31 |
+| G | 137 | 86 |
 | H | 58 | 35 |
 | X | 0 | 23 |
 
@@ -983,7 +991,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [milestones](../../../app/actions/milestones.ts) | `changeBookingDateAction` `confirmDiaryEventAction` `confirmExchangeReconciliationAction` `confirmMilestoneAction` `executeUndoMilestoneAction` `getExchangeReconciliationList` `getUndoImpactAction` `markNotRequiredAction` `reverseMilestoneAction` | `reconcileClaimMilestonesAction` `reinstateAsMortgageBuyerAction` `setSearchesExpectedBackAction` | — | `manage_booking` `confirm_exchange` `confirm_milestone` `undo_milestone` `set_not_required` `reverse_milestone` |
 | [nav-badges](../../../app/actions/nav-badges.ts) | — | `getNavBadgeCountsAction` | — | — |
 | [neighbour-chase](../../../app/actions/neighbour-chase.ts) | — | `draftLinkChaseAction` `draftNeighbourChaseAction` `getLinkChaseContextAction` `getNeighbourChaseContextAction` `openLinkChaseInEmailAction` `openNeighbourChaseInEmailAction` `sendLinkChaseAction` `sendNeighbourChaseAction` `setNeighbourAgentAction` | — | — |
-| [onward](../../../app/actions/onward.ts) | — | `confirmOnwardSellerStepAction` `confirmOnwardStepAction` `confirmRelatedBuyerStepAction` `confirmRelatedSaleStepAction` `getOnwardSellerViewAction` `getOnwardTrackerViewAction` `getRelatedBuyerViewAction` `getRelatedSaleViewAction` `openOnwardSellerAction` `openOnwardTrackerAction` `openRelatedBuyerAction` `openRelatedSaleAction` `previewOnwardNudgeAction` `sendOnwardNudgeAction` `setOnwardRelatedAddressAction` `setOnwardSellerTypeFactsAction` `setOnwardTypeFactsAction` `setRelatedBuyerTypeFactsAction` `setRelatedSaleTypeFactsAction` `undoOnwardSellerStepAction` `undoOnwardStepAction` `undoRelatedBuyerStepAction` `undoRelatedSaleStepAction` | — | — |
+| [onward](../../../app/actions/onward.ts) | `confirmOnwardSellerStepAction` `confirmOnwardStepAction` `confirmRelatedBuyerStepAction` `confirmRelatedSaleStepAction` `getOnwardSellerViewAction` `getOnwardTrackerViewAction` `getRelatedBuyerViewAction` `getRelatedSaleViewAction` `openOnwardSellerAction` `openOnwardTrackerAction` `openRelatedBuyerAction` `openRelatedSaleAction` `setOnwardRelatedAddressAction` `setOnwardSellerTypeFactsAction` `setOnwardTypeFactsAction` `setRelatedBuyerTypeFactsAction` `setRelatedSaleTypeFactsAction` `undoOnwardSellerStepAction` `undoOnwardStepAction` `undoRelatedBuyerStepAction` `undoRelatedSaleStepAction` | `previewOnwardNudgeAction` `sendOnwardNudgeAction` | — | `get_chain_checkins` `preview_grow_chain` `grow_chain` |
 | [onward-people](../../../app/actions/onward-people.ts) | — | `getOnwardMatchContextAny` `saveOnwardPersonTiesAction` | — | — |
 | [pending-inbound](../../../app/actions/pending-inbound.ts) | `dismissPendingEmailAction` `dismissPendingEmailsAction` `filePendingEmailAction` `filePendingEmailsAction` | — | — | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` |
 | [portal](../../../app/actions/portal.ts) | — | `portalSaveCostsAction` `portalSaveSettingsAction` | — | — |
@@ -1316,6 +1324,7 @@ After branch review and staging approval, use two separate disposable sales and 
 | “Dismiss this one from Needs filing.” | Approve once and check it leaves the list without changing any sale or deleting the original from the mailbox. Test read-only and revoked access. | — | — |
 | “Reply to both buyers, copy the solicitor and schedule for tomorrow morning.” | Use test recipients. Check the previous conversation, named addresses, time and message in TSP. Decline first. Approve a fresh request, then compare the scheduled list. | — | — |
 | “Cancel my scheduled reply.” | Confirm the exact item in TSP. After approval it should leave both lists. Another user cannot cancel it. A changed address must prevent delivery. | — | — |
+| “The buyer of my buyer’s home has received the contract pack. Record the other agent's report.” | Review the linked buyer, check the step in TSP and approve once. Compare the check-in and main sale. Undo separately. Repeat after a different agency claims that sale. | — | — |
 | “Neither side needs another sale. Mark this one No chain.” Then ask to reopen setup. | Sign in and approve each decision separately. Verify the sale leaves the setup queue and returns. Try again with a seller buying onward and check TSP refuses it. | — | — |
 | “Join this sale to the other one below it.” | Review the order. Change the incoming chain before the assistant saves. Verify the old permission cannot merge both chains. Check all four addresses after a fresh review. | — | — |
 | “Add a neighbour above this sale and record that I phoned their agent.” | Check the position and date on the correct file. Check the email queue and the neighbour’s readiness separately. | — | — |

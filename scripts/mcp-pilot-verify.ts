@@ -330,6 +330,146 @@ async function main() {
       check("The queue drain leaves one unsent email on hold with a correspondence record", drained.sent === 0 &&
         drained.skipped === 1 && row.sentAt === null && row.errorAt === null && !!row.outboundMessageId);
       const other = await login();
+      if (process.argv.includes("--linked-sales")) {
+        const { getOnwardTrackerView } = await import("@/lib/services/onward");
+        const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+        const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+        const file = String(FIC.saleX1);
+        const [above, below, farSeller, farBuyer] =
+          ["onward_purchase", "related_sale", "onward_purchase_seller", "related_sale_buyer"] as const;
+        const original = await prisma.milestoneCompletion.count();
+        const mailCount = await prisma.outboundEmailQueue.count();
+        const invoke = async (name: string, args: object, token?: string) => {
+          const r = await call(name, { ...args }, token);
+          return { text: r[0].text, ...JSON.parse(r[1]?.text ?? "{}") };
+        };
+        const read = (tracker: string, saleRef = file, token?: string) =>
+          invoke("get_chain_checkins", { saleRef, tracker }, token);
+        const report = (side: string, change: object, saleRef = file) => ({ saleRef, action: "track", report: { side, change } });
+        const propose = (args: object, token?: string) => invoke("preview_grow_chain", args, token);
+        const save = (args: object, approvalRef?: string, token?: string) => invoke("grow_chain", { ...args, approvalRef }, token);
+        const approval = async (args: object) => {
+          const proposed = await propose(args);
+          assert(proposed.approvalRef, "No proposal for " + JSON.stringify(args) + " " + proposed.text);
+          const ref = proposed.approvalRef;
+          const record = await loadApproval(prisma, ref);
+          assert(record && await canReviewApproval(record, id) && !await canReviewApproval(record, FIC.userBDirector));
+          assert(await simulateReview(ref));
+          return { ref, display: JSON.stringify(record.display) };
+        };
+        const run = async (args: object) => {
+          const { ref, display } = await approval(args);
+          const result = await save(args, ref);
+          assert(result.executed, "No save for " + JSON.stringify(args) + " " + result.text);
+          return display;
+        };
+        const open = { type: "open" };
+        const confirm = (code: string, extra = {}) => ({ type: "confirm", code, ...extra });
+        const undo = (code: string) => ({ type: "undo", code });
+        const facts = (tenure: string, purchaseType?: string, shareOfFreehold = false) =>
+          ({ type: "facts", tenure, purchaseType, shareOfFreehold });
+        const no = async (side: string, change: object) => !(await propose(report(side, change))).approvalRef;
+        check("A report can be read without starting it. No foreign file or mixed chain action",
+          (await read(above, file, readonly.access_token)).exists === false && (await read(above, FIC.saleB1)).available === false &&
+          !(await propose(report(above, open, FIC.saleB1))).approvalRef &&
+          !(await propose({ ...report(above, open), direction: "up" })).approvalRef &&
+          !(await save(report(above, open))).executed);
+        const outside = String(FIC.saleA2);
+        await prisma.propertyTransaction.update({ where: { id: outside }, data: { noChainNeededAt: new Date(), noChainNeededById: id } });
+        const noChain = () => prisma.propertyTransaction.findUniqueOrThrow({ where: { id: outside } }).then(s => s.noChainNeededAt);
+        await run(report(below, open, outside));
+        assert(await noChain());
+        const clear = await run(report(above, open, outside));
+        check("Only an onward purchase clears No chain and names it before the decision", clear.includes("No chain") && !await noChain());
+        const newSide = report(above, open);
+        const review = await approval(newSide);
+        check("Approval binds the property, tracker, request and connection. A retry creates one report",
+          !(await save(report(farSeller, open), review.ref)).executed &&
+          !(await save(report(above, open, FIC.saleA1), review.ref)).executed &&
+          !(await save(newSide, review.ref, other.access_token)).executed &&
+          (await save(newSide, review.ref)).executed && !(await save(newSide, review.ref)).executed &&
+          (await getOnwardTrackerView(file, above)).exists && await no(above, open));
+        check("No invented purchase type, freehold share or step before setup",
+          await no(above, facts("freehold")) && await no(farSeller, facts("freehold", "mortgage")) &&
+          await no(above, facts("freehold", "mortgage", true)) && await no(above, confirm("PM1")));
+        await run(report(above, { type: "address", address: "  3 Example Road  " }));
+        await run(report(above, facts("leasehold", "mortgage", true)));
+        await run(report(below, facts("freehold")));
+        check("The paired seller inherits tenure, the related buyer still needs a method. Address is trimmed",
+          (await getOnwardTrackerView(file, above)).relatedPropertyAddress === "3 Example Road" &&
+          (await read(farSeller)).typeFactsSet && (await read(farSeller)).isShareOfFreehold &&
+          (await read(farBuyer)).tenure === "freehold" && !(await read(farBuyer)).typeFactsSet);
+        await run(report(farBuyer, facts("leasehold", "mortgage")));
+        check("Changing the related buyer tenure updates only that pair and leaves buyer method off the seller",
+          (await read(below)).tenure === "leasehold" && (await read(below)).purchaseType == null &&
+          (await read(above)).isShareOfFreehold && (await read(farBuyer)).purchaseType === "mortgage");
+        for (const side of [above, below, farSeller, farBuyer]) {
+          const prefix = side === above || side === farBuyer ? "PM" : "VM";
+          const first = prefix + "1";
+          assert(await no(side, confirm(prefix + "3")));
+          await run(report(side, confirm(first)));
+          const fromApp = await getOnwardTrackerView(file, side);
+          const fromMcp = await read(side);
+          check("Native and MCP report agree on " + side, fromApp.completeCount === 1 && fromMcp.completeCount === 1 &&
+            fromMcp.steps.length === fromApp.steps.length && fromApp.steps.some(s => s.code === first && s.isComplete && s.source === "agent"));
+          await run(report(side, confirm(prefix + "3")));
+          assert(await no(side, undo(first)));
+          await run(report(side, undo(prefix + "3")));
+          await run(report(side, undo(first)));
+          assert((await read(side)).completeCount === 0);
+        }
+        await prisma.milestoneDefinition.update({ where: { code: "PM6" }, data: { eventDateRequired: true } });
+        await run(report(above, confirm("PM5")));
+        check("A visit needs a real date. Keys and surveyor are only for the team's own linked file",
+          await no(above, confirm("PM6")) && await no(above, confirm("PM6", { eventDate: "2031-01-08", keyCollectionRequired: true })) &&
+          await no(above, confirm("PM9", { surveyor: "Example" })) && await no(farBuyer, confirm("PM9", { keyCollectionRequired: true })) &&
+          await no(above, confirm("PM6", { desktop: true, eventDate: "2031-01-08" })));
+        await run(report(above, confirm("PM6", { desktop: true })));
+        const cash = report(above, facts("leasehold", "cash_buyer", true));
+        const drop = await run(cash);
+        check("A change to cash identifies the affected confirmations and removes mortgage steps",
+          drop.includes("PM5") && drop.includes("PM6") && !(await getOnwardTrackerView(file, above)).steps.some(s => s.code === "PM6"));
+        const checkin = report(farBuyer, confirm("PM7"));
+        const stamp = await approval(checkin);
+        await prisma.chainLink.update({ where: { id: "fic-link-x2" }, data: { position: link.position + 2 } });
+        check("A changed neighbouring link invalidates the original check-in approval",
+          !(await save(checkin, stamp.ref)).executed && (await read(farBuyer)).completeCount === 0);
+        await prisma.chainLink.update({ where: { id: "fic-link-x2" }, data: { position: link.position + 1 } });
+        const marks = () => prisma.chainNodeStepMark.count({ where: { chainLinkId: "fic-link-x2", stepKey: "dcp_issued" } });
+        const entries = () => prisma.chainLinkEntry.count({ where: { chainLinkId: "fic-link-x2", checkInStepKey: "dcp_issued" } });
+        const latest = await approval(checkin);
+        const peer = await prisma.user.create({ data: { role: "director", agencyId: FIC.agencyA,
+          email: "second@tracker.example.invalid", name: "Another team member", mcpEnabled: true } });
+        const peerToken = (await login(peer.id, peer.sessionVersion)).access_token;
+        const peerReview = await propose(checkin, peerToken);
+        const peerDecision = await loadApproval(prisma, peerReview.approvalRef);
+        assert(peerDecision && await canReviewApproval(peerDecision, peer.id) && !await canReviewApproval(peerDecision, id));
+        assert(await activatePersistentApproval((sql, params) => prisma.$queryRawUnsafe(sql, ...params), peerReview.approvalRef, peer.id));
+        const race = await Promise.all([save(checkin, latest.ref), save(checkin, peerReview.approvalRef, peerToken)]);
+        check("Two simultaneous reports create one step, one check-in and one linked history item",
+          race.filter(r => r.executed).length === 1 && latest.display.includes("Chain check-in") && await marks() === 1 && await entries() === 1);
+        await run(report(farBuyer, undo("PM7")));
+        check("Undo clears the linked check-in without moving a real milestone or sending mail",
+          await marks() === 0 && await entries() === 0 && await prisma.milestoneCompletion.count() === original &&
+          await prisma.outboundEmailQueue.count() === mailCount);
+        const fork = await prisma.chainLink.create({ data: { chainId: link.chainId, position: link.position + 1,
+          branchKey: "other-property", forkFromLinkId: link.id, stubPropertyAddress: "Other branch" } });
+        check("Overlapping branch positions cannot choose a neighbour by accident",
+          (await read(farBuyer)).available === false && !(await propose(checkin)).approvalRef);
+        await prisma.chainLink.delete({ where: { id: fork.id } });
+        const reassign = await approval(checkin);
+        await prisma.propertyTransaction.update({ where: { id: FIC.saleX2 }, data: { agencyId: FIC.agencyB } });
+        check("A neighbour claimed by another agency is read-only. No earlier details, approval or check-in survives the change",
+          (await read(farBuyer)).available === false && !(await propose(checkin)).approvalRef &&
+          !(await save(checkin, reassign.ref)).executed && await marks() === 0);
+        await prisma.onwardTracker.update({ where: { transactionId_kind: { transactionId: file, kind: above } },
+          data: { status: "abandoned" } });
+        check("An abandoned tracker is not reopened or overwritten",
+          (await read(above)).available === false && await no(above, open) && await no(above, facts("freehold", "mortgage")));
+        console.log("LINKED SALES CHECKS PASSED", passed);
+        return;
+      }
+
       if (process.argv.includes("--client-settings")) {
         const { getPortalData, postExchangeDateUpdateToClients } = await import("@/lib/services/portal");
         const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
