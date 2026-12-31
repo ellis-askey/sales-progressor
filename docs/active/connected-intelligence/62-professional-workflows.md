@@ -17,6 +17,14 @@ The table records some local evidence on 93 of 114 rows, including failed compar
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
 
+### Individual Auto email previews and edits
+
+- [x] Lists continue to omit bodies. Ask `get_email_activity` for `view: preview` with one saleRef and emailRef. Use source queue for a client chase, a step update, ready-to-exchange or completion pack. Use source message for an automated solicitor chase. The [preview](../../../lib/services/mcp-mail-preview.ts) distinguishes stored words, a legacy summary and one step of a digest. It removes HTML and links, excludes staff messages and withheld mail and checks the current buyer. Opening a queue entry needs the narrower TSP detail right. For negotiators that means being the named agent.
+- [x] For a future editable client chase only, use the preview’s reviewRef with `preview_manage_pending_email` and `manage_pending_email`, operation edit, subject and replacement plain text. TSP presents the recipient, schedule and proposed wording for a one-time decision. Recheck access and content before displaying the decision and again before saving. Reuse [TSP’s branded renderer](../../../lib/email/queued-edit.ts). Keep the original private action links and date. No immediate send. Interception leaves the original message alone.
+- [x] The `--mail-preview` pilot passed 124 checks including a stale review link, mismatched sale, changed buyer, assigned negotiator, connection substitution, withheld mail and old solicitor summary. All 14 [database cases](../../../__tests__/mcp/mail-preview.int.test.ts) passed including the native rendering comparison, preserving the previous links, a concurrent approval, native edit, pause, opt-out, earlier buyer, held job, changed address, missing shell and no attempted send. The wider run passed 166 database tests, 365 focused tests, 118 retry checks, TypeScript, Help and milestone guards. The first acceptance run found a background reminder query during shutdown. The runner now waits for the isolated app queries before closing its pools. All 133 checks passed including reminder completion.
+- [ ] Repeat in both hosted clients. Inspect the original branded layout in TSP. Automated forecasts, digest edits, export and the separate file timeline’s sent copy still need checking.
+- [x] **Help impact** W068 finish has a [private proposal](../../../prisma/migrations/20261231165000_help_mail_preview/migration.sql). No other change to roles, settings, holds, delivery, retry, moving, cancellation, buyer selection or connection instructions. The shared renderer moved without changing its output. Tests, registry, evidence records and proposal migration add no user steps. Owner review and publication pending.
+
 ### Test database shutdown
 
 - [x] The [Windows test runner](../../../lib/mcp/db/canonical-harness.ts) now uses the bundled PostgreSQL controller on loopback. The last two Forecast runs had left a database child holding an output pipe after 120 passing checks. The revised runner exited by itself. Other platforms keep their existing database lifecycle.
@@ -284,7 +292,8 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | survey-access | `595d1a27` | Prepare the surveyor’s access instructions and copy the current buyer after separate approval. |
 | mail-retry | `303c246f` | Review and requeue an unsent client email after an error. |
 | forecast-target | `6ebabeb4` | Read predicted exchanges and compare them with the agency’s monthly fee target. Directors can set or remove it. |
-| test-db-shutdown | This candidate | Stop Windows test databases cleanly and check availability before starting. |
+| test-db-shutdown | `b42ad5e4` | Stop Windows test databases cleanly and check availability before starting. |
+| mail-preview | This candidate | Read a permitted Auto email and separately approve edits to a future client chase. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -729,7 +738,7 @@ One raw result from that run was `FILE ACCESS assignment removed deny {"list":tr
 
 ## Handover for the next chat
 
-**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-test-db-shutdown` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
+**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-mail-preview` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
 
 ### Decisions already given
 
@@ -861,7 +870,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w065 | Find a task or understand an alert | P | `get_sale_tasks` `amend_task` `reschedule_task` `snooze_task` `get_personal_settings` | Shared queue and reminder history | [Unlinked task search](#personal-to-dos) | — | — |
 | help.w066 | Follow updates across files | D | `get_recent_updates` `get_sale_activity` | Check role filters, stage labels and recent history on each client | [Updates](#updates-across-files) | — | — |
 | help.w067 | Send, schedule or continue email | P | `prepare_email` `preview_email` `send_email` `get_pending_emails` `preview_manage_pending_email` `manage_pending_email` | Attachments, provider routes and role variations | [Composer](#composed-email-verification) · [Client reminders](#linked-move-reminders) · [Survey access](#survey-access) | — | — |
-| help.w068 | Find an automated email | P | `get_automation_state` `get_pending_emails` `get_email_activity` | Check forecast, preview and export | [History, problems and search](#auto-emails-history-and-problems) | — | — |
+| help.w068 | Find an automated email | P | `get_automation_state` `get_pending_emails` `get_email_activity` `preview_manage_pending_email` `manage_pending_email` | Check forecast, digest edits, other notification types and export | [History, problems and search](#auto-emails-history-and-problems) · [Individual messages](#individual-auto-email-previews-and-edits) | — | — |
 | mail.pending.move | Move a pending email | D | `get_pending_emails` `preview_manage_pending_email` `manage_pending_email` | Check calendar rollover. Due, parked and MCP-controlled messages stay in TSP | [Pilot](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w113 | Stop a pending email | D | `get_pending_emails` `preview_manage_pending_email` `manage_pending_email` | Check cancellation against delivery. Check own scheduled messages separately from automatic and parked mail | [Pilot](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w070 | Send now or diagnose failure | P | `get_email_activity` `preview_manage_pending_email` `manage_pending_email` | Send now, other mail types and provider details | [Problems and withheld emails](#auto-emails-history-and-problems) · [Retry](#failed-client-email-retry) | — | — |
@@ -926,8 +935,8 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 208 | 31 |
-| G | 127 | 86 |
+| R | 213 | 31 |
+| G | 122 | 86 |
 | H | 58 | 35 |
 | X | 0 | 23 |
 
@@ -1026,8 +1035,8 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [agent-preferences](../../../app/actions/agent-preferences.ts) | `updateAgentNotificationPrefAction` `updateAgentPushPrefAction` `updateRetentionEmailOptOutAction` `markWhatsNewSeenAction` | `markAgentBellReadAction` | `sendTestPushAction` `updateAgentMobileTheme` `updateAgentNightMode` `updateAgentTheme` `updateAppColour` `updateBrandColor` `updateFileViewMode` `updateGlassPicksAction` `updateGlassStylesAction` `updateThemeMode` | `change_personal_settings` |
 | [archived-round](../../../app/actions/archived-round.ts) | — | — | `getArchivedDocumentUrl` | — |
 | [auto-chase-preview](../../../app/actions/auto-chase-preview.ts) | — | `getAutoChasePreview` | — | — |
-| [automated-emails](../../../app/actions/automated-emails.ts) | `cancelPendingEmail` `movePendingEmail` | `getMessageForPreview` `sendPendingEmailNow` | — | `manage_pending_email` |
-| [automation](../../../app/actions/automation.ts) | `pauseClientEmails` `putFileOnHold` `reactivateFile` `resumeClientEmails` `saveAgentChasePrefsAction` `setContactEmailsPaused` `setEmailAudiencePaused` `setEnquiryChasePaused` `updateAgencyChasePolicy` `updateBusinessChasePolicy` `loadEmailSettings` `setContactStepConfirmPaused` `extendHoldAction` `updateHoldReasonAction` | `getEmailForPreview` `renderEmailPreview` `updateEmailPayload` | — | `get_business_settings` `change_business_settings` `preview_change_status` `change_status` `manage_chase` `get_automation_state` `preview_amend_sale_details` `amend_sale_details` |
+| [automated-emails](../../../app/actions/automated-emails.ts) | `cancelPendingEmail` `getMessageForPreview` `movePendingEmail` | `sendPendingEmailNow` | — | `get_email_activity` `manage_pending_email` |
+| [automation](../../../app/actions/automation.ts) | `extendHoldAction` `getEmailForPreview` `loadEmailSettings` `pauseClientEmails` `putFileOnHold` `reactivateFile` `renderEmailPreview` `resumeClientEmails` `saveAgentChasePrefsAction` `setContactEmailsPaused` `setContactStepConfirmPaused` `setEmailAudiencePaused` `setEnquiryChasePaused` `updateAgencyChasePolicy` `updateBusinessChasePolicy` `updateEmailPayload` `updateHoldReasonAction` | — | — | `amend_sale_details` `change_business_settings` `change_status` `get_automation_state` `get_business_settings` `get_email_activity` `manage_chase` `manage_pending_email` `preview_amend_sale_details` `preview_change_status` `preview_manage_pending_email` |
 | [billing-adjustments-agency](../../../app/actions/billing-adjustments-agency.ts) | — | `getMyBillingAdjustments` `respondToBillingAdjustmentAction` | — | — |
 | [booking-confirmation](../../../app/actions/booking-confirmation.ts) | `confirmProvisionalBookingAction` | — | — | `manage_booking` |
 | [brokers](../../../app/actions/brokers.ts) | `addBrokerForSaleAction` `addBrokerWithContactAction` `removePreferredBrokerAction` `upsertPreferredBrokerAction` | — | — | `assign_broker` `get_business_settings` `change_business_settings` |
@@ -1064,7 +1073,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [file-summary](../../../app/actions/file-summary.ts) | — | `getFileSummaryAction` `refreshFileSummaryAction` | — | — |
 | [file-surveyors](../../../app/actions/file-surveyors.ts) | `getSavedSurveyors` | — | — | `preview_manage_booking` `preview_milestone_confirmation` `confirm_milestone` |
 | [forecast-target](../../../app/actions/forecast-target.ts) | `setAgencyMonthlyFeeTarget` | — | — | `change_business_settings` `get_business_settings` `get_reporting` `preview_change_business_settings` |
-| [future-glass-automated-emails](../../../app/actions/future-glass-automated-emails.ts) | — | `getFutureGlassEmailPreview` `getFutureGlassForecastPreview` | — | — |
+| [future-glass-automated-emails](../../../app/actions/future-glass-automated-emails.ts) | `getFutureGlassEmailPreview` | `getFutureGlassForecastPreview` | — | `get_email_activity` |
 | [help (page)](../../../app/agent/help/actions.ts) | `loadHelp` | `beginSupport` `helpSignal` | — | `search_help` |
 | [hub-cards](../../../app/actions/hub-cards.ts) | — | `dismissHubCardAction` | — | — |
 | [intro-call](../../../app/actions/intro-call.ts) | `completeIntroCallAction` `getIntroCallDataAction` `saveIntroCallNotesAction` `saveMoveInfoAgentAction` | `saveClientCostsAgentAction` | — | `get_handover` `record_handover` |
@@ -1468,6 +1477,7 @@ After branch review and staging approval, use two separate disposable sales and 
 | “Show our support conversation and draft a reply.” | Use test data only. Check audience, status, readable messages, absence of staff notes and attachments, fresh approval and a single saved reply. | — | — |
 | “Was this scheduled email delivered?” | Compare an opt-out, a pause, a handoff awaiting delivery and a confirmed delivery. Check the sent count and never retry the withheld entries. | — | — |
 | “Why did this chase fail? Try that one again.” | Check the original message and recipient on the signed-in review. Test withheld, bounced, cancelled and previously delivered messages separately. Under interception, verify one held decision and no release to the normal queue. | — | — |
+| “Show me the chase that’s going out tomorrow and soften the wording.” | Show only the selected chase. Keep private links in TSP. Check that another edit hides the approval and prevents saving. Compare the original schedule, refusal after a pause and held result under interception. | — | — |
 | “How far short of this month’s target are we? Set next month’s to £8,000.” | Explain that one target covers every month. Check the visible sales and dates, compare agency and business fees, require a director and verify the separate approvals to set, change and remove the target. | — | — |
 | “Show what you can still do after I revoke this connection.” | Revoke one client in TSP. Confirm the revoked connection cannot read, write or spend an approval. Confirm the other still has only its own grant. | — | — |
 

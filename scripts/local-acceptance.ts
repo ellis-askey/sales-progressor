@@ -638,7 +638,15 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       AND source='jan04-forecast-target' AND ((guide='help.w076' AND version=2))`)).rows.length === 1 &&
       (await count()) === original + ids.length + 137 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
 
+    const mailPreviewDraft = migration("20261231165000_help_mail_preview");
+    await admin.query(mailPreviewDraft);
+    await admin.query(mailPreviewDraft);
+    check("Help: individual preview and chase edit instructions remain private", (await admin.query(`SELECT guide FROM "HelpRevision" WHERE decision='draft' AND actor IS NULL
+      AND source='jan04-mail-preview' AND ((guide='help.w068' AND version=6))`)).rows.length === 1 &&
+      (await count()) === original + ids.length + 138 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
+
     await admin.query("ROLLBACK TO SAVEPOINT seeded");
+    newGuides.push("help.w068");
     newGuides.push("help.w076");
     newGuides.push("help.w070");
     newGuides.push("help.w039", "help.w067");
@@ -738,6 +746,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     await admin.query(surveyAccessDraft);
     await admin.query(mailRetryDraft);
     await admin.query(forecastTargetDraft);
+    await admin.query(mailPreviewDraft);
     check("Help: edited or released assistant guidance is protected", (await count()) === protectedCount);
     check("Help: no changes to edited, released, rejected, stale or superseded guides",
       JSON.stringify(before) === JSON.stringify(await history()));
@@ -778,6 +787,34 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
+  // createSaleFlow starts the full reminder evaluation without delaying the
+  // interactive response. Observe the real app client's queries only inside
+  // this isolated runner. Let each query's continuation enqueue the next one
+  // before deciding that teardown is safe.
+  const { prisma } = await import("@/lib/prisma");
+  const running = new Set<Promise<unknown>>();
+  let sequence = 0;
+  let reminderReads = 0;
+  prisma.$use(async (params, next) => {
+    sequence++;
+    const query = next(params);
+    running.add(query);
+    try {
+      const value = await query;
+      if (params.model === "ReminderLog" && params.action === "findFirst") reminderReads++;
+      return value;
+    } finally { running.delete(query); }
+  });
+  async function drainQueries() {
+    const deadline = Date.now() + 30_000;
+    while (Date.now() < deadline) {
+      const before = sequence;
+      await Promise.allSettled([...running]);
+      await new Promise<void>(done => setImmediate(done));
+      if (!running.size && before === sequence) return;
+    }
+    throw new Error("Background sale checks are still running.");
+  }
   const app = new PC({ datasources: { db: { url: pg.appUrl } } });
   try {
     // ── Representative synthetic data (reusing the existing fictitious seeds; no real data) ──
@@ -1147,18 +1184,19 @@ async function main(): Promise<void> {
       await mcpDb.end();
     }
 
+    await drainQueries();
+    check("Background reminder queries finish before closing the local database", reminderReads > 0 && !running.size);
     say(`\n${failures === 0 ? "LOCAL ACCEPTANCE ENVIRONMENT READY + new-sale create flow + MCP create_sale verified (isolated, external side-effects off)" : `${failures} CHECK(S) FAILED`}`);
   } finally {
     try {
       // App services also use the process-wide Prisma client. Close both pools
       // before stopping the isolated cluster, including after a rejected draft.
-      const { prisma } = await import("@/lib/prisma");
-      await Promise.all([app.$disconnect(), prisma.$disconnect()]);
+      try { await drainQueries(); } finally { await Promise.all([app.$disconnect(), prisma.$disconnect()]); }
     } finally {
       await pg.stop();
     }
   }
-  process.exit(failures === 0 ? 0 : 1);
+  process.exitCode = failures === 0 ? 0 : 1;
 }
 
 main().catch((err) => { process.stderr.write(`local-acceptance fatal: ${(err as Error).stack ?? err}\n`); process.exit(1); });

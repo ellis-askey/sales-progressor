@@ -451,6 +451,111 @@ async function main() {
         console.log("FORECAST TARGET CHECKS PASSED", passed);
         return;
       }
+      if (process.argv.includes("--mail-preview")) {
+        const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+        const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+        const saleRef = FIC.saleX1;
+        const request = async (tool: string, args: Record<string, unknown>, token?: string) => {
+          const reply = await call(tool, { saleRef, ...args }, token);
+          return { note: reply[0].text, ...JSON.parse(reply[1]?.text ?? "{}") };
+        };
+        const preview = (emailRef: string, source = "queue", extra: object = {}, token = readonly.access_token) =>
+          request("get_email_activity", { view: "preview", emailRef, source, ...extra }, token);
+        const future = new Date(Date.now() + 4 * 86400000);
+        const payload = { subject: "Our next step", text: "Please confirm your application.\n\nReply https://example.invalid/respond/response-secret",
+          html: "<p>Internal artwork</p>", agencyName: "Example agency", respondUrl: "https://example.invalid/respond/response-secret",
+          pauseUrl: "https://example.invalid/pause/pause-secret", unsubscribeUrl: "https://example.invalid/unsubscribe/unsubscribe-secret" };
+        const queued = await prisma.outboundEmailQueue.create({ data: {
+          emailType: "CLIENT_CHASE", sourceId: saleRef + ":" + buyer.id + ":2026-12-15",
+          recipientContactId: buyer.id, recipientEmail: "buyer-x1@fic.example", scheduledFor: future, payload,
+        } });
+        const where = { id: queued.id };
+        const update = (data: import("@prisma/client").Prisma.OutboundEmailQueueUpdateInput) =>
+          prisma.outboundEmailQueue.update({ where, data });
+        const read = () => prisma.outboundEmailQueue.findUniqueOrThrow({ where });
+        const pending = await request("get_pending_emails", {}, readonly.access_token);
+        const current = await preview(queued.id);
+        check("Only the requested message shows copy. Private actions, HTML and holds stay out",
+          current.available && current.canEdit && current.reviewRef && current.editableText === "Please confirm your application." &&
+          !JSON.stringify(pending).includes("Our next step") && !/response-secret|unsubscribe-secret|pause-secret|Internal artwork|https:/.test(JSON.stringify(current)) &&
+          !(await preview(mailResult.queueId)).available && !(await preview(queued.id, "message")).available);
+        check("No sale substitution or mixed search filters",
+          !(await preview(queued.id, "queue", { saleRef: FIC.saleB1 })).available &&
+          !(await preview(queued.id, "queue", { search: "confirm" })).available &&
+          !(await preview(queued.id, "queue", { limit: 1 })).available);
+        const change = { operation: "edit", emailRef: queued.id, reviewRef: current.reviewRef,
+          subject: "Mortgage application", text: "Please let us know when you applied." };
+        const propose = (extra: object = {}) => request("preview_manage_pending_email", { ...change, ...extra });
+        const apply = (approvalRef: string, extra: object = {}, token?: string) =>
+          request("manage_pending_email", { ...change, ...extra, approvalRef }, token);
+        check("Refuse substituted links, formatting, credential fields, mixed actions and dates",
+          !(await propose({ text: "See https://example.invalid" })).approvalRef &&
+          !(await propose({ text: "<img src=x>" })).approvalRef && !(await propose({ text: "Password: private" })).approvalRef &&
+          !(await propose({ operation: "cancel" })).approvalRef && !(await propose({ date: "2027-01-20" })).approvalRef);
+        const plan = await propose();
+        assert(plan.approvalRef, plan.note);
+        const review = await loadApproval(prisma, plan.approvalRef);
+        assert(review);
+        const shown = JSON.stringify(review.display);
+        check("The signed review shows the recipient and proposed copy without links. Only the sender can approve",
+          await canReviewApproval(review, id) && !await canReviewApproval(review, FIC.userBDirector) &&
+          shown.includes(change.subject) && shown.includes(change.text) && shown.includes(queued.recipientEmail) &&
+          !shown.includes("response-secret") && !(await apply(plan.approvalRef)).executed);
+        assert(await simulateReview(plan.approvalRef));
+        check("One approval, exact wording and same connection. Interception leaves the original pending",
+          !(await apply(plan.approvalRef, { text: "A different message" })).executed &&
+          !(await apply(plan.approvalRef, {}, other.access_token)).executed);
+        const held = await apply(plan.approvalRef);
+        assert(held.executed && held.delivery === "intercepted_held" && held.saved === false && !held.sent);
+        assert.deepEqual(await read(), queued);
+        assert(!(await apply(plan.approvalRef)).executed);
+        const expired = await propose();
+        const stalePage = await loadApproval(prisma, expired.approvalRef);
+        assert(stalePage && await canReviewApproval(stalePage, id));
+        const stale = await propose();
+        assert(await simulateReview(stale.approvalRef));
+        await update({ payload: { ...payload, subject: "Changed in TSP" } });
+        check("A pending approval link hides the prior copy when TSP has since edited it", !await canReviewApproval(stalePage, id));
+        check("A concurrent change blocks the old approval and old preview", !(await apply(stale.approvalRef)).executed && !(await propose()).approvalRef);
+        await update({ payload, scheduledFor: new Date("2999-12-31") });
+        check("A claimed row cannot be edited", !(await preview(queued.id)).canEdit && !(await propose()).approvalRef);
+        await update({ scheduledFor: future, sentAt: new Date(), errorMessage: "suppressed:paused" });
+        check("Withheld entries have no message preview", !(await preview(queued.id)).available);
+        await update({ errorMessage: null });
+        const unconfirmed = await preview(queued.id);
+        check("A sent timestamp alone does not confirm delivery or allow editing",
+          unconfirmed.status === "Delivery unconfirmed" && !unconfirmed.canEdit && !unconfirmed.reviewRef);
+        await update({ deliveredAt: new Date() });
+        check("An explicit delivery is shown", (await preview(queued.id)).status === "Delivered");
+        const message = await prisma.outboundMessage.create({ data: {
+          transactionId: saleRef, buyerRoundId: FIC.roundX1, type: "outbound", channel: "email", purpose: "chase",
+          isAutomated: true, createdByRole: "director", contactIds: [], subject: "Chase steps",
+          recipientName: "Law team", recipientEmail: "office@fic.example", status: "sent", sentAt: new Date(),
+          content: "Requested enquiries", providerWebhookData: { private: "private-provider-note" },
+        } });
+        const old = await preview(message.id, "message");
+        check("A pre-capture solicitor summary is labelled and cannot be edited",
+          old.text === "Requested enquiries" && old.copy.includes("summary") && !old.canEdit);
+        await prisma.outboundMessage.update({ where: { id: message.id }, data: { sentEmailHtml:
+          '<head><style>example style</style></head><p>Actual words <a href="https://example.invalid/s/secret">Update</a></p>' } });
+        const letter = await preview(message.id, "message");
+        check("A stored solicitor email uses the actual words with no provider payload, link or tracking markup",
+          letter.text.includes("Actual words") && !/private-provider-note|secret|example style|<a|href/.test(JSON.stringify(letter)));
+        const colleague = await prisma.user.create({ data: { role: "negotiator", agencyId: FIC.agencyA, name: "Assigned colleague",
+          email: "assigned@preview.example.invalid", mcpEnabled: true } });
+        const token = (await login(colleague.id, colleague.sessionVersion, "sales:read")).access_token;
+        await prisma.propertyTransaction.update({ where: { id: saleRef }, data: { assignedUserId: colleague.id } });
+        check("A negotiator assigned but not the named agent cannot open queue text",
+          !(await preview(queued.id, "queue", {}, token)).available);
+        await prisma.propertyTransaction.update({ where: { id: saleRef }, data: { agentUserId: colleague.id } });
+        check("The named agent can read it", (await preview(queued.id, "queue", {}, token)).available);
+        const next = await prisma.buyerRound.create({ data: { transactionId: saleRef, roundNumber: 2 } });
+        await prisma.propertyTransaction.update({ where: { id: saleRef }, data: { activeBuyerRoundId: next.id } });
+        check("Previous-buyer previews disappear for queue and solicitor messages",
+          !(await preview(queued.id)).available && !(await preview(message.id, "message")).available);
+        console.log("MAIL PREVIEW CHECKS PASSED", passed);
+        return;
+      }
       if (process.argv.includes("--mail-retry")) {
         const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
         const { loadApproval } = await import("@/lib/mcp/http/confirm-page");

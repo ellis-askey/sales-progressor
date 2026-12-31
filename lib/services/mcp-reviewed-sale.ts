@@ -21,6 +21,7 @@ export type SaleReview = {
   bodyLabel?: string;
   state: unknown;
   personMatch?: import("./mcp-linked-people").PersonMatch;
+  queueEdit?: import("./mcp-mail-preview").QueueEdit;
   save: (approvalRef: string, auditCorrelationId: string) => Promise<{ note: string; result: Record<string, unknown> }>;
 };
 
@@ -59,6 +60,7 @@ export async function currentSale(db: SaleDb, ctx: SaleClient, saleId: string) {
 export function reviewedState(review: Omit<SaleReview, "save">) {
   const { heading, rows, body, bodyLabel = "What will change", state } = review;
   const display = { kind: "generic", heading, rows, bodyLabel, body,
+    ...(review.queueEdit ? { queueEdit: { request: review.queueEdit, snapshot: hashPayload(state) } } : {}),
     ...(review.personMatch ? { personMatch: { request: review.personMatch, snapshot: hashPayload(state) } } : {}) };
   return { display, stateVersion: hashPayload({ state, display }) };
 }
