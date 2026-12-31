@@ -330,6 +330,148 @@ async function main() {
       check("The queue drain leaves one unsent email on hold with a correspondence record", drained.sent === 0 &&
         drained.skipped === 1 && row.sentAt === null && row.errorAt === null && !!row.outboundMessageId);
       const other = await login();
+      if (process.argv.includes("--survey-access")) {
+        const { matchesReviewedCompose } = await import("@/lib/services/mcp-composed-mail");
+        const { surveyorDraftFor } = await import("@/lib/services/survey-email");
+        const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+        const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+        const saleRef = FIC.saleX1;
+        const api = async (name: string, args: object = {}, token?: string) => {
+          const resp = await call(name, { saleRef, ...args }, token);
+          return { note: resp[0].text, ...JSON.parse(resp[1]?.text ?? "{}") };
+        };
+        const prepare = (args: object = {}, token?: string) => api("prepare_email", args, token);
+        const preview = (args: object, token?: string) => api("preview_email", args, token);
+        const deliver = (args: object, approvalRef: string, token?: string) => api("send_email", { ...args, approvalRef }, token);
+        const actual = (queueId: string) => prisma.outboundEmailQueue.findUniqueOrThrow({ where: { id: queueId } });
+        const approve = async (ref: string) => {
+          const record = await loadApproval(prisma, ref);
+          assert(record && await canReviewApproval(record, id) && !await canReviewApproval(record, FIC.userBDirector));
+          assert(await simulateReview(ref));
+          return JSON.stringify(record.display);
+        };
+        const helper = await prisma.user.create({ data: { name: "Agency assistant", role: "negotiator", mcpEnabled: true,
+          canViewAllFiles: false, email: "agency-assistant@example.invalid", agencyId: FIC.agencyA } });
+        const limited = (await login(helper.id, helper.sessionVersion)).access_token;
+        const firm = "Example Surveyors";
+        const address = "surveyor@fic.example";
+        const phone = "01933 123456";
+        const secondPhone = "01933 654321";
+        const vendor = await prisma.contact.findFirstOrThrow({ where: { propertyTransactionId: saleRef, roleType: "vendor" } });
+        await prisma.contact.update({ where: { id: vendor.id }, data: { phone } });
+        await prisma.contact.update({ where: { id: buyer.id }, data: { phone: secondPhone } });
+        const update = (data: { bookedSurveyorEmail?: string | null; activeBuyerRoundId?: string; bookedSurveyorName?: string | null }) =>
+          prisma.propertyTransaction.update({ where: { id: saleRef }, data });
+        const former = await prisma.buyerRound.create({ data: { transactionId: saleRef, roundNumber: 2, archivedAt: new Date(), status: "withdrawn" } });
+        const old = await prisma.contact.create({ data: { name: "Old buyer", roleType: "purchaser", isPrincipal: true,
+          propertyTransactionId: saleRef, email: "oldbuyer@fic.example", buyerRoundId: former.id } });
+        const service = await prisma.providerServiceType.create({ data: { kind: "surveyor", label: "Level 2" } });
+        const choose = async (contactId: string, name: string, email: string) => {
+          const provider = await prisma.providerFirm.create({ data: { kind: "surveyor", name, email, listed: false, active: true } });
+          return prisma.quoteRequest.create({ data: { transactionId: saleRef, contactId, providerId: provider.id, serviceTypeId: service.id,
+            kind: "surveyor", contactMethod: "email", contactWindow: "anytime", urgency: "flexible", clientName: "Example",
+            clientEmail: "fake@fic.example", propertyAddress: "Test", propertyPostcode: "AB1 2CD", propertyOutwardCode: "AB1",
+            status: "booked", bookedAt: new Date() } });
+        };
+        const previous = await choose(old.id, "Previous firm", "previous@fic.example");
+        const pm9 = await prisma.milestoneDefinition.findUniqueOrThrow({ where: { code: "PM9" } });
+        const appointment = (buyerRoundId: string, when: string) => prisma.milestoneCompletion.create({
+          data: { transactionId: saleRef, buyerRoundId, milestoneDefinitionId: pm9.id, state: "complete", completedAt: new Date(), eventDate: new Date(when) },
+        });
+        await appointment(former.id, "2026-01-13");
+        const when = "2030-06-12";
+        const step = await appointment(FIC.roundX1, when);
+        const native = (access: "seller" | "keys" | "buyer" | "other", otherNote?: string) =>
+          surveyorDraftFor(prisma, { kind: "agency", agencyIds: [FIC.agencyA] }, saleRef, access, otherNote);
+        const seller = { surveyAccess: { access: "seller" } };
+        const keys = { surveyAccess: { access: "keys" } };
+        check("TSP and assistant both ignore the former buyer's booked firm",
+          !(await native("seller")).ok && !(await prepare(seller)).available && !(await preview(seller)).approvalRef);
+        await prisma.propertyTransaction.update({ where: { id: saleRef },
+          data: { bookedSurveyorName: firm, bookedSurveyorEmail: address, surveyLevel: "level_3" } });
+        const safe = await prepare(seller, readonly.access_token);
+        check("Survey preparation shows the date and copy decision without disclosing a phone, inbox or private message",
+          safe.available && safe.visit === when && safe.copiesBuyer && safe.includesPhone &&
+          !JSON.stringify(safe).includes(phone) && !JSON.stringify(safe).includes("@"));
+        check("Other agencies and unassigned staff cannot obtain a draft or approval",
+          !(await prepare({ ...seller, saleRef: FIC.saleB1 })).available && !(await prepare(seller, limited)).available &&
+          !(await preview(seller, limited)).approvalRef && !(await preview({ ...seller, saleRef: FIC.saleB1 })).approvalRef);
+        check("No mixed custom recipient, chase, message override, unrelated note or post-visit send",
+          !(await preview({ ...seller, recipientContactId: old.id })).approvalRef && !(await preview({ ...keys, chaseTaskId: step.id })).approvalRef &&
+          !(await preview({ ...seller, body: "override" })).approvalRef && !(await preview({ surveyAccess: { access: "seller", otherNote: "ignored" } })).approvalRef &&
+          !(await preview({ surveyAccess: { access: "buyer", scheduledFor: "2030-06-12T23:15:00Z" } })).approvalRef);
+        const pending = await preview(seller);
+        check("No phone or address leaks in the assistant review and no send before approval",
+          !!pending.approvalRef && !JSON.stringify(pending).includes(phone) && !JSON.stringify(pending).includes("@") &&
+          !(await deliver(seller, pending.approvalRef)).executed);
+        const display = await approve(pending.approvalRef);
+        check("Signed approval shows both recipients, access phone, level and current date",
+          [phone, "12 June 2030", "Level 3", "buyer-x1@fic.example", firm, address].every(l => display.includes(l)) &&
+          !display.includes("oldbuyer") && !display.includes("2026-01-13"));
+        check("Different access and different connection both refused", !(await deliver(keys, pending.approvalRef)).executed &&
+          !(await deliver(seller, pending.approvalRef, other.access_token)).executed);
+        await prisma.contact.update({ where: { id: vendor.id }, data: { phone: secondPhone } });
+        check("A changed seller phone invalidates review", !(await deliver(seller, pending.approvalRef)).executed);
+        await prisma.contact.update({ where: { id: vendor.id }, data: { phone } });
+        const select = async (access: "seller" | "keys" | "buyer" | "other", otherNote?: string, scheduledFor?: string) => {
+          const args = { surveyAccess: { access, otherNote, scheduledFor } };
+          const reference = (await preview(args)).approvalRef;
+          assert(reference, access);
+          await approve(reference);
+          const done = await deliver(args, reference);
+          assert(done.executed && done.delivery === "intercepted_held" && !done.delivered, done.note);
+          const saved = await actual(done.queueId);
+          const mail = saved.payload as { html: string; text: string; to: string[]; cc: string[] };
+          const screen = await native(access, otherNote);
+          check("The " + access + " message matches the TSP draft and survives delivery revalidation",
+            screen.ok && mail.html === screen.draft.bodyHtml && mail.to.join() === screen.draft.to.join() &&
+            mail.cc.join() === "buyer-x1@fic.example" && mail.cc.join() === screen.draft.cc[0].email && !saved.sentAt &&
+            (!scheduledFor || saved.scheduledFor.toISOString() === scheduledFor) && await matchesReviewedCompose(saved));
+          check("One approval for " + access + " produces one queued message", (await deliver(args, reference)).duplicate &&
+            (await prisma.outboundEmailQueue.count({ where: { sourceId: saved.sourceId } })) === 1);
+          return { saved, mail };
+        };
+        const sellerMail = await select("seller"), buyerMail = await select("buyer"), keyMail = await select("keys");
+        const scheduled = await select("other", "Side door <ring> & wait", new Date(Date.now() + 86_400_000).toISOString());
+        check("Each choice uses only the intended phone or escaped note",
+          sellerMail.mail.text.includes(phone) && !sellerMail.mail.text.includes(secondPhone) &&
+          buyerMail.mail.text.includes(secondPhone) && !buyerMail.mail.text.includes(phone) &&
+          keyMail.mail.text.includes("collect the keys") && !keyMail.mail.text.includes(phone) &&
+          scheduled.mail.html.includes("&lt;ring&gt; &amp; wait"));
+        const ready = () => matchesReviewedCompose(sellerMail.saved);
+        await prisma.contact.update({ where: { id: buyer.id }, data: { unsubscribedAt: new Date() } });
+        check("The copied buyer opting out prevents both new and scheduled messages",
+          !await ready() && !await matchesReviewedCompose(scheduled.saved) && !(await preview(seller)).approvalRef);
+        await prisma.contact.update({ where: { id: buyer.id }, data: { unsubscribedAt: null, emailBouncedAt: new Date() } });
+        check("Buyer bounce stops delivery", !await ready());
+        await prisma.contact.update({ where: { id: buyer.id }, data: { emailBouncedAt: null } });
+        await prisma.milestoneCompletion.update({ where: { id: step.id }, data: { awaitingBookingConfirmation: true } });
+        check("A provisional visit cannot send a survey access message", !await ready() && !(await preview(keys)).approvalRef);
+        await prisma.milestoneCompletion.update({ where: { id: step.id }, data: { awaitingBookingConfirmation: false, eventDate: new Date("2030-06-13") } });
+        check("A changed visit date stops an approved message", !await ready());
+        await prisma.milestoneCompletion.update({ where: { id: step.id }, data: { eventDate: new Date(when) } });
+        await update({ bookedSurveyorEmail: "redirect@fic.example" });
+        check("No forwarding an already approved message", !await ready());
+        await update({ bookedSurveyorEmail: null, bookedSurveyorName: null });
+        const chosen = await choose(buyer.id, firm, address);
+        await prisma.quoteRequest.update({ where: { id: previous.id }, data: { bookedAt: new Date("2030-01-01") } });
+        const quoteMail = await select("keys");
+        check("Current buyer’s booked quote wins even if the other quote has a later timestamp",
+          quoteMail.mail.to.join() === address && quoteMail.mail.text.includes("12 June 2030"));
+        await prisma.providerFirm.update({ where: { id: chosen.providerId }, data: { active: false } });
+        check("A retired quoted provider blocks delivery", !await matchesReviewedCompose(quoteMail.saved));
+        await update({ bookedSurveyorEmail: address, bookedSurveyorName: firm });
+        check("Original state is deliverable before replacing the buyer", await ready());
+        const beforeSwap = (await preview(keys)).approvalRef;
+        await approve(beforeSwap);
+        const next = await prisma.buyerRound.create({ data: { transactionId: saleRef, roundNumber: 3 } });
+        await update({ activeBuyerRoundId: next.id });
+        check("Replacement before execution or delivery stops all older emails",
+          !(await deliver(keys, beforeSwap)).executed && !await ready() && !await matchesReviewedCompose(scheduled.saved));
+        console.log("SURVEY ACCESS CHECKS PASSED", passed);
+        return;
+      }
+
       if (process.argv.includes("--direct-bookings")) {
         const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
         const { loadApproval } = await import("@/lib/mcp/http/confirm-page");

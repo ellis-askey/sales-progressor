@@ -17,6 +17,14 @@ The table records some local evidence on 93 of 114 rows, including failed compar
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
 
+### Survey access
+
+- [x] After a confirmed survey, use `prepare_email`, `preview_email` and `send_email` with `saleRef` and `surveyAccess`. Choose seller, buyer, keys or other. Only other accepts an optional note. Add `scheduledFor` if needed. The [TSP draft](../../../lib/services/survey-email.ts) supplies the address, level, visit, firm and buyer. Check the full message and any phone number shared with both recipients in TSP. Use the separate approval for this email only. For free editing, open the composer in TSP.
+- [x] The [local pilot](../../../scripts/mcp-pilot-verify.ts) compares all four choices with TSP. Only the current buyer’s booked quote and date apply. Recheck after a buyer change, opt-out, bounce, altered phone, visit, firm, connection or message. A provisional visit, a send date after the appointment or an unavailable buyer copy cannot be approved through the assistant. Queued messages are held in the test environment.
+- [x] A [signed-in action test](../../../__tests__/mcp/survey-email.int.test.ts) with a simulated session initially copied a contact with no buyer round on a replacement file. It now excludes that contact and their phone. A legacy sale without a buyer round still uses its own contact. Another agency cannot open the draft. After a test port conflict, all 138 database cases in 18 suites passed on a clean port. The original booking pilot’s 123 checks are separate from 136 survey access, 128 ordinary compose and 130 linked move checks. TypeScript, 251 targeted tests, 282 canonical checks, 129 acceptance checks and the Help and milestone gates passed.
+- [ ] Check both hosted clients and the signed-in review on the reviewed staging build. Confirm the seller’s number appears only when chosen, delivery remains intercepted and the buyer copy is current.
+- [x] **Help impact** W039 start and W067 start have [private proposals](../../../prisma/migrations/20261231153000_help_survey_access/migration.sql) for file editors and eligible senders. Existing file selection, correspondence and connection instructions remain unchanged. Tests, registry, review records and draft migration add no reader steps. Owner review and publication pending.
+
 ### Direct bookings
 
 - [x] A file editor can check saved firms or the current buyer’s quotes with `preview_manage_booking` using PM9 and `options`. Only the names and references needed for selection return to chat. Use `preview_milestone_confirmation` and `confirm_milestone` for a [new appointment](../../../lib/services/mcp-direct-booking.ts). Review the date or desktop valuation, access, level, firm, quote decisions, any selected reminder and expected messages in TSP. Emailing the surveyor is a separate action.
@@ -250,7 +258,8 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | search-dates | `c4d7ec34` | Show, set or clear an expected search results date. |
 | file-progress | `8b6ec4b3` | Explain weighted progress and parallel stages. |
 | mortgage-steps | `c6902982` | Change from cash to mortgage and restore the three steps together. |
-| direct-bookings | This candidate | Book a survey or valuation, check quotes and contact only the current buyer. |
+| direct-bookings | `b7c255f6` | Book a survey or valuation, check quotes and contact only the current buyer. |
+| survey-access | This candidate | Prepare the surveyor’s access instructions and copy the current buyer after separate approval. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -695,7 +704,7 @@ One raw result from that run was `FILE ACCESS assignment removed deny {"list":tr
 
 ## Handover for the next chat
 
-**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-direct-bookings` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
+**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-survey-access` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
 
 ### Decisions already given
 
@@ -797,7 +806,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w036 | Confirm what has happened | P | `get_sale_milestones` `preview_milestone_confirmation` `confirm_milestone` `get_checkpoints` `preview_checkpoint` `manage_checkpoint` `preview_manage_booking` `manage_booking` | Exercise step-specific details, dependencies and date rules | [Checkpoint read, blocked side and unapproved change refused](../../../scripts/mcp-canonical-verify.ts) and [reminder cases](#clearing-a-reminder) · [Search dates](#expected-search-results) · [Direct bookings](#direct-bookings) | — | — |
 | help.w037 | Skip a step or correct an error | P | `preview_set_not_required` `set_not_required` `preview_reverse_milestone` `reverse_milestone` `preview_undo_milestone` `undo_milestone` `preview_retain_position` `confirm_retain_position` | Other reversal and skip consequences, both hosted clients | [Mortgage steps](#mortgage-steps) | — | — |
 | help.w038 | Read progress and outstanding work | D | `get_sale_milestones` `get_evidence_log` `get_checkpoints` | Compare roles, recorded and missing rows on staging | [Weighted progress](#file-progress) and [blocking checkpoint](../../../scripts/mcp-canonical-verify.ts) | — | — |
-| help.w039 | Update survey or valuation | D | `preview_manage_booking` `manage_booking` `preview_milestone_confirmation` `confirm_milestone` | Verify booking, outcome, changed date and diary in staging | [Survey confirmation, move, keys and desktop valuation](#sale-outcome-checks) · [Direct bookings](#direct-bookings) | — | — |
+| help.w039 | Update survey or valuation | D | `preview_manage_booking` `manage_booking` `preview_milestone_confirmation` `confirm_milestone` `prepare_email` `preview_email` `send_email` | Verify booking, outcome, changed date and diary in staging | [Survey confirmation, move, keys and desktop valuation](#sale-outcome-checks) · [Direct bookings](#direct-bookings) · [Survey access](#survey-access) | — | — |
 | help.w040 | Get ready to exchange | P | `preview_confirm_exchange` `confirm_exchange` | Full multi-step reconciliation and exceptions | [Both sides on a prepared sale](#sale-outcome-checks) | — | — |
 | help.w041 | Correct a planned date | D | `get_handover` `preview_record_handover` `record_handover` | Check the [diary](#planned-completion-dates), changes and corrections on each client | [Sale outcomes](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | completion.confirm | Confirm actual completion | D | `preview_confirm_completion` `confirm_completion` | Check actual date, prior exchange, changed plans and duplicates | [Pre-exchange refusal, changed date, other connection, replay and both sides](#sale-outcome-checks) | — | — |
@@ -826,7 +835,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w064 | Finish, restore or delete | P | `complete_task` `manage_task` `preview_change_personal_settings` `change_personal_settings` | Creator-only deletion and restoration of overdue dates stay in TSP. Check shared reviews separately | [Personal](#personal-to-dos) and [file reopening](../../../scripts/mcp-canonical-verify.ts) | — | — |
 | help.w065 | Find a task or understand an alert | P | `get_sale_tasks` `amend_task` `reschedule_task` `snooze_task` `get_personal_settings` | Shared queue and reminder history | [Unlinked task search](#personal-to-dos) | — | — |
 | help.w066 | Follow updates across files | D | `get_recent_updates` `get_sale_activity` | Check role filters, stage labels and recent history on each client | [Updates](#updates-across-files) | — | — |
-| help.w067 | Send, schedule or continue email | P | `prepare_email` `preview_email` `send_email` `get_pending_emails` `preview_manage_pending_email` `manage_pending_email` | Attachments, provider routes and role variations | [Composer](#composed-email-verification) · [Client reminders](#linked-move-reminders) | — | — |
+| help.w067 | Send, schedule or continue email | P | `prepare_email` `preview_email` `send_email` `get_pending_emails` `preview_manage_pending_email` `manage_pending_email` | Attachments, provider routes and role variations | [Composer](#composed-email-verification) · [Client reminders](#linked-move-reminders) · [Survey access](#survey-access) | — | — |
 | help.w068 | Find an automated email | P | `get_automation_state` `get_pending_emails` `get_email_activity` | Check forecast, preview and export | [History, problems and search](#auto-emails-history-and-problems) | — | — |
 | mail.pending.move | Move a pending email | D | `get_pending_emails` `preview_manage_pending_email` `manage_pending_email` | Check calendar rollover. Due, parked and MCP-controlled messages stay in TSP | [Pilot](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w113 | Stop a pending email | D | `get_pending_emails` `preview_manage_pending_email` `manage_pending_email` | Check cancellation against delivery. Check own scheduled messages separately from automatic and parked mail | [Pilot](../../../scripts/mcp-pilot-verify.ts) | — | — |
@@ -892,8 +901,8 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 205 | 31 |
-| G | 130 | 86 |
+| R | 206 | 31 |
+| G | 129 | 86 |
 | H | 58 | 35 |
 | X | 0 | 23 |
 
@@ -1068,7 +1077,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [sticky-notes](../../../app/actions/sticky-notes.ts) | `createStickyNote` `deleteStickyNote` `updateStickyNote` | — | — | `get_sticky_notes` `manage_sticky_note` |
 | [support](../../../app/actions/support.ts) | `getSupportConversationAction` `listSupportConversationsAction` `markSupportReadAction` `sendSupportMessageAction` `startSupportConversationAction` | — | — | `get_support` `manage_support` |
 | [survey-booking](../../../app/actions/survey-booking.ts) | `getSurveyBookingOptions` `recordSurveyBooking` | — | — | `preview_manage_booking` `manage_booking` `preview_milestone_confirmation` `confirm_milestone` |
-| [survey-email](../../../app/actions/survey-email.ts) | — | `buildSurveyorEmailDraft` | — | — |
+| [survey-email](../../../app/actions/survey-email.ts) | `buildSurveyorEmailDraft` | — | — | `prepare_email` `preview_email` `send_email` |
 | [tasks](../../../app/actions/tasks.ts) | `advanceChaseTaskAction` `completeTaskAction` `extendReminderSnoozeAction` `getTransactionReminderCountAction` `snoozeManyAction` `snoozeTaskAction` `wakeupReminderAction` | `advanceManyChaseTasksAction` `chaseNowFromLogAction` `markStepsChasedAction` `runReminderEngineAction` | — | `manage_chase` `get_sale_tasks` `preview_milestone_confirmation` `confirm_milestone` |
 | [transaction-summary](../../../app/actions/transaction-summary.ts) | — | `generateTransactionSummaryAction` | — | — |
 | [transactions](../../../app/actions/transactions.ts) | `assignUserAction` `changeStatusAction` `confirmSaleDetailsAction` `createTransactionAction` `getSaleDetailsDelta` `reassignAgentAction` `relistTransactionAction` `saveAddressAction` `saveAgentFeeAction` `saveBrokerReferralAction` `saveCompletionDateAction` `saveContactEmailAction` `saveIsShareOfFreeholdAction` `savePriceAction` `savePurchaseTypeAction` `saveSolicitorsAction` `toggleSuppressPortalConfirmEmailsAction` | `acknowledgeRelistAction` `applyRelistFileUpdatesAction` `attachRelistMosAction` `clearChainReconnectPendingAction` `clearChainSetupPendingAction` `discardDraftAction` `getPriorEarnedReferralAction` `recalibrateExchangeDateAction` `recoverSaleSetupAction` `reviseOverdueExchangeDateAction` `saveDraftAction` `saveHousingAssociationAction` `saveOverrideDateAction` `snoozeExchangeReminderAction` `switchServiceTypeAction` | `getSolicitorPortalLinkAction` | `get_automation_state` `assign_file` `change_status` `create_sale` `amend_sale_details` `manage_contact` `amend_share_of_freehold` `amend_sale_price` `get_handover` `record_handover` `assign_solicitor` `assign_broker` `preview_replace_buyer` `replace_buyer` |
@@ -1384,6 +1393,7 @@ After branch review and staging approval, use two separate disposable sales and 
 | “Wake this reminder. Is it due yet?” | Compare immediately before and after 6 am UK time. The date must use UK working days. Confirm no send. | — | — |
 | “I confirmed the valuation yesterday. It’s booked for next Monday. Clear just that reminder.” | First leave the mortgage application open. Confirm it separately, then review both dates in TSP. Replace the buyer before execution and verify refusal. Repeat with a current buyer and check the selected task is done. | — | — |
 | “Book a Level 3 survey next Monday with the firm the new buyer picked. They’ll collect keys here.” | Review the chosen and competing quotes, diary email and recipients. Check the previous buyer and quotes are untouched. Repeat with an earlier mortgage offer and the new buyer’s valuation. | — | — |
+| “Tell the surveyor the seller will let them in. Copy the buyer.” | Confirm the current booking, buyer and seller phone on TSP’s private review. Change the phone or buyer after approval. Verify refusal. Repeat with collecting keys and confirm no number in either message format. | — | — |
 | “Add this phone number to the second buyer. Keep the email.” | Check the named person and phone in TSP. Verify the email, portal link and other people stay unchanged. Repeat with a duplicate and with access withdrawn. | — | — |
 | “Read the latest reply in Support and mark what you showed me as read.” | Add a reply after reading. The newer message must stay unread. Try the same request without Support access. | — | — |
 | “Show my sales needing attention and explain the evidence for each.” | Count the same files and sides in the Hub. Repeat after removing an assignment. No address, name, search result or count from a hidden file. | — | — |

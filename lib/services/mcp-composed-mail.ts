@@ -15,6 +15,9 @@ import { hashPayload, recordPersistentAudit } from "@/lib/mcp/actions/persistenc
 import { currentSale, liveWriter, reviewSaleChange, reviewedState, type SaleClient, type SaleDb } from "./mcp-reviewed-sale";
 import { isMcpDeliveryLive } from "./mcp-controls";
 import { liveContacts } from "@/lib/mcp/repo/current-buyer";
+import { htmlToText } from "@/lib/chase/rich-text";
+import { toUKDateStr } from "@/lib/utils";
+import { surveyorDraftFor } from "./survey-email";
 
 const ids = z.array(z.string().min(1).max(160)).max(100);
 export const composeOptions = z.object({
@@ -22,10 +25,17 @@ export const composeOptions = z.object({
   scheduledFor: z.string().datetime({ offset: true }).optional().describe("Future ISO date and time with explicit offset, or omit for the next delivery run."),
   threadRef: z.string().min(1).optional().describe("Only to continue the thread returned by prepare_email for exactly these To recipients."),
 }).strict();
-const requestSchema = z.object({
+export const surveyAccessOptions = z.object({
+  access: z.enum(["keys", "buyer", "seller", "other"]),
+  otherNote: z.string().trim().min(1).max(2000).optional(),
+  scheduledFor: composeOptions.shape.scheduledFor,
+}).strict();
+const surveyRequest = z.object({ saleRef: z.string().min(1), surveyAccess: surveyAccessOptions }).strict();
+const manual = z.object({
   saleRef: z.string().min(1), subject: z.string().trim().min(1).max(998).regex(/^[^\r\n]+$/),
   body: z.string().trim().min(1).max(100000), compose: composeOptions,
 }).strict();
+const requestSchema = z.union([manual, surveyRequest]);
 type Request = z.infer<typeof requestSchema>;
 type Address = { ref: string; name: string; role: string; email: string; contactId: string | null };
 const unavailable = () => new FileRefusal("Check the current recipients, sender and conversation in TSP before requesting another review.");
@@ -119,21 +129,78 @@ export async function prepareCompose(ctx: SaleClient, saleRef: string, to: strin
   }
 }
 
+async function surveyMessage(db: SaleDb, ctx: SaleClient, book: Book, options: z.infer<typeof surveyAccessOptions>) {
+  const { sale } = book;
+  const { access, otherNote, scheduledFor } = options;
+  if (otherNote && access !== "other") throw unavailable();
+  const result = await surveyorDraftFor(db, ctx.scope, sale.id, access, otherNote);
+  const check = () => new FileRefusal("Check the confirmed survey date, access, surveyor and current buyer’s email in TSP.");
+  if (!result.ok) throw check();
+  const { draft, booking, surveyorName } = result;
+  const { pm9, buyerId, quote } = booking;
+  if (!["active", "on_hold"].includes(sale.status) || booking.buyerRoundId !== sale.activeBuyerRoundId ||
+      !pm9?.eventDate || pm9.state !== "complete" || pm9.awaitingBookingConfirmation || quote?.active === false ||
+      !buyerId || (access === "seller" && !booking.accessContact)) throw check();
+  const day = toUKDateStr(pm9.eventDate);
+  if (day < toUKDateStr(new Date()) || (scheduledFor && day < toUKDateStr(scheduledFor))) throw check();
+  const email = draft.to[0]?.trim();
+  const buyer = book.choices.find(c => c.contactId === buyerId && c.email === draft.cc[0]?.email.trim());
+  if (!buyer || !z.string().email().safeParse(email).success || !manual.shape.subject.safeParse(draft.subject).success ||
+      emailKey(email) === emailKey(buyer.email) || await db.contact.findFirst({
+        where: { propertyTransactionId: sale.id, email: { equals: email, mode: "insensitive" },
+          OR: [{ unsubscribedAt: { not: null } }, { emailBouncedAt: { not: null } }, { roleType: "purchaser" }] },
+        select: { id: true },
+      })) throw check();
+  const to: Address = { ref: hashPayload({ booking, email }), name: surveyorName || "Surveyor",
+    role: "Surveyor", email, contactId: null };
+  return { to: [to], cc: [buyer], bcc: [] as Address[], subject: draft.subject, body: htmlToText(draft.bodyHtml),
+    template: draft.bodyHtml, day, booking };
+}
+
+// The full message may include a private phone number. Show it only on the
+// signed-in approval page. Rebuild from the sale before execution and delivery.
+export async function prepareSurveyAccess(ctx: SaleClient, args: Record<string, unknown>) {
+  const parsed = surveyRequest.safeParse(args);
+  if (!parsed.success) return fileReply("Use only saleRef and surveyAccess.", { available: false });
+  const { saleRef, surveyAccess } = parsed.data;
+  const audit = (outcome: string) => recordPersistentAudit(ctx.mcp, {
+    correlationId: randomUUID(), actorUserId: ctx.actor.userId, agencyId: ctx.actor.agency, saleId: saleRef,
+    tool: "prepare_email", action: "survey_access", outcome,
+  });
+  try {
+    const book = await context(prisma, ctx, saleRef);
+    const message = await surveyMessage(prisma, ctx, book, surveyAccess);
+    await audit("ok");
+    return fileReply("Email the booked surveyor and copy the current buyer. Use the same surveyAccess in preview_email. Check the message and any phone number in TSP.", {
+      available: true, visit: message.day, access: surveyAccess.access, copiesBuyer: true,
+      includesPhone: surveyAccess.access === "seller" || surveyAccess.access === "buyer" ? message.body.includes("Their number is ") : false,
+    });
+  } catch {
+    await audit("denied").catch(() => {});
+    return fileReply("Check access to this sale, the survey booking and the email addresses in TSP.", { available: false });
+  }
+}
+
 const html = (body: string) => "<p>" + body.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
   .replace(/\r?\n/g, "<br>") + "</p>";
 const addresses = (a: Address[]) => a.map(r => r.email);
 const describe = (a: Address[]) => a.map(r => r.name + " <" + r.email + ">").join(", ") || "None";
 
 async function plan(db: SaleDb, ctx: SaleClient, request: Request, atDelivery = false) {
-  const { saleRef, compose, subject, body } = request;
-  const scheduled = compose.scheduledFor ? new Date(compose.scheduledFor) : null;
+  const { saleRef } = request;
+  const options = "compose" in request ? request.compose : request.surveyAccess;
+  const scheduled = options.scheduledFor ? new Date(options.scheduledFor) : null;
   if (scheduled && (!Number.isFinite(scheduled.getTime()) || (!atDelivery && scheduled.getTime() < Date.now() + 30_000))) throw wait();
   const book = await context(db, ctx, saleRef);
   const { sale, who, sender, threading } = book;
-  const { to, cc, bcc } = select(book, compose);
+  const message = "compose" in request
+    ? { ...select(book, request.compose), subject: request.subject, body: request.body, template: html(request.body), booking: null }
+    : await surveyMessage(db, ctx, book, request.surveyAccess);
+  const { to, cc, bcc, subject, body, template } = message;
   if (!to.length) throw unavailable();
-  const reply = compose.threadRef ? await parent(db, book, to) : null;
-  if (compose.threadRef && reply?.ref !== compose.threadRef) throw unavailable();
+  const threadRef = "compose" in request ? request.compose.threadRef : undefined;
+  const reply = threadRef ? await parent(db, book, to) : null;
+  if (threadRef && reply?.ref !== threadRef) throw unavailable();
   const time = scheduled ? uk(scheduled) : "Next delivery run";
   const live = await isMcpDeliveryLive();
   const review = {
@@ -142,15 +209,17 @@ async function plan(db: SaleDb, ctx: SaleClient, request: Request, atDelivery = 
       { label: "Sale", value: sale.propertyAddress }, { label: "From", value: sender.from },
       { label: "Reply to", value: sender.replyTo }, { label: "To", value: describe(to) },
       { label: "Cc", value: describe(cc) }, { label: "Bcc", value: describe(bcc) },
+      ...(message.booking ? [{ label: "Survey access", value: "Check the access instructions and any phone number shared with both recipients." }] : []),
       { label: "Conversation", value: reply ? reply.subject + " from " + uk(new Date(reply.sentAt)) : "New email" },
       { label: "Subject", value: subject }, { label: "Earliest send", value: time },
       { label: "Delivery", value: live ? "Queue for delivery" : "Held for testing. No external delivery." },
     ],
-    body, bodyLabel: "Message", state: { sale, to, cc, bcc, threading, reply, actor: who.id, role: who.role },
+    body, bodyLabel: "Message", state: { sale, to, cc, bcc, threading, reply, actor: who.id, role: who.role,
+      ...(message.booking && { booking: message.booking, template }) },
   };
   const payloadFor = (ref: string): ComposeQueuePayload => ({
     transactionId: sale.id, saleLine1: book.line, to: addresses(to), cc: addresses(cc), bcc: addresses(bcc),
-    subject, text: body, html: html(body), from: sender.from, replyTo: sender.replyTo,
+    subject, text: body, html: template, from: sender.from, replyTo: sender.replyTo,
     createdById: who.id, createdByRole: who.role, ccEmails: cc.length ? addresses(cc).join(", ") : null,
     recipientName: to[0].name, contactIds: to.flatMap(t => t.contactId ? [t.contactId] : []),
     ...(threading ? { outboundMessageId: buildOutboundMessageId("compose-" + hashPayload({ ref })), recipientEmails: addresses(to).map(emailKey) } : {}),
@@ -163,7 +232,10 @@ async function plan(db: SaleDb, ctx: SaleClient, request: Request, atDelivery = 
       data: {
         emailType: AGENT_COMPOSE_TYPE, sourceId: "mcp-compose:" + approvalRef, recipientUserId: who.id,
         recipientEmail: to[0].email, scheduledFor: scheduled ?? new Date(),
-        payload: { ...payload, mcpCompose: { compose, grantId: ctx.actor.grantId, approvalRef } } as Prisma.InputJsonValue,
+        payload: { ...payload, mcpCompose: {
+          ...("compose" in request ? { compose: request.compose } : { surveyAccess: request.surveyAccess }),
+          grantId: ctx.actor.grantId, approvalRef,
+        } } as Prisma.InputJsonValue,
       }, select: { id: true, scheduledFor: true },
     });
     return { note: live ? "Queued for delivery. Check delivery separately." : "Held for testing. No email was sent.",
@@ -184,13 +256,17 @@ export async function reviewedCompose(ctx: SaleClient, args: Record<string, unkn
 export async function matchesReviewedCompose(row: OutboundEmailQueue) {
   if (row.emailType !== AGENT_COMPOSE_TYPE || !row.recipientUserId || row.errorAt || row.sentAt) return false;
   const { mcpCompose, ...payload } = row.payload as unknown as ComposeQueuePayload & {
-    mcpCompose?: { compose: unknown; grantId: string; approvalRef: string };
+    mcpCompose?: { compose?: unknown; surveyAccess?: unknown; grantId: string; approvalRef: string };
   };
   if (!mcpCompose || row.sourceId !== "mcp-compose:" + mcpCompose.approvalRef) return false;
-  const input = requestSchema.safeParse({ saleRef: payload.transactionId, subject: payload.subject, body: payload.text, compose: mcpCompose.compose });
+  if (mcpCompose.surveyAccess !== undefined && mcpCompose.compose !== undefined) return false;
+  const input = requestSchema.safeParse(mcpCompose.surveyAccess !== undefined
+    ? { saleRef: payload.transactionId, surveyAccess: mcpCompose.surveyAccess }
+    : { saleRef: payload.transactionId, subject: payload.subject, body: payload.text, compose: mcpCompose.compose });
   if (!input.success || !mcpCompose.grantId) return false;
   const { data } = input;
-  if (data.compose.scheduledFor && new Date(data.compose.scheduledFor).getTime() !== row.scheduledFor.getTime()) return false;
+  const { scheduledFor } = "compose" in data ? data.compose : data.surveyAccess;
+  if (scheduledFor && new Date(scheduledFor).getTime() !== row.scheduledFor.getTime()) return false;
   const approved = await prisma.mcpApproval.findFirst({
     where: { id: mcpCompose.approvalRef, saleId: payload.transactionId, actorUserId: row.recipientUserId,
       status: "executed", grantId: mcpCompose.grantId, action: "send_email", payloadHash: hashPayload(data) },

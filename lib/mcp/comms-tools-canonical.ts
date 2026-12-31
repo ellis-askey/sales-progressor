@@ -13,7 +13,7 @@
 
 import { z } from "zod";
 import { nudgeDirection, nudgeOptions, prepareNudge, reviewNudge } from "@/lib/services/mcp-onward-mail";
-import { composeOptions, prepareCompose, reviewedCompose } from "@/lib/services/mcp-composed-mail";
+import { composeOptions, prepareCompose, reviewedCompose, prepareSurveyAccess, surveyAccessOptions } from "@/lib/services/mcp-composed-mail";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Prisma } from "@prisma/client";
 import type { AccessScope } from "@/lib/security/access-scope";
@@ -140,11 +140,12 @@ export function registerCanonicalCommsTools(server: McpServer, scope: AccessScop
     "prepare_email",
     {
       title: "Prepare to email a client",
-      description: "For a client’s other move, give recipientContactId and reminder onward for the seller or related for the buyer. This returns the applicable setup or update wording. Use the nudge object, subject and body for preview_email. Omit recipientContactId for the named recipient choices for the current sale. Pass to with those refs to check for a conversation to continue. Use compose on preview_email for joint recipients, Cc, Bcc, scheduling or replies. With one recipientContactId, gather the context to draft a personalised email to one party on a sale: their preferred name, the resolved authorised sender identity and sign-off, the relevant facts, and whether they've opted out. Returns NO raw recipient address. After drafting, call preview_email.",
-      inputSchema: { ...saleRef, recipientContactId: z.string().min(1).optional(), reminder: nudgeDirection.optional(), to: z.array(z.string().min(1)).max(100).optional() },
+      description: "For the surveyor email give surveyAccess with one of seller, buyer, keys or other as access. No recipient, address or message needed. For a client’s other move, give recipientContactId and reminder onward for the seller or related for the buyer. This returns the applicable setup or update wording. Use the nudge object, subject and body for preview_email. Omit recipientContactId for the named recipient choices for the current sale. Pass to with those refs to check for a conversation to continue. Use compose on preview_email for joint recipients, Cc, Bcc, scheduling or replies. With one recipientContactId, gather the context to draft a personalised email to one party on a sale: their preferred name, the resolved authorised sender identity and sign-off, the relevant facts, and whether they've opted out. Returns NO raw recipient address. After drafting, call preview_email.",
+      inputSchema: { ...saleRef, surveyAccess: surveyAccessOptions.optional(), recipientContactId: z.string().min(1).optional(), reminder: nudgeDirection.optional(), to: z.array(z.string().min(1)).max(100).optional() },
     },
     async (a) => {
       const saleId = String(a.saleRef);
+      if (a.surveyAccess) return prepareSurveyAccess(composeContext, a);
       if (a.reminder) return prepareNudge(composeContext, a);
       if (!a.recipientContactId) return prepareCompose(composeContext, saleId, a.to ?? []);
       if (a.to) return out("Provide only the To choices when checking for a conversation.");
@@ -181,11 +182,13 @@ export function registerCanonicalCommsTools(server: McpServer, scope: AccessScop
     "preview_email",
     {
       title: "Preview an email before sending",
-      description: "For a linked move reminder, pass recipientContactId and nudge from prepare_email. Edit only subject, nudge.lead and body. Review one client at a time. Never add a portal link. For the TSP composer, set compose.to and optional cc and bcc to choices from prepare_email. Include compose.scheduledFor for a future time and compose.threadRef only to continue a matching conversation. Omit recipientContactId and chase or milestone fields when using compose. Render the exact email (resolved recipient address, authorised sender, reply-to, subject, body, sign-off) and, if sendable, return a one-time approvalRef bound to ALL of those. This is NOT approval — the user must independently confirm it in TSP (you cannot approve your own email). If the recipient's address, the sender, the reply-to, the sign-off or the chase binding changes before you send, the send is refused. Pass milestoneCode to link the email to a milestone's notification coverage (this does NOT advance a chase). To perform a GENUINE chase, pass chaseTaskId (from get_sale_tasks) — only then does the chase count advance and the reminder reschedule on send.",
-      inputSchema: { ...saleRef, recipientContactId: z.string().min(1).optional(), nudge: nudgeOptions.optional(), compose: composeOptions.optional(), subject: z.string().min(1), body: z.string().min(1), milestoneCode: z.string().optional().describe("Link this email to a milestone's notification coverage, e.g. PM14 — does NOT advance a chase"), chaseTaskId: z.string().optional().describe("GENUINE CHASE ONLY: the chase task id from get_sale_tasks this email chases; advances chaseCount + reschedules the reminder on send. Omit for a bespoke email — a milestone reference alone is NOT a chase.") },
+      description: "For a surveyor access email use only saleRef and surveyAccess, with optional otherNote for other access and optional scheduledFor. Review the firm's address, buyer copy and any phone number privately in TSP. All other emails need subject and body. For a linked move reminder, pass recipientContactId and nudge from prepare_email. Edit only subject, nudge.lead and body. Review one client at a time. Never add a portal link. For the TSP composer, set compose.to and optional cc and bcc to choices from prepare_email. Include compose.scheduledFor for a future time and compose.threadRef only to continue a matching conversation. Omit recipientContactId and chase or milestone fields when using compose. Render the exact email (resolved recipient address, authorised sender, reply-to, subject, body, sign-off) and, if sendable, return a one-time approvalRef bound to ALL of those. This is NOT approval — the user must independently confirm it in TSP (you cannot approve your own email). If the recipient's address, the sender, the reply-to, the sign-off or the chase binding changes before you send, the send is refused. Pass milestoneCode to link the email to a milestone's notification coverage (this does NOT advance a chase). To perform a GENUINE chase, pass chaseTaskId (from get_sale_tasks) — only then does the chase count advance and the reminder reschedule on send.",
+      inputSchema: { ...saleRef, recipientContactId: z.string().min(1).optional(), nudge: nudgeOptions.optional(), compose: composeOptions.optional(), surveyAccess: surveyAccessOptions.optional(), subject: z.string().min(1).optional(), body: z.string().min(1).optional(), milestoneCode: z.string().optional().describe("Link this email to a milestone's notification coverage, e.g. PM14 — does NOT advance a chase"), chaseTaskId: z.string().optional().describe("GENUINE CHASE ONLY: the chase task id from get_sale_tasks this email chases; advances chaseCount + reschedules the reminder on send. Omit for a bespoke email — a milestone reference alone is NOT a chase.") },
     },
     async (a) => {
       const saleId = String(a.saleRef);
+      if (a.surveyAccess) return reviewedCompose(composeContext, a);
+      if (!a.subject || !a.body) return out("Include both the subject and message.");
       if (a.nudge) return reviewNudge(composeContext, a);
       if (a.compose) return reviewedCompose(composeContext, a);
       if (!a.recipientContactId) return out("Choose a current recipient or use the named choices from prepare_email.");
@@ -347,11 +350,16 @@ export function registerCanonicalCommsTools(server: McpServer, scope: AccessScop
     "send_email",
     {
       title: "Send an approved email",
-      description: "A linked move reminder needs its own approvalRef and the same recipientContactId, subject, body and nudge. It is recorded as sent only after dispatch. For a composed or scheduled email repeat the entire compose object and the exact subject and body with this approvalRef. Composed mail enters the sender’s scheduled queue. It is recorded on the timeline only when sent. Send the previewed email using its approvalRef. Succeeds only if the USER independently confirmed this exact recipient address, sender, reply-to, subject, body, sign-off AND chase binding in TSP — you cannot approve it yourself, and the send is refused if any changed since preview. On success it is RECORDED on the file as correspondence (canonical) and handed to the outbound queue; on staging, delivery is INTERCEPTED (held, not sent). Durable + idempotent: a retry cannot send a second email, duplicate the correspondence, or double-advance a chase. Acceptance/record is NOT delivery.",
-      inputSchema: { ...saleRef, recipientContactId: z.string().min(1).optional(), nudge: nudgeOptions.optional(), compose: composeOptions.optional(), subject: z.string().min(1), body: z.string().min(1), milestoneCode: z.string().optional(), chaseTaskId: z.string().optional().describe("Must match the chaseTaskId bound at preview (genuine chase); omit for a bespoke email"), approvalRef: z.string().min(1).describe("From preview_email (must be user-confirmed)") },
+      description: "For the surveyor, repeat only saleRef and surveyAccess with its own approvalRef. Other messages need subject and body. A linked move reminder needs its own approvalRef and the same recipientContactId, subject, body and nudge. It is recorded as sent only after dispatch. For a composed or scheduled email repeat the entire compose object and the exact subject and body with this approvalRef. Composed mail enters the sender’s scheduled queue. It is recorded on the timeline only when sent. Send the previewed email using its approvalRef. Succeeds only if the USER independently confirmed this exact recipient address, sender, reply-to, subject, body, sign-off AND chase binding in TSP — you cannot approve it yourself, and the send is refused if any changed since preview. On success it is RECORDED on the file as correspondence (canonical) and handed to the outbound queue; on staging, delivery is INTERCEPTED (held, not sent). Durable + idempotent: a retry cannot send a second email, duplicate the correspondence, or double-advance a chase. Acceptance/record is NOT delivery.",
+      inputSchema: { ...saleRef, recipientContactId: z.string().min(1).optional(), nudge: nudgeOptions.optional(), compose: composeOptions.optional(), surveyAccess: surveyAccessOptions.optional(), subject: z.string().min(1).optional(), body: z.string().min(1).optional(), milestoneCode: z.string().optional(), chaseTaskId: z.string().optional().describe("Must match the chaseTaskId bound at preview (genuine chase); omit for a bespoke email"), approvalRef: z.string().min(1).describe("From preview_email (must be user-confirmed)") },
     },
     async (a) => {
       const saleId = String(a.saleRef);
+      if (a.surveyAccess) {
+        const { approvalRef, ...request } = a;
+        return reviewedCompose(composeContext, request, approvalRef);
+      }
+      if (!a.subject || !a.body) return out("Repeat the exact subject and message from the preview.");
       if (a.nudge) {
         const { approvalRef, ...request } = a;
         return reviewNudge(composeContext, request, approvalRef);
