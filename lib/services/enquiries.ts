@@ -161,13 +161,15 @@ export async function countEscalatedEnquiries(scope: AccessScope, ownerUserId?: 
   return rows.filter((t) => enquiryNeedsAttention(t, now)).length;
 }
 
-export async function getOpenEnquiries(scope: AccessScope, opts?: { transactionId?: string; ownerUserId?: string | null; includeSolicitorDetails?: boolean }): Promise<OpenEnquiryRow[]> {
+export async function getOpenEnquiries(scope: AccessScope, opts?: { transactionId?: string; ownerUserId?: string | null; includeSolicitorDetails?: boolean },
+  restrictTo?: Prisma.PropertyTransactionWhereInput): Promise<OpenEnquiryRow[]> {
+  const base = enquiryTxWhere(scope, opts?.ownerUserId);
   const trackers = await prisma.enquiryTracker.findMany({
     // opts.transactionId narrows to a single file (the always-visible enquiries row
     // embedded on that file's overview) without fetching the whole book — that call
     // passes no ownerUserId, so a director viewing a colleague's file still sees its
     // enquiries. opts.ownerUserId is the "Just mine" narrowing for the full list.
-    where: { closedAt: null, transaction: enquiryTxWhere(scope, opts?.ownerUserId), ...(opts?.transactionId ? { transactionId: opts.transactionId } : {}) },
+    where: { closedAt: null, transaction: restrictTo ? { AND: [base, restrictTo] } : base, ...(opts?.transactionId ? { transactionId: opts.transactionId } : {}) },
     select: {
       currentlyWith: true,
       outstandingNote: true,

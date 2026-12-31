@@ -474,6 +474,126 @@ async function main() {
         console.log("SALE IMPORT CHECKS PASSED", passed);
         return;
       }
+      if (process.argv.includes("--enquiry-queue")) {
+        const agency = await prisma.agency.create({ data: { name: "Enquiry fixtures", mcpEnabled: true } });
+        const add = (name: string, role: "director" | "negotiator") => prisma.user.create({ data: {
+          agencyId: agency.id, role, name, email: name.toLowerCase() + "@queue.example.invalid",
+          mcpEnabled: true, canViewAllFiles: false,
+        } });
+        const agent = await add("Agent", "negotiator");
+        const manager = await add("Director", "director");
+        const token = (await login(agent.id, agent.sessionVersion, "sales:read")).access_token;
+        const all = (await login(manager.id, manager.sessionVersion, "sales:read")).access_token;
+        type Queue = { available: boolean; totalOpen: number; matching: number; totals: Record<string, number>;
+          nextOffset: number | null; enquiries: Array<{ saleRef: string; bucket: string; currentlyWith: string;
+            quietDays: number; partial: boolean; expectedRepliesBy: string | null; personalReminderAt: string | null }> };
+        const queue = async (filters: Record<string, unknown> = {}, grant = token): Promise<Queue> =>
+          JSON.parse((await call("get_enquiries", { view: "queue", ...filters }, grant))[1].text);
+        const day = (days: number) => new Date(Date.now() + days * 86400000);
+        const makeFile = async (name: string, other = false, assigned = false, outsourced = false) =>
+          prisma.propertyTransaction.create({ data: {
+            agencyId: agency.id, agentUserId: other ? manager.id : agent.id, assignedUserId: assigned ? agent.id : null,
+            propertyAddress: name, serviceType: outsourced ? "outsourced" : "self_managed",
+            status: "active", tenure: "leasehold", purchaseType: "mortgage",
+          } });
+        const track = (transactionId: string, days: number, side: "buyer_solicitor" | "seller_solicitor" = "seller_solicitor") =>
+          prisma.enquiryTracker.create({ data: { transactionId, openedAt: day(-days), currentlyWith: side,
+            outstandingNote: "Private queue text" } });
+        const external = await makeFile("External file", false, false, true);
+        await track(external.id, 140);
+        const other = await makeFile("Colleague file", true);
+        await track(other.id, 130);
+        const blocked = await queue();
+        check("Enquiries distinguishes no eligible history from an empty queue", blocked.available === false &&
+          !Object.hasOwn(blocked, "totalOpen"));
+        const assigned = await makeFile("Assigned place", true, true);
+        const clear = await queue();
+        check("An assigned self-managed file opens an empty Enquiries list", clear.available && clear.totalOpen === 0);
+        const late = await track(assigned.id, 50);
+        const firm = await prisma.solicitorFirm.create({ data: { name: "Synthetic Law Office" } });
+        const handler = await prisma.solicitorContact.create({ data: { name: "Kelly Handler", firmId: firm.id,
+          email: "handler@queue.example.invalid" } });
+        await prisma.propertyTransaction.update({ where: { id: assigned.id }, data: {
+          vendorSolicitorFirmId: firm.id, vendorSolicitorContactId: handler.id, photoStoragePath: "private/queue.jpg",
+        } });
+        const archive = await prisma.buyerRound.create({ data: { transactionId: assigned.id, roundNumber: 1 } });
+        const current = await prisma.buyerRound.create({ data: { transactionId: assigned.id, roundNumber: 2 } });
+        await prisma.propertyTransaction.update({ where: { id: assigned.id }, data: { activeBuyerRoundId: current.id } });
+        for (const round of [archive, current]) await prisma.contact.create({ data: {
+          name: round.id === archive.id ? "Former Purchaser" : "Current Purchaser", roleType: "purchaser",
+          propertyTransactionId: assigned.id, buyerRoundId: round.id,
+        } });
+        const expected = await track((await makeFile("Awaiting replies")).id, 41, "buyer_solicitor");
+        const agreed = day(9);
+        await prisma.enquiryTracker.update({ where: { id: expected.id }, data: { snoozedUntil: agreed, snoozeKind: "expected" } });
+        const parked = await track((await makeFile("Personal delay")).id, 39);
+        await prisma.enquiryTracker.update({ where: { id: parked.id }, data: { snoozedUntil: day(6), snoozeKind: "personal" } });
+        const pack = await track((await makeFile("Pack requested")).id, 67);
+        await prisma.enquiryTracker.update({ where: { id: pack.id }, data: { awaitingPackAt: day(-2), snoozedUntil: day(4) } });
+        const partial = await track((await makeFile("Some replies")).id, 1, "buyer_solicitor");
+        await prisma.enquiryTracker.update({ where: { id: partial.id }, data: { lastMovementAt: day(0), partialRepliesAt: day(0) } });
+        await prisma.enquiryMovement.create({ data: { trackerId: partial.id, note: "Hidden notes", source: "progressor",
+          occurredAt: day(0), status: "accepted", kind: "partial_replies" } });
+        const { getOpenEnquiries } = await import("@/lib/services/enquiries");
+        const screen = await getOpenEnquiries({ kind: "agency", agencyIds: [agency.id] }, { ownerUserId: agent.id });
+        const result = await queue();
+        check("Enquiries matches TSP for every visible side, attention group and quiet-day count", result.totalOpen === 5 &&
+          result.enquiries.length === screen.length && screen.every(r => result.enquiries.some(e =>
+            e.saleRef === r.transactionId && e.bucket === r.attentionBucket && e.currentlyWith === r.currentlyWith && e.quietDays === r.quietDays)));
+        check("Need checking comes first. Pack, waiting and dated cases stay separate", result.enquiries[0].saleRef === late.transactionId &&
+          result.totals.needChecking === 1 && result.totals.onHold === 1 && result.totals.expected === 2 && result.totals.awaiting === 1 &&
+          result.totals.withSellers === 3 && result.totals.withBuyers === 2);
+        const bySide = await queue({ side: "buyer_solicitor", bucket: "expected" });
+        check("Queue side and attention filters combine without changing tile counts", bySide.matching === 1 &&
+          bySide.enquiries[0]?.expectedRepliesBy === agreed.toISOString() && bySide.totalOpen === 5);
+        const snoozed = (await queue({ saleRef: parked.transactionId })).enquiries[0];
+        check("A personal reminder never becomes an agreed reply", !!snoozed.personalReminderAt && snoozed.expectedRepliesBy === null);
+        const first = await queue({ sort: "quietest", limit: 1 });
+        const second = await queue({ sort: "quietest", limit: 1, offset: first.nextOffset });
+        const recent = await queue({ sort: "recent", limit: 1 });
+        check("Quietest, recent and second page keep distinct files", first.enquiries[0].saleRef === pack.transactionId &&
+          second.enquiries[0].saleRef === assigned.id && recent.enquiries[0].partial && recent.enquiries[0].saleRef === partial.transactionId);
+        for (const search of ["assigned PLACE", "Current Purchaser", "Synthetic Law", "Kelly Handler", "handler@queue.example.invalid"]) {
+          const found = await queue({ search });
+          check("Enquiries search matches " + search, found.matching === 1 && found.enquiries[0].saleRef === assigned.id);
+        }
+        const raw = JSON.stringify(result);
+        check("Old purchaser, notes, email, storage and outsourced or colleague files stay private",
+          (await queue({ search: "Former Purchaser" })).matching === 0 &&
+          !["Private queue text", "Hidden notes", "@queue", "private/queue", external.id, other.id].some(marker => raw.includes(marker)) &&
+          (await queue({ saleRef: other.id })).matching === 0 && (await queue({ saleRef: assigned.id }, readonly.access_token)).matching === 0);
+        check("Director sees agency self-managed loops", (await queue({}, all)).totalOpen === 6);
+        await prisma.user.update({ where: { id: manager.id }, data: { agentPreferences: { fileViewMode: "mine" } } });
+        check("Director Just mine immediately narrows Enquiries", (await queue({}, all)).totalOpen === 2);
+        await prisma.propertyTransaction.update({ where: { id: assigned.id }, data: { assignedUserId: null } });
+        check("Reassignment hides the enquiry and its contacts", (await queue({ search: "Kelly Handler" })).matching === 0 &&
+          (await queue()).totalOpen === 4);
+        await prisma.enquiryTracker.update({ where: { id: expected.id }, data: { closedAt: day(0) } });
+        await prisma.propertyTransaction.update({ where: { id: pack.transactionId }, data: { status: "draft" } });
+        check("Closed loops and drafts fall out of the list", (await queue()).totalOpen === 2);
+        const business = await prisma.progressionBusiness.create({ data: { name: "Queue office", isTsp: false, mcpEnabled: true } });
+        const staff = (role: "owner" | "progressor") => prisma.user.create({ data: {
+          role: "sales_progressor", name: role, email: role + "@queue.example.invalid", progressionBusinessId: business.id,
+          progressionBusinessRole: role, canViewAllFiles: false, mcpEnabled: true,
+        } });
+        const owner = await staff("owner");
+        const worker = await staff("progressor");
+        const ownerToken = (await login(owner.id, owner.sessionVersion, "sales:read")).access_token;
+        const workerToken = (await login(worker.id, worker.sessionVersion, "sales:read")).access_token;
+        const unallocated = await makeFile("Unallocated", false, false, true);
+        await track(unallocated.id, 7);
+        await prisma.propertyTransaction.update({ where: { id: unallocated.id }, data: { progressionBusinessId: business.id } });
+        await prisma.propertyTransaction.update({ where: { id: external.id },
+          data: { progressionBusinessId: business.id, assignedUserId: worker.id } });
+        check("Progression owners see both outsourced files. Progressors see only their assignment",
+          (await queue({}, ownerToken)).totalOpen === 2 && (await queue({}, workerToken)).totalOpen === 1 &&
+          (await queue({}, workerToken)).enquiries[0].saleRef === external.id);
+        await prisma.propertyTransaction.update({ where: { id: external.id }, data: { assignedUserId: null } });
+        check("An unassigned progressor keeps an empty queue and loses the client address",
+          (await queue({}, workerToken)).totalOpen === 0 && (await queue({}, ownerToken)).totalOpen === 2);
+        console.log("ENQUIRY QUEUE CHECKS PASSED", passed);
+        return;
+      }
       if (process.argv.includes("--bell")) {
         const agency = await prisma.agency.create({ data: { name: "Synthetic bell office", mcpEnabled: true } });
         const add = (name: string) => prisma.user.create({ data: {

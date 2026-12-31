@@ -601,6 +601,15 @@ export async function canonicalCheckpoints(mcp: McpPrisma, scope: AccessScope, o
 
 // ── Registration ────────────────────────────────────────────────────────────────
 
+const queueFilters = {
+  view: z.literal("queue").optional(),
+  side: z.enum(["seller_solicitor", "buyer_solicitor"]).optional(),
+  bucket: z.enum(["needChecking", "awaiting", "expected", "onHold"]).optional(),
+  sort: z.enum(["attention", "quietest", "recent"]).optional(),
+  search: z.string().trim().min(1).max(200).optional(),
+  offset: z.number().int().min(0).max(1_000_000).optional(),
+};
+
 export function registerCanonicalAttentionTools(server: McpServer, scope: AccessScope, actor: McpActor, mcp: McpPrisma): void {
   const run = async <T>(name: string, input: Record<string, unknown>, fn: () => Promise<T>, summarise: (d: T) => string, notFoundRef?: string): Promise<{ content: Array<{ type: "text"; text: string }> }> => {
     try {
@@ -639,14 +648,30 @@ export function registerCanonicalAttentionTools(server: McpServer, scope: Access
   server.registerTool(
     "get_enquiries",
     {
-      title: "Enquiry reply-loops (per sale, or agency-wide triage)",
+      title: "Enquiries queue, portfolio or individual sale",
       description:
-        "The enquiry reply-loop(s). With a saleRef: that sale's open loop plus its movement history (raised, chased, replies, court flips), with status/needsAttention/stalled/nextChaseAt derived from the canonical tracker rules (full history, any status). Without a saleRef: an agency-wide triage of open loops on the LIVE book, worst-first (stalled, then needs-you, then longest quiet) — totalOpen/needingAttention/stalled are exact, the list returns the worst N. 'needs you' means it's your move now; 'stalled' means it's gone dark with nobody chasing.",
-      inputSchema: { saleRef: z.string().optional().describe("Omit for the agency-wide triage; pass a saleRef for one sale's loop + full history"), limit: z.number().int().min(1).max(200).optional().describe("Agency-wide only: max loops returned (default/cap 200); counts are exact regardless") },
+        "Use view queue for TSP's Enquiries page, the next reply to check, side, attention bucket, search and order. The queue respects your current sales view. Search by address, client, firm, handler or solicitor email. With only saleRef, get a sale's tracker and recent history. Without filters or saleRef get the live portfolio summary, ordered by urgency.",
+      inputSchema: {
+        ...queueFilters,
+        saleRef: z.string().trim().min(1).max(128).optional().describe("One sale. Omit for the queue or live portfolio."),
+        limit: z.number().int().min(1).max(200).optional().describe("Queue defaults to 25. Live portfolio defaults to 200."),
+      },
     },
     async (a: Record<string, unknown>) => {
       const saleRef = typeof a.saleRef === "string" && a.saleRef.trim() ? a.saleRef.trim() : null;
       const limit = typeof a.limit === "number" ? a.limit : undefined;
+      if (Object.keys(queueFilters).some(key => a[key] !== undefined)) {
+        const filters = z.object(queueFilters).parse(a);
+        const { search, ...safe } = filters;
+        return run("get_enquiries", { ...safe, saleRef, limit, hasSearch: !!search }, async () => {
+          try {
+            const { readEnquiryQueue } = await import("@/lib/services/mcp-enquiry-queue");
+            return await readEnquiryQueue(mcp, scope, actor.userId, { ...filters, saleRef: saleRef ?? undefined, limit });
+          } catch {
+            throw new Error("Could not load TSP Enquiries. Retry before treating the queue as clear.");
+          }
+        }, d => d.available ? `${d.matching} matching enquiries` : "queue unavailable");
+      }
       return run("get_enquiries", a ?? {}, () => canonicalEnquiries(mcp, scope, { saleRef, nowMs: Date.now(), limit }), (d) => (saleRef ? `loop for ${(d as { address?: string }).address ?? saleRef}` : `${(d as { totalOpen?: number }).totalOpen ?? 0} open, ${(d as { needingAttention?: number }).needingAttention ?? 0} need attention`), saleRef ?? undefined);
     },
   );
