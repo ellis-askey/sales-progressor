@@ -88,6 +88,10 @@ async function main() {
       await wait(30);
       await app.notification.create({ data: { userId: fixtureId, type: "solicitor_update", transactionId: FIC.saleA1,
         payload: { message: "Synthetic solicitor confirmation for the bell" } } });
+      // A recipient may retain old rows after a transfer. A newer hidden
+      // notification must never appear on either page or change the badge.
+      await app.notification.create({ data: { userId: fixtureId, type: "solicitor_update", transactionId: FIC.saleB1,
+        payload: { message: "Inaccessible sale alert fixture" } } });
     } finally {
       await app.$disconnect();
     }

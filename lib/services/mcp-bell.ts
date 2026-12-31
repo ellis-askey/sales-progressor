@@ -5,7 +5,7 @@ import { scopeTransactionWhere } from "@/lib/security/access-scope";
 import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
 import { sessionForIdentity, scopeFromIdentity } from "@/lib/mcp/oauth/identity";
 import { prisma } from "@/lib/prisma";
-import { resolveAgentVisibility, resolveInternalVisibility } from "./agent";
+import { activityFileWhere, resolveAgentVisibility, resolveInternalVisibility } from "./agent";
 import { BELL_MENU_LIMIT, readBellRows, readBellNotices } from "./agent-bell";
 
 // The bell and Updates both narrow TSP visibility by the current connection.
@@ -42,7 +42,20 @@ export async function readMcpBell(mcp: McpPrisma, scope: AccessScope, userId: st
   // The first TSP mount starts at now. Chat mirrors that initial view
   // without persisting a baseline for someone who has never opened it.
   const since = typeof saved === "string" && Number.isFinite(Date.parse(saved)) ? new Date(saved) : now;
-  const notices = await mcp.withScopeAndActor(scope, userId, db => readBellNotices(db, userId));
+  // The restricted role cannot join User by firm name. Preserve TSP's firm
+  // filter with opaque owner IDs, in addition to both connection boundaries.
+  // A director's session has no owner list, so narrow to their agency here.
+  let visibleFiles = activityFileWhere(vis, files);
+  if (vis.seeAll && vis.firmName) {
+    if (scope.kind !== "agency" || !live.agencyId || !scope.agencyIds.includes(live.agencyId)) throw new Error();
+    const owners = live.role === "director"
+      ? (await prisma.user.findMany({ where: { agencyId: live.agencyId, firmName: vis.firmName },
+          select: { id: true } })).map(u => u.id)
+      : live.fileOwners;
+    if (!owners) throw new Error();
+    visibleFiles = { AND: [files, { agencyId: live.agencyId, agentUserId: { in: owners } }] };
+  }
+  const notices = await mcp.withScopeAndActor(scope, userId, db => readBellNotices(db, userId, visibleFiles));
   const rows = await readBellRows(session, vis, now, { files, notices });
   const ids = [...new Set(rows.map(row => row.item.txId).filter(Boolean))];
   const allowed = new Set((await mcp.withScopeAndActor(scope, userId, db =>

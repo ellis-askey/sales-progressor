@@ -1085,14 +1085,61 @@ async function main() {
           !JSON.stringify(await bell()).includes(file.propertyAddress));
         const afterReassignment = await getAgentUpdatesFeed(await resolveAgentVisibility(person.id, agency.id));
         const formerBell = await readBellRows(sessionForIdentity(person), await resolveAgentVisibility(person.id, agency.id), new Date());
-        console.log("TSP bell service, former file notices after reassignment",
-          formerBell.filter(row => row.item.txId === file.id).length);
-        console.log("TSP activity service, former file notices after reassignment",
-          afterReassignment.filter(e => e.transaction.id === file.id && e.kind === "notification").length);
+        const oldAlerts = () => prisma.notification.count({ where: {
+          userId: person.id, transactionId: file.id, type: "solicitor_update",
+        } });
+        check("All 13 old file alerts stay stored but disappear from TSP bell and Updates after reassignment",
+          await oldAlerts() === 13 && formerBell.length === 0 &&
+          afterReassignment.every(e => e.transaction.id !== file.id) &&
+          !JSON.stringify([formerBell, afterReassignment]).includes(file.propertyAddress));
         const remaining = await updates({ limit: 20 });
         check("File reassignment drops alerts as well as direct records from Updates and counts",
           remaining.total === 3 && remaining.items.every(r => r.saleRef === second.id) &&
           !(await updates({ saleRef: file.id })).total && !JSON.stringify(remaining).includes(file.propertyAddress));
+        const appFeeds = async () => {
+          const vis = await resolveAgentVisibility(person.id, agency.id);
+          return { menu: await readBellRows(sessionForIdentity(person), vis, new Date()), feed: await getAgentUpdatesFeed(vis, true) };
+        };
+        // Count real file notices separately from the task notices and confirmations.
+        await prisma.propertyTransaction.update({ where: { id: file.id }, data: { assignedUserId: person.id } });
+        const restored = await appFeeds();
+        check("A fresh assignment restores all 13 historical notices in both TSP surfaces",
+          restored.menu.filter(row => row.type === "solicitor_update").length === 13 &&
+          restored.feed.filter(row => row.kind === "notification").length === 13 && (await compare()).total === 17);
+        await prisma.propertyTransaction.update({ where: { id: file.id }, data: { assignedUserId: null } });
+        const afterRemoval = await appFeeds();
+        check("Removing an in-house assignment hides the file even in the other Updates layout",
+          !afterRemoval.menu.length && afterRemoval.feed.every(e => e.transaction.id !== file.id) && !(await compare()).total);
+        const privateTask = await prisma.manualTask.create({ data: { agencyId: agency.id, transactionId: null,
+          createdById: person.id, assignedToId: person.id, title: "Personal reminder" } });
+        await prisma.notification.create({ data: { userId: person.id, transactionId: null, type: "task_nudge",
+          createdAt: ago(8), payload: { actorId: person.id, taskId: privateTask.id } } });
+        await prisma.notification.create({ data: { userId: person.id, transactionId: second.id, type: "solicitor_update",
+          createdAt: ago(9), payload: { message: "Still entitled to this alert" } } });
+        await prisma.notification.createMany({ data: Array.from({ length: 61 }, (_, i) => ({
+          userId: person.id, transactionId: file.id, type: "solicitor_update", createdAt: ago(1),
+          payload: { message: "Hidden after reassignment " + i },
+        })) });
+        const afterLimit = await appFeeds();
+        const afterFlood = await compare();
+        const visibleAlerts = await updates({ kinds: ["notification"] });
+        check("61 newer hidden notices cannot displace a visible file notice or personal task in either bell",
+          afterFlood.total === 2 && afterFlood.unread === 2 && afterLimit.menu.some(r =>
+            r.item.taskId === privateTask.id && !r.item.txId) && afterFlood.notifications[0].sentence.includes(privateTask.title) &&
+          afterFlood.notifications[1].sentence === "Still entitled to this alert");
+        check("Updates limits apply after access checks and still exclude personal tasks",
+          visibleAlerts.total === 1 && visibleAlerts.items[0].saleRef === second.id &&
+          afterLimit.feed.filter(e => e.kind === "notification").length === 1 &&
+          afterLimit.feed.every(e => e.transaction.id === second.id) && await oldAlerts() === 74);
+        await prisma.user.update({ where: { id: person.id }, data: { canViewAllFiles: true } });
+        const wider = await appFeeds();
+        check("Wider visibility restores a colleague's notices", wider.menu.some(r => r.item.txId === file.id) &&
+          wider.feed.some(r => r.transaction.id === file.id));
+        await prisma.user.update({ where: { id: person.id }, data: { canViewAllFiles: false } });
+        const reduced = await appFeeds();
+        check("Revoking wider visibility removes every trace of the file in both TSP lists",
+          reduced.menu.length === 2 && reduced.feed.length === afterLimit.feed.length &&
+          !JSON.stringify(reduced).includes(file.propertyAddress) && !JSON.stringify(reduced).includes("Hidden after reassignment"));
         console.log("BELL CHECKS PASSED", passed);
         return;
       }
@@ -1578,8 +1625,16 @@ async function main() {
             assert.equal(allowed, expected, "Unexpected app fixture for " + label);
             const has = async (tool: string, args: Record<string, unknown>, marker: string) =>
               JSON.stringify(await call(tool, args, limitedToken)).includes(marker);
+            const { sessionForIdentity } = await import("@/lib/mcp/oauth/identity");
+            const { readBellRows } = await import("@/lib/services/agent-bell");
+            const { getAgentUpdatesFeed, resolveAgentVisibility } = await import("@/lib/services/agent");
+            const vis = await resolveAgentVisibility(limited.id, FIC.agencyA);
+            const appBell = await readBellRows(sessionForIdentity(limited), vis, new Date());
+            const appUpdates = await getAgentUpdatesFeed(vis);
             const ref = { saleRef: file.id };
             const result = {
+              appBell: appBell.some(r => r.item.txId === file.id && r.item.sentence === "Synthetic linked alert"),
+              appUpdates: appUpdates.some(r => r.transaction.id === file.id && r.kind === "notification" && r.sentence === "Synthetic linked alert"),
               list: await has("list_sales", {}, file.id),
               search: await has("search_sales", { query: "Baseline" }, file.id),
               overview: await has("get_sale_details", ref, file.propertyAddress),
@@ -1653,6 +1708,24 @@ async function main() {
           await compare("same firm", true);
           await prisma.user.update({ where: { id }, data: { firmName: "Example B" } });
           await compare("different firm", false);
+          await prisma.notification.create({ data: { userId: id, transactionId: FIC.saleX1, type: "solicitor_update",
+            payload: { message: "Director firm marker" } } });
+          await setFile(limited.id);
+          const directorAlert = async () => {
+            const { resolveAgentVisibility, getAgentUpdatesFeed } = await import("@/lib/services/agent");
+            const { readBellRows } = await import("@/lib/services/agent-bell");
+            const { sessionForIdentity } = await import("@/lib/mcp/oauth/identity");
+            const vis = await resolveAgentVisibility(id, FIC.agencyA);
+            const director = await prisma.user.findUniqueOrThrow({ where: { id } });
+            const appBell = await readBellRows(sessionForIdentity(director), vis, new Date());
+            return [appBell, await getAgentUpdatesFeed(vis), await call("get_notifications", {}, readonly.access_token),
+              await call("get_recent_updates", { source: "fileActivity" }, readonly.access_token)]
+              .map(rows => JSON.stringify(rows).includes("Director firm marker"));
+          };
+          check("A director with a firm filter sees no alert from another firm", (await directorAlert()).every(x => !x));
+          await prisma.user.update({ where: { id }, data: { firmName: "Example A" } });
+          check("A director sees their firm's alerts in TSP and in chat", (await directorAlert()).every(Boolean));
+          await setFile(id);
           await prisma.user.update({ where: { id: limited.id }, data: { firmName: null } });
           await prisma.propertyTransaction.update({ where: { id: FIC.saleX1 }, data: { status: "draft" } });
           await compare("another person's draft", false, true);

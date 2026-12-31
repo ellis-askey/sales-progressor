@@ -1,7 +1,7 @@
 import "server-only";
 import type { Session } from "next-auth";
 import type { Prisma } from "@prisma/client";
-import { getAgentMilestoneActivity, type AgentVisibility } from "@/lib/services/agent";
+import { activityFileWhere, getAgentMilestoneActivity, type AgentVisibility } from "@/lib/services/agent";
 import { confirmationSentence, bellNotificationSentence, resolveConfirmer, BELL_NOTIFICATION_TYPES, pillLabelForType } from "@/lib/updates-copy";
 import { readTodoTasks } from "@/lib/services/todo-workspace";
 import { taskOwnership } from "@/lib/hub-agenda";
@@ -14,7 +14,7 @@ import { prisma } from "@/lib/prisma";
 // Bell feed = the same "completed step" activity shown on the Updates page
 // (/agent/comms), scoped through the canonical visibility resolver so every
 // role sees the right files:
-//   director / negotiator → their agency's files
+//   director / negotiator → their visible files in the current agency
 //   sales_progressor      → their assigned files
 //   admin / superadmin     → all files
 //
@@ -25,9 +25,16 @@ import { prisma } from "@/lib/prisma";
 
 export const BELL_MENU_LIMIT = 12;
 
-export async function readBellNotices(db: Prisma.TransactionClient, userId: string) {
+export async function readBellNotices(db: Prisma.TransactionClient, userId: string,
+  visibleFiles: Prisma.PropertyTransactionWhereInput) {
   return db.notification.findMany({
-    where: { userId, type: { in: [...BELL_NOTIFICATION_TYPES,"task_assigned","task_completed","task_nudge","task_progress","task_reopened","task_cleared"] } },
+    where: {
+      userId,
+      type: { in: [...BELL_NOTIFICATION_TYPES, "task_assigned", "task_completed", "task_nudge", "task_progress", "task_reopened", "task_cleared"] },
+      // Personal alerts have no file. Filter linked alerts in the query so
+      // hidden addresses never enter the menu, count or 50-row window.
+      OR: [{ transactionId: null }, { transaction: visibleFiles }],
+    },
     orderBy: { createdAt: "desc" },
     take: 50,
     include: { transaction: { select: { propertyAddress: true } } },
@@ -40,6 +47,7 @@ export async function readBellRows(session: Session, vis: AgentVisibility, now: 
   files: Prisma.PropertyTransactionWhereInput;
   notices: Awaited<ReturnType<typeof readBellNotices>>;
 }) {
+  if (vis.userId !== session.user.id) throw new Error("Bell recipient does not match the session.");
   const milestones = await getAgentMilestoneActivity(vis, false, restricted?.files);
 
   const milestoneRows = milestones.map((m) => {
@@ -109,9 +117,7 @@ export async function readBellRows(session: Session, vis: AgentVisibility, now: 
     };
   });
 
-  // Allowlisted non-confirmation notifications for this user (e.g. a client
-  // added their chain agent). Scoped to session.user.id — no cross-tenant leak.
-  const notifications = restricted?.notices ?? await readBellNotices(prisma, session.user.id);
+  const notifications = restricted?.notices ?? await readBellNotices(prisma, vis.userId, activityFileWhere(vis));
   // Store only opaque references. Resolve the task within today's access scope
   // so an old alert cannot reveal a file after reassignment or loss of access.
   const taskNotices=notifications.filter(n=>n.type.startsWith("task_"));
@@ -124,7 +130,7 @@ export async function readBellRows(session: Session, vis: AgentVisibility, now: 
   const notifRows = notifications.map((n) => {
     const payload = (n.payload ?? {}) as Record<string, unknown>;
     const task=n.type.startsWith("task_")?visible.find(t=>t.id===payload.taskId):undefined;
-    if (restricted && task && task.transactionId !== n.transactionId) return null;
+    if (task && task.transactionId !== n.transactionId) return null;
     const actor=task?actors.find(a=>a.id===payload.actorId):undefined;
     const completed=n.type==="task_completed";
     const incoming=n.type==="task_nudge" || n.type==="task_assigned";

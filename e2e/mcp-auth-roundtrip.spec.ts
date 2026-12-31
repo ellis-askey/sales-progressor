@@ -232,7 +232,14 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     await expect(page.getByText(message, { exact: false }).first()).toBeVisible();
     await expect.poll(async () => (await notices()).unread, { timeout: 30000 }).toBe(0);
     expect((await notices()).notifications[0]?.sentence).toBe(message);
-    console.log("Bell matched TSP. Two chat reads kept the badge. Opening the bell cleared it and retained history.");
+    const pageResult = await page.goto(BASE + "/agent/comms", { timeout: 180000 });
+    expect(pageResult?.ok()).toBe(true);
+    const html = await pageResult!.text();
+    expect(html).toContain(message);
+    expect(html).not.toContain("Inaccessible sale alert fixture");
+    await expect(page.getByText("Inaccessible sale alert fixture", { exact: false })).toHaveCount(0);
+    expect(JSON.stringify(menu)).not.toContain("Inaccessible sale alert fixture");
+    console.log("TSP bell and Updates omitted a hidden file alert. Chat kept the badge. Opening the bell cleared it.");
   } finally { await reader.close(); }
   console.log("Read-only client listed", withImport ? 42 : 41, "tools");
   const options = " personal:settings business:admin support:messages";

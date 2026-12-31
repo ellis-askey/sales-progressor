@@ -603,6 +603,13 @@ export async function getAgentCompletedFiles(vis: AgentVisibility, limit = 25, s
   }));
 }
 
+// Use the same live file filter before each feed's per-source limit. An old
+// notification belongs to the recipient but does not confer access to its file.
+export function activityFileWhere(vis: AgentVisibility, restriction?: Prisma.PropertyTransactionWhereInput): Prisma.PropertyTransactionWhereInput {
+  const base = { ...txWhere(vis), status: { not: DRAFT } };
+  return restriction ? { AND: [base, restriction] } : base;
+}
+
 // PHASE 1 (a)-CLASS resolved — Phase-3 OR scope below.
 // Comms dashboard activity feed: a relisted file's archived-round PM
 // no longer appears as recent activity. The two-step pattern (load
@@ -613,8 +620,7 @@ export async function getAgentMilestoneActivity(
   portalOnly = false,
   restriction?: Prisma.PropertyTransactionWhereInput,
 ) {
-  const base = { ...txWhere(vis), status: { not: DRAFT } };
-  const txFilter = restriction ? { AND: [base, restriction] } : base;
+  const txFilter = activityFileWhere(vis, restriction);
   const activeRoundIds = await loadActiveRoundIds(txFilter);
   return prisma.milestoneCompletion.findMany({
     where: {
@@ -723,8 +729,7 @@ export async function getAgentUpdatesFeed(vis: AgentVisibility, futureGlass = fa
   restrictTo?: Prisma.PropertyTransactionWhereInput): Promise<UpdateFeedEntry[]> {
   // Optional callers may narrow this view further. Apply the same scope to
   // alerts too, before the individual limits and the combined feed limit.
-  const base = { ...txWhere(vis), status: { not: DRAFT } };
-  const txFilter = restrictTo ? { AND: [base, restrictTo] } : base;
+  const txFilter = activityFileWhere(vis, restrictTo);
   const activeRoundIds = await loadActiveRoundIds(txFilter);
   const roundOR = roundScopedOR(activeRoundIds);
 
@@ -934,13 +939,10 @@ export async function getAgentUpdatesFeed(vis: AgentVisibility, futureGlass = fa
     });
   }
 
-  // Alerts: the same allowlisted notifications the bell shows THIS user, so the
-  // Updates page is a superset of the bell. Scoped to vis.userId (the recipient)
-  // exactly like the bell route, so no cross-tenant leak. Only file-tied ones
-  // appear here (the feed is grouped by file).
+  // Updates is grouped by file. Apply both recipient and current file access
+  // before reading the address or limiting the list, including in TSP itself.
   const notifRows = await prisma.notification.findMany({
-    where: { userId: vis.userId, type: { in: BELL_NOTIFICATION_TYPES }, transactionId: { not: null },
-      ...(restrictTo ? { transaction: txFilter } : {}) },
+    where: { userId: vis.userId, type: { in: BELL_NOTIFICATION_TYPES }, transaction: txFilter },
     orderBy: { createdAt: "desc" },
     take: 50,
     include: { transaction: { select: FEED_TX_SELECT } },
