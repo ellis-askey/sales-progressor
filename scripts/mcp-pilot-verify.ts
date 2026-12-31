@@ -560,9 +560,70 @@ async function main() {
         await baseline(new Date());
         check("Opening TSP clears the badge without removing the history", !(await bell()).unread &&
           !(await bell({ unreadOnly: true })).returned && (await bell()).returned === 12);
+        type Activity = { total: number; nextOffset: number | null; items: { saleRef: string; at: string; kind: string;
+          code?: string; stage?: string; sentence?: string; day: string; content?: string; filename?: string; newPricePence?: number }[] };
+        const updates = async (filters: Record<string, unknown> = {}) => JSON.parse(
+          (await call("get_recent_updates", { source: "fileActivity", ...filters }, token))[1].text) as Activity;
+        const second = await prisma.propertyTransaction.create({ data: {
+          agencyId: agency.id, agentUserId: person.id, propertyAddress: "2 Updates Road", serviceType: "self_managed",
+          status: "active", tenure: "freehold", purchaseType: "mortgage",
+        } });
+        const otherDay = new Date("2026-06-30T23:30:00Z"); // 1 July in the UK
+        const notes = { type: "internal_note" as const, contactIds: [], createdById: person.id, visibleToClient: true };
+        await prisma.outboundMessage.createMany({ data: [
+          { ...notes, transactionId: second.id, content: "Shared diary note", createdAt: otherDay, sentAt: otherDay },
+          { ...notes, transactionId: file.id, content: "Private diary note", visibleToClient: false },
+          { ...notes, transactionId: file.id, content: "Former buyer note", buyerRoundId: archived.id },
+        ] });
+        await prisma.priceHistory.create({ data: { transactionId: second.id, oldPrice: 21000000, newPrice: 21500000, changedById: person.id } });
+        const tracker = await prisma.enquiryTracker.create({ data: { transactionId: second.id } });
+        await prisma.enquiryMovement.create({ data: { trackerId: tracker.id, note: "Solicitor checking", source: "solicitor_reply" } });
+        const upload = { transactionId: file.id, storagePath: "private/path/to/file", mimeType: "application/pdf", fileSize: 52 };
+        await prisma.transactionDocument.createMany({ data: [
+          { ...upload, filename: "Survey.pdf", buyerRoundId: active.id },
+          { ...upload, filename: "Earlier.pdf", buyerRoundId: archived.id },
+        ] });
+        const visible = await updates({ limit: 20 });
+        const more = await updates({ limit: 20, offset: visible.nextOffset ?? visible.total });
+        const combined = [...visible.items, ...more.items];
+        const { getAgentUpdatesFeed } = await import("@/lib/services/agent");
+        const screen = await getAgentUpdatesFeed(await resolveAgentVisibility(person.id, agency.id));
+        check("Updates match TSP order across files and pages without marking any alerts",
+          visible.total === screen.length && visible.total > 20 && visible.nextOffset === 20 && more.nextOffset === null &&
+          !(await bell()).unread && JSON.stringify(combined.map(r => [r.at, r.kind, r.saleRef])) ===
+            JSON.stringify(screen.map(r => [r.at.toISOString(), r.kind, r.transaction.id])));
+        const exposed = JSON.stringify(combined);
+        check("File updates include six types without private notes, previous buyers, storage or raw notices",
+          new Set(combined.map(e => e.kind)).size === 6 && exposed.includes("Solicitor checking") && exposed.includes("Survey.pdf") &&
+          !/Private diary|Former buyer|Earlier.pdf|private\/path|omit payload|Foreign alert|storagePath|photoStoragePath|actorImage|VM21/.test(exposed));
+        const july = await updates({ day: "2026-07-01", kinds: ["note"], saleRef: second.id });
+        const steps = await updates({ kinds: ["milestone"], sides: ["vendor"], stages: ["instructed"] });
+        check("Filter Updates by UK day, file, step, side and stage",
+          july.total === 1 && july.items[0].content === "Shared diary note" && july.items[0].day === "2026-07-01" &&
+          steps.items.some(r => r.code === "VM1") && steps.items.every(r => r.stage === "instructed" && r.kind === "milestone") &&
+          (await updates({ saleRef: FIC.saleB1 })).total === 0);
+        const neutral = await updates({ address: "UPDATES ROAD", sides: ["vendor"], stages: ["completion"] });
+        const fromFirm = await updates({ address: "updates road", who: ["solicitor"], kinds: ["note", "reply"] });
+        check("Updates applies the screen’s address and Who filters. Side and stage preserve unrelated rows and prices use pence",
+          neutral.total === 3 && neutral.items.some(r => r.newPricePence === 21500000) &&
+          fromFirm.total === 1 && fromFirm.items[0].content === "Solicitor checking");
+        await baseline(date);
+        const beforeUpdates = (await bell()).unread;
+        await updates({ kinds: ["notification"] });
+        check("A chat Updates read leaves unread bell items alone", beforeUpdates > 0 && (await bell()).unread === beforeUpdates);
         await prisma.propertyTransaction.update({ where: { id: file.id }, data: { agentUserId: colleague.id } });
         check("Lost access removes both the bell history and totals on the original connection", !(await bell()).total &&
           !JSON.stringify(await bell()).includes(file.propertyAddress));
+        const afterReassignment = await getAgentUpdatesFeed(await resolveAgentVisibility(person.id, agency.id));
+        const formerBell = await readBellRows(sessionForIdentity(person), await resolveAgentVisibility(person.id, agency.id), new Date());
+        console.log("TSP bell service, former file notices after reassignment",
+          formerBell.filter(row => row.item.txId === file.id).length);
+        console.log("TSP activity service, former file notices after reassignment",
+          afterReassignment.filter(e => e.transaction.id === file.id && e.kind === "notification").length);
+        const remaining = await updates({ limit: 20 });
+        check("File reassignment drops alerts as well as direct records from Updates and counts",
+          remaining.total === 3 && remaining.items.every(r => r.saleRef === second.id) &&
+          !(await updates({ saleRef: file.id })).total && !JSON.stringify(remaining).includes(file.propertyAddress));
         console.log("BELL CHECKS PASSED", passed);
         return;
       }
@@ -1053,6 +1114,7 @@ async function main() {
               whatsapp: await has("get_sale_whatsapp", ref, chatName),
               messages: await has("get_sale_whatsapp", { ...ref, threadRef: propertyGroup.id }, "Group update 50"),
               notifications: await has("get_notifications", {}, "Synthetic linked alert"),
+              updates: await has("get_recent_updates", { source: "fileActivity", ...ref, kinds: ["notification"] }, "Synthetic linked alert"),
             };
             const mismatches = Object.entries(result).filter(([, value]) => value !== allowed).map(([op]) => op);
             console.log("FILE ACCESS", label, allowed ? "allow" : "deny", JSON.stringify(result));

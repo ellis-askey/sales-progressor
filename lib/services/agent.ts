@@ -713,8 +713,12 @@ async function buildMilestoneStageMap(): Promise<Map<string, DisplayStageKey>> {
   return map;
 }
 
-export async function getAgentUpdatesFeed(vis: AgentVisibility, futureGlass = false): Promise<UpdateFeedEntry[]> {
-  const txFilter = { ...txWhere(vis), status: { not: DRAFT } };
+export async function getAgentUpdatesFeed(vis: AgentVisibility, futureGlass = false,
+  restrictTo?: Prisma.PropertyTransactionWhereInput): Promise<UpdateFeedEntry[]> {
+  // Optional callers may narrow this view further. Apply the same scope to
+  // alerts too, before the individual limits and the combined feed limit.
+  const base = { ...txWhere(vis), status: { not: DRAFT } };
+  const txFilter = restrictTo ? { AND: [base, restrictTo] } : base;
   const activeRoundIds = await loadActiveRoundIds(txFilter);
   const roundOR = roundScopedOR(activeRoundIds);
 
@@ -929,7 +933,8 @@ export async function getAgentUpdatesFeed(vis: AgentVisibility, futureGlass = fa
   // exactly like the bell route, so no cross-tenant leak. Only file-tied ones
   // appear here (the feed is grouped by file).
   const notifRows = await prisma.notification.findMany({
-    where: { userId: vis.userId, type: { in: BELL_NOTIFICATION_TYPES }, transactionId: { not: null } },
+    where: { userId: vis.userId, type: { in: BELL_NOTIFICATION_TYPES }, transactionId: { not: null },
+      ...(restrictTo ? { transaction: txFilter } : {}) },
     orderBy: { createdAt: "desc" },
     take: 50,
     include: { transaction: { select: FEED_TX_SELECT } },

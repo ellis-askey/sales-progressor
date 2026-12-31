@@ -8,11 +8,9 @@ import { prisma } from "@/lib/prisma";
 import { resolveAgentVisibility, resolveInternalVisibility } from "./agent";
 import { BELL_MENU_LIMIT, readBellRows, readBellNotices } from "./agent-bell";
 
-// Never promote a read into a bell clear. Use the current TSP baseline and
-// the same bounded event sources as the menu. Every file is checked again
-// under the restricted role before any typed result or count is returned.
-export async function readMcpBell(mcp: McpPrisma, scope: AccessScope, userId: string,
-  options: { limit?: number; unreadOnly?: boolean }) {
+// The bell and Updates both narrow TSP visibility by the current connection.
+// Return only files that pass both the captured scope and today's role.
+export async function mcpActivityScope(mcp: McpPrisma, scope: AccessScope, userId: string) {
   if (scope.mcpFile?.id !== userId) throw new Error();
   const live = await mcp.readIdentity(userId);
   if (!live || live.deactivatedAt || (live.role === "negotiator" && live.fileOwners === undefined)) throw new Error();
@@ -22,10 +20,19 @@ export async function readMcpBell(mcp: McpPrisma, scope: AccessScope, userId: st
   current.mcpFile = { id: userId, owners: live.role === "negotiator" ? live.fileOwners ?? null : null };
   const files = { AND: [scopeTransactionWhere(scope), scopeTransactionWhere(current)] };
   const session = sessionForIdentity(live);
-  const now = new Date();
   const vis = live.role === "sales_progressor"
     ? resolveInternalVisibility(userId, live.role, false, live.progressionBusinessId, live.progressionBusinessRole, live.canViewAllFiles)
     : await resolveAgentVisibility(userId, session.user.agencyId);
+  return { live, files, session, vis };
+}
+
+// Never promote a read into a bell clear. Use the current TSP baseline and
+// the same bounded event sources as the menu. Every file is checked again
+// under the restricted role before any typed result or count is returned.
+export async function readMcpBell(mcp: McpPrisma, scope: AccessScope, userId: string,
+  options: { limit?: number; unreadOnly?: boolean }) {
+  const { live, files, session, vis } = await mcpActivityScope(mcp, scope, userId);
+  const now = new Date();
   const { agentPreferences } = await prisma.user.findFirstOrThrow({
     where: { id: userId, sessionVersion: live.sessionVersion, role: live.role, agencyId: live.agencyId,
       progressionBusinessId: live.progressionBusinessId, deactivatedAt: null },
