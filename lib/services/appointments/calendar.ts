@@ -1,3 +1,7 @@
+import { busyTimes, stageEvent, stageRemoval } from "./live-calendar";
+import { liveCredential } from "./provider-auth";
+import { pilot } from "./pilot";
+import { credentialScope, readCredential, type Credential } from "./provider-auth";
 import type { AppointmentPlatform, PrismaClient } from "@prisma/client";
 import type { Session } from "next-auth";
 import { randomUUID } from "node:crypto";
@@ -7,16 +11,16 @@ import { durations } from "./availability";
 import type { Provider } from "./sale-availability";
 import { authorizeSettings } from "./settings";
 import { seal, unseal } from "./records";
-import { simulations } from "./test-boundary";
+import { simulations, connectedFlow } from "./test-boundary";
 
-// Simulated consent and server-owned free/busy responses only. No live endpoints.
+// Provider identity and busy intervals come only from server-side adapters.
 const service = z.enum(["outlook", "google", "zoom"]);
 const selection = z.object({
   calendar: z.boolean(),
   video: z.boolean(),
   destination: z.boolean(),
   automatic: z.boolean(),
-  read: z.array(z.enum(["primary", "shared"])).max(2),
+  read: z.array(z.string().min(1).max(80)).max(128),
 });
 const settings = selection.extend({
   busy: z.array(
@@ -45,22 +49,30 @@ type ProviderName = z.infer<typeof service>;
 const platform = { outlook: "teams", google: "meet", zoom: "zoom" } as const;
 const scope = (id: string, p: string) => "simulation:" + id + ":" + p;
 
-async function accounts(db: DB, hostUserId: string) {
+export async function accounts(db: DB, hostUserId: string) {
   const rows = await db.appointmentConnection.findMany({ where: { hostUserId } });
   return service.options.map((provider) => {
     const row = rows.find((x) => x.provider === provider);
     const preferences = row ? settings.parse(row.settings) : initial;
-    if (row?.state === "ready")
+    let identity: Credential | undefined;
+    if (pilot() && row?.credentials) identity = readCredential(hostUserId, provider, row.credentials);
+    if (simulations() && row?.state === "ready")
       check(
         row.credentials && unseal(scope(hostUserId, provider), row.credentials).startsWith("sim:"),
         "review",
       );
-    return { provider, version: row?.version ?? 0, state: row?.state ?? "disconnected", ...preferences };
+    return {
+      provider,
+      identity,
+      version: row?.version ?? 0,
+      state: row?.state ?? "disconnected",
+      ...preferences,
+    };
   });
 }
 
 export async function connections(client: PrismaClient, session: Session, input?: unknown) {
-  check(simulations(), "disabled");
+  check(connectedFlow(), "disabled");
   return client.$transaction(async (db) => {
     await authorizeSettings(db, session, "availability");
     const hostUserId = session.user.id;
@@ -88,7 +100,21 @@ export async function connections(client: PrismaClient, session: Session, input?
         const enabled = s.calendar || s.video;
         if (!version && !enabled) continue;
         const state = enabled ? "ready" : "disconnected";
-        const credentials = enabled ? seal(scope(hostUserId, provider), "sim:" + randomUUID()) : null;
+        if (pilot() && enabled) {
+          check(prev.identity && prev.state === "ready" && !reconnect, "denied");
+          const keys = prev.identity.calendars.map((c) => c.key);
+          check(
+            s.read.every((k) => keys.includes(k)) &&
+              (!s.calendar || s.read.length > 0) &&
+              (!s.destination || s.read.includes("primary")),
+            "invalid",
+          );
+        }
+        const credentials = enabled
+          ? pilot()
+            ? seal(credentialScope(hostUserId, provider), JSON.stringify(prev.identity))
+            : seal(scope(hostUserId, provider), "sim:" + randomUUID())
+          : null;
         const data = { settings: next, state, credentials };
         if (!version) await db.appointmentConnection.create({ data: { hostUserId, provider, ...data } });
         else if (reconnect || JSON.stringify(selection.parse(prev)) !== JSON.stringify(s)) {
@@ -105,6 +131,12 @@ export async function connections(client: PrismaClient, session: Session, input?
       version: row.version,
       state: row.state,
       selection: selection.parse(row),
+      identity: row.identity
+        ? {
+            email: row.identity.email,
+            calendars: row.identity.calendars.map(({ key, name }) => ({ key, name })),
+          }
+        : undefined,
     }));
   });
 }
@@ -131,13 +163,13 @@ export async function simulateProvider(
   });
 }
 
-export async function calendarFor(db: DB, hostUserId: string, medium: AppointmentPlatform) {
-  check(simulations(), "disabled");
+export async function calendarFor(db: DB, hostUserId: string, medium: AppointmentPlatform, moving?: string) {
+  check(connectedFlow(), "disabled");
   const all = await accounts(db, hostUserId);
   const calendars = all.filter((x) => x.calendar && (x.read.length || x.destination));
   const destination = calendars.find((x) => x.destination)?.provider ?? null;
   const video = all.find((x) => x.video && x.automatic && platform[x.provider] === medium);
-  const broken =
+  let broken =
     calendars.some((x) => x.state !== "ready" || x.response === "unavailable") ||
     (medium !== "manual" &&
       (!video ||
@@ -149,8 +181,32 @@ export async function calendarFor(db: DB, hostUserId: string, medium: Appointmen
       .filter((b) => c.read.includes(b.id) || (c.destination && b.id === "primary"))
       .map((x) => ({ from: new Date(x.from), to: new Date(x.to) })),
   );
+  if (pilot() && !broken) {
+    const old = moving ? await db.appointmentSync.findUnique({ where: { occurrenceId: moving } }) : null;
+    for (const c of calendars) {
+      if (c.provider === "zoom") continue;
+      try {
+        const auth = await liveCredential(db, hostUserId, c.provider);
+        busy.push(
+          ...(await busyTimes(
+            c.provider,
+            auth,
+            c.read,
+            c.destination ? (old?.calendarEventId ?? undefined) : undefined,
+          )),
+        );
+      } catch (e) {
+        if (e instanceof Error && e.message === "expired")
+          await db.appointmentConnection.updateMany({
+            where: { hostUserId, provider: c.provider, version: c.version },
+            data: { state: "expired", credentials: null, version: { increment: 1 } },
+          });
+        broken = true;
+      }
+    }
+  }
   const unresolved = await db.appointmentOccurrence.findMany({
-    where: { hostUserId, state: "cancelled", sync: { state: "review" } },
+    where: { hostUserId, state: "cancelled", sync: { state: { in: ["review", "pending"] } } },
     select: { blockedFrom: true, blockedUntil: true },
   });
   for (const row of unresolved) busy.push({ from: row.blockedFrom, to: row.blockedUntil });
@@ -171,6 +227,9 @@ export async function scheduleMeeting(
   medium: AppointmentPlatform,
   previous?: string,
 ) {
+  if (pilot())
+    return stageEvent(db, host, appointmentId, occurrenceId, medium, await accounts(db, host), previous);
+  check(simulations(), "disabled");
   const account = await calendarFor(db, host, medium);
   check(!account.broken, "review");
   const old = previous ? await db.appointmentSync.findUnique({ where: { occurrenceId: previous } }) : null;
@@ -204,6 +263,8 @@ export async function scheduleMeeting(
   return "https://meeting.invalid/" + medium + "/" + encodeURIComponent(key);
 }
 export async function cancelMeeting(db: DB, occurrenceId: string) {
+  if (pilot()) return stageRemoval(db, occurrenceId);
+  check(simulations(), "disabled");
   const row = await db.appointmentSync.findUnique({ where: { occurrenceId } });
   if (!row) return;
   const owner = await db.appointmentOccurrence.findUniqueOrThrow({

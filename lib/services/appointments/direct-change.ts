@@ -1,3 +1,4 @@
+import { pilot } from "./pilot";
 import type { PrismaClient } from "@prisma/client";
 import type { Session } from "next-auth";
 import { z } from "zod";
@@ -18,10 +19,10 @@ import {
 } from "./direct";
 import { media, participantPlatform } from "./meeting-link";
 import type { Rules } from "./slots";
-import { simulations } from "./test-boundary";
+import { connectedFlow } from "./test-boundary";
 import { cancelMeeting, scheduleMeeting } from "./calendar";
 import { newGrant } from "./records";
-import { plan, suppress } from "./jobs";
+import { plan, suppress, enqueue } from "./jobs";
 
 const outcome = { notes: z.string().max(20000).optional(), task: z.string().trim().max(300).optional() };
 const requestSchema = z.strictObject({
@@ -189,7 +190,10 @@ export async function applyChange(
   const action = change.action;
   let token: string | undefined;
   if (action === "invite" || action === "resend") {
-    check(simulations() && state.connected && stamp.policyVersion === state.stamp.policyVersion, "disabled");
+    check(
+      connectedFlow() && state.connected && stamp.policyVersion === state.stamp.policyVersion,
+      "disabled",
+    );
     check(
       action === "invite" ? ["Not invited", "Cancelled", "No-show"].includes(state.status) : waiting,
       "stale",
@@ -228,22 +232,25 @@ export async function applyChange(
       true,
     );
     check(held.occurrenceId, "stale");
-    const generated = simulations()
-      ? await scheduleMeeting(
-          db,
-          stamp.hostUserId,
-          held.id,
-          held.occurrenceId,
-          state.policy.platform,
-          booked ? occurrence?.id : undefined,
-        )
-      : change.link;
+    const generated =
+      connectedFlow() && !(pilot() && state.manual)
+        ? await scheduleMeeting(
+            db,
+            stamp.hostUserId,
+            held.id,
+            held.occurrenceId,
+            state.policy.platform,
+            booked ? occurrence?.id : undefined,
+          )
+        : change.link;
     if (!generated) {
       const pending = await command(
         { action: "unknown", appointmentId: held.id, slot: held.occurrenceId, question },
         held.version,
       );
       await suppress(db, held.id);
+      if (pilot())
+        await enqueue(db, pending, "external-book", now, { email: null, occurrence: held.occurrenceId });
       return { transactionId, receipt: pending, captured: null, pending: true };
     }
     receipt = await command(
@@ -257,7 +264,7 @@ export async function applyChange(
       held.version,
     );
     label = eventLabels[booked ? "rescheduled" : "booked"] + " for " + uk.format(start) + " UK time";
-    if (!simulations())
+    if (!connectedFlow())
       captured = await capture(db, target, receipt.id + ":" + receipt.version, change, start);
   } else if (action === "skip") {
     check(!["Outcome required", "Completed", "Not required"].includes(state.status), "invalid");
@@ -294,7 +301,7 @@ export async function applyChange(
     }
   }
   let management: string | undefined;
-  if (simulations()) {
+  if (connectedFlow()) {
     captured = null;
     if ((action === "cancel" || action === "skip") && booked && occurrence)
       await cancelMeeting(db, occurrence.id);

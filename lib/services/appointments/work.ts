@@ -1,8 +1,9 @@
+import { getAccessScope } from "@/lib/security/access-scope";
 import type { PrismaClient } from "@prisma/client";
 import type { Session } from "next-auth";
-import { getAccessScope, scopeTransactionWhere } from "@/lib/security/access-scope";
+import { scopeTransactionWhere } from "@/lib/security/access-scope";
 import { todayInLondon } from "@/lib/todo/recurrence";
-import { simulations } from "./test-boundary";
+import { connectedFlow } from "./test-boundary";
 import { settingsAccess } from "./settings";
 import { check, AppointmentError } from "./access";
 import { readDirect, locked, snapshot, versionSchema } from "./direct";
@@ -15,7 +16,7 @@ export async function personalReminder(
   version: unknown,
   minutes?: number | "snooze",
 ) {
-  check(simulations(), "disabled");
+  check(connectedFlow(), "disabled");
   const stamp = versionSchema.parse(version);
   return locked(client, session, input, async (db, access, target, now) => {
     const state = await snapshot(db, access, target, now);
@@ -53,7 +54,7 @@ export async function personalReminder(
   });
 }
 export async function work(client: PrismaClient, session: Session, taskId?: string) {
-  if (!simulations() || !settingsAccess(session)?.personal) return [];
+  if (!connectedFlow() || !settingsAccess(session)?.personal) return [];
   const now = new Date();
   const rows = await client.appointment.findMany({
     where: {

@@ -1,7 +1,7 @@
 import { readerSource } from "@/lib/help/reader-source";
 import { settingsAccess, settingsEnabled } from "@/lib/services/appointments/settings";
 import { contactCalls } from "@/lib/services/appointments/direct";
-import { simulations } from "@/lib/services/appointments/test-boundary";
+import { connectedFlow } from "@/lib/services/appointments/test-boundary";
 import "server-only";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/session";
@@ -41,8 +41,8 @@ export async function readLibrary(path:string){
     await contactCalls(prisma,session,file.id).catch(()=>[]):[];
   return forReader(rows,proof.fingerprints,{person,queue,news:news.visible,first:!!appearance?.enabled&&!client,
     appointmentSettings:settingsEnabled() && !!settingsAccess(session),
-    directBooking:calls.length>0,appointmentConnections:simulations()&&!!settingsAccess(session)?.personal,
-    invitations:simulations()&&calls.some(c=>!c.call.manualLink),
+    directBooking:calls.length>0,appointmentConnections:connectedFlow()&&!!settingsAccess(session)?.personal,
+    invitations:connectedFlow()&&calls.some(c=>!c.call.manualLink),
     hasClients:clients,mailbox:!!mailbox,migration:canMigrateSale(session),
     messages:!!file&&canUseMessages(session)&&fileInMessagesPilot(file.id),file:file?.id,path});
 }

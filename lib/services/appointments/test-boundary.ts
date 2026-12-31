@@ -1,5 +1,6 @@
+import { pilot, pilotUser } from "./pilot";
 // Local rehearsal only. No hosted opt-in, credentials, or provider transport.
-export function directEnabled() {
+export function localDirect() {
   if (
     process.env.APPOINTMENT_SETTINGS_ENABLED !== "true" ||
     process.env.APPOINTMENT_DIRECT_TEST !== "true" ||
@@ -18,4 +19,8 @@ export function directEnabled() {
     return false;
   }
 }
-export const simulations = () => directEnabled() && process.env.APPOINTMENT_SIMULATION === "true";
+export const simulations = () => localDirect() && process.env.APPOINTMENT_SIMULATION === "true";
+
+export const directEnabled = (userId?: string) =>
+  localDirect() || (userId === undefined ? pilot() : pilotUser(userId));
+export const connectedFlow = () => simulations() || pilot();

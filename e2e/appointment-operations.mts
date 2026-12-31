@@ -328,4 +328,113 @@ export async function exerciseBooking({ test, client, makeSale, auth, team, req 
   });
   delete process.env.APPOINTMENT_AUTOMATION_TEST;
   delete process.env.APPOINTMENT_SIMULATION;
+  await test("staging adapter holds a slot before external I/O, confirms, moves and removes a private event", async () => {
+    const { pilotOrigin } = await import("../lib/services/appointments/pilot");
+    const { credentialScope } = await import("../lib/services/appointments/provider-auth");
+    const { runCalendar } = await import("../lib/services/appointments/jobs");
+    const { seal, grantDigest } = await import("../lib/services/appointments/records");
+    const original = process.env;
+    const network = globalThis.fetch;
+    let event: any = null;
+    const calls: string[] = [];
+    try {
+      await policy({ ...prefs, platform: "meet" });
+      const target = await file("pilot");
+      process.env = {
+        ...original,
+        VERCEL: "1",
+        VERCEL_ENV: "preview",
+        VERCEL_GIT_COMMIT_REF: "staging",
+        APPOINTMENT_STAGING_ORIGIN: pilotOrigin,
+        APPOINTMENT_STAGING_USERS: "host",
+        APPOINTMENT_STAGING_SALE_ID: "pilot",
+        APPOINTMENT_STAGING_RECIPIENTS: grantDigest("v@example.invalid"),
+      };
+      await client.appointmentConnection.deleteMany({ where: { hostUserId: "host" } });
+      await client.appointmentConnection.create({
+        data: {
+          hostUserId: "host",
+          provider: "google",
+          state: "ready",
+          credentials: seal(
+            credentialScope("host", "google"),
+            JSON.stringify({
+              access: "fake",
+              refresh: "fake",
+              owner: "test",
+              until: Date.now() + 3600000,
+              email: "host@example.invalid",
+              calendars: [{ key: "primary", id: "primary", name: "Main" }],
+            }),
+          ),
+          settings: {
+            calendar: true,
+            video: true,
+            destination: true,
+            automatic: true,
+            read: ["primary"],
+            busy: [],
+            limit: 120,
+            response: "ready",
+          },
+        },
+      });
+      globalThis.fetch = async (url, init) => {
+        const u = new URL(String(url));
+        assert.equal(u.origin, "https://www.googleapis.com");
+        const method = init?.method;
+        if (method === "GET" && u.pathname.endsWith("/events"))
+          return Response.json({ items: event ? [event] : [] });
+        if (method === "GET") return Response.json(event);
+        if (method === "DELETE") {
+          calls.push(method);
+          event = null;
+          return new Response(null, { status: 204 });
+        }
+        assert.ok(method === "POST" || method === "PATCH");
+        const data = JSON.parse(String(init?.body));
+        assert.equal(data.attendees, undefined);
+        assert.ok(!JSON.stringify(data).includes("example.invalid"));
+        calls.push(method);
+        event = { ...event, ...data, hangoutLink: "https://meet.google.com/abc-defg-hij" };
+        return Response.json(event);
+      };
+      await assert.rejects(read({ ...target, side: "purchaser", contactId: "pilot-p" }));
+      const initial = await read(target);
+      const invite = await save(initial, "invite");
+      const a = invite.receipt.id;
+      const grant = link(await token(a));
+      const before = await view(grant);
+      const held = await clientAction(client, grant, {
+        action: "book",
+        revision: before.revision,
+        start: initial.slots[0].id,
+        question: "Next steps?",
+      });
+      assert.equal(held.issue, "pending");
+      assert.deepEqual(calls, []);
+      await Promise.all([runCalendar(client, a), runCalendar(client, a)]);
+      assert.deepEqual(calls, ["POST"]);
+      const confirmed = await clientAction(client, link(held.management!), { action: "read" });
+      assert.ok(confirmed.view?.slot);
+      assert.equal(confirmed.view?.question, "Next steps?");
+      const booked = await read(target);
+      assert.equal(await joinDirect(client, host, target, booked.stamp), event.hangoutLink);
+      const originalId = event.id;
+      await save(booked, "move", booked.slots[1].id);
+      await runCalendar(client, a);
+      assert.equal(event.id, originalId);
+      const moved = await read(target);
+      assert.equal(moved.call.scheduled?.id, booked.slots[1].id);
+      await save(moved, "cancel");
+      await runCalendar(client, a);
+      assert.equal(event, null);
+      assert.deepEqual(calls, ["POST", "PATCH", "DELETE"]);
+      assert.equal(await runCalendar(client, a), undefined);
+      assert.equal((await jobs(a, "cancel")).length, 1);
+    } finally {
+      globalThis.fetch = network;
+      process.env = original;
+    }
+  });
 }

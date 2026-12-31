@@ -9,7 +9,7 @@ import { loadPolicy } from "./settings";
 import { grantDigest, seal, unseal } from "./records";
 import { media } from "./meeting-link";
 import { contents } from "./jobs";
-import { simulations } from "./test-boundary";
+import { connectedFlow } from "./test-boundary";
 import { parsePortalSettings } from "@/lib/portal/settings";
 import { todayInLondon } from "@/lib/todo/recurrence";
 
@@ -28,7 +28,7 @@ const action = z.discriminatedUnion("action", [
 ]);
 // Only the opposite party's projection is possible when this person has no invitation.
 export async function otherForPortal(client: PrismaClient, token: string) {
-  check(simulations() && token, "denied");
+  check(connectedFlow() && token, "denied");
   const person = await client.contact.findFirst({
     where: { portalToken: token, portalEligible: true, isPrincipal: true },
     select: {
@@ -160,6 +160,7 @@ export type ClientResult = {
     | "offline";
   join?: string;
   management?: string;
+  syncId?: string;
 };
 
 export async function clientAction(
@@ -167,7 +168,7 @@ export async function clientAction(
   auth: Credential,
   input: unknown,
 ): Promise<ClientResult> {
-  check(simulations(), "disabled");
+  check(connectedFlow(), "disabled");
   const req = action.parse(input);
   const portal = auth.kind === "portal";
   check(typeof auth.token === "string" && auth.token.length > 0 && auth.token.length <= 1024, "denied");
@@ -192,7 +193,7 @@ export async function clientAction(
         where: {
           appointmentId: id,
           kind: { in: ["confirm", "move"] },
-          state: { in: ["waiting", "captured"] },
+          state: { in: ["waiting", "running", "done", "captured"] },
         },
         orderBy: { id: "desc" },
       });
@@ -260,7 +261,7 @@ export async function clientAction(
           appointmentId: row.id,
           dedupeKey: { endsWith: ":" + g.id },
           kind: { in: ["invite", "confirm", "move"] },
-          state: { in: ["waiting", "captured", "review"] },
+          state: { in: ["waiting", "running", "done", "captured", "review"] },
         },
       });
       const p = job && contents(job);
@@ -324,6 +325,7 @@ export async function clientAction(
     if (result.pending)
       return {
         issue: "pending",
+        syncId: result.receipt.id,
         management: portal
           ? undefined
           : "pending." +

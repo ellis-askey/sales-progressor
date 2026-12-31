@@ -1,5 +1,6 @@
 "use server";
 
+import { pilot as appointmentPilot,testFile } from "@/lib/services/appointments/pilot";
 import { revalidatePath } from "next/cache";
 import { requireSession } from "@/lib/session";
 import { getAccessScope, scopeOwnershipWhere } from "@/lib/security/access-scope";
@@ -171,14 +172,14 @@ export async function getIntroCallDataAction(transactionId: string, selectedCont
 
   // Active-round buyer only — on a relisted file an archived previous buyer
   // must never be the one the agent is shown to phone/email (2026-09-28).
-  const selected = directEnabled() && selectedContact ? tx.contacts.find(c => c.id === selectedContact && c.isPrincipal) : undefined;
+  const selected = (directEnabled(session.user.id)&&(!appointmentPilot()||testFile(transactionId))) && selectedContact ? tx.contacts.find(c => c.id === selectedContact && c.isPrincipal) : undefined;
   const vendor = selected?.roleType === "vendor" ? selected : tx.contacts.find((c) => c.roleType === "vendor" && c.isPrincipal)
     ?? tx.contacts.find((c) => c.roleType === "vendor") ?? null;
   const purchaser = selected?.roleType === "purchaser" && isActiveRoundContact(selected,tx.activeBuyerRoundId) ? selected :
     tx.contacts.find((c) => c.roleType === "purchaser" && c.isPrincipal && isActiveRoundContact(c, tx.activeBuyerRoundId))
     ?? tx.contacts.find((c) => c.roleType === "purchaser" && isActiveRoundContact(c, tx.activeBuyerRoundId)) ?? null;
 
-  const buyerBinding = directEnabled() ? { round: tx.activeBuyerRoundId, contactId: purchaser?.id ?? null } : undefined;
+  const buyerBinding = (directEnabled(session.user.id)&&(!appointmentPilot()||testFile(transactionId))) ? { round: tx.activeBuyerRoundId, contactId: purchaser?.id ?? null } : undefined;
   let notesPurchaser = { text: tx.introCallPurchaserNotes ?? "", updatedAt: tx.introCallPurchaserNotesAt?.toISOString() ?? null };
   if (buyerBinding) {
     // Never fall through to the previous buyer's legacy scratchpad.
@@ -293,7 +294,7 @@ export async function saveClientCostsAgentAction(
   if (input.firstTimeBuyer !== undefined) data.clientFirstTimeBuyer = input.firstTimeBuyer;
   if (input.additionalProperty !== undefined) data.clientAdditionalProperty = input.additionalProperty;
 
-  if (buyer || directEnabled()) {
+  if (buyer || (directEnabled(session.user.id)&&(!appointmentPilot()||testFile(transactionId)))) {
     await withCurrentBuyer(session, transactionId, buyer, db =>
       db.propertyTransaction.update({ where: { id: transactionId }, data }));
   } else await prisma.propertyTransaction.update({ where: { id: transactionId }, data });
@@ -340,7 +341,7 @@ export async function saveMoveInfoAgentAction(
     create: { transactionId, side, ...data } as never,
     update: data as never,
   });
-  if (side === "purchaser" && (buyer || directEnabled())) await withCurrentBuyer(session, transactionId, buyer, save);
+  if (side === "purchaser" && (buyer || (directEnabled(session.user.id)&&(!appointmentPilot()||testFile(transactionId))))) await withCurrentBuyer(session, transactionId, buyer, save);
   else await save(prisma);
   revalidatePath(`/agent/transactions/${transactionId}`);
 }
@@ -363,7 +364,7 @@ export async function saveIntroCallNotesAction(
   buyer?: IntroCallData["buyerBinding"],
 ): Promise<{ updatedAt: string }> {
   const session = await requireSession();
-  if (side === "purchaser" && (buyer || directEnabled())) {
+  if (side === "purchaser" && (buyer || (directEnabled(session.user.id)&&(!appointmentPilot()||testFile(transactionId))))) {
     if (!buyer?.round || !buyer.contactId) throw new Error("Reopen this sale.");
     const target = { transactionId, side, buyerRoundId: buyer.round, contactId: buyer.contactId };
     return locked(prisma, session, target, async (db, access, bound, now) => {
@@ -402,13 +403,13 @@ export async function saveIntroCallNotesAction(
 // intros are separate conversations, so completing one never marks the other.
 // The legacy introCallCompletedAt is kept as the "either side done" aggregate.
 async function inviteAfterIntro(id:string,side:Side){
-  if (process.env.APPOINTMENT_AUTOMATION_TEST!=="true")return;
+  if (!appointmentPilot() && process.env.APPOINTMENT_AUTOMATION_TEST!=="true")return;
   const {trigger}=await import("@/lib/services/appointments/automation");
   await trigger(prisma,id,"introduction",side).catch(()=>console.warn("Appointment invitation needs review"));
 }
 export async function completeIntroCallAction(transactionId: string, side: Side, buyer?: IntroCallData["buyerBinding"]): Promise<void> {
   const session = await requireSession();
-  if (side === "purchaser" && (buyer || directEnabled())) {
+  if (side === "purchaser" && (buyer || (directEnabled(session.user.id)&&(!appointmentPilot()||testFile(transactionId))))) {
     if (!buyer?.round || !buyer.contactId) throw new Error("Reopen this sale.");
     await locked(prisma, session, { transactionId, side, buyerRoundId: buyer.round, contactId: buyer.contactId },
       async (db, access, bound, now) => {

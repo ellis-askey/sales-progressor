@@ -1,6 +1,6 @@
 "use client";
-import { useState } from "react";
-import { saveConnections } from "@/app/actions/appointments";
+import { useState, useEffect } from "react";
+import { saveConnections, connectAppointmentAccount } from "@/app/actions/appointments";
 import type { Accounts } from "@/lib/services/appointments/calendar";
 import { useShellFeedback } from "@/components/layout/futureglass/shell-feedback";
 import { ProviderSettings, ProviderEditor } from "./Settings";
@@ -11,8 +11,21 @@ const labels = {
   google: ["Google Calendar", "Google Meet"],
   zoom: ["", "Zoom"],
 };
-export function AppointmentConnections({ initial }: { initial: Accounts }) {
+export function AppointmentConnections({ initial, live = false }: { initial: Accounts; live?: boolean }) {
   const feedback = useShellFeedback();
+  useEffect(() => {
+    const url = new URL(location.href);
+    const result = url.searchParams.get("appointmentAccount");
+    if (!live || !result) return;
+    url.searchParams.delete("appointmentAccount");
+    history.replaceState(history.state, "", url);
+    if (result === "error") feedback.error("Couldn’t connect account", "Check permissions and try again.");
+    else if (Object.hasOwn(labels, result)) {
+      const p = result as Provider;
+      const selection = initial.find((i) => i.provider === p)?.selection;
+      open(labels[p][selection?.calendar ? 0 : 1]);
+    }
+  }, [live, initial, feedback]);
   const [items, set] = useState(initial);
   const [editor, open] = useState("");
   const [saving, wait] = useState(false);
@@ -24,10 +37,13 @@ export function AppointmentConnections({ initial }: { initial: Accounts }) {
   const errors = names(items.filter((x) => x.state === "expired"));
   const calendars = items
     .filter((x) => x.provider !== "zoom")
-    .flatMap(({ provider: p, selection: s }) =>
-      (["primary", "shared"] as const).map((key) => ({
+    .flatMap(({ provider: p, selection: s, identity }) =>
+      (live
+        ? identity?.calendars || []
+        : ["primary", "shared"].map((key) => ({ key, name: key === "primary" ? "Work" : "Shared" }))
+      ).map(({ key, name }) => ({
         id: p + "-" + key,
-        name: labels[p][0] + (key === "primary" ? " · Work" : " · Shared"),
+        name: labels[p][0] + " · " + name,
         provider: labels[p][0],
         checked: s.read.includes(key),
         writable: key === "primary",
@@ -35,7 +51,7 @@ export function AppointmentConnections({ initial }: { initial: Accounts }) {
     );
   const destination = items.find((x) => x.selection.destination)?.provider;
   const video = items.find((x) => x.selection.automatic)?.provider;
-  const selected = items.find((x) => labels[x.provider].includes(editor));
+  const selected = editor ? items.find((x) => labels[x.provider].includes(editor)) : undefined;
   async function update(
     patch: { destination?: string; meeting?: string },
     choice?: { read: string[]; write: boolean; auto: boolean },
@@ -50,7 +66,9 @@ export function AppointmentConnections({ initial }: { initial: Accounts }) {
           s.calendar = !remove;
           s.read = remove
             ? []
-            : (["primary", "shared"] as const).filter((key) => choice?.read.includes(p + "-" + key));
+            : calendars
+                .filter((c) => c.provider === editor && choice?.read.includes(c.id))
+                .map((c) => c.id.slice(p.length + 1));
           s.destination = !remove && !!choice?.write;
         } else {
           s.video = !remove;
@@ -88,7 +106,27 @@ export function AppointmentConnections({ initial }: { initial: Accounts }) {
     destination: destination ? destination + "-primary" : "",
     meeting: video ? labels[video][1] : "",
     onChange: update,
-    onOpen: open,
+    onOpen: async (name: string) => {
+      const item = items.find((i) => labels[i.provider].includes(name));
+      if (!live || !item || item.state === "ready") {
+        open(name);
+        return;
+      }
+      if (saving) return;
+      wait(true);
+      try {
+        const url = await connectAppointmentAccount(
+          item.provider,
+          item.version,
+          name === labels[item.provider][1],
+        );
+        if (!url) throw Error();
+        location.assign(url);
+      } catch {
+        feedback.error("Can’t connect " + name, "Check that this account is set up for testing.");
+        wait(false);
+      }
+    },
   };
   return (
     <div inert={saving} aria-busy={saving}>
@@ -100,7 +138,7 @@ export function AppointmentConnections({ initial }: { initial: Accounts }) {
           name={editor}
           mode={errors.includes(editor) ? "Reconnect" : accounts.includes(editor) ? "Manage" : "Connect"}
           calendars={calendars.filter((c) => c.provider === editor)}
-          account="Simulated account"
+          account={selected.identity?.email || (live ? "Connected account" : "Simulated account")}
           identity={editor}
           automatic={video === selected.provider && editor === labels[selected.provider][1]}
           saveHere={destination === selected.provider && editor === labels[selected.provider][0]}

@@ -1,4 +1,9 @@
 {
+  "functions": {
+    "app/api/portal/appointments/worker/route.ts": {
+      "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "tsp-appointments-staging" }]
+    }
+  },
   "regions": [
     "dub1"
   ],

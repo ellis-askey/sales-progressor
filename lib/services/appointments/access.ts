@@ -1,11 +1,22 @@
+import { testFile } from "./pilot";
+import { getAccessScope } from "@/lib/security/access-scope";
+import { pilot, pilotRecipient, pilotUser } from "./pilot";
 import type { Session } from "next-auth";
 import type { MilestoneSide, Prisma } from "@prisma/client";
-import { getAccessScope, scopeOwnershipWhere } from "@/lib/security/access-scope";
+import { scopeOwnershipWhere } from "@/lib/security/access-scope";
 
 export type DB = Prisma.TransactionClient;
 export type Target = { transactionId: string; side: MilestoneSide; buyerRoundId: string | null };
 export type Problem =
-  "disabled" | "denied" | "stale" | "invalid" | "recipient" | "busy" | "limit" | "expired" | "review";
+  | "disabled"
+  | "denied"
+  | "stale"
+  | "invalid"
+  | "recipient"
+  | "busy"
+  | "limit"
+  | "expired"
+  | "review";
 
 export class AppointmentError extends Error {
   constructor(readonly code: Problem) {
@@ -30,6 +41,7 @@ const userFields = {
 // Called inside one interactive transaction. Resolve permission before taking a
 // lock, then derive ownership again from locked rows, including on retries.
 export async function authorize(db: DB, session: Session, target: Target) {
+  if (pilot()) check(testFile(target.transactionId), "denied");
   const scope = getAccessScope(session);
   const u = session.user;
   check(
@@ -42,7 +54,9 @@ export async function authorize(db: DB, session: Session, target: Target) {
     "denied",
   );
   check(
-    target.side === "vendor" ? target.buyerRoundId === null : target.side === "purchaser" && !!target.buyerRoundId,
+    target.side === "vendor"
+      ? target.buyerRoundId === null
+      : target.side === "purchaser" && !!target.buyerRoundId,
     "invalid",
   );
   const where = scopeOwnershipWhere(scope, target.transactionId);
@@ -71,14 +85,18 @@ export async function authorize(db: DB, session: Session, target: Target) {
   });
   check(sale && !sale.isDemo && sale.status === "active" && !sale.heldPendingCardAt, "denied");
   const agency = sale.serviceType === "self_managed";
+  if (pilot()) check(agency && sale.agencyId === u.agencyId, "denied");
   check(
-    agency ? sale.progressedBy === "agent" && !sale.progressionBusinessId : sale.progressedBy === "progressor",
+    agency
+      ? sale.progressedBy === "agent" && !sale.progressionBusinessId
+      : sale.progressedBy === "progressor",
     "denied",
   );
   const businessId = !agency && !sale.progressionBusiness?.isTsp ? sale.progressionBusinessId : null;
   const operator = agency ? "agency" : businessId ? "independent" : "tsp";
   const hostUserId = sale.assignedUserId ?? (agency ? sale.agentUserId : null);
   check(hostUserId && u.id, "denied");
+  if (pilot()) check(pilotUser(hostUserId) && pilotUser(u.id), "denied");
   // Stable user order avoids mutual waits across sales. The host lock also
   // serialises day-limit checks, irrespective of the file or customer.
   await db.$queryRaw`SELECT id FROM "User" WHERE id IN (${hostUserId}, ${u.id}) ORDER BY id FOR UPDATE`;
@@ -150,12 +168,12 @@ export type Access = Awaited<ReturnType<typeof authorize>>;
 
 export async function recipient(db: DB, { binding: b }: Access, id: string, forInvitation: boolean) {
   check(id, "recipient");
-  const result = await db.$queryRaw<{ id: string }[]>`
-    SELECT id FROM "Contact" WHERE id = ${id} AND "propertyTransactionId" = ${b.transactionId}
+  const result = await db.$queryRaw<{ id: string; email: string | null }[]>`
+    SELECT id,email FROM "Contact" WHERE id = ${id} AND "propertyTransactionId" = ${b.transactionId}
       AND "roleType"::text = ${b.side} AND "isPrincipal"
       AND "buyerRoundId" IS NOT DISTINCT FROM ${b.buyerRoundId}::text
       AND (NOT ${forInvitation} OR (NULLIF(trim(email),'') IS NOT NULL
         AND "emailBouncedAt" IS NULL AND "unsubscribedAt" IS NULL))
     FOR UPDATE`;
-  check(result.length === 1, "recipient");
+  check(result.length === 1 && (!pilot() || pilotRecipient(result[0].email)), "recipient");
 }

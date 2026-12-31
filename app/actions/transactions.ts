@@ -1,5 +1,6 @@
 "use server";
 
+import { pilot as appointmentPilot } from "@/lib/services/appointments/pilot";
 import { saleAddressKey } from "@/lib/utils/address";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
@@ -771,7 +772,7 @@ export async function createSaleFlow(session: Session, input: {
     void evaluateTransactionReminders(tx.id).catch(console.error);
   }
 
-  if (!opts?.suppressPostCommitSends && !tx.heldPendingCardAt && process.env.APPOINTMENT_AUTOMATION_TEST==="true") {
+  if (!opts?.suppressPostCommitSends && !tx.heldPendingCardAt && (appointmentPilot() || process.env.APPOINTMENT_AUTOMATION_TEST==="true")) {
     const { trigger }=await import("@/lib/services/appointments/automation");
     await trigger(prisma,tx.id,resolvedProgressedBy==="progressor"?"handover":"creation").catch(()=>console.warn("Appointment invitation needs review"));
   }
@@ -1950,7 +1951,7 @@ export async function assignUserAction(transactionId: string, assignedUserId: st
   );
 
   if (r.isNewAssignment && r.assignedUserId) {
-    if(process.env.APPOINTMENT_AUTOMATION_TEST==="true"){
+    if((appointmentPilot() || process.env.APPOINTMENT_AUTOMATION_TEST==="true")){
       const {trigger}=await import("@/lib/services/appointments/automation");
       await trigger(prisma,transactionId,"handover").catch(()=>console.warn("Appointment handover needs review"));
     }

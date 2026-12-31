@@ -1,10 +1,14 @@
+import { testFile } from "./pilot";
+import { getAccessScope } from "@/lib/security/access-scope";
+import { participantPlatform } from "./meeting-link";
+import { pilot, pilotUser } from "./pilot";
 import type { PrismaClient } from "@prisma/client";
 import type { Session } from "next-auth";
 import { check, AppointmentError } from "./access";
 import { locked, snapshot, type DirectTarget } from "./direct";
 import { applyChange } from "./direct-change";
 import { hostScope, withAppointment } from "./scoped";
-import { simulations } from "./test-boundary";
+import { simulations, connectedFlow } from "./test-boundary";
 import { identity } from "./records";
 import { booking } from "./booking";
 import { plan } from "./jobs";
@@ -12,7 +16,8 @@ import { calendarFor, cancelMeeting } from "./calendar";
 import { appendAudit } from "@/lib/services/activity";
 
 type Trigger = "creation" | "handover" | "introduction";
-export const automated = () => simulations() && process.env.APPOINTMENT_AUTOMATION_TEST === "true";
+export const automated = () =>
+  pilot() || (simulations() && process.env.APPOINTMENT_AUTOMATION_TEST === "true");
 
 // Only called from the original unsuppressed sale/assignment or completion event.
 // There is deliberately no existing-file scanner.
@@ -22,14 +27,17 @@ export async function trigger(
   kind: Trigger,
   side?: DirectTarget["side"],
 ) {
-  if (!automated()) return [];
+  if (!automated() || (pilot() && !testFile(transactionId))) return [];
   const sale = await client.propertyTransaction.findFirst({
     where: { id: transactionId, isDemo: false, isMigrated: false, status: "active", heldPendingCardAt: null },
     select: { agentUserId: true, assignedUserId: true, serviceType: true },
   });
   const id = sale?.assignedUserId ?? (sale?.serviceType === "self_managed" ? sale.agentUserId : null);
-  if (!id) return [];
-  return inviteSides(client, await hostScope(client, id), transactionId, kind, side);
+  if (!id || (pilot() && !pilotUser(id))) return [];
+  const result = await inviteSides(client, await hostScope(client, id), transactionId, kind, side);
+  if (pilot() && result.some((r) => r.status === "queued"))
+    await (await import("./jobs")).runPilotJobs(client);
+  return result;
 }
 export async function inviteSides(
   client: PrismaClient,
@@ -39,8 +47,8 @@ export async function inviteSides(
   only?: DirectTarget["side"],
   requestId?: string,
 ) {
-  check(simulations(), "disabled");
-  const { getAccessScope, scopeOwnershipWhere } = await import("@/lib/security/access-scope");
+  check(connectedFlow(), "disabled");
+  const { scopeOwnershipWhere } = await import("@/lib/security/access-scope");
   const sale = await client.propertyTransaction.findFirst({
     where: scopeOwnershipWhere(getAccessScope(session), transactionId),
     select: {
@@ -94,14 +102,15 @@ export async function inviteSides(
   return results;
 }
 
-// Test adapter reports a definitive result for the original operation.
+// Reconcile only after a definitive result for the original operation.
 // Never blindly create a second remote event on a timeout.
 export async function reconcile(
   client: PrismaClient,
   occurrenceId: string,
   answer: "confirmed" | "absent" | "unknown",
+  liveLink?: string,
 ) {
-  check(simulations(), "disabled");
+  check(connectedFlow(), "disabled");
   const row = await client.appointmentOccurrence.findUniqueOrThrow({ where: { id: occurrenceId } });
   if (answer === "unknown") return;
   return withAppointment(client, row.appointmentId, async (db, access, target, now) => {
@@ -130,7 +139,8 @@ export async function reconcile(
       dailyLimit: 1,
     };
     const ok = answer === "confirmed";
-    if (ok) {
+    if (ok && pilot()) check(liveLink && participantPlatform(liveLink) === row.platform, "review");
+    if (ok && simulations()) {
       const account = await calendarFor(db, access.binding.hostUserId, row.platform);
       check(
         !account.broken && account.response === "ready" && account.destination === sync.destination,
@@ -148,7 +158,9 @@ export async function reconcile(
         ...(ok
           ? {
               action: "confirm" as const,
-              link: "https://meeting.invalid/" + row.platform + "/" + encodeURIComponent("sim:" + a.id),
+              link: pilot()
+                ? liveLink!
+                : "https://meeting.invalid/" + row.platform + "/" + encodeURIComponent("sim:" + a.id),
               reconciled: true,
             }
           : { action: "fail_hold" as const }),

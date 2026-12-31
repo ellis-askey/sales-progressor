@@ -239,7 +239,8 @@ export function AppointmentSettings({ data, name, availabilityPath }) {
         {personal ? (
           <>
             <div inert={busy}>
-              <CalendarSummary connected={false} summary="TSP schedule only" />
+              <CalendarSummary connected={data.calendarSummary?.connected ?? false} summary={data.calendarSummary?.summary ?? "TSP schedule only"}
+                onOpen={data.calendarSummary ? () => router.push(data.calendarSummary.href) : undefined} />
               <WeeklyHours days={s.days} onChange={(days) => patch({ days })} />
               <TimeOff off={s.off} bookings={bookings} now={today} onChange={(off) => patch({ off })} />
             </div>

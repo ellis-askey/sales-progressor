@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { simulations } from "@/lib/services/appointments/test-boundary";
+import { connectedFlow } from "@/lib/services/appointments/test-boundary";
 import { BookingJourney } from "@/components/appointments/BookingJourney";
 export const dynamic = "force-dynamic";
 export const metadata = {
@@ -8,7 +8,7 @@ export const metadata = {
   referrer: "no-referrer",
 };
 export default function AppointmentPage() {
-  if (!simulations()) notFound();
+  if (!connectedFlow()) notFound();
   return (
     <div className="min-h-screen portal-scope">
       <div aria-hidden className="portal-ambient" />

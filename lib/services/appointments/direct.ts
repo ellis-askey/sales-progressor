@@ -1,8 +1,11 @@
+import { pilot } from "./pilot";
+import { testFile } from "./pilot";
+import { getAccessScope } from "@/lib/security/access-scope";
 import type { PrismaClient, AppointmentAction } from "@prisma/client";
 import type { Session } from "next-auth";
 import { z } from "zod";
 import type { Appointment, Slot, Status } from "@/components/appointments/Appointment";
-import { getAccessScope, scopeOwnershipWhere, scopeTransactionWhere } from "@/lib/security/access-scope";
+import { scopeOwnershipWhere, scopeTransactionWhere } from "@/lib/security/access-scope";
 import { addDays, londonWallTimeToUtc, todayInLondon } from "@/lib/todo/recurrence";
 import { AppointmentError, authorize, check, recipient, type Access, type DB } from "./access";
 import { durations } from "./availability";
@@ -11,7 +14,7 @@ import { media, participantPlatform } from "./meeting-link";
 import { forSale } from "./sale-availability";
 import { unseal } from "./records";
 
-import { directEnabled, simulations } from "./test-boundary";
+import { directEnabled, connectedFlow, simulations } from "./test-boundary";
 import { calendarFor } from "./calendar";
 export { directEnabled };
 
@@ -54,7 +57,7 @@ export async function locked<T>(
       const [clock] = await db.$queryRaw<{ now: Date }[]>`SELECT clock_timestamp() AS now`;
       return run(db, access, target, clock.now);
     },
-    { timeout: 10000 },
+    { timeout: 20000 },
   );
 }
 
@@ -144,7 +147,7 @@ export async function snapshot(db: DB, access: Access, target: DirectTarget, now
     (!policy.settings.hostUserId || policy.settings.hostUserId === b.hostUserId);
   // Existing bookings retain their stored host and duration even after a policy change.
   const connected =
-    simulations() &&
+    connectedFlow() &&
     policy.settings.enabled &&
     !manual &&
     (!policy.settings.hostUserId || policy.settings.hostUserId === b.hostUserId);
@@ -178,8 +181,13 @@ export async function options(db: DB, access: Access, state: Snapshot, now: Date
   check(state.manual || state.connected, "disabled");
   const moving = state.row?.status === "booked" ? state.row.id : undefined;
   if (moving) check(state.occurrence && state.occurrence.startsAt > now, "stale");
-  const account = simulations()
-    ? await calendarFor(db, access.binding.hostUserId, state.policy.platform)
+  const account = connectedFlow()
+    ? await calendarFor(
+        db,
+        access.binding.hostUserId,
+        state.policy.platform,
+        moving ? state.occurrence?.id : undefined,
+      )
     : null;
   if (account?.broken || (moving && !state.manual && state.occurrence?.platform !== state.policy.platform))
     return { slots: [], duration: state.policy.durationMin };
@@ -264,7 +272,7 @@ export async function readDirect(client: PrismaClient, session: Session, input: 
       canPick,
       nextDuration: offer?.duration,
       replacement: access.replacement,
-      reminders: simulations() && access.binding.hostUserId === access.staffId,
+      reminders: connectedFlow() && access.binding.hostUserId === access.staffId,
     };
   });
 }
@@ -272,6 +280,7 @@ export type DirectView = Awaited<ReturnType<typeof readDirect>>;
 
 export async function contactCalls(client: PrismaClient, session: Session, transactionId: string) {
   if (!directEnabled() || !settingsAccess(session)) return [];
+  if (pilot() && !testFile(transactionId)) return [];
   const sale = await client.propertyTransaction.findFirst({
     where: scopeOwnershipWhere(getAccessScope(session), transactionId),
     select: {

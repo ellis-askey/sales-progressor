@@ -1,10 +1,11 @@
+import { pilot, pilotOrigin, pilotRecipient } from "./pilot";
 import type { PrismaClient } from "@prisma/client";
 import { resolveAgencySenderForTransaction } from "@/lib/email/agency-sender";
 import { resolveStudioTheme } from "@/lib/email/email-theme-studio";
 import { renderAppointmentEmail } from "@/lib/email/appointment";
 import { check, type Access, type DB } from "./access";
 import { newGrant, issue, seal, unseal, grantDigest, type Receipt } from "./records";
-import { simulations } from "./test-boundary";
+import { simulations, connectedFlow } from "./test-boundary";
 import { media } from "./meeting-link";
 import { loadPolicy } from "./settings";
 import { asSlot } from "./direct";
@@ -32,13 +33,17 @@ export async function enqueue(db: DB, r: Receipt, kind: string, dueAt: Date, pay
   });
 }
 export function contents(job: { dedupeKey: string; payload: Uint8Array | null }): Envelope {
-  check(simulations() && job.payload, "denied");
+  check(connectedFlow() && job.payload, "denied");
   return JSON.parse(unseal("job:" + job.dedupeKey, job.payload));
 }
 export async function suppress(db: DB, id: string) {
   await db.appointmentJob.updateMany({
-    where: { appointmentId: id, state: { in: ["waiting", "review"] } },
-    data: { state: "cancelled", payload: null },
+    where: {
+      appointmentId: id,
+      state: { in: ["waiting", "review", "running"] },
+      kind: { notIn: ["external-remove", "external-book"] },
+    },
+    data: { state: "cancelled", payload: null, leaseUntil: null },
   });
   await db.manualTask.updateMany({
     where: { id: { in: ["appointment:" + id, "appointment-callback:" + id] }, status: "open" },
@@ -46,7 +51,7 @@ export async function suppress(db: DB, id: string) {
   });
 }
 export async function plan(db: DB, access: Access, r: Receipt, now: Date, action: string, token?: string) {
-  check(simulations(), "disabled");
+  check(connectedFlow(), "disabled");
   await suppress(db, r.id);
   const row = await db.appointment.findFirstOrThrow({
     where: { ...access.binding, id: r.id },
@@ -84,7 +89,8 @@ export async function plan(db: DB, access: Access, r: Receipt, now: Date, action
   }
   const kind = r.status === "cancelled" ? "cancel" : action === "move" ? "move" : "confirm";
   await enqueue(db, r, kind, now, payload);
-  await enqueue(db, r, "host-" + kind, now, { email: null, occurrence: slot.id });
+  // The pilot only sends to the test client inbox. The host has the diary and calendar.
+  if (!pilot()) await enqueue(db, r, "host-" + kind, now, { email: null, occurrence: slot.id });
   return payload.token;
 }
 function ical(id: string, seq: number, start: Date, end: Date, now: Date, cancel: boolean) {
@@ -96,7 +102,7 @@ function ical(id: string, seq: number, start: Date, end: Date, now: Date, cancel
     "PRODID:-//TSP//Appointments//EN",
     "METHOD:" + (cancel ? "CANCEL" : "REQUEST"),
     "BEGIN:VEVENT",
-    "UID:" + grantDigest(id).slice(0, 32) + "@appointments.invalid",
+    "UID:" + grantDigest(id).slice(0, 32) + (pilot() ? "@thesalesprogressor.co.uk" : "@appointments.invalid"),
     "SEQUENCE:" + seq,
     "DTSTAMP:" + stamp(now),
     "DTSTART:" + stamp(start),
@@ -191,7 +197,8 @@ async function message(db: DB, access: Access, id: string, kind: string, p: Enve
           : "Video call confirmed";
   const when = slot ? asSlot(slot) : null;
   const label = when ? when.day + " · " + when.time + " – " + when.end + " UK time" : undefined;
-  const url = p.token ? "https://preview.invalid/portal/appointments#" + p.token : undefined;
+  const origin = pilot() ? pilotOrigin : "https://preview.invalid";
+  const url = p.token ? origin + "/portal/appointments#" + p.token : undefined;
   const join = slot?.joinLinkCiphertext ? unseal("join:" + slot.id, slot.joinLinkCiphertext) : undefined;
   const sender =
     access.binding.operator === "agency"
@@ -221,8 +228,8 @@ async function message(db: DB, access: Access, id: string, kind: string, p: Enve
         ? "Contact your team"
         : "Join " + medium;
   const target = staff
-    ? "https://preview.invalid/agent/transactions/" + encodeURIComponent(row.transactionId)
-    : (join ?? url ?? "mailto:team@example.invalid");
+    ? origin + "/agent/transactions/" + encodeURIComponent(row.transactionId)
+    : (join ?? url ?? (pilot() ? "mailto:support@thesalesprogressor.co.uk" : "mailto:team@example.invalid"));
   const body = {
     theme,
     agency,
@@ -240,8 +247,10 @@ async function message(db: DB, access: Access, id: string, kind: string, p: Enve
   };
   return {
     to: staff ? row.host.email : p.email,
-    from: sender?.from ?? "team@example.invalid",
-    replyTo: sender?.replyTo ?? "team@example.invalid",
+    from:
+      sender?.from ??
+      (pilot() ? "Sales Progressor <updates@thesalesprogressor.co.uk>" : "team@example.invalid"),
+    replyTo: sender?.replyTo ?? (pilot() ? "support@thesalesprogressor.co.uk" : "team@example.invalid"),
     subject: headline,
     html: renderAppointmentEmail(body),
     text: [name, address, message, label, medium, target, join ? url : null].filter(Boolean).join("\n"),
@@ -255,6 +264,7 @@ async function message(db: DB, access: Access, id: string, kind: string, p: Enve
 // Single-transaction capture. A rollback cannot leave an external send behind.
 // A future network transport needs a separate claim and acknowledgement boundary.
 export async function drain(client: PrismaClient, now = new Date(), fault?: "retry" | "uncertain") {
+  if (pilot()) return runPilotJobs(client);
   check(simulations(), "disabled");
   const jobs = await client.appointmentJob.findMany({
     where: { state: "waiting", kind: { not: "personal" }, dueAt: { lte: now } },
@@ -328,4 +338,291 @@ export async function drain(client: PrismaClient, now = new Date(), fault?: "ret
       });
     }
   }
+}
+
+// Network calls happen after committing a slot hold or a delivery claim. A
+// timed-out send needs review: SendGrid does not promise idempotent retries.
+async function claim(client: PrismaClient, id: string, now: Date) {
+  const leaseUntil = new Date(+now + 120000);
+  const taken = await client.appointmentJob.updateMany({
+    where: { id, state: "waiting", dueAt: { lte: now } },
+    data: { state: "running", attempts: { increment: 1 }, leaseUntil },
+  });
+  if (!taken.count) return;
+  const job = await client.appointmentJob.findFirstOrThrow({ where: { id, state: "running", leaseUntil } });
+  const where = { id, state: "running", leaseUntil, attempts: job.attempts };
+  const finish = async (
+    state: "review" | "done" | "cancelled" | "waiting",
+    payload: Buffer | null = job.payload,
+  ) => {
+    await client.appointmentJob.updateMany({
+      where,
+      data: {
+        state,
+        payload,
+        leaseUntil: null,
+        ...(state === "waiting" ? { dueAt: new Date(Date.now() + 60000 * 2 ** job.attempts) } : {}),
+      },
+    });
+  };
+  return { job, where, finish };
+}
+async function external(client: PrismaClient, id: string) {
+  const item = await claim(client, id, new Date());
+  if (!item) return;
+  const { job, finish } = item;
+  const remove = job.kind === "external-remove";
+  const occurrence = contents(job).occurrence;
+  if (!occurrence) return finish("review");
+  try {
+    const { accounts } = await import("./calendar");
+    const { prepareExternal, provision } = await import("./live-calendar");
+    const operation = await withAppointment(client, job.appointmentId, async (db, access) => {
+      const host = access.binding.hostUserId;
+      return prepareExternal(db, host, job.appointmentId, occurrence, remove, await accounts(db, host));
+    });
+    const result = await provision(
+      operation,
+      async (patch) => {
+        await client.appointmentSync.update({
+          where: { occurrenceId: occurrence, state: "pending" },
+          data: patch,
+        });
+      },
+      job.attempts > 1,
+    );
+    if (result.removed) {
+      await client.appointmentSync.update({
+        where: { occurrenceId: occurrence, state: "pending" },
+        data: { state: "cancelled", revision: { increment: 1 } },
+      });
+    } else {
+      const { reconcile } = await import("./automation");
+      await reconcile(client, occurrence, result.conflict ? "absent" : "confirmed", result.link);
+    }
+    await finish("done", null);
+  } catch {
+    // No second Zoom create or blindly repeated email. Keep unresolved intervals blocked.
+    const sync = await client.appointmentSync.findUnique({ where: { occurrenceId: occurrence } });
+    if (sync?.state === "confirmed" || sync?.state === "cancelled") return finish("done", null);
+    if (
+      job.attempts < 3 &&
+      sync?.state === "pending" &&
+      (remove || sync.calendarEventId || sync.meetingId || sync.provider === "teams")
+    ) {
+      await finish("waiting");
+    } else {
+      await client.appointmentSync.updateMany({
+        where: { occurrenceId: occurrence, state: "pending" },
+        data: { state: "review", revision: { increment: 1 } },
+      });
+      await finish("review");
+    }
+  }
+}
+
+export async function runCalendar(client: PrismaClient, appointmentId?: string) {
+  if (!pilot()) return;
+  const due = await client.appointmentJob.findMany({
+    where: {
+      appointmentId,
+      kind: { in: ["external-book", "external-remove"] },
+      state: "waiting",
+      dueAt: { lte: new Date() },
+    },
+    take: 5,
+    orderBy: { dueAt: "asc" },
+    select: { id: true },
+  });
+  for (const row of due) await external(client, row.id);
+}
+
+async function deliver(client: PrismaClient, now: Date, appointmentId?: string) {
+  check(pilot(), "disabled");
+  const candidates = await client.appointmentJob.findMany({
+    where: {
+      appointmentId,
+      state: "waiting",
+      kind: {
+        in: [
+          "invite",
+          "chase",
+          "host-confirm",
+          "host-move",
+          "host-cancel",
+          "confirm",
+          "move",
+          "cancel",
+          "reminder",
+          "outcome",
+        ],
+      },
+      dueAt: { lte: now },
+    },
+    orderBy: [{ dueAt: "asc" }, { id: "asc" }],
+    take: 20,
+    select: { id: true },
+  });
+  for (const c of candidates) {
+    const item = await claim(client, c.id, new Date());
+    if (!item) continue;
+    const { job, where, finish } = item;
+    let sending = false;
+    try {
+      const p = contents(job);
+      const prepared = await withAppointment(client, job.appointmentId, async (db, access, _target, now) => {
+        const current = await db.appointmentJob.findFirst({ where });
+        if (!current) return;
+        const b = access.binding;
+        if (job.kind === "outcome") {
+          const slot = await db.appointmentOccurrence.findFirst({
+            where: {
+              id: p.occurrence,
+              state: "confirmed",
+              endsAt: { lte: now },
+              appointment: { ...b, id: job.appointmentId, status: "booked", reviewRequiredAt: null },
+            },
+          });
+          if (slot)
+            await db.manualTask.upsert({
+              where: { id: "appointment:" + job.appointmentId },
+              update: {},
+              create: {
+                id: "appointment:" + job.appointmentId,
+                assignedToId: b.hostUserId,
+                createdById: b.hostUserId,
+                transactionId: b.transactionId,
+                agencyId: b.operatorAgencyId,
+                title: "Record video call outcome",
+                dueDate: slot.endsAt,
+                isInternalSelfAssigned: b.operator !== "agency",
+              },
+            });
+          return { outcome: true } as const;
+        }
+        const mail = await message(db, access, job.appointmentId, job.kind, p, now);
+        if (!mail || !pilotRecipient(mail.to)) return;
+        return { mail, operator: b.operator } as const;
+      });
+      if (!prepared) {
+        await finish("cancelled", null);
+        continue;
+      }
+      if ("outcome" in prepared) {
+        await finish("done", null);
+        continue;
+      }
+      const { mail, operator } = prepared;
+      const { sendEmail, isSuppressed, isNonDeliverableRecipient } = await import("@/lib/email");
+      check(
+        mail.to &&
+          pilotRecipient(mail.to) &&
+          !isNonDeliverableRecipient(mail.to) &&
+          !process.env.DEV_EMAIL_REDIRECT?.trim() &&
+          process.env.SENDGRID_API_KEY,
+        "denied",
+      );
+      if (!(await client.appointmentJob.findFirst({ where, select: { id: true } }))) continue;
+      sending = true;
+      const result = await sendEmail({
+        to: mail.to,
+        subject: mail.subject,
+        html: mail.html,
+        text: mail.text,
+        from: mail.from,
+        replyTo: mail.replyTo,
+        audienceBucket:
+          operator === "agency"
+            ? "free_agency"
+            : operator === "independent"
+              ? "external_progression"
+              : "tsp_outsourced",
+        ...(mail.calendar
+          ? {
+              attachments: [
+                {
+                  content: Buffer.from(mail.calendar).toString("base64"),
+                  filename: "appointment.ics",
+                  type: "text/calendar",
+                  disposition: "attachment",
+                },
+              ],
+            }
+          : {}),
+      });
+      if (!result || isSuppressed(result)) {
+        await finish("review");
+        continue;
+      }
+      await client.$transaction(async (db) => {
+        const sent = await db.appointmentJob.updateMany({
+          where,
+          data: { state: "done", leaseUntil: null, payload: p.grant ? job.payload : null },
+        });
+        if (sent.count && job.kind === "invite" && p.grant)
+          await db.appointmentGrant.updateMany({
+            where: {
+              id: p.grant,
+              appointmentId: job.appointmentId,
+              revokedAt: null,
+              consumedAt: null,
+              firstSentAt: null,
+            },
+            data: { firstSentAt: new Date() },
+          });
+      });
+    } catch (e) {
+      const rejected = e instanceof Error && ["denied", "recipient", "stale"].includes(e.message);
+      const throttled = (e as { code?: number })?.code === 429;
+      await finish(
+        !sending && rejected
+          ? "cancelled"
+          : (!sending || throttled) && job.attempts < 4
+            ? "waiting"
+            : "review",
+      );
+    }
+  }
+}
+
+export async function scheduleWake(client: PrismaClient) {
+  if (!pilot()) return;
+  const first = await client.appointmentJob.findFirst({
+    where: { state: "waiting", kind: { not: "personal" } },
+    orderBy: { dueAt: "asc" },
+    select: { dueAt: true },
+  });
+  if (!first) return;
+  const { send } = await import("@vercel/queue");
+  // The broker retains messages for at most a week. Recheck long waits in five-day steps.
+  const now = Date.now();
+  const due = Math.ceil(Math.max(now + 15000, Math.min(+first.dueAt, now + 5 * 86400000)) / 10000) * 10000;
+  const wake = seal("appointments:wake", String(due)).toString("base64url");
+  await send("tsp-appointments-staging", wake, {
+    idempotencyKey: "wake-" + due,
+    delaySeconds: Math.ceil((due - now) / 1000),
+    retentionSeconds: 604800,
+  });
+}
+export async function runPilotJobs(client: PrismaClient, appointmentId?: string) {
+  check(pilot(), "disabled");
+  const now = new Date();
+  // Revalidate the lease and never automatically replay a send with unknown outcome.
+  await client.appointmentJob.updateMany({
+    where: { appointmentId, state: "running", leaseUntil: { lt: now } },
+    data: { state: "review", leaseUntil: null },
+  });
+  await scheduleWake(client).catch(() => console.warn("Appointment wake scheduling needs retry"));
+  await runCalendar(client, appointmentId);
+  await deliver(client, new Date(), appointmentId);
+  // Expired bearer links never need to be retained in the delivery queue.
+  await client.appointmentJob.updateMany({
+    where: {
+      state: { in: ["done", "cancelled"] },
+      payload: { not: null },
+      dueAt: { lt: new Date(+now - 100 * 86400000) },
+    },
+    data: { payload: null },
+  });
+  await scheduleWake(client);
 }

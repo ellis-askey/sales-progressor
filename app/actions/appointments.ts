@@ -9,10 +9,42 @@ import { changeDirect, type Entry } from "@/lib/services/appointments/direct-cha
 
 import { inviteSides } from "@/lib/services/appointments/automation";
 import { connections } from "@/lib/services/appointments/calendar";
-import { simulations } from "@/lib/services/appointments/test-boundary";
-import { drain } from "@/lib/services/appointments/jobs";
+import { connectedFlow } from "@/lib/services/appointments/test-boundary";
+import { drain, runPilotJobs } from "@/lib/services/appointments/jobs";
 import { targetSchema } from "@/lib/services/appointments/direct";
 import { z } from "zod";
+import { cookies, headers } from "next/headers";
+import { pilot, pilotOrigin, pilotUser } from "@/lib/services/appointments/pilot";
+import { providers, consent } from "@/lib/services/appointments/provider-auth";
+import { settingsAccess } from "@/lib/services/appointments/settings";
+
+export async function connectAppointmentAccount(provider: string, version: number, video: boolean) {
+  const session = await requireSession();
+  if (
+    !pilotUser(session.user.id) ||
+    !settingsAccess(session)?.personal ||
+    (await headers()).get("origin") !== pilotOrigin
+  )
+    return null;
+  try {
+    const intent = consent(
+      session.user.id,
+      providers.parse(provider),
+      z.int().nonnegative().parse(version),
+      z.boolean().parse(video),
+    );
+    (await cookies()).set("__Host-tsp-appointment-consent", intent.cookie, {
+      httpOnly: true,
+      secure: true,
+      sameSite: "lax",
+      path: "/",
+      maxAge: 600,
+    });
+    return intent.url;
+  } catch {
+    return null;
+  }
+}
 export async function inviteBoth(input: unknown, key: string) {
   const session = await requireSession();
   return attempt(async () => {
@@ -80,7 +112,16 @@ async function save(source: Entry, input: unknown) {
     revalidatePath("/agent/hub");
     revalidatePath("/agent/to-do");
     revalidatePath("/agent/work-queue");
-    if (simulations()) await drain(prisma).catch(() => undefined);
+    if (pilot()) {
+      await runPilotJobs(prisma, receipt.id).catch(() => undefined);
+      if (pending && receipt.occurrenceId) {
+        const sync = await prisma.appointmentSync.findUnique({
+          where: { occurrenceId: receipt.occurrenceId },
+        });
+        if (sync?.state === "failed") throw new AppointmentError("busy");
+        return { replay: receipt.replay, captured: false, pending: sync?.state !== "confirmed" };
+      }
+    } else if (connectedFlow()) await drain(prisma).catch(() => undefined);
     return { replay: receipt.replay, captured: !!captured, pending: !!pending };
   });
 }

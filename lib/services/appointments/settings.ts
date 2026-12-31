@@ -1,6 +1,7 @@
+import { getAccessScope } from "@/lib/security/access-scope";
+import { pilot, pilotUser } from "./pilot";
 import type { Session } from "next-auth";
 import { Prisma, type PrismaClient } from "@prisma/client";
-import { getAccessScope } from "@/lib/security/access-scope";
 import { progressionBusinessesEnabled } from "@/lib/progression/flags";
 import { addDays, todayInLondon, londonWallTimeToUtc } from "@/lib/todo/recurrence";
 import { AppointmentError, check, type DB } from "./access";
@@ -16,13 +17,17 @@ import {
 
 export type Section = "appointments" | "availability";
 type Owner = Policy["owner"];
-export const settingsEnabled = () => process.env.APPOINTMENT_SETTINGS_ENABLED === "true";
+export const settingsEnabled = () =>
+  pilot() || (!process.env.VERCEL && process.env.APPOINTMENT_SETTINGS_ENABLED === "true");
 
 export function settingsAccess(session: Session) {
   const user = session.user;
   const scope = getAccessScope(session);
   if (
     !user.id ||
+    (pilot() &&
+      (!user.agencyId || user.progressionBusinessId || !["director", "negotiator"].includes(user.role))) ||
+    (pilot() && !pilotUser(user.id)) ||
     user.viewAsOperatorId ||
     user.needsSignupCompletion ||
     user.demoSandboxTransactionIds ||
@@ -56,12 +61,13 @@ export async function authorizeSettings(db: DB, session: Session, section: Secti
   );
   const { id, role, agencyId, progressionBusinessId } = session.user;
   await db.$queryRaw`SELECT id FROM "User" WHERE id = ${id} FOR UPDATE`;
+  // NextAuth represents no agency as an empty string. Prisma stores null.
   const member = await db.user.findFirst({
     where: {
       id,
       role,
-      agencyId: agencyId ?? null,
-      progressionBusinessId: progressionBusinessId ?? null,
+      agencyId: agencyId || null,
+      progressionBusinessId: progressionBusinessId || null,
       isDemo: false,
       deactivatedAt: null,
       ...(access.business ? { progressionBusiness: { isTsp: false } } : {}),
@@ -74,8 +80,8 @@ export async function authorizeSettings(db: DB, session: Session, section: Secti
   );
   const owner: Owner = {
     operator: agencyId ? "agency" : progressionBusinessId ? "independent" : "tsp",
-    operatorAgencyId: agencyId ?? null,
-    operatorBusinessId: progressionBusinessId ?? null,
+    operatorAgencyId: agencyId || null,
+    operatorBusinessId: progressionBusinessId || null,
   };
   return owner;
 }
@@ -91,6 +97,28 @@ export async function loadPolicy(db: DB, owner: Owner) {
     where: policyKey(owner),
     select: { version: true, settings: true },
   });
+  if (!row && pilot() && owner.operator === "agency") {
+    // Until the pilot agency saves explicit defaults, use its host’s selected meeting provider.
+    const hostUserId = process.env.APPOINTMENT_STAGING_USERS!.trim();
+    const selections = await db.appointmentConnection.findMany({
+      where: { hostUserId },
+      select: { provider: true, settings: true },
+    });
+    const auto = selections.find((x) => (x.settings as { automatic?: boolean }).automatic)?.provider;
+    const platform: Policy["platform"] =
+      auto === "google" ? "meet" : auto === "outlook" ? "teams" : auto === "zoom" ? "zoom" : "manual";
+    return {
+      version: 0,
+      settings: {
+        ...initialPolicy,
+        enabled: true,
+        portal: true,
+        allowPersonalDuration: true,
+        platform,
+        followUp: platform === "manual" ? null : { days: 3, count: 2 },
+      },
+    };
+  }
   const settings = row ? policyShape.parse(row.settings) : initialPolicy;
   check(validPolicy({ ...settings, owner }, owner), "invalid");
   return { version: row?.version ?? 0, settings };
@@ -145,8 +173,34 @@ export async function readSettings(client: PrismaClient, session: Session, secti
     const hostUserId = session.user.id;
     const personal = await loadPersonal(db, hostUserId);
     const p = policy.settings;
+    const accounts = pilot() ? await (await import("./calendar")).accounts(db, hostUserId) : null;
+    const connected = accounts?.flatMap((a) =>
+      a.state !== "ready"
+        ? []
+        : [
+            ...(a.calendar ? [a.provider === "google" ? "Google Calendar" : "Outlook"] : []),
+            ...(a.video && a.automatic
+              ? [
+                  a.provider === "google"
+                    ? "Google Meet"
+                    : a.provider === "outlook"
+                      ? "Microsoft Teams"
+                      : "Zoom",
+                ]
+              : []),
+          ],
+    );
     return {
       section,
+      calendarSummary: accounts
+        ? {
+            connected: !!connected?.length,
+            summary: accounts.some((a) => a.state === "expired")
+              ? "Reconnect your calendar or video account"
+              : connected?.join(" · ") || "TSP schedule only",
+            href: owner.operatorBusinessId ? "/agent/settings/connections" : "/agent/account/connections",
+          }
+        : undefined,
       policyVersion: policy.version,
       version: personal.version,
       personal: personal.settings,
@@ -259,11 +313,13 @@ export async function previewSettings(
     const durationMin = callLength(p.durationMin, schedule.personalDuration, p.allowPersonalDuration);
     const now = new Date();
     const occupied = await occupancy(db, session.user.id, now, schedule.aheadDays);
-    if ((await import("./test-boundary")).simulations()) {
- const provider=await (await import("./calendar")).calendarFor(db,session.user.id,p.platform);
- calendar=provider.lengths.includes(durationMin as typeof provider.lengths[number]) ? provider.provider.calendar : {status:"unavailable"};
- }
- const offers = availability({ schedule, durationMin, now, occupied, calendar });
+    if ((await import("./test-boundary")).connectedFlow()) {
+      const provider = await (await import("./calendar")).calendarFor(db, session.user.id, p.platform);
+      calendar = provider.lengths.includes(durationMin as (typeof provider.lengths)[number])
+        ? provider.provider.calendar
+        : { status: "unavailable" };
+    }
+    const offers = availability({ schedule, durationMin, now, occupied, calendar });
     return {
       duration: durationMin,
       today: todayInLondon(now),

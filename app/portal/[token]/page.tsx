@@ -22,7 +22,7 @@ import { listCheckpoints } from "@/lib/services/checkpoints";
 import { PortalTeamCard } from "@/components/portal/PortalTeamCard";
 import { getFollowupNudge } from "@/lib/portal/followup-state";
 import { extractFirstName } from "@/lib/contacts/displayName";
-import { simulations } from "@/lib/services/appointments/test-boundary";
+import { connectedFlow } from "@/lib/services/appointments/test-boundary";
 import { clientAction,otherForPortal } from "@/lib/services/appointments/client";
 import { OtherAppointment } from "@/components/appointments/ClientPortal";
 import { BookingJourney } from "@/components/appointments/BookingJourney";
@@ -91,8 +91,8 @@ export default async function PortalHomePage({
   const data = result.data;
 
   const { contact, transaction } = data;
-  const appointment=simulations()?await clientAction(prisma,{kind:"portal",token},{action:"read"}).then(r=>r.view).catch(()=>undefined):undefined;
-  const otherCall=simulations()&&!appointment?await otherForPortal(prisma,token).catch(()=>undefined):undefined;
+  const appointment=connectedFlow()?await clientAction(prisma,{kind:"portal",token},{action:"read"}).then(r=>r.view).catch(()=>undefined):undefined;
+  const otherCall=connectedFlow()&&!appointment?await otherForPortal(prisma,token).catch(()=>undefined):undefined;
 
 const side      = contact.roleType === "vendor" ? "vendor" : "purchaser";
   const otherSide = side === "vendor" ? "purchaser" : "vendor";

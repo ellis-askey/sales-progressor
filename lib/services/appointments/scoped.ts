@@ -2,13 +2,13 @@ import type { PrismaClient } from "@prisma/client";
 import type { Session } from "next-auth";
 import { check, type Access, type DB } from "./access";
 import { locked, type DirectTarget } from "./direct";
-import { simulations } from "./test-boundary";
+import { connectedFlow } from "./test-boundary";
 
 // Only for server-resolved grants, existing portal sessions and internal work.
 // Resolve the stored host's current scope, then verify it again after the lock.
 // This principal determines file visibility, never the recorded actor.
 export async function hostScope(client: PrismaClient, id: string) {
-  check(simulations(), "disabled");
+  check(connectedFlow(), "disabled");
   const user = await client.user.findUnique({
     where: { id },
     select: {
@@ -36,7 +36,7 @@ export async function withAppointment<T>(
   id: string,
   run: (db: DB, access: Access, target: DirectTarget, now: Date) => Promise<T>,
 ) {
-  check(simulations(), "disabled");
+  check(connectedFlow(), "disabled");
   const row = await client.appointment.findUnique({
     where: { id },
     select: { hostUserId: true, transactionId: true, side: true, buyerRoundId: true, contactId: true },
