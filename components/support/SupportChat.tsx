@@ -298,6 +298,7 @@ export function SupportChat({
 
   const refreshThread = useCallback(async (id: string, markAsRead: boolean) => {
     const res = await getSupportConversationAction(id);
+    if (selectedRef.current !== id) return;
     if (!res.ok) {
       setLoadError(res.error);
       return;
@@ -329,8 +330,9 @@ export function SupportChat({
       const local = prev.filter((m) => (m.pending || m.failed) && m.clientMsgId && !confirmed.has(m.clientMsgId));
       return [...server, ...local];
     });
-    if (markAsRead) {
-      markSupportReadAction(id).then(() => refreshList()).catch(() => {});
+    const latest = res.data.messages.at(-1);
+    if (markAsRead && latest) {
+      markSupportReadAction(id, latest.id).then(() => refreshList()).catch(() => {});
     }
   }, [refreshList]);
 
@@ -349,6 +351,7 @@ export function SupportChat({
   }, [messages.length]);
 
   async function openConversation(id: string) {
+    selectedRef.current = id;
     setSelectedId(id);
     setStarting(false);
     setMessages([]);

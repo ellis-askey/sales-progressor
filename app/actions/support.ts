@@ -179,11 +179,12 @@ export async function sendSupportMessageAction(input: {
   }
 }
 
-export async function markSupportReadAction(conversationId: string): Promise<Result<null>> {
+export async function markSupportReadAction(conversationId: string, throughMessageId: string): Promise<Result<null>> {
   const gate = await requireSupportActor();
   if (!gate.ok) return gate;
   try {
-    await markRead(gate.actor, conversationId);
+    if (typeof throughMessageId !== "string" || !throughMessageId) return { ok: false, error: "Message not found" };
+    await markRead(gate.actor, conversationId, undefined, throughMessageId);
     return { ok: true, data: null };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Couldn't mark as read." };

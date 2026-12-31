@@ -123,9 +123,9 @@ async function unreadCounts(
   const otherSide: SupportSide = side === "customer" ? "tsp" : "customer";
   const readStates = await prisma.supportReadState.findMany({
     where: { conversationId: { in: conversationIds }, side },
-    select: { conversationId: true, lastReadAt: true },
+    select: { conversationId: true, lastReadAt: true, lastReadMessageId: true },
   });
-  const readAt = new Map(readStates.map((r) => [r.conversationId, r.lastReadAt]));
+  const readAt = new Map(readStates.map((r) => [r.conversationId, r]));
   // Count per conversation: messages from the other side newer than lastReadAt
   // (no read state yet → everything from the other side is unread).
   const grouped = await prisma.supportMessage.groupBy({
@@ -142,7 +142,16 @@ async function unreadCounts(
       out.set(g.conversationId, g._count._all);
     } else {
       const n = await prisma.supportMessage.count({
-        where: { conversationId: g.conversationId, senderKind: otherSide, createdAt: { gt: last } },
+        where: {
+          conversationId: g.conversationId, senderKind: otherSide,
+          // Same total order as the displayed conversation. Preserve the
+          // previous timestamp boundary for older records without an ID.
+          OR: [
+            { createdAt: { gt: last.lastReadAt } },
+            ...(last.lastReadMessageId
+              ? [{ createdAt: last.lastReadAt, id: { gt: last.lastReadMessageId } }] : []),
+          ],
+        },
       });
       if (n > 0) out.set(g.conversationId, n);
     }
@@ -204,7 +213,7 @@ export async function getConversation(
   const convo = await db.supportConversation.findUnique({
     where: { id: conversationId },
     include: {
-      messages: { orderBy: { createdAt: "asc" }, include: { attachments: true } },
+      messages: { orderBy: [{ createdAt: "asc" }, { id: "asc" }], include: { attachments: true } },
     },
   });
   if (!convo) return null;
@@ -429,7 +438,10 @@ function toMessageRow(m: {
 
 /** Mark the conversation read for the actor's side (upsert). Cross-tenant
  *  refused the same as every other access. */
-export async function markRead(actor: SupportActor, conversationId: string, db: Prisma.TransactionClient = prisma): Promise<void> {
+export async function markRead(
+  actor: SupportActor, conversationId: string, db: Prisma.TransactionClient = prisma,
+  throughMessageId?: string | null,
+): Promise<void> {
   const convo = await db.supportConversation.findUnique({
     where: { id: conversationId },
     select: { id: true, agencyId: true, businessId: true },
@@ -438,15 +450,37 @@ export async function markRead(actor: SupportActor, conversationId: string, db: 
     throw new Error("Conversation not found");
   }
   const side = sideFor(actor);
-  const latest = await db.supportMessage.findFirst({
-    where: { conversationId },
-    orderBy: { createdAt: "desc" },
-    select: { id: true },
+  // An empty snapshot cannot acknowledge a reply that arrived later.
+  if (throughMessageId === null) return;
+  const last = await db.supportMessage.findFirst({
+    where: {
+      conversationId, id: throughMessageId,
+      ...(side === "customer" ? { senderKind: { not: "system" } } : {}),
+    },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: { id: true, createdAt: true },
   });
-  await db.supportReadState.upsert({
-    where: { conversationId_side: { conversationId, side } },
-    create: { conversationId, side, lastReadMessageId: latest?.id ?? null },
-    update: { lastReadAt: new Date(), lastReadMessageId: latest?.id ?? null },
+  if (!last) {
+    if (throughMessageId !== undefined) throw new Error("Message not found");
+    return;
+  }
+  // Use the saved message time on both insert and update. On shared inboxes
+  // an older poll can finish after a newer one, so only advance the marker.
+  const marker = { lastReadAt: last.createdAt, lastReadMessageId: last.id };
+  const created = await db.supportReadState.createMany({
+    data: [{ conversationId, side, ...marker }], skipDuplicates: true,
+  });
+  if (created.count) return;
+  await db.supportReadState.updateMany({
+    where: {
+      conversationId, side,
+      OR: [
+        { lastReadMessageId: null },
+        { lastReadAt: { lt: last.createdAt } },
+        { lastReadAt: last.createdAt, lastReadMessageId: { lt: last.id } },
+      ],
+    },
+    data: marker,
   });
 }
 

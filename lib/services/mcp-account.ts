@@ -294,7 +294,7 @@ async function supportPlan(db: Tx, actor: SupportActor, change: Exclude<SupportC
     body: reply ? change.body : undefined,
     apply: async ref => {
       if (!reply) {
-        await markRead(actor, thread.id, db);
+        await markRead(actor, thread.id, db, latest?.id ?? null);
         return { conversationRef: thread.id };
       }
       const message = await sendMessage(actor, { conversationId: thread.id, body: change.body, clientMsgId: ref }, db);

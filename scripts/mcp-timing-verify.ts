@@ -89,12 +89,15 @@ async function run() {
       const readMark = await prisma.supportReadState.findFirstOrThrow({
         where: { conversationId: conversation.id, side: "customer" },
       });
+      assert.equal(readMark.lastReadMessageId, message.id);
       const ms = message.createdAt.getTime() - readMark.lastReadAt.getTime();
+      assert.equal(ms, 0, "The read marker must match the stored message time");
       if (ms > 0) behind++;
       maxBehind = Math.max(maxBehind, ms);
       if (await unreadCountFor(actor)) unread++;
     }
     console.log("TIMESTAMP OBSERVATIONS", JSON.stringify({ samples, skipped, ahead, unread, behind, maxAhead, maxBehind }));
+    assert.equal(unread, 0, "A read support message must not remain unread");
     // Separate control. The measurements above use no delay.
     await new Promise(resolve => setTimeout(resolve, 50));
     const later = await executePipelineReset(prisma, await planPipelineReset(prisma), { dryRun: true });

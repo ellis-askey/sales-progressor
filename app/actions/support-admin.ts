@@ -175,7 +175,7 @@ export async function getSupportConversationAdminAction(
   try {
     const detail = await getConversation(actor, conversationId);
     if (!detail) return { ok: true, data: null };
-    await markRead(actor, conversationId);
+    await markRead(actor, conversationId, undefined, detail.messages.at(-1)?.id ?? null);
     // M3: every fetch/poll also makes sure a suggested reply is prepared (or
     // being prepared) once the debounce has passed — so the draft is usually
     // WAITING by the time the founder opens the thread. Awaited-with-catch:

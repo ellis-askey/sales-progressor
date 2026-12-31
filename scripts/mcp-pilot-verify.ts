@@ -3340,6 +3340,12 @@ async function main() {
       check("Support read omits internal notes and leaves shared read state unchanged",
         inbox.unreadCount === 1 && (await support()).unreadCount === 1 && JSON.stringify(inbox).includes("Visible reply") &&
         !/Hidden incident|linkedFeedback|storagePath/.test(JSON.stringify(inbox)));
+      const staleRead = await previewAccount("manage_support", { operation: "markRead", conversationRef });
+      await approve(staleRead.approvalRef);
+      await prisma.supportMessage.create({ data: { conversationId: conversationRef, senderUserId: id,
+        senderKind: "tsp", body: "Another visible reply", createdAt: new Date(Date.now() + 60000) } });
+      check("An earlier approval cannot mark a new support reply read",
+        !(await staleRead.apply()).executed && (await support()).unreadCount === 2);
       const clear = await previewAccount("manage_support", { operation: "markRead", conversationRef });
       await approve(clear.approvalRef);
       check("Marking a support message read requires review", (await clear.apply()).executed && (await support()).unreadCount === 0);
@@ -3348,7 +3354,7 @@ async function main() {
       await approve(reply.approvalRef);
       const replies = await Promise.all([reply.apply(), reply.apply()]);
       check("Concurrent approved replies reopen once", replies.filter(r => r.executed).length === 1 &&
-        (await support()).status === "waiting_tsp" && (await support()).messages.length === 3);
+        (await support()).status === "waiting_tsp" && (await support()).messages.length === 4);
       const suggestion = await previewAccount("manage_support", {
         operation: "start", subject: "Example change", kind: "suggestion", body: "Synthetic feature preference",
       });

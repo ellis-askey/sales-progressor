@@ -317,3 +317,58 @@ describe("superadmin oversight", () => {
     expect(bizList.find((c) => c.id === convoBizId)!.unreadCount).toBe(1);
   });
 });
+
+describe("Support marks the displayed message, even with different clocks", () => {
+  const create = async (stamp: Date, name: string) => {
+    const { id } = await startConversation(actorA, { body: name });
+    const add = (suffix: string, createdAt: Date, senderKind = "tsp") => prisma.supportMessage.create({ data: {
+      id: id + suffix, conversationId: id, senderUserId: superUser, senderKind, createdAt, body: suffix,
+    } });
+    const first = await add("01", stamp);
+    return { id, first, add };
+  };
+
+  it("uses the saved reply time even if the database clock is ahead", async () => {
+    const { id, first } = await create(new Date(Date.now() + 60_000), "Future reply");
+    await markRead(actorA, id);
+    expect((await getConversation(actorA, id))?.unreadCount).toBe(0);
+    const saved = await prisma.supportReadState.findUniqueOrThrow({
+      where: { conversationId_side: { conversationId: id, side: "customer" } },
+    });
+    expect(saved.lastReadAt).toEqual(first.createdAt);
+    expect(saved.lastReadMessageId).toBe(first.id);
+  });
+
+  it("leaves a reply arriving after the displayed message unread and rejects a stale rewind", async () => {
+    const { id, first, add } = await create(new Date(Date.now() + 60_000), "Two readers");
+    const second = await add("02", new Date(first.createdAt.getTime() + 1));
+    await markRead(actorA, id, prisma, first.id);
+    expect((await getConversation(actorA, id))?.unreadCount).toBe(1);
+    await markRead(actorA, id, prisma, second.id);
+    await markRead(actorA, id, prisma, first.id);
+    expect((await getConversation(actorA, id))?.unreadCount).toBe(0);
+  });
+
+  it("keeps equal timestamps in display order and the two sides independent", async () => {
+    const { id, first, add } = await create(new Date(Date.now() + 60_000), "Equal time");
+    await markRead(actorSuper, id, prisma, first.id);
+    await markRead(actorA, id, prisma, first.id);
+    const next = await add("02", first.createdAt);
+    expect((await getConversation(actorA, id))?.messages.at(-1)?.id).toBe(next.id);
+    expect((await getConversation(actorA, id))?.unreadCount).toBe(1);
+    expect((await getConversation(actorSuper, id))?.unreadCount).toBe(0);
+    await Promise.all([markRead(actorA, id, prisma, next.id), markRead(actorA, id, prisma, first.id)]);
+    expect((await getConversation(actorA, id))?.unreadCount).toBe(0);
+  });
+
+  it("refuses an invisible note, an unrelated message and another organisation", async () => {
+    const { id, first, add } = await create(new Date(Date.now() + 60_000), "Scoped receipt");
+    const hidden = await add("02", first.createdAt, "system");
+    await expect(markRead(actorA, id, prisma, hidden.id)).rejects.toThrow(/not found/i);
+    await expect(markRead(actorA, convoAId, prisma, first.id)).rejects.toThrow(/not found/i);
+    await expect(markRead(actorB, id, prisma, first.id)).rejects.toThrow(/not found/i);
+    expect((await getConversation(actorA, id))?.unreadCount).toBe(1);
+    await markRead(actorA, id);
+    expect((await getConversation(actorA, id))?.unreadCount).toBe(0);
+  });
+});
