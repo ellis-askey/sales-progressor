@@ -52,3 +52,6 @@ d85d669e17595b79739bd7991ed95b3199287625:app/agent/clients/[agencyId]/page.tsx:g
 
 # Verified the Help review value against the file checksum of AuthViewport before the invitation logo adjustment.
 a55f0826faf2f9c0392c6074b5afdcbd268fe989:lib/command/help/decisions.jsonl:generic-api-key:39
+
+# All six W114 Help review values were verified against the corresponding file SHA-256 checksums.
+ada00ea67d83f88ce395b9e5a072bd7df2ea3c81:lib/command/help/decisions.jsonl:generic-api-key:90
