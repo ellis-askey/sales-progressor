@@ -6,12 +6,12 @@ Use the [pilot evidence](61-january-pilot.md) for the earlier local run. Every r
 
 | Current assessment | Guides |
 | --- | ---: |
-| D · Direct operation available for the principal step, variants need verification | 34 |
-| P · Partial support or adjacent evidence only | 64 |
+| D · Direct operation available for the principal step, variants need verification | 35 |
+| P · Partial support or adjacent evidence only | 63 |
 | G · No matching implementation identified | 0 |
 | T · Current signed-in TSP, identity provider or device step | 16 |
 
-The table records some local evidence on 80 of 114 rows, including failed comparisons. Verified in hosted Claude on 0 rows and in ChatGPT on 0 rows. A link can describe only one step and does not certify the guide.
+The table records some local evidence on 81 of 114 rows, including failed comparisons. Verified in hosted Claude on 0 rows and in ChatGPT on 0 rows. A link can describe only one step and does not certify the guide.
 
 **Zero unmatched guides does not mean full coverage.** For example, an assistant can request a memorandum from a draft. Upload, extraction and submission still happen in TSP. See the [implementation review](#implementation-review) for other open actions and API methods.
 
@@ -23,11 +23,11 @@ Guide counts cannot establish a percentage of professional functionality. Use th
 
 | Local runs on 30 and 31 December | Verified result | Limit |
 | --- | --- | --- |
-| Jest | 2,920 passed in 267 suites on reminder due time, including the two inventory checks | Includes workflow inventory, relisting and the restriction on direct application database imports. |
-| TypeScript | Passed on reminder due time. | Recheck after integrating. |
+| Jest | 2,920 passed in 267 suites on Chase timeline, including the two inventory checks | Includes workflow inventory, relisting and the restriction on direct application database imports. |
+| TypeScript | Passed on Chase timeline. | Recheck after integrating. |
 | Database integration | 114 of 114 in 15 suites on reminder due time. Includes the 24 Support checks. The earlier intermittent results are recorded below. | Current account required to open approval details. Includes incorrect account and invalid form submission. |
 | Canonical MCP | 281 of 281 on reminder due time, including the two earlier wake failures. The 10,504-file sweep took 2,235 ms. | Includes broker and solicitor assignment refusal, restricted writes and one-use approvals. See the [portfolio investigation](#portfolio-read-investigation) for earlier timeouts. |
-| Local acceptance | 110 passed on reminder due time | New proposals stayed private, including a second application and unchanged edited or released history. The directory and page shortcut runs each lost a local database connection once. Both passed on a standalone rerun. |
+| Local acceptance | 111 passed on Chase timeline | New proposals stayed private, including a second application and unchanged edited or released history. The directory and page shortcut runs each lost a local database connection once. Both passed on a standalone rerun. |
 | [Authenticated pilot](../../../scripts/mcp-pilot-verify.ts) | 430 checks passed on Support read receipts with all 41 sales reads exercised and 80 sales changes or proposals refused on a read-only grant | Includes release SQL checks. Selected writes, refusals and saved outcomes. Simulated object storage. No real messages or payments. |
 | Separate file comparison | **8 of 8 agree on file alert privacy** | Initial run failed 4 scenarios. Two TSP feeds, ten MCP file checks and two narrower email checks per scenario plus denial tests below. |
 | [Local HTTP end to end](../../../scripts/mcp-e2e-verify.ts) | 34 of 34 on the completion diary. OAuth, scope, human approval, effects, independent recipients, retries and reporting. | The first run forced interception and failed five queue checks. Repeated with the fixture’s intended queue enabled in a disposable database and external connections blocked. No external sends. |
@@ -102,7 +102,8 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | page-shortcuts | `5f74449b` | Find Search shortcuts and explain access to Reminders and New sale. |
 | file-alert-privacy | `ac6febb5` | Hide notifications for inaccessible files in the bell and Updates. Preserve personal tasks and history. |
 | support-read | `8b5f05bf` | Mark only the last reviewed Support message and keep later replies unread. |
-| reminder-due | This candidate | Report the 6 am UK boundary and support selected snoozes and extension. |
+| reminder-due | `608296ef` | Report the 6 am UK boundary and support selected snoozes and extension. |
+| chase-timeline | This candidate | Read the Chase timeline on eligible agency files and distinguish a manual record from a delivery receipt. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -259,6 +260,17 @@ The pilot checked a director and negotiator in the same agency, a verified domai
 The first Chromium run timed out on returning from second factor. Two orphaned disposable PostgreSQL workers were stopped after checking the parent processes and start times. A separate rerun passed in two minutes. The read-only connection returned the signed-in person’s work address and the browser opened Sending addresses in Connections. The opt-ins remained separate and could be selected by keyboard in [light mode](evidence/sender-status/light.png) at 360 × 780 and [dark mode](evidence/sender-status/dark.png) at 1280 × 960. [Canonical](evidence/sender-status/canonical.png) had no choices preselected. The narrow view scrolls vertically. No physical device, screen reader or native client was tested.
 
 **Help impact** covers W087 title, answer, start and finish, W102 start and W114 finish. The [private proposals](../../../prisma/migrations/20261230214500_help_mcp_sender_status/migration.sql) require owner review.
+
+### Chase timeline
+
+**W053** Use `get_automation_state` with `view: "timeline"`. The original settings view stays the default. Agency directors and negotiators need access to the self-managed sale. TSP internal privileged accounts remain outside this connector. The reader checks the file, current user and buyer round again after loading the same threads as the [file tab](../../../app/agent/transactions/[id]/chase/page.tsx). It omits message bodies, subjects, internal notes, avatars and email links. Use `nextOffset` for later threads.
+
+- [x] The original tool returned settings only. The [signed-in run](../../../scripts/mcp-pilot-verify.ts) with `--chase-timeline` passed 117 checks after implementation. TSP and the assistant agreed on counts, order and next date. The old buyer, an unavailable milestone and an outsourced sale stayed out. An agency director retained access after reassignment. The previous negotiator and another agency could not read the sale.
+- [x] A manual chase recorded no send time, recipient or queued email. The assistant labelled the internal record separately from an actual delivery receipt. Plans and recorded activity alone cannot prove delivery.
+- [ ] **TSP display decision pending.** The same manual record showed “Chase emailed” and “Sent” on the application's timeline. The app display is unchanged pending founder approval. Keep the count, actual receipts and stored history. Retest the tab and both assistants together.
+- [ ] Editing, previewing and skipping the next automated email are separate from inspecting history. Keep the individual action checks open.
+
+**Help impact** A [private W053 finish proposal](../../../prisma/migrations/20261231100500_help_mcp_chase_timeline/migration.sql) covers eligibility and delivery evidence. This run did not approve or publish it.
 
 ### Delay and wake checks
 
@@ -498,7 +510,7 @@ One raw result from that run was `FILE ACCESS assignment removed deny {"list":tr
 
 ## Handover for the next chat
 
-**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-reminder-due` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
+**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-chase-timeline` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
 
 ### Decisions already given
 
@@ -613,7 +625,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w050 | Clear a reminder | P | `get_work_queue` `confirm_milestone` | Clear a specific reminder with any required prerequisite | — | — | — |
 | help.w051 | Delay or bring back reminders | D | `manage_chase` | Test named selections, skipped tasks, extension and the UK wake boundary in both clients | [Delay and wake checks](#delay-and-wake-checks) | — | — |
 | help.w052 | Chase without duplicating contact | P | `get_automation_state` `manage_chase` | Check escalation, log conversion and preview before contact | [Recorded chase once and escalation with push held](../../../scripts/mcp-canonical-verify.ts) | — | — |
-| help.w053 | Inspect a chase timeline | P | `get_sale_activity` `get_automation_state` | Match full conditional chase history | — | — | — |
+| help.w053 | Inspect a chase timeline | D | `get_automation_state` | Compare held and delivered mail, future actions and agency tab access in both hosted clients | [Timeline cases](#chase-timeline) | — | — |
 | help.w054 | Find the next enquiry to act on | D | `get_enquiries` `get_work_queue` | Check list, summary and latest movement against each client | [Enquiries queue](#enquiries-queue) | — | — |
 | help.w055 | Record progress or satisfaction | P | `manage_enquiry` `confirm_milestone` | Check partial reply and satisfaction rules in both clients | [Outstanding note](#enquiry-notes-dates-and-history) and [movement, replies, next side, touch and pack hold](../../../scripts/mcp-canonical-verify.ts) | — | — |
 | help.w056 | Chase a solicitor or defer | P | `preview_enquiry_chase` `send_enquiry_chase` `manage_enquiry` | Check external delivery and both manual logging paths | [Reminders, failures and earlier buyers](#enquiry-notes-dates-and-history) and [logged chase](../../../scripts/mcp-canonical-verify.ts) | — | — |

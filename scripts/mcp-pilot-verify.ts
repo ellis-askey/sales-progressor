@@ -330,6 +330,74 @@ async function main() {
       check("The queue drain leaves one unsent email on hold with a correspondence record", drained.sent === 0 &&
         drained.skipped === 1 && row.sentAt === null && row.errorAt === null && !!row.outboundMessageId);
       const other = await login();
+      if (process.argv.includes("--chase-timeline")) {
+        const worker = await prisma.user.create({ data: { name: "Timeline worker", role: "negotiator", canViewAllFiles: false,
+          agencyId: FIC.agencyA, email: "timeline@example.invalid", mcpEnabled: true } });
+        const sale = await prisma.propertyTransaction.create({ data: {
+          agencyId: FIC.agencyA, propertyAddress: "Synthetic Chase Street", agentUserId: worker.id,
+          serviceType: "self_managed", status: "active", tenure: "freehold", purchaseType: "mortgage",
+        } });
+        const transactionId = sale.id;
+        const grant = (await login(worker.id, worker.sessionVersion, "sales:read")).access_token;
+        type Event = { kind: string; category: string; title: string; delivery: string | null };
+        type Timeline = { available: boolean; total: number; nextOffset: number | null; stats: unknown;
+          threads: Array<{ id: string; title: string; events: Event[]; manualChases: number; nextDueAt: string | null }> };
+        const view = async (offset = 0, limit = 10, saleRef = transactionId, token = grant): Promise<Timeline> =>
+          JSON.parse((await call("get_automation_state", { saleRef, view: "timeline", offset, limit }, token))[1]?.text ?? "{}");
+        const earlier = await prisma.buyerRound.create({ data: { transactionId, roundNumber: 1 } });
+        const active = await prisma.buyerRound.create({ data: { transactionId, roundNumber: 2 } });
+        await prisma.propertyTransaction.update({ where: { id: transactionId }, data: { activeBuyerRoundId: active.id } });
+        const createLog = async (name: string, code: string, status: "active" | "completed" | "cancelled", buyerRoundId: string | null = null) => {
+          const rule = await prisma.reminderRule.create({ data: { name: "Chase: " + name, targetMilestoneCode: code } });
+          return prisma.reminderLog.create({ data: { transactionId, reminderRuleId: rule.id,
+            status, buyerRoundId, nextDueDate: new Date(Date.now() + 4 * 86_400_000) } });
+        };
+        const past = await createLog("Completed chase", "VM3", "completed");
+        const task = await prisma.chaseTask.create({ data: { transactionId, reminderLogId: past.id, dueDate: new Date() } });
+        const { recordManualChase } = await import("@/lib/services/reminders");
+        await recordManualChase(task.id, { kind: "agency", agencyIds: [FIC.agencyA] }, worker.id);
+        const { getChaseTimeline } = await import("@/lib/services/chase-timeline");
+        const manual = await prisma.outboundMessage.findFirstOrThrow({ where: { transactionId, chaseTaskId: task.id } });
+        check("A manual chase stores one internal record with no send time or recipient", !manual.sentAt && manual.contactIds.length === 0);
+        const now = new Date();
+        await prisma.outboundMessage.create({ data: { transactionId, chaseTaskId: task.id, contactIds: [], type: "outbound",
+          subject: "Never return this test subject", content: "Private test body", createdById: worker.id, sentAt: now, deliveredAt: now } });
+        await createLog("Previous round only", "PM4", "completed", earlier.id);
+        await createLog("Current buyer", "PM4", "cancelled", active.id);
+        await createLog("Missing milestone", "VM199", "active");
+        const def = await prisma.milestoneDefinition.findFirstOrThrow({ where: { code: "VM3" } });
+        await prisma.milestoneCompletion.create({ data: { transactionId, milestoneDefinitionId: def.id, state: "available" } });
+        const upcoming = await createLog("Next chase", def.code, "active");
+        const reference = await getChaseTimeline(transactionId, FIC.agencyA);
+        const first = await view(0, 1);
+        const rest = await view(first.nextOffset ?? 0);
+        const combined = [...first.threads, ...rest.threads];
+        check("The read-only timeline matches TSP totals, order, activity and next planned date",
+          first.available && first.total === 3 && first.nextOffset === 1 && rest.nextOffset === null &&
+          JSON.stringify(first.stats) === JSON.stringify(reference.stats) &&
+          JSON.stringify(combined.map(t => t.id)) === JSON.stringify(reference.threads.map(t => t.id)) &&
+          combined.every(t => t.events.length === reference.threads.find(r => r.id === t.id)?.events.length) &&
+          combined.some(t => t.id === upcoming.id && t.nextDueAt === reference.threads.find(r => r.id === t.id)?.nextDueAt));
+        const events = combined.find(t => t.id === past.id)!.events;
+        check("An internal manual record has no sent claim and a separate delivered message retains its receipt",
+          events.some(e => e.title === "Manual chase recorded" && e.delivery === null && e.category === "team") &&
+          events.some(e => e.kind === "manual_chase" && e.delivery === "delivered"));
+        check("Only the current buyer and available steps are shown, with no email text or storage links",
+          combined.some(t => t.title === "Current buyer") &&
+          !/Previous round only|Missing milestone|Private test body|Never return this test subject|sentEmailId|overrideTarget|https?:/.test(JSON.stringify(combined)));
+        const settings = JSON.parse((await call("get_automation_state", { saleRef: transactionId }, grant))[1].text);
+        check("The original automation settings view stays separate", !!settings.effective && !settings.threads);
+        const denied = (t: Timeline) => !t.available && !t.threads && t.total == null && !JSON.stringify(t).includes(past.id);
+        check("Other agencies cannot read the timeline", denied(await view(0, 5, FIC.saleB1)));
+        await prisma.propertyTransaction.update({ where: { id: transactionId }, data: { agentUserId: id } });
+        check("Losing the assignment closes timeline access even for the next page", denied(await view(1)));
+        const director = await view(0, 5, transactionId, readonly.access_token);
+        check("An agency director can still see that self-managed timeline", director.available && director.total === 3);
+        await prisma.propertyTransaction.update({ where: { id: transactionId }, data: { serviceType: "outsourced" } });
+        check("The timeline tab is unavailable on an outsourced sale even to the director", denied(await view(0, 5, transactionId, readonly.access_token)));
+        console.log("CHASE TIMELINE CHECKS PASSED", passed);
+        return;
+      }
       if (process.argv.includes("--reminder-due")) {
         const file = async (name: string, agentUserId: string) => prisma.propertyTransaction.create({ data: {
           agencyId: FIC.agencyA, propertyAddress: name, agentUserId, serviceType: "self_managed",

@@ -58,6 +58,7 @@ export interface SaleReader {
   getChain(ref: string): Promise<unknown | null>;
   getContacts(ref: string): Promise<unknown | null>;
   getAutomationState(ref: string): Promise<unknown | null>;
+  getChaseTimeline?(ref: string, offset: number, limit: number): Promise<unknown | null>;
 }
 
 // ── Synthetic projections (unchanged shapes — the synthetic path is preserved) ──
@@ -220,4 +221,9 @@ export class CanonicalSaleReader implements SaleReader {
   getChain(ref: string) { return canonicalChain(this.db, this.scope, ref); }
   getContacts(ref: string) { return canonicalContacts(this.db, this.scope, ref); }
   getAutomationState(ref: string) { return canonicalAutomationState(this.db, this.scope, ref); }
+  async getChaseTimeline(ref: string, offset: number, limit: number) {
+    if (!this.actor) return null;
+    const { readChaseTimeline } = await import("@/lib/services/mcp-chase-timeline");
+    return readChaseTimeline(this.db, this.scope, this.actor, ref, offset, limit);
+  }
 }
