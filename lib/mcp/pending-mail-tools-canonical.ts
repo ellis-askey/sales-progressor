@@ -160,9 +160,7 @@ async function automationSummary(ctx: MailContext, saleRef: string | undefined, 
   const { agencyUserHasSelfManagedFiles } = await import("@/lib/agent/self-managed-nav");
   const { getAutomationOverview } = await import("@/lib/services/automated-emails-overview");
   const { getAutomationCoverage } = await import("@/lib/services/automated-emails-coverage");
-  const { resolveAuthorizedUserIds, EXPERIMENTAL_APPEARANCE_PREF_KEY } = await import("@/lib/agent/experimental-appearance");
-  const { configuredChaseRuns } = await import("@/lib/services/configured-chases");
-  const { prisma } = await import("@/lib/prisma");
+  const { outboxChaseTimes } = await import("@/lib/services/mcp-auto-email-forecast");
   const { id, role, agencyId } = ctx.identity;
   if ((role !== "director" && role !== "negotiator" && role !== "sales_progressor") ||
       (mineOnly && role !== "director") || id !== ctx.actor.userId ||
@@ -181,14 +179,7 @@ async function automationSummary(ctx: MailContext, saleRef: string | undefined, 
   ]);
   // These schedules are shown only in the enabled Outbox. The admin job
   // ledger, including failures and totals for other companies, stays in TSP.
-  let configuredChases: ReturnType<typeof configuredChaseRuns> | undefined;
-  if ((await resolveAuthorizedUserIds()).has(id)) {
-    const user = await prisma.user.findUnique({ where: { id }, select: { agentPreferences: true } });
-    const prefs = user?.agentPreferences;
-    if (prefs && typeof prefs === "object" && !Array.isArray(prefs) && prefs[EXPERIMENTAL_APPEARANCE_PREF_KEY] === true) {
-      configuredChases = configuredChaseRuns(new Date());
-    }
-  }
+  const configuredChases = await outboxChaseTimes(ctx);
 
   if (hashPayload(files) !== hashPayload(await readFiles())) throw unavailable();
   const live = await ctx.mcp.readIdentity(id);

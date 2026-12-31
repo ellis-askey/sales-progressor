@@ -117,6 +117,27 @@ async function preview(p: PredictedItem, round?: { roundNumber: number; createdA
     estimatedDay: toUKDateStr(p.predictedFor), copy: "One forecast step. Other steps may share the same email." };
 }
 
+// The MCP role deliberately cannot read account preferences. Check the
+// signed-in actor through its own-row policy first. The app service tests
+// one appearance flag and returns only configured times, never preferences.
+export async function outboxChaseTimes(ctx: Viewer) {
+  const { resolveAuthorizedUserIds, EXPERIMENTAL_APPEARANCE_PREF_KEY } = await import("@/lib/agent/experimental-appearance");
+  const { configuredChaseRuns } = await import("./configured-chases");
+  const id = ctx.actor.userId;
+  if (!(await resolveAuthorizedUserIds()).has(id)) return;
+  const live = await ctx.mcp.readIdentity(id);
+  if (!live || live.id !== id || live.deactivatedAt) throw deny();
+  const enabled = await prisma.user.findFirst({
+    where: {
+      id, role: live.role, agencyId: live.agencyId, progressionBusinessId: live.progressionBusinessId,
+      progressionBusinessRole: live.progressionBusinessRole, sessionVersion: live.sessionVersion, deactivatedAt: null,
+      agentPreferences: { path: [EXPERIMENTAL_APPEARANCE_PREF_KEY], equals: true },
+    },
+    select: { id: true },
+  });
+  if (enabled) return configuredChaseRuns(new Date());
+}
+
 export async function readOutboxForecast(ctx: Viewer, options: Options) {
   if (options.emailRef && !options.saleRef) throw deny();
   const data = await calculate(ctx, options);

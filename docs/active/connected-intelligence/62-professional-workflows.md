@@ -33,6 +33,9 @@ Guide counts cannot establish a percentage of professional functionality. Use th
 
 ### Automatic email activity and coverage
 
+- [x] The broader [database boundary test](../../../__tests__/mcp/no-privileged-fallback.test.ts) found an app database import in the new overview. The restricted role cannot read a user’s preferences. [Outbox](../../../lib/services/mcp-auto-email-forecast.ts) checks the signed-in identity and tests only the allowed appearance flag on that account. The connector receives the times when eligible. No permission or database grant changed.
+- [x] All 412 focused tests and 130 authenticated overview checks passed after the correction. Confirmed both settings, a foreign sale and reassignment. Help reviewed for mail.pending.move, W052, W053, W067, W068, W070, W073 and W113. No change to user instructions or the schedule. The remaining two paths record that review. The evidence and milestone gates passed.
+
 - [x] Ask `get_email_activity` for view overview. Compare 7, 30 or 90 days with [Auto emails](../../../app/agent/automated-emails/page.tsx). Narrow by saleRef. Only directors use mineOnly. Recheck the permitted book, current buyer and account. Distinguish recorded sends, the pending queue and the [14-day forecast](#forecasts-and-combined-reminders). Group a milestone digest once in the sent totals. Disclose a cap.
 - [x] Compare the [TSP coverage counts](../../../lib/services/automated-emails-coverage.ts) for active files, missing information, opt-outs and pauses. For a specific client, check `get_automation_state` and the current address and permissions. Look at Problems and History. Nothing here can start a job.
 - [x] The [Outbox](../../../components/automated-emails/FutureGlassAutomation.tsx) can show configured client and solicitor chase times where its appearance is enabled. Use the [same configuration](../../../lib/services/configured-chases.ts). [Platform run status](../../../lib/cron/run-job.ts) is restricted to administrators. Those identities cannot connect here. Never infer the state of a run or an email from the clock. Keep 6 am UK reminder dates separate from chase processing times.
@@ -449,7 +452,8 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | own-connections | `322cebe7` | Check agency setup and personal mailbox status. Review a reset of personal chase wording. |
 | sale-setup | `953c1183` | Check the existing File setup list, protect missing facts and recover one supplied detail before exchange. |
 | automation-overview | `1a0ef57c` | Compare email totals and coverage, explain pauses and show configured chase times only in eligible accounts. |
-| agency-billing | This candidate | Compare the live agency total and pending credits against recorded UK-month invoices. |
+| agency-billing | `142b55ab` | Compare the live agency total and pending credits against recorded UK-month invoices. |
+| mail-scope | This candidate | Keep the Outbox preference private to the authorised actor. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -884,7 +888,7 @@ One raw result from that run was `FILE ACCESS assignment removed deny {"list":tr
 
 ## Handover for the next chat
 
-**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-agency-billing` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
+**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-mail-scope` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
 
 ### Decisions already given
 
