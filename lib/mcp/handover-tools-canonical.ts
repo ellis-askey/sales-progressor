@@ -3,6 +3,7 @@ import type { Prisma } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { toUKDateStr } from "@/lib/utils";
+import { plannedCompletion } from "@/lib/services/planned-completion";
 import { scopeOwnershipWhere } from "@/lib/security/access-scope";
 import { saveSideNotes } from "@/lib/intro-call/notes";
 import { liveContacts } from "@/lib/mcp/repo/current-buyer";
@@ -13,7 +14,7 @@ import { FileRefusal, reviewedFileChange, fileReply, type FileContext } from "@/
 // Text, people and dates come from the file. The assistant cannot choose an actor.
 const readShape = {
   saleRef: z.string().min(1).max(128),
-  section: z.enum(["buyer_introduction", "seller_introduction", "keys"]),
+  section: z.enum(["buyer_introduction", "seller_introduction", "keys", "completion_date"]),
 };
 const move = z.object({
   preferredCompletionDate: z.string().date().nullable().optional(),
@@ -36,12 +37,15 @@ const move = z.object({
 const shape = {
   ...readShape,
   reviewRef: z.string().min(1).max(128).describe("Use the reference from get_handover for the same sale and section."),
-  operation: z.enum(["replace_notes", "complete_call", "update_move", "release_keys", "correct_key_release"]),
+  operation: z.enum(["replace_notes", "complete_call", "update_move", "release_keys", "correct_key_release", "plan_completion"]),
+  plannedDate: z.string().date().nullable().optional().describe("Only for plan_completion. YYYY-MM-DD or explicit null to remove the plan."),
+  reason: z.string().trim().min(1).max(500).optional().describe("Optional reason for the file history when changing the planned date."),
   notes: z.string().trim().min(1).max(10000).optional().describe("Full replacement introduction notes, only for replace_notes."),
   move: move.optional().describe("Only for update_move. Omit unchanged fields. Use null to clear a value explicitly."),
 };
 type Read = { saleRef: string; section: z.infer<typeof readShape.section> };
-type Change = Read & { reviewRef: string; operation: z.infer<typeof shape.operation>; notes?: string; move?: z.infer<typeof move> };
+type Change = Read & { reviewRef: string; operation: z.infer<typeof shape.operation>; notes?: string; move?: z.infer<typeof move>;
+  plannedDate?: string | null; reason?: string };
 type Tx = Prisma.TransactionClient;
 
 async function review(tx: Tx, ctx: FileContext, request: Read) {
@@ -50,7 +54,7 @@ async function review(tx: Tx, ctx: FileContext, request: Read) {
     where: { ...scopeOwnershipWhere(ctx.scope, saleRef), status: { not: "draft" } },
     select: {
       id: true, propertyAddress: true, status: true, activeBuyerRoundId: true, agentUserId: true, assignedUserId: true,
-      completionDate: true, keysReleasedAt: true, introCallCompletedAt: true,
+      exchangedAt: true, updatedAt: true, isDemo: true, completionDate: true, keysReleasedAt: true, introCallCompletedAt: true,
       introCallVendorNotes: true, introCallVendorNotesAt: true, introCallVendorCompletedAt: true,
       introCallPurchaserNotes: true, introCallPurchaserNotesAt: true, introCallPurchaserCompletedAt: true,
     },
@@ -63,6 +67,23 @@ async function review(tx: Tx, ctx: FileContext, request: Read) {
   });
   const common = { saleRef, address: sale.propertyAddress, status: sale.status, section, people: people.map(p => p.name) };
   const state = { common, people, round: sale.activeBuyerRoundId, agent: sale.agentUserId, assigned: sale.assignedUserId };
+  if (section === "completion_date") {
+    // Match the active part of getAgentCompletions. A previous buyer's
+    // milestone must never open or close this sale's date editor.
+    const events = await tx.milestoneCompletion.findMany({
+      where: { transactionId: saleRef, state: "complete",
+        milestoneDefinition: { code: { in: ["VM19", "PM26", "VM20", "PM27"] } },
+        OR: [{ buyerRoundId: null }, { buyerRoundId: sale.activeBuyerRoundId }] },
+      select: { id: true, completedAt: true, milestoneDefinition: { select: { code: true } } },
+      orderBy: { id: "asc" },
+    });
+    const eligible = !sale.isDemo && sale.status === "active" && !!sale.exchangedAt && events.length > 0 &&
+      events.every(row => ["VM19", "PM26"].includes(row.milestoneDefinition.code));
+    const data = { ...common, eligible, exchangeRecordedOn: sale.exchangedAt?.toISOString().slice(0, 10) ?? null,
+      plannedDate: sale.completionDate ? toUKDateStr(sale.completionDate) : null };
+    return { kind: "completion_date" as const, sale, data,
+      reviewRef: hashPayload({ state, data, events, updatedAt: sale.updatedAt, planned: sale.completionDate }) };
+  }
   if (section === "keys") {
     const today = toUKDateStr(new Date());
     const date = sale.completionDate ? toUKDateStr(sale.completionDate) : null;
@@ -138,6 +159,44 @@ async function prepare(tx: Tx, ctx: FileContext, request: Change) {
   ];
   const where = { ...scopeOwnershipWhere(ctx.scope, saleRef), status: sale.status, activeBuyerRoundId: sale.activeBuyerRoundId };
   const state = { reviewRef };
+  if (snapshot.kind === "completion_date" || operation === "plan_completion" ||
+      request.plannedDate !== undefined || request.reason !== undefined) {
+    if (snapshot.kind === "completion_date" && !sale.exchangedAt) {
+      throw new FileRefusal("Check the exchange record in TSP before planning a completion date.");
+    }
+    if (snapshot.kind !== "completion_date" || operation !== "plan_completion" || request.plannedDate === undefined ||
+        !snapshot.data.eligible || request.plannedDate === snapshot.data.plannedDate) {
+      throw new FileRefusal("Check the plan on an exchanged sale that still needs to complete. Choose a different date or remove the plan.");
+    }
+    let plan: ReturnType<typeof plannedCompletion>;
+    try {
+      plan = plannedCompletion(sale.exchangedAt, request.plannedDate, request.reason);
+    } catch {
+      throw new FileRefusal("A completion date can't be before exchange.");
+    }
+    rows.push({ label: "Exchange recorded", value: snapshot.data.exchangeRecordedOn ?? "Exchange recorded without a date" },
+      { label: "Current planned date", value: snapshot.data.plannedDate ?? "No date" },
+      { label: "New planned date", value: request.plannedDate ?? "Remove the planned date" });
+    if (request.reason) rows.push({ label: "Reason in file history", value: request.reason });
+    const consequence = "This updates the diary and file history. The sale stays open and key collection is unchanged.";
+    return { state, rows, consequence, apply: async () => {
+      const completed = (codes: string[]) => ({
+        state: "complete" as const, milestoneDefinition: { code: { in: codes } },
+        OR: [{ buyerRoundId: null }, { buyerRoundId: sale.activeBuyerRoundId }],
+      });
+      const updated = await tx.propertyTransaction.updateMany({
+        where: { AND: [where, {
+          isDemo: false, updatedAt: sale.updatedAt, completionDate: sale.completionDate, exchangedAt: sale.exchangedAt,
+          milestoneCompletions: { some: completed(["VM19", "PM26"]), none: completed(["VM20", "PM27"]) },
+        }] },
+        data: { completionDate: plan.completionDate, lastActivityAt: new Date() },
+      });
+      if (updated.count !== 1) throw new FileRefusal("The file has changed. Check the latest planned date.");
+      await tx.outboundMessage.create({ data: { transactionId: saleRef, type: "internal_note", contactIds: [],
+        content: plan.activity, createdById: ctx.actor.userId, isAuditNote: true } });
+      return plan.activity;
+    } };
+  }
   if (snapshot.kind === "keys") {
     const release = operation === "release_keys";
     if (!release && operation !== "correct_key_release") throw new FileRefusal("Choose a key collection action.");
@@ -224,7 +283,7 @@ async function prepare(tx: Tx, ctx: FileContext, request: Change) {
 
 export function registerHandoverTools(server: McpServer, ctx: FileContext) {
   server.registerTool("get_handover", {
-    description: "Read the current buyer or seller introduction, internal notes and move information, or check key collection after exchange. " +
+    description: "Read the current buyer or seller introduction, internal notes and move information, or check key collection or the planned date (completion_date) after exchange. " +
       "Use the returned reviewRef to prepare one change. No payment details.",
     inputSchema: readShape,
   }, async args => {
@@ -244,12 +303,14 @@ export function registerHandoverTools(server: McpServer, ctx: FileContext) {
   });
   function run(request: Change, approvalRef?: string) {
     const heading = { complete_call: "Record an introduction call", replace_notes: "Replace introduction notes",
-      update_move: "Change move information", release_keys: "Record key collection", correct_key_release: "Correct key collection" }[request.operation];
+      update_move: "Change move information", release_keys: "Record key collection", correct_key_release: "Correct key collection",
+      plan_completion: "Change the planned completion date" }[request.operation];
     return reviewedFileChange(ctx, { request, action: "record_handover", heading, load: tx => prepare(tx, ctx, request) }, approvalRef);
   }
   server.registerTool("preview_record_handover", {
     description: "Review one change after get_handover. Replace introduction notes, update one side’s move details, " +
-      "record an actual call, or record or correct actual key collection. Only act on facts the user has confirmed.",
+      "record an actual call, or record or correct actual key collection. For completion_date use plan_completion and plannedDate, or explicit null to remove the plan. " +
+      "An optional reason goes in the activity history. This leaves the sale open. Only act on facts the user has confirmed.",
     inputSchema: shape,
   }, async request => run(request));
   server.registerTool("record_handover", {

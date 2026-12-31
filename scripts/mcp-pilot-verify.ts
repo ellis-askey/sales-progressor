@@ -694,6 +694,14 @@ async function main() {
         check("Completion is unavailable before exchange and on a foreign sale",
           !(await invoke("preview_confirm_completion", completion)).approvalRef &&
           !(await invoke("preview_confirm_completion", { ...completion, saleRef: FIC.saleB1 })).approvalRef);
+        const diaryRequest = { saleRef: finish.saleRef, section: "completion_date" };
+        const diary = async () => invoke("get_handover", diaryRequest);
+        const dateRequest = async (plannedDate: string | null) => ({ ...diaryRequest, operation: "plan_completion",
+          plannedDate, reviewRef: (await diary()).reviewRef, reason: "Revised by agreement" });
+        const datePreview = (args: object) => invoke("preview_record_handover", args);
+        check("A foreign file and a sale before exchange cannot be scheduled from the completion diary",
+          !(await invoke("get_handover", { ...diaryRequest, saleRef: FIC.saleB1 })).reviewRef &&
+          !(await diary()).eligible && !(await datePreview(await dateRequest(time(2)))).approvalRef);
         const exchange = await plan("confirm_exchange", { saleRef: finish.saleRef, milestoneCode: "VM19", eventDate: time(-1),
           completionDate: time(3) });
         await exchange.approve();
@@ -706,6 +714,61 @@ async function main() {
           await count(exchanges) === 2 && await count(completions) === 0 && !!(await completionStatus()).exchangedAt &&
           result.deliveryMode === "intercept" && !(await exchange.apply()).executed &&
           !(await invoke("preview_change_status", { saleRef: finish.saleRef, operation: "withdraw" })).approvalRef);
+        const savedExchange = (await completionStatus()).exchangedAt;
+        await prisma.propertyTransaction.update({ where: { id: finish.saleRef }, data: { exchangedAt: null } });
+        check("A missing exchange stamp cannot bypass the date rule",
+          !(await diary()).eligible && !(await datePreview(await dateRequest(time(2)))).approvalRef);
+        await prisma.propertyTransaction.update({ where: { id: finish.saleRef }, data: { exchangedAt: savedExchange } });
+        const beforePlan = await diary();
+        // TSP validates the stored exchange stamp, including where an
+        // earlier legal event date was supplied at exchange.
+        const exchangeStamp = (await completionStatus()).exchangedAt!.toISOString().slice(0, 10);
+        const dateNotes = () => prisma.outboundMessage.findMany({ where: { transactionId: finish.saleRef, isAuditNote: true,
+          content: { contains: "Revised by agreement" } }, select: { content: true, createdById: true } });
+        const target = await dateRequest(time(5));
+        check("The schedule follows exchange. Reject an earlier date, a no-op and a mixed key request",
+          beforePlan.eligible && beforePlan.plannedDate === time(3) && beforePlan.exchangeRecordedOn === exchangeStamp &&
+          !(await datePreview({ ...target, plannedDate: time(-2) })).approvalRef &&
+          !(await datePreview({ ...target, plannedDate: time(3) })).approvalRef &&
+          !(await datePreview({ ...target, operation: "release_keys" })).approvalRef &&
+          !(await datePreview({ ...target, section: "keys" })).approvalRef);
+        const stalePlan = await plan("record_handover", target);
+        await stalePlan.approve();
+        await prisma.propertyTransaction.update({ where: { id: finish.saleRef }, data: { completionDate: new Date(time(4)) } });
+        check("A newer date wins before and after approval. A rejected update adds no activity",
+          !(await stalePlan.apply()).executed && !(await datePreview(target)).approvalRef &&
+          (await diary()).plannedDate === time(4) && !(await dateNotes()).length);
+        const revisedPlan = await plan("record_handover", await dateRequest(time(5)));
+        const details = JSON.stringify(revisedPlan.proposed.rows);
+        check("Review names the sale, both dates and the exact reason. A preview cannot change the file",
+          details.includes("Completion comparison") && details.includes(time(4)) && details.includes(time(5)) &&
+          details.includes("Revised by agreement") && !(await revisedPlan.apply()).executed);
+        await revisedPlan.approve();
+        const original = await completionStatus();
+        assert(!(await revisedPlan.apply({ plannedDate: time(6) })).executed);
+        assert(!(await revisedPlan.apply({ reason: "Changed reason" })).executed);
+        assert(!(await revisedPlan.apply({}, other.access_token)).executed);
+        const firstUpdate = await revisedPlan.apply();
+        const revisedFile = await completionStatus();
+        const activityRows = await dateNotes();
+        check("Reschedule writes one TSP history event. Completion, exchange and keys do not change",
+          firstUpdate.executed && !(await revisedPlan.apply()).executed && revisedFile.status === "active" &&
+          revisedFile.completionDate?.toISOString().slice(0, 10) === time(5) &&
+          revisedFile.exchangedAt?.getTime() === original.exchangedAt?.getTime() && !revisedFile.keysReleasedAt &&
+          !!revisedFile.lastActivityAt && await count(completions) === 0 && activityRows.length === 1 &&
+          activityRows[0].createdById === id && activityRows[0].content.startsWith("Completion date set to "));
+        const remove = await plan("record_handover", await dateRequest(null));
+        await remove.approve();
+        assert((await remove.apply()).executed);
+        check("Explicit removal clears the plan only", (await diary()).plannedDate === null &&
+          (await dateNotes()).some(r => r.content === "Completion date removed (Revised by agreement).") &&
+          (await completionStatus()).status === "active");
+        const sameDay = await plan("record_handover", await dateRequest(exchangeStamp));
+        await sameDay.approve();
+        check("Completion can be planned for the exchange date recognised by TSP", (await sameDay.apply()).executed &&
+          (await diary()).plannedDate === exchangeStamp && await count(completions) === 0);
+        const afterClose = await plan("record_handover", await dateRequest(time(8)));
+        await afterClose.approve();
         const actual = await plan("confirm_completion", completion);
         assert(!(await actual.apply()).executed);
         await actual.approve();
@@ -717,6 +780,10 @@ async function main() {
         check("Completion closes the sale and both sides once, with no live delivery",
           done.executed && done.deliveryMode === "intercept" && file.status === "completed" && await count(completions) === 2 &&
           !(await actual.apply()).executed && (await completionStatus()).status === "completed");
+
+        check("An actual completion blocks a prior plan without reopening the sale",
+          !(await afterClose.apply()).executed && !(await diary()).eligible &&
+          !(await datePreview(await dateRequest(time(8)))).approvalRef && (await completionStatus()).status === "completed");
 
         const firms = [
           { tool: "find_solicitor", firm: await prisma.solicitorFirm.create({ data: { name: "Directory example conveyancers",

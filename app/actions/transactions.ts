@@ -1,5 +1,6 @@
 "use server";
 
+import { plannedCompletion } from "@/lib/services/planned-completion";
 import { checkSaleSelections } from "@/lib/services/professional-selection";
 import { saleAddressKey } from "@/lib/utils/address";
 import { revalidatePath } from "next/cache";
@@ -909,29 +910,12 @@ export async function saveCompletionDateAction(transactionId: string, completion
   });
   if (!tx) throw new Error("Transaction not found");
 
-  // 1.3: a SCHEDULED completion date may be in the future, but never before exchange
-  // (same-day exchange and completion is allowed). Server-authoritative.
-  if (completionDate && tx.exchangedAt && completionDate.slice(0, 10) < tx.exchangedAt.toISOString().slice(0, 10)) {
-    throw new Error("A completion date can't be before exchange.");
-  }
-
+  const plan = plannedCompletion(tx.exchangedAt, completionDate, reason);
   await prisma.propertyTransaction.update({
     where: { id: transactionId },
-    data: { completionDate: completionDate ? new Date(completionDate) : null },
+    data: { completionDate: plan.completionDate },
   });
-
-  const dateStr = completionDate
-    ? new Date(completionDate).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })
-    : null;
-  // 5: capture the reason in the activity trail so a later viewer knows why it moved.
-  const because = reason ? ` (${reason})` : "";
-  await logActivity(
-    transactionId,
-    dateStr
-      ? `Completion date set to ${dateStr}${because}.`
-      : `Completion date removed${because}.`,
-    session.user.id
-  );
+  await logActivity(transactionId, plan.activity, session.user.id);
 
   revalidateTx(transactionId);
 }

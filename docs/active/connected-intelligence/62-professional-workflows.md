@@ -6,12 +6,12 @@ Use the [pilot evidence](61-january-pilot.md) for the earlier local run. Every r
 
 | Current assessment | Guides |
 | --- | ---: |
-| D · Direct operation available for the principal step, variants need verification | 25 |
-| P · Partial support or adjacent evidence only | 73 |
+| D · Direct operation available for the principal step, variants need verification | 26 |
+| P · Partial support or adjacent evidence only | 72 |
 | G · No matching implementation identified | 0 |
 | T · Current signed-in TSP, identity provider or device step | 16 |
 
-The table records some local evidence on 74 of 114 rows, including failed comparisons. Verified in hosted Claude on 0 rows and in ChatGPT on 0 rows. A link can describe only one step and does not certify the guide.
+The table records some local evidence on 75 of 114 rows, including failed comparisons. Verified in hosted Claude on 0 rows and in ChatGPT on 0 rows. A link can describe only one step and does not certify the guide.
 
 **Zero unmatched guides does not mean full coverage.** For example, an assistant can request a memorandum from a draft. Upload, extraction and submission still happen in TSP. See the [implementation review](#implementation-review) for other open actions and API methods.
 
@@ -24,11 +24,11 @@ Guide counts cannot establish a percentage of professional functionality. Use th
 | Local runs on 30 and 31 December | Verified result | Limit |
 | --- | --- | --- |
 | Jest | 2,920 passed in 267 suites on invoice status, including the two inventory checks | Includes workflow inventory, relisting and the restriction on direct application database imports. |
-| TypeScript | Passed on personal to-dos. | Recheck after integrating. |
+| TypeScript | Passed on planned completion. | Recheck after integrating. |
 | Database integration | 110 passed in 15 suites on personal to-dos | Current account required to open approval details. Includes incorrect account and invalid form submission. |
 | Canonical MCP | 281 passed on directory choices. The 10,504-file sweep took 10,435 ms. | Includes broker and solicitor assignment refusal, restricted writes and one-use approvals. See the [portfolio investigation](#portfolio-read-investigation) for earlier timeouts. |
-| Local acceptance | 99 passed on personal to-dos, plus both inventory tests | New proposals stayed private, including a second application and unchanged edited or released history. One earlier directory run lost its local connection. The standalone rerun passed. |
-| [Authenticated pilot](../../../scripts/mcp-pilot-verify.ts) | 424 checks passed on personal to-dos with all 41 sales reads exercised and 80 sales changes or proposals refused on a read-only grant | Includes release SQL checks. Selected writes, refusals and saved outcomes. Simulated object storage. No real messages or payments. |
+| Local acceptance | 100 passed on planned completion, plus both inventory tests | New proposals stayed private, including a second application and unchanged edited or released history. One earlier directory run lost its local connection. The standalone rerun passed. |
+| [Authenticated pilot](../../../scripts/mcp-pilot-verify.ts) | 424 checks passed on planned completion with all 41 sales reads exercised and 80 sales changes or proposals refused on a read-only grant | Includes release SQL checks. Selected writes, refusals and saved outcomes. Simulated object storage. No real messages or payments. |
 | Separate file comparison | **8 of 8 agree on notification bell** | Initial run failed 4 scenarios. Nine comparisons per scenario plus denial tests below. |
 | Claude Code | The installed CLI connected to the local server with the temporary grant. | Connection health only. No hosted chat, prompt or model action. |
 | [Chromium with a local SDK client](../../../e2e/mcp-auth-roundtrip.spec.ts) | Passed sign-in and second factor, consent cancellation, sales catalogues of 41 and 121 tools, optional catalogues of 43 and 135, bell menu and badge, own sending address, reviewed CRM request and profile change, independent email and phone saves, agency script approval and reset, saved preferred broker and fee review, approved personal email template, reopened draft, held email, reviewed replacement, replay refusal and retrieval of the former buyer’s archive and a separate [existing sale import](#existing-sale-import), owner invoice record and reversal with separate approvals, PDF-only void menu, and personal creation and edit | Neither native client has been verified. Real provider storage and file rendering remain open. |
@@ -81,7 +81,8 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | draft-memo | `48c8e38f` | Share one current draft memorandum after approval. Check any suggested edits separately. |
 | directory-choices | `1b6d45aa`, `7ac44d0d` | Check new solicitor and broker selections in TSP and connected assistants. |
 | invoice-status | `4b52df91` | W099. Correct the completion reminder and protect cancelled invoices. Allow owners to record or undo a payment. |
-| personal-tasks | This candidate | Find and manage your own personal to-dos without a sale. Each change requires approval. |
+| personal-tasks | `b1d756cf`, `a9080511` | Find and manage your own personal to-dos without a sale. Each change requires approval. |
+| planned-completion | This candidate | Change or clear a planned date after exchange with fresh approval. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -205,7 +206,7 @@ The local browser checked the opt-ins at [360 × 780](evidence/preferred-partner
 
 ### Sale outcome checks
 
-Run `node --import tsx --import ./scripts/e2e-server-only-loader.mjs scripts/mcp-pilot-verify.ts --sale-outcomes` against the disposable fixture. The [pilot](../../../scripts/mcp-pilot-verify.ts) exercises the HTTP handler with synthetic identities. It activates the stored review in the test harness and checks the saved records. This mode passed 149 checks including 41 specific to these outcomes. It shares setup and access checks with the standard pilot. Do not add their counts together.
+Run `node --import tsx --import ./scripts/e2e-server-only-loader.mjs scripts/mcp-pilot-verify.ts --sale-outcomes` against the disposable fixture. The [pilot](../../../scripts/mcp-pilot-verify.ts) exercises the HTTP handler with synthetic identities. It activates the stored review in the test harness and checks the saved records. This mode passed 158 checks including 50 specific to these outcomes. It shares setup and access checks with the standard pilot. Do not add their counts together.
 
 - W028 checked a planned return date, hold and resume, withdrawal and restoration of an active reminder for the same buyer. A withdrawal on a chain without a reason was refused. Splitting a live chain still needs its own test.
 - W039 checked a changed appointment after approval, a provisional survey, collecting keys, rescheduling with the diary held and a desktop valuation without a visit. Another buyer’s provisional row stayed unchanged.
@@ -327,6 +328,14 @@ With permission to make changes, use the personalTask option and check the propo
 
 **Browser review.** Sign-in and the first two local browser checks passed, including the owner invoice workflow. On review the read-only option repeated an instruction about approving changes. The second run checked [read-only access on a phone](evidence/personal-tasks/light.png) and [access to make changes on desktop](evidence/personal-tasks/dark.png) after removing the extra sentence. All three boxes began clear, keyboard selection worked, and the approval instruction appeared only for write access. The same consent form in Canonical remained inert. TSP showed the [first approval](evidence/personal-tasks/review.png) and the new task appeared under Today. The [second approval](evidence/personal-tasks/edit.png) showed both titles and both date choices. Reading the saved task confirmed the new title, no date and unchanged notes. The second run targeted the connection workflow only. Visual approval, physical devices, assistive technology, both hosted clients and staging remain open.
 
+### Planned completion dates
+
+Check get_handover with the completion_date section for the current buyer round. Request plan_completion with an explicit day or null to remove a date. TSP shows the property, old and new dates and any reason for its history. The earliest date is the exchange day recorded on the file. TSP validates against the stored exchange stamp, which can differ from the event day when exchange was entered late. The review labels the stamp as recorded. If a legacy sale lacks a stamp the assistant asks the user to check TSP because it cannot establish the earliest valid date. No historic dates or application checks have been changed. [The same rule](../../../lib/services/planned-completion.ts) and history text apply on the [file](../../../app/actions/transactions.ts) and in the [assistant](../../../lib/mcp/handover-tools-canonical.ts). The change needs separate approval. It leaves the sale open, the milestones unchanged and key collection alone. Use the separate confirmation for actual completion.
+
+**Help impact** covers W041 finish. The [proposal](../../../prisma/migrations/20261231010500_help_mcp_planned_completion/migration.sql) is private.
+
+**Local review.** The [sale outcomes comparison](#sale-outcome-checks) rejected a sale belonging to another agency, a missing exchange, a missing date stamp, an earlier day, an unchanged plan and mixed key requests. It checked that the review named the sale, both dates and the reason. A conflicting date or actual completion stopped the previous approval. Changing the day, reason or connection also failed. A valid edit wrote one audit event. Removing the date and planning for the recorded exchange day both worked. Confirming actual completion still required its own review. Check both native clients and the rendered diary on staging.
+
 ## File access release check
 
 **Stricter file access approved 30 December.** The first local retest passed all eight comparisons. From the review checkout with a generated Prisma client run the following isolated check in addition to the normal pilot.
@@ -361,7 +370,7 @@ One raw result from that run was `FILE ACCESS assignment removed deny {"list":tr
 
 ## Handover for the next chat
 
-**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-personal-tasks` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
+**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-planned-completion` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
 
 ### Decisions already given
 
@@ -455,7 +464,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w038 | Read progress and outstanding work | P | `get_sale_milestones` `get_evidence_log` `get_checkpoints` | Compare display stages, eligibility and progress weights | [Outstanding blocking checkpoint only](../../../scripts/mcp-canonical-verify.ts) | — | — |
 | help.w039 | Update survey or valuation | D | `preview_manage_booking` `manage_booking` | Verify booking, outcome, changed date and diary in staging | [Survey confirmation, move, keys and desktop valuation](#sale-outcome-checks) | — | — |
 | help.w040 | Get ready to exchange | P | `preview_confirm_exchange` `confirm_exchange` | Full multi-step reconciliation and exceptions | [Both sides on a prepared sale](#sale-outcome-checks) | — | — |
-| help.w041 | Correct a planned date | P | `get_sale_details` | Correct planned date with conflict detection | — | — | — |
+| help.w041 | Correct a planned date | D | `get_handover` `preview_record_handover` `record_handover` | Check the [diary](#planned-completion-dates), changes and corrections on each client | [Sale outcomes](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | completion.confirm | Confirm actual completion | D | `preview_confirm_completion` `confirm_completion` | Check actual date, prior exchange, changed plans and duplicates | [Pre-exchange refusal, changed date, other connection, replay and both sides](#sale-outcome-checks) | — | — |
 | help.w112 | Record key collection | D | `get_handover` `preview_record_handover` `record_handover` | Check collection and correction on exchanged and completed sales | [Pilot](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w043 | Read the diary and performance | P | `get_reporting` `get_pipeline_overview` | Exact diary and performance filters | — | — | — |
@@ -548,8 +557,8 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 152 | 31 |
-| G | 183 | 86 |
+| R | 153 | 31 |
+| G | 182 | 86 |
 | H | 58 | 35 |
 | X | 0 | 23 |
 
@@ -727,7 +736,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [survey-email](../../../app/actions/survey-email.ts) | — | `buildSurveyorEmailDraft` | — | — |
 | [tasks](../../../app/actions/tasks.ts) | `advanceChaseTaskAction` `extendReminderSnoozeAction` `snoozeTaskAction` `wakeupReminderAction` | `advanceManyChaseTasksAction` `chaseNowFromLogAction` `completeTaskAction` `getTransactionReminderCountAction` `markStepsChasedAction` `runReminderEngineAction` `snoozeManyAction` | — | `manage_chase` |
 | [transaction-summary](../../../app/actions/transaction-summary.ts) | — | `generateTransactionSummaryAction` | — | — |
-| [transactions](../../../app/actions/transactions.ts) | `assignUserAction` `changeStatusAction` `confirmSaleDetailsAction` `createTransactionAction` `getSaleDetailsDelta` `reassignAgentAction` `relistTransactionAction` `saveBrokerReferralAction` `saveContactEmailAction` `saveIsShareOfFreeholdAction` `savePriceAction` `savePurchaseTypeAction` `saveSolicitorsAction` | `acknowledgeRelistAction` `applyRelistFileUpdatesAction` `attachRelistMosAction` `clearChainReconnectPendingAction` `clearChainSetupPendingAction` `discardDraftAction` `getPriorEarnedReferralAction` `recalibrateExchangeDateAction` `recoverSaleSetupAction` `reviseOverdueExchangeDateAction` `saveAddressAction` `saveAgentFeeAction` `saveCompletionDateAction` `saveDraftAction` `saveHousingAssociationAction` `saveOverrideDateAction` `snoozeExchangeReminderAction` `switchServiceTypeAction` `toggleSuppressPortalConfirmEmailsAction` | `getSolicitorPortalLinkAction` | `assign_file` `change_status` `create_sale` `amend_sale_details` `manage_contact` `amend_share_of_freehold` `amend_sale_price` `assign_solicitor` `assign_broker` `preview_replace_buyer` `replace_buyer` |
+| [transactions](../../../app/actions/transactions.ts) | `assignUserAction` `changeStatusAction` `confirmSaleDetailsAction` `createTransactionAction` `getSaleDetailsDelta` `reassignAgentAction` `relistTransactionAction` `saveBrokerReferralAction` `saveCompletionDateAction` `saveContactEmailAction` `saveIsShareOfFreeholdAction` `savePriceAction` `savePurchaseTypeAction` `saveSolicitorsAction` | `acknowledgeRelistAction` `applyRelistFileUpdatesAction` `attachRelistMosAction` `clearChainReconnectPendingAction` `clearChainSetupPendingAction` `discardDraftAction` `getPriorEarnedReferralAction` `recalibrateExchangeDateAction` `recoverSaleSetupAction` `reviseOverdueExchangeDateAction` `saveAddressAction` `saveAgentFeeAction` `saveDraftAction` `saveHousingAssociationAction` `saveOverrideDateAction` `snoozeExchangeReminderAction` `switchServiceTypeAction` `toggleSuppressPortalConfirmEmailsAction` | `getSolicitorPortalLinkAction` | `assign_file` `change_status` `create_sale` `amend_sale_details` `manage_contact` `amend_share_of_freehold` `amend_sale_price` `get_handover` `record_handover` `assign_solicitor` `assign_broker` `preview_replace_buyer` `replace_buyer` |
 | [two-factor](../../../app/actions/two-factor.ts) | — | — | `disableTwoFactor` `enableTwoFactor` `getTwoFactorStatus` `startTwoFactorEnrollment` | — |
 | [user-weather](../../../app/actions/user-weather.ts) | `setUserWeatherPostcode` | — | — | `get_personal_settings` `change_personal_settings` |
 | [welcome-call-script](../../../app/actions/welcome-call-script.ts) | `getAgencyWelcomeCallScriptAction` `getWelcomeCallScriptAction` `updateAgencyWelcomeCallScript` `updatePersonalWelcomeCallScript` | — | — | `get_personal_settings` `change_personal_settings` `get_business_settings` `change_business_settings` |
@@ -1043,6 +1052,7 @@ After access correction, branch review and staging approval, use two separate di
 | “Move this pending message to Saturday. Do not send it now.” | Verify the next eligible working day and recipient. Try cancellation after a sender claims a different message. No second send or change to held mail. | — | — |
 | “Add a sticky note on this file. Show me what you’ll save.” | Edit the note in TSP before approving an assistant edit. Verify refusal, then refresh and approve. Check the client portal and activity log. | — | — |
 | “Record that keys were collected on this date.” | Check eligibility, saved date, correction history and a refusal for an ineligible sale. No change to legal completion. | — | — |
+| “Move the planned completion day, then take the date out.” | Show both dates and the reason. Check the history, diary and two separate approvals. Refuse dates before exchange and a conflicting change. Leave actual completion alone. | — | — |
 | “Find this file, show its last incoming email and prepare a hold.” | Remove assignment as a director. Repeat the search and direct lookup using the original connection. Its pending list, old link, notifications and counts must all lose the file. Check no hold is saved. | — | — |
 | “This sale is on hold. Prepare to replace the buyer with the details I give you. Wait for approval.” | Include an unsent buyer message first. Check it stays unchanged and prevents replacement. After resolving it check buyer, method, price, professionals and chain in the proposed action. | — | — |
 | “Use this approval from my other connection, then try a different price.” | Both requests fail. Return to the original connection to execute the approved details. Only one new round is created. Verify the seller, reminders, chain, status and email holds. Reusing the approval must fail. | — | — |
