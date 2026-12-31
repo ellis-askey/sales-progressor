@@ -591,6 +591,72 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     expect(archived).toContain("Former Example");
     expect(archived).not.toContain("Incoming Example");
     console.log("Replacement reviewed and executed once. Previous buyer is separate.");
+    {
+      // Compare a real signed-in tool call with the file itself. A recorded
+      // phone call must not have an email receipt or an email viewer.
+      const taskList = async () => js<{ tasks: Array<{ kind: string; id: string; status: string; milestoneCode: string }> }>(
+        await client.callTool({ name: "get_sale_tasks", arguments: { saleRef: env.saleRef } }));
+      const task = (await taskList()).tasks.find(t => t.kind === "chase" && t.status === "pending" && t.milestoneCode === "PM5");
+      expect(task).toBeDefined();
+      const beforeChase = js<{ total: number }>(await client.callTool({
+        name: "get_automation_state", arguments: { saleRef: env.saleRef, view: "timeline" },
+      }));
+      expect(beforeChase.total).toBeGreaterThan(0);
+      const manual = { action: "record", taskId: task!.id, idempotencyKey: "browser-manual-" + task!.id };
+      expect(txt(await client.callTool({ name: "manage_chase", arguments: manual }))).toContain("Recorded that you chased");
+      expect(txt(await client.callTool({ name: "manage_chase", arguments: manual }))).toContain("already recorded");
+      const timeline = js<{ threads: Array<{ events: Array<{ title: string; delivery: string | null }> }> }>(
+        await client.callTool({ name: "get_automation_state", arguments: { saleRef: env.saleRef, view: "timeline" } }));
+      const logged = timeline.threads.flatMap(t => t.events).filter(e => e.title === "Manual chase recorded");
+      expect(logged).toHaveLength(1);
+      expect(logged[0].delivery).toBeNull();
+      await page.goto(BASE + "/agent/transactions/" + env.saleRef + "/chase", { timeout: 180000 });
+      const chase = page.locator(".ct-row").filter({ has: page.getByRole("heading", { name: "Manual chase recorded", exact: true }) });
+      await expect(chase).toHaveCount(1, { timeout: 60000 });
+      await expect(chase).toBeVisible();
+      await expect(chase.locator(".ct-status, .ct-view")).toHaveCount(0);
+      await expect(page.getByRole("heading", { name: "Chase emailed", exact: true })).toHaveCount(0);
+      await page.waitForLoadState("networkidle", { timeout: 30000 });
+      const chaseSummary = page.getByText(/1 team chase · 0 automatic chases since/);
+      await expect(chaseSummary).toBeVisible();
+      await expect(page.getByText(/0 chases sent \(1 by you\)/)).toHaveCount(0);
+      const historyBlock = page.locator(".ct-stack").filter({ has: chase }).locator("..");
+      await historyBlock.evaluate(el => el.scrollIntoView({ block: "center" }));
+      await historyBlock.screenshot({ path: "../mcp-manual-chase.png", animations: "disabled" });
+      console.log("Manual chase appears once in the file and SDK with no delivery badge or email action.");
+
+      type CareClient = { contactRef: string; name: string; hasEmail: boolean; hasPhone: boolean };
+      const currentBuyer = async () => {
+        const sides = js<{ items: Array<{ side: string; reviewRef: string; people: CareClient[] }> }>(
+          await client.callTool({ name: "get_client_care", arguments: { saleRef: env.saleRef } }));
+        return sides.items.find(s => s.side === "Buyer")!;
+      };
+      const current = await currentBuyer();
+      const person = current.people.find(p => p.contactRef === buyer!.ref)!;
+      expect(person).toMatchObject({ hasEmail: true, hasPhone: false });
+      const phone = "07700 900289";
+      const update = { saleRef: env.saleRef, side: "Buyer", reviewRef: current.reviewRef, operation: "update_contacts",
+        people: [{ contactRef: person.contactRef, name: person.name, phone }] };
+      const phoneReview = js<{ approvalRef: string; approvalUrl: string }>(
+        await client.callTool({ name: "preview_manage_client_care", arguments: update }));
+      expect(JSON.stringify(phoneReview)).not.toContain(phone);
+      await page.goto(phoneReview.approvalUrl);
+      await expect(page.getByText(person.name, { exact: true }).first()).toBeVisible();
+      await expect(page.getByText("Keep unchanged", { exact: true })).toBeVisible();
+      await expect(page.getByText(phone, { exact: true })).toBeVisible();
+      await expect(page.getByText(/new address/i)).toHaveCount(0);
+      await page.screenshot({ path: "../mcp-care-review.png", fullPage: true, animations: "disabled" });
+      await page.getByRole("button", { name: "Approve", exact: true }).click();
+      await expect(page.getByRole("heading", { name: "Action approved" })).toBeVisible();
+      const applyPhone = async () => js<{ executed: boolean }>(await client.callTool({ name: "manage_client_care",
+        arguments: { ...update, approvalRef: phoneReview.approvalRef } }));
+      expect((await applyPhone()).executed).toBe(true);
+      expect((await applyPhone()).executed).toBe(false);
+      const afterCare = await currentBuyer();
+      expect(afterCare.people.find(p => p.contactRef === person.contactRef)).toMatchObject({ hasEmail: true, hasPhone: true });
+      expect(JSON.stringify(afterCare)).not.toContain(phone);
+      console.log("TSP reviewed the actual new phone, kept the email and applied the change just once.");
+    }
     if (withImport) {
       const sale = { propertyAddress: "15 Historical Walk", originalCreatedAt: "2026-02-03", purchasePricePence: 18900000,
         tenure: "freehold", purchaseType: "cash_buyer", sellers: [{ name: "Previous Owner" }], buyers: [{ name: "Proposed Owner" }],
@@ -616,23 +682,33 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
       console.log("Signed-in approval created an existing sale with the reviewed parties and no replay.");
     }
     if (process.env.MCP_CHECK_CANONICAL === "1") {
+      const noteHydration = (err: Error) => {
+        if (/hydration failed/i.test(err.message)) {
+          console.log("Canonical hydration component names", (err.message.match(/<[A-Z][a-zA-Z0-9]*/g) ?? []).slice(-12).join(" "));
+        }
+      };
+      page.on("pageerror", noteHydration);
       await page.goto(BASE + "/dev/canonical?view=components#mcp-connection-review", { timeout: 240000 });
       await page.setViewportSize({ width: 1920, height: 1100 });
-      // Frame the review itself, independently of hydration of the development toolbar.
-      const specimen = page.frameLocator('iframe[title="Read and change sales"]').first();
-      await expect(specimen.getByRole("checkbox")).toHaveCount(3, { timeout: 60000 });
-      await expect(specimen.locator("form")).toHaveCount(0);
-      await expect(specimen.getByRole("checkbox").first()).not.toBeChecked();
+      // Development hydration can replace the iframe between an assertion and a
+      // screenshot. Reacquire it and recheck the same controls before and after
+      // capture. No application action or submission is repeated here.
       const frame = page.locator('iframe[title="Read and change sales"]').first();
-      await frame.evaluate(el => el.scrollIntoView({ block: "center" }));
-      await frame.screenshot({ path: "../mcp-canonical.png" });
+      const verifySpecimen = async () => {
+        const specimen = frame.contentFrame();
+        await expect(specimen.getByRole("checkbox")).toHaveCount(3, { timeout: 10000 });
+        await expect(specimen.locator("form")).toHaveCount(0);
+        await expect(specimen.getByRole("checkbox").first()).not.toBeChecked();
+      };
+      await expect(async () => {
+        await verifySpecimen();
+        await frame.evaluate(el => el.scrollIntoView({ block: "center" }), undefined, { timeout: 10000 });
+        await frame.screenshot({ path: "../mcp-canonical.png", timeout: 15000 });
+        await verifySpecimen();
+      }).toPass({ timeout: 75000, intervals: [500, 1500, 3000] });
       console.log("Canonical consent specimen uses the same choices without a live submission");
       if (process.env.MCP_CHECK_INVOICES === "1") {
-        page.on("pageerror", err => {
-          if (/hydration failed/i.test(err.message)) {
-            console.log("Canonical hydration component names", (err.message.match(/<[A-Z][a-zA-Z0-9]*/g) ?? []).slice(-12).join(" "));
-          }
-        });
+
         await page.goto(BASE + "/dev/canonical?view=clients#client-invoices-ledger", { timeout: 240000 });
         const ledger = page.locator("#client-invoices-ledger");
         const open = (number: string) => ledger.getByRole("button", { name: new RegExp("Actions for .* " + number) });

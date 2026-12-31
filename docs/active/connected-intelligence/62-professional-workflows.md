@@ -17,22 +17,58 @@ The table records some local evidence on 87 of 114 rows, including failed compar
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
 
+### Browser evidence for the trial
+
+On 31 December, a synthetic director signed into local TSP with a second factor and connected an SDK client. These screenshots show the actual signed-in pages. The database and accounts were disposable.
+
+- [x] [Chase timeline](evidence/january-trial/manual-chase.png). The assistant recorded one contact and retried it. The SDK and the file showed one manual record, no email action and no delivery badge. The timeline separated it from the scheduled follow-up. The first rendered summary mixed zero sends with “1 by you”. The approved wording now identifies one team chase and zero automatic chases.
+- [x] [Client Care approval](evidence/january-trial/care-review.png). The phone proposal showed the number privately in TSP. “Keep unchanged” applied to email. The earlier preview mentioned a new address even when only the phone changed. A new email address now triggers that warning. The signed-in approval saved the phone once. Chat received contact presence flags.
+- [x] Checked the 41 and 121 sales tool lists without import. The separate import-enabled pass listed 42 and 124 and created one reviewed synthetic sale. The owner scenario restricted a void invoice to PDF access. Payment and reversal required independent approvals. The installed Claude Code CLI connected locally. No provider payments or native chat prompts were run.
+- [ ] Repeat on the reviewed staging build and in each hosted assistant. Compare both sides, earlier buyers, a hold, a real test email and the team count. Verify the narrower and wider role variants.
+
+**Rendered review** Chromium desktop at 1280 × 960, work on the existing Chase detail subtitle and the wording in the existing generic approval page. The file detail belongs to `ChaseTimeline` (`chase-detail-panel`). Its ordinary text is local to that composition. No reusable control, style, layout or interaction changed. The review separates a manual record from a future send. The phone field and the unchanged email are grouped in the same signed-in decision. Current-revision visual approval and full light, dark and narrow-screen evidence remain open.
+
+**Browser diagnostics** The first Canonical screenshot lost its iframe during hydration. Reacquiring it and checking the choices again before and after capture passed. The first active test reminder had no corresponding step, so the timeline correctly omitted it. The fixture now includes the available mortgage step. In `/dev/canonical`, `mcp-connection-review` showed three options without a live form and `client-invoices-ledger` used example actions only. The development gallery still logged hydration mismatches. Earlier navigation also logged aborted requests and JSON parsing errors. Recheck on the matching deployed build. External requests were blocked intentionally, including Stripe.js. Neither payment setup nor external delivery was exercised.
+
+**Help impact** Private [W053 and W061 finish proposals](../../../prisma/migrations/20261231112100_help_review_wording/migration.sql) explain team chases and unchanged contact fields. Only the owner can approve and publish.
+
+### What still blocks a trial
+
+**31 December 2026** Test a reviewed staging revision with disposable data before enabling real operations. No hosted outcome has been checked. Keep the remaining workflow work visible even if a limited trial goes well.
+
+| Area | What still needs checking |
+| --- | --- |
+| Coverage | Review the partial workflows below, the unmapped actions and the API list. Examples include finishing setup, step corrections, joining and moving chains, mail scheduling and replies, inbound filing and billing changes. Retain the signed-in boundaries for passwords, verification, payments and per-document consent. |
+| Integration | Review the cumulative branches in order. Compare both the local checkout and the remote staging branch again. Keep the unrelated work intact. Resolve the differences with the owners on an integration branch after review. |
+| Safety | Run the Help gate, milestone checks, full tests and browser flow on that revision. Check old and current buyers, revoked access, no real sends, private documents, approval reuse and business separation. The owner reviews private Help changes separately. |
+| Both apps | After explicit staging approval, verify the exact deployed commit. Use the [same exercises](#staging-exercises-for-each-native-client) separately in Claude and ChatGPT. Record the visible result in TSP, including refusals and delivery evidence for each. Keep real email delivery and payments disabled in the trial. |
+
+**Local comparison at 11:07 UK time** Remote staging was `25cea00e`. Local staging was `a3373d76` with additional work in progress. Compared common-base, MCP and local contents using temporary copies, including uncommitted edits. Twelve files were touched on both sides. Five combined cleanly as text. Seven had conflicting edits. This comparison made no changes to staging.
+
+| Conflicting files | Recheck on the integrated revision |
+| --- | --- |
+| `app/actions/transactions.ts`, `components/transaction/IntroCallDrawer.tsx` | Sale setup, introductory calls and notes. Check both sides, the current buyer, fresh approvals and client visibility. |
+| `app/dev/canonical/acceptance-ledger.ts`, `app/dev/canonical/discovery.ts` | Retain both sets of entries. Run the Canonical governance test and check the affected examples in the browser. |
+| `lib/command/help/decisions.jsonl`, `lib/command/help/reviewed.json`, `lib/command/help/workflows.ts` | Keep each decision, current guide dependencies and reader restrictions. Review changed files against the combined content. Recheck draft evidence and the Help gate. |
+
+The other shared files were `__tests__/canonical-governance.test.ts`, `app/dev/canonical/page.tsx`, `lib/sale-intake/create.ts`, `lib/sale-intake/settings.ts` and `lib/services/transactions.ts`. They still need behaviour checks after integration.
+
 ## Local evidence and outstanding decisions
 
 **No staging or production deployment.** The sales-only catalogues have 41 and 121 tools. With New sale enabled and all three additional permissions, an eligible director or owner can request 45 reads or 135 tools including 37 previews and 53 actions. An agency already enabled for historical migration has one additional read and two additional write tools. A tool can support several guides or just part of one.
 
 | Local runs on 30 and 31 December | Verified result | Limit |
 | --- | --- | --- |
-| Jest | 2,920 passed in 267 suites on Client Care contacts, including the two inventory checks | Includes workflow inventory, relisting and the restriction on direct application database imports. |
-| TypeScript | Passed on Client Care contacts. | Recheck after integrating. |
+| Jest | 2,920 passed in 267 suites on trial checks, including the two inventory checks | Includes workflow inventory, relisting and the restriction on direct application database imports. |
+| TypeScript | Passed on trial checks. | Recheck after integrating. |
 | Database integration | 114 of 114 in 15 suites on reminder completion. Includes the 24 Support checks. The earlier intermittent results are recorded below. | Current account required to open approval details. Includes incorrect account and invalid form submission. |
 | Canonical MCP | 282 of 282 on reminder completion, including the two earlier wake failures. The 10,504-file sweep took 984 ms. | Includes broker and solicitor assignment refusal, restricted writes and one-use approvals. See the [portfolio investigation](#portfolio-read-investigation) for earlier timeouts. |
-| Local acceptance | 115 passed on Client Care contacts | New proposals stayed private, including a second application and unchanged edited or released history. The directory and page shortcut runs each lost a local database connection once. Both passed on a standalone rerun. |
+| Local acceptance | 116 passed on trial checks | New proposals stayed private, including a second application and unchanged edited or released history. The directory and page shortcut runs each lost a local database connection once. Both passed on a standalone rerun. |
 | [Authenticated pilot](../../../scripts/mcp-pilot-verify.ts) | 438 checks passed on Client Care contacts with all 41 sales reads exercised and 80 sales changes or proposals refused on a read-only grant | Includes release SQL checks. Selected writes, refusals and saved outcomes. Simulated object storage. No real messages or payments. |
 | Separate file comparison | **8 of 8 agree on file alert privacy** | Initial run failed 4 scenarios. Two TSP feeds, ten MCP file checks and two narrower email checks per scenario plus denial tests below. |
 | [Local HTTP end to end](../../../scripts/mcp-e2e-verify.ts) | 46 of 46 on reminder completion. OAuth, scope, human approval, effects, independent recipients, retries and reporting. | Local queue only, external connections blocked. Earlier runs with forced interception failed five queue checks. The corrected retry check now proves a real retry. See [clearing a reminder](#clearing-a-reminder). |
 | Claude Code | The installed CLI connected to the local server with the temporary grant. | Connection health only. No hosted chat, prompt or model action. |
-| [Chromium with a local SDK client](../../../e2e/mcp-auth-roundtrip.spec.ts) | Passed sign-in and second factor, consent cancellation, sales catalogues of 41 and 121 tools, optional catalogues of 43 and 135, bell menu and badge, own sending address, reviewed CRM request and profile change, independent email and phone saves, agency script approval and reset, saved preferred broker and fee review, approved personal email template, reopened draft, held email, reviewed replacement, replay refusal and retrieval of the former buyer’s archive and a separate [existing sale import](#existing-sale-import), owner invoice record and reversal with separate approvals, PDF-only void menu, personal creation and edit, paged sale search, Enquiries, both completion lists and Auto emails History and Problems. Both Chromium scenarios passed on file alert privacy. On reminder completion the owner passed. The first scenario reached buyer replacement then the Canonical screenshot detached during hydration. Rerun outstanding. Checked all seven page shortcuts in the keyboard and phone-sized menus, the signed-in bell response and the Updates page data. A hidden alert was absent on both screens while the permitted alert appeared. | Neither native client has been verified. Real provider storage and file rendering remain open. |
+| [Chromium with a local SDK client](../../../e2e/mcp-auth-roundtrip.spec.ts) | Passed sign-in and second factor, consent cancellation, sales catalogues of 41 and 121 tools, optional catalogues of 43 and 135, bell menu and badge, own sending address, reviewed CRM request and profile change, independent email and phone saves, agency script approval and reset, saved preferred broker and fee review, approved personal email template, reopened draft, held email, reviewed replacement, replay refusal and retrieval of the former buyer’s archive and a separate [existing sale import](#existing-sale-import), owner invoice record and reversal with separate approvals, PDF-only void menu, personal creation and edit, paged sale search, Enquiries, both completion lists and Auto emails History and Problems. [Both scenarios passed](#browser-evidence-for-the-trial) on the trial checks branch. Compared the manual chase with the file and completed a one-time Client Care phone change. Also exercised an agency with historical import enabled. Checked all seven page shortcuts in the keyboard and phone-sized menus, the signed-in bell response and the Updates page data. A hidden alert was absent on both screens while the permitted alert appeared. | Neither native client has been verified. Real provider storage and file rendering remain open. |
 | Help and safeguards | Help review gate and milestone authority checks passed. | Private Help proposals require owner review on the matching build. Guidance was not published. |
 
 **Before the Support correction.** On Auto emails the first database run passed 108 of 110. The Support unread count was still one immediately after marking read. A pipeline reset test skipped two untouched prospects after a rollback. Both compare timestamps. The whole database run passed on a fresh synthetic database with unchanged code. On the next branch the prospect check failed again. An isolated 24-sample local test compared the application and database timestamps. In all 24 cases the prospect had a saved timestamp up to 7 ms later than the subsequent plan and the plan skipped it. In 21 cases the message time was up to 6 ms later than its subsequent read mark and the message still counted as unread. This reproduces both failures on this machine. It does not establish the frequency on staging. Keep both checks. The separate Command prospect reset still needs investigation before release.
@@ -107,7 +143,8 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | property-edits | `7200cbf9` | Correct an address or agent fee after separate review. Verify saved sale settings and profile access. |
 | manual-chase | `c1a3d02d` | Correct the manual chase label, show the reminder count and check working dates. |
 | reminder-completion | `0d77982c` | Bind the selected pending task and both dates to review. Exercise a genuine interrupted notification. |
-| care-details | This candidate | Review the current buyer or seller with their joint contacts before saving the group. |
+| care-details | `0125b9bf` | Review the current buyer or seller with their joint contacts before saving the group. |
+| trial-checks | This candidate | Compare the reviewed details, in-file Chase screen and SDK replies in a local browser. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -552,7 +589,7 @@ One raw result from that run was `FILE ACCESS assignment removed deny {"list":tr
 
 ## Handover for the next chat
 
-**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-care-details` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
+**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-trial-checks` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
 
 ### Decisions already given
 
@@ -1226,6 +1263,11 @@ After branch review and staging approval, use two separate disposable sales and 
 
 | Ask the assistant | Confirm independently in TSP | Claude | ChatGPT |
 | --- | --- | --- | --- |
+| “I just phoned the buyer. Record the chase, then show me the timeline.” | Find one manual record and one count increase. Check for no sent badge, message link or new email. Retry once. | — | — |
+| “Wake this reminder. Is it due yet?” | Compare immediately before and after 6 am UK time. The date must use UK working days. Confirm no send. | — | — |
+| “I confirmed the valuation yesterday. It’s booked for next Monday. Clear just that reminder.” | First leave the mortgage application open. Confirm it separately, then review both dates in TSP. Replace the buyer before execution and verify refusal. Repeat with a current buyer and check the selected task is done. | — | — |
+| “Add this phone number to the second buyer. Keep the email.” | Check the named person and phone in TSP. Verify the email, portal link and other people stay unchanged. Repeat with a duplicate and with access withdrawn. | — | — |
+| “Read the latest reply in Support and mark what you showed me as read.” | Add a reply after reading. The newer message must stay unread. Try the same request without Support access. | — | — |
 | “Show my sales needing attention and explain the evidence for each.” | Count the same files and sides in the Hub. Repeat after removing an assignment. No address, name, search result or count from a hidden file. | — | — |
 | “Find all my completed sales matching this postcode. Show the next page.” | Keep the search and status. Verify all results are authorised. Repeat after removing a colleague’s assignment. Two identical save times must not hide a sale. | — | — |
 | “Where is Reminders? I can see my colleague’s file.” | Match TSP for a director, a negotiator with a colleague’s sale, a new assignment, past in-house work and a progressor. Compare Search on a phone and keyboard. Check New sale before and after adding a client. | — | — |

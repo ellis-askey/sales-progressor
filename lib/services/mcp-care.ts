@@ -92,7 +92,10 @@ export async function planCare(ctx: CareContext, request: CareRequest,
   if (note) lines.push({ label: callback ? "Phone note" : "Reason", value: note });
   let consequence: string;
   if (contacts) {
-    consequence = "Save these contact details together. Future messages and portal invitations may go to the new address. No message or invitation will be sent now.";
+    const newAddress = people?.some(p => p.email && p.email !== row.people.find(c => c.id === p.contactRef)?.email);
+    consequence = "Save these contact details together. " +
+      (newAddress ? "Future messages and portal invitations may go to the new address. " : "") +
+      "No message or invitation will be sent now.";
   } else if (callback) {
     if (!contactRefs?.length || !note || !due) refuse("Select the people you spoke to and provide a phone note and callback date.");
     const clients = row.people.filter(p => p.id && contactRefs.includes(p.id));

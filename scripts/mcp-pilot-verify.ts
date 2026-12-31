@@ -2372,7 +2372,20 @@ async function main() {
       const plan = async (operation: string, extra: object = {}, side = "Buyer") => {
         const { reviewRef } = await careSide(side);
         const request = { saleRef: FIC.saleX1, side, operation, reviewRef, ...extra };
-        const proposal = JSON.parse((await call("preview_manage_client_care", request))[1].text);
+        const response = await call("preview_manage_client_care", request);
+        const proposal = JSON.parse(response[1].text);
+        if (operation === "update_contacts" && proposal.approvalRef) {
+          const changes = (extra as { people: Array<{ email?: string; phone?: string }> }).people;
+          const message = response[0].text;
+          // In these test cases a non-empty email is a new address. Check both
+          // the redirect disclosure and the absence of raw details in chat.
+          assert.equal(message.includes("new address"), changes.some(p => !!p.email));
+          for (const person of changes) {
+            for (const value of [person.phone, person.email]) {
+              if (value) assert(!JSON.stringify(response).includes(value));
+            }
+          }
+        }
         return { ...request, approvalRef: proposal.approvalRef };
       };
       const changePlan = async (args: Record<string, unknown>, token = first.access_token) =>

@@ -66,6 +66,15 @@ async function main() {
           push: { clientConfirmation: true, fileAssigned: false } } },
         totpActivatedAt: new Date(), totpBackupCodes: [] } });
       fixtureId = pilot.id;
+      // Give the signed-in professional a self-managed file in their own Hub.
+      await app.propertyTransaction.update({ where: { id: FIC.saleX1 }, data: { agentUserId: pilot.id } });
+      // The shared seed supplies an active PM5 reminder but deliberately
+      // leaves this file without steps. The Chase tab correctly filters out
+      // active reminders for unavailable steps. Seed the corresponding step.
+      const mortgage = await app.milestoneDefinition.findUniqueOrThrow({ where: { code: "PM5" } });
+      await app.milestoneCompletion.create({ data: {
+        transactionId: FIC.saleX1, buyerRoundId: FIC.roundX1, milestoneDefinitionId: mortgage.id, state: "available",
+      } });
       if (process.env.MCP_CHECK_INVOICES === "1") {
         const office = await app.progressionBusiness.create({
           data: { name: "Example Progression", isTsp: false, mcpEnabled: true },

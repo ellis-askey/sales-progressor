@@ -514,7 +514,9 @@ function ThreadDetail({ thread, transactionId, onOpenEmail }: { thread: ChaseThr
   });
   const subtitle = isExchange
     ? `${thread.autoChases} email${thread.autoChases === 1 ? "" : "s"} today · started ${fmtDate(thread.startedAt)}`
-    : `Waiting on ${thread.waitingOn} · ${thread.autoChases} chase${thread.autoChases === 1 ? "" : "s"} sent${thread.manualChases ? ` (${thread.manualChases} by you)` : ""} since ${fmtDate(thread.startedAt)}`;
+    : thread.manualChases
+      ? `Waiting on ${thread.waitingOn} · ${thread.manualChases} team chase${thread.manualChases === 1 ? "" : "s"} · ${thread.autoChases} automatic chase${thread.autoChases === 1 ? "" : "s"} since ${fmtDate(thread.startedAt)}`
+      : `Waiting on ${thread.waitingOn} · ${thread.autoChases} chase${thread.autoChases === 1 ? "" : "s"} sent since ${fmtDate(thread.startedAt)}`;
 
   return (
     <div>
