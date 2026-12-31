@@ -1,5 +1,4 @@
-import vercelConfig from "@/vercel.json";
-import { nextCronRun } from "@/lib/services/reminder-autopilot";
+import { configuredChaseRuns } from "@/lib/services/configured-chases";
 import { cockpitEnabledForRole, resolveAutomatedEmailTab } from "@/lib/agent/automated-email-navigation";
 // Platform-wide automated emails feed.
 //
@@ -212,16 +211,7 @@ export default async function AutomatedEmailsPage({
       .then(photos => Object.fromEntries(photos)).catch(() => undefined)
     : undefined;
 
-  // Fixed weekday jobs are derived from the deployed configuration. Other
-  // cron forms are omitted here rather than approximating an invocation.
-  const configuredChases = futureGlass && tab === "outbox" ? (
-    [["/api/cron/client-chase", "Client chase"], ["/api/cron/solicitor-chase", "Solicitor chase"]] as const
-  ).flatMap(([path, label]) => {
-    const expression = vercelConfig.crons.find(job => job.path === path)?.schedule;
-    const weekday = expression?.match(/^(\d{1,2}) (\d{1,2}) \* \* 1-5$/);
-    if (!weekday || Number(weekday[1]) > 59 || Number(weekday[2]) > 23) return [];
-    return [{ label, at: nextCronRun(snapshotAt, { minute: Number(weekday[1]), hour: Number(weekday[2]), days: [1, 2, 3, 4, 5] }) }];
-  }) : [];
+  const configuredChases = futureGlass && tab === "outbox" ? configuredChaseRuns(snapshotAt) : [];
   const feed = list ? (<AutomatedEmailsListView
         futureGlass={futureGlass}
         snapshotAt={snapshotAt}

@@ -12,11 +12,21 @@ Use the [pilot evidence](61-january-pilot.md) for the earlier local run. Every r
 | T · Current signed-in TSP, identity provider or device step | 14 |
 | X · Retired professional workflow, separate from coverage | 1 |
 
-The table records some local evidence on 97 of 114 rows, including failed comparisons. Verified in hosted Claude on 0 rows and in ChatGPT on 0 rows. A link can describe only one step and does not certify the guide.
+The table records some local evidence on 98 of 114 rows, including failed comparisons. Verified in hosted Claude on 0 rows and in ChatGPT on 0 rows. A link can describe only one step and does not certify the guide.
 
 **Zero unmatched guides does not mean full coverage.** For example, an assistant can request a memorandum from a draft. Upload, extraction and submission still happen in TSP. See the [implementation review](#implementation-review) for other open actions and API methods.
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
+
+### Automatic email activity and coverage
+
+- [x] Ask `get_email_activity` for view overview. Compare 7, 30 or 90 days with [Auto emails](../../../app/agent/automated-emails/page.tsx). Narrow by saleRef. Only directors use mineOnly. Recheck the permitted book, current buyer and account. Distinguish recorded sends, the pending queue and the [14-day forecast](#forecasts-and-combined-reminders). Group a milestone digest once in the sent totals. Disclose a cap.
+- [x] Compare the [TSP coverage counts](../../../lib/services/automated-emails-coverage.ts) for active files, missing information, opt-outs and pauses. For a specific client, check `get_automation_state` and the current address and permissions. Look at Problems and History. Nothing here can start a job.
+- [x] The [Outbox](../../../components/automated-emails/FutureGlassAutomation.tsx) can show configured client and solicitor chase times where its appearance is enabled. Use the [same configuration](../../../lib/services/configured-chases.ts). [Platform run status](../../../lib/cron/run-job.ts) is restricted to administrators. Those identities cannot connect here. Never infer the state of a run or an email from the clock. Keep 6 am UK reminder dates separate from chase processing times.
+- [x] Compared the [native services](../../../lib/services/automated-emails-overview.ts) using 130 local authenticated checks. Distinct test cases covered global and per-file pause, missing details, an opt-out, a second reachable purchaser, a current and a former buyer, digest grouping, suppressed sends and the three periods. Removing an assignment on the same connection closed access. No internal job details or provider data appeared.
+- [x] 77 tests passed across 17 suites including [the five Outbox time checks](../../../__tests__/mcp/configured-chases.test.ts) for the cutoffs, weekends and clock changes. The Outbox still uses the same two weekday schedules. No job ran.
+- [x] 147 local acceptance checks, 46 local end-to-end checks, TypeScript, Help and milestone gates passed. [W073 finish](../../../prisma/migrations/20261231220500_help_automation_overview/migration.sql) stays private. History, Problems, previews, moving pending mail and reminders use the same controls. Shared scope and timing helpers, the registry, checks and migration introduce no further steps. W073 stays partial for non-email background tasks.
+- [ ] Repeat in both hosted clients on a reviewed build.
 
 ### Existing sale setup
 
@@ -424,7 +434,8 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | manual-chases | `b154df31` and `3ffc8b5f` | Open an early task and compare Mark chased, a private log and marking steps after a manual check-in. |
 | task-requests | `51c004a5` and `c3bd080a` | Review task requests, reminders to colleagues, progress, completion and routing after a handover. |
 | own-connections | `322cebe7` | Check agency setup and personal mailbox status. Review a reset of personal chase wording. |
-| sale-setup | This candidate | Check the existing File setup list, protect missing facts and recover one supplied detail before exchange. |
+| sale-setup | `953c1183` | Check the existing File setup list, protect missing facts and recover one supplied detail before exchange. |
+| automation-overview | This candidate | Compare email totals and coverage, explain pauses and show configured chase times only in eligible accounts. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -859,7 +870,7 @@ One raw result from that run was `FILE ACCESS assignment removed deny {"list":tr
 
 ## Handover for the next chat
 
-**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-sale-setup` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
+**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-automation-overview` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
 
 ### Decisions already given
 
@@ -999,7 +1010,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w070 | Send now or diagnose failure | P | `get_pending_emails` `get_email_activity` `preview_manage_pending_email` `manage_pending_email` | Check grouped updates, other mail types and provider details | [Problems and withheld emails](#auto-emails-history-and-problems) · [Retry](#failed-client-email-retry) · [Send now](#send-now) · [Reminder](#immediate-chase-reminder) · [Review tray](#review-before-send) | — | — |
 | help.w071 | Pause the right automation | P | `manage_chase` `change_status` `get_automation_state` `preview_amend_sale_details` `amend_sale_details` | Compare audience, contact, step and file-level switches on staging | [Client settings](#client-settings-verification) and [File, seller and individual contact pause and resume](../../../scripts/mcp-canonical-verify.ts) | — | — |
 | help.w072 | File an incoming message | P | `search_inbound_correspondence` `get_correspondence` `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Connected mailbox search, provider originals and attachments | [Needs filing](#needs-filing-verification) | — | — |
-| help.w073 | Understand background activity | P | `get_automation_state` | Explain job eligibility and latest run | — | — | — |
+| help.w073 | Understand background activity | P | `get_automation_state` `get_email_activity` | Check schedule and actual file outcome separately. Keep the job ledger restricted | [Coverage and schedule](#automatic-email-activity-and-coverage) | — | — |
 | help.w074 | Find a solicitor or broker | D | `find_solicitor` `find_broker` | Verify directory results under both scopes | [Director and negotiator, demo people and firms excluded](#sale-outcome-checks) | — | — |
 | help.w075 | Maintain a preferred partner | P | `get_business_settings` `preview_change_business_settings` `change_business_settings` `find_solicitor` | Verify shared contact, file visibility, fee agreements and partner profiles in each client | [Director checks](#preferred-partners) | — | — |
 | help.w076 | Understand performance and time periods | P | `get_reporting` `get_business_settings` `preview_change_business_settings` `change_business_settings` | Verify team, period and referral statistics and the fee audience | [Performance periods and fee comparison](#completion-diary-and-performance) · [Forecast](#monthly-fee-target) | — | — |
@@ -1617,6 +1628,7 @@ After branch review and staging approval, use two separate disposable sales and 
 | “What is left on my setup list? Can I send from my work address?” | Compare an older profile with an actual verified address, a skipped step and a file moved to a colleague. | — | — |
 | “Is my inbox still syncing? Forget the writing style TSP learned from my chases.” | Check the latest sync, a mailbox needing repair, private credentials, personal access and the exact reset decision. | — | — |
 | “What is left on File setup? Add leasehold for now. I don’t know how the buyer is paying.” | Check missing values before and after, a later correction, a changed buyer, and a separate approval when the purchase method becomes known. | — | — |
+| “Why hasn’t this chase gone out? What else needs attention across my files?” | Compare a paused sale with a missing address, queued notice, forecast and actual receipt. Never infer a platform job outcome from a schedule. | — | — |
 | “Show me the chase that’s going out tomorrow and soften the wording.” | Show only the selected chase. Keep private links in TSP. Check that another edit hides the approval and prevents saving. Compare the original schedule, refusal after a pause and held result under interception. | — | — |
 | “How far short of this month’s target are we? Set next month’s to £8,000.” | Explain that one target covers every month. Check the visible sales and dates, compare agency and business fees, require a director and verify the separate approvals to set, change and remove the target. | — | — |
 | “Show what you can still do after I revoke this connection.” | Revoke one client in TSP. Confirm the revoked connection cannot read, write or spend an approval. Confirm the other still has only its own grant. | — | — |

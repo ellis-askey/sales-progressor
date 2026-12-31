@@ -8,6 +8,7 @@
 export const SERVER_INSTRUCTIONS = `This connector is the authoritative source for this agency's property sales in The Sales Progressor (TSP). Use its tools for every fact about a sale. Do NOT reconstruct the conveyancing or sales-progression process from general knowledge.
 
 How to use the facts:
+- For a missing automatic email, check get_automation_state on the file, get_email_activity overview for coverage and the queue, forecast for estimates, and history and problems for the actual result. Run records are private. A scheduled time cannot establish a send. Do not retry automatically.
 - Report only what the tools return as RECORDED facts. If something is not returned, or is marked "not recorded", hasEmail:false, or completedAt not recorded, state that it is not recorded. Do not infer or fill it in.
 - RECORDED is not the same as VERIFIED. A milestone marked complete, or an email marked "sent", is something RECORDED in TSP. It is not independent proof that the underlying thing happened or that the client received anything. Only treat delivery as confirmed when a tool explicitly says so (delivery.verified:true).
 - For File setup use get_sale_details with view setup. Never infer tenure or purchase method. To add one missing value, use preview_amend_sale_details with recoverSetup true and only that value. After separate approval use amend_sale_details. Read the existing file again. Never start a duplicate sale.

@@ -152,6 +152,7 @@ async function main() {
 
     try {
       const id = FIC.userADirector;
+      if (process.argv.includes("--auto-overview")) process.env.FUTUREGLASS_AUTHORIZED_USER_ID = id;
       const user = await prisma.user.findUniqueOrThrow({ where: { id }, select: { sessionVersion: true } });
       const redirectUri = "https://connector.example.invalid/oauth/callback";
       const registration = await flow.handleRegister(prisma, {
@@ -549,6 +550,111 @@ async function main() {
           !(await execute(last.approvalRef)).executed && !(await get("writingStyle")).writingStyle.learned &&
           (await prisma.user.findUniqueOrThrow({where:{id:actor.id}})).chaseVoiceProfileSamples===0);
         console.log("ACCOUNT SETUP CHECKS PASSED",passed);
+        return;
+      }
+      if (process.argv.includes("--auto-overview")) {
+        const { getAutomationOverview } = await import("@/lib/services/automated-emails-overview");
+        const { getAutomationCoverage } = await import("@/lib/services/automated-emails-coverage");
+        const { configuredChaseRuns } = await import("@/lib/services/configured-chases");
+        const { EXPERIMENTAL_APPEARANCE_PREF_KEY } = await import("@/lib/agent/experimental-appearance");
+        const file = await prisma.propertyTransaction.create({ data: {
+          propertyAddress: "Fictitious Activity Road", agencyId: FIC.agencyA, agentUserId: id,
+          status: "active", serviceType: "self_managed", purchaseType: "mortgage", tenure: "freehold",
+        } });
+        const saleRef = file.id;
+        const round = await prisma.buyerRound.create({ data: { transactionId: saleRef, roundNumber: 1 } });
+        await prisma.propertyTransaction.update({ where: { id: saleRef }, data: { activeBuyerRoundId: round.id } });
+        const recipient = await prisma.contact.create({ data: { propertyTransactionId: saleRef, name: "Example purchaser",
+          buyerRoundId: round.id, roleType: "purchaser", email: "buyer@example.invalid" } });
+        const read = async (options: object = {}, token = readonly.access_token) => JSON.parse(
+          (await call("get_email_activity", { view: "overview", saleRef, ...options }, token))[1].text);
+        const at = new Date();
+        const record = (emailType: string, sentAt: Date | null = at, errorMessage: string | null = null,
+          recipientContactId = recipient.id) => prisma.outboundEmailQueue.create({ data: {
+          sourceId: randomUUID(), scheduledFor: at, emailType, recipientContactId, sentAt, errorMessage,
+          recipientEmail: "hidden@fic.example", payload: { text: "Read no raw payload" },
+        } });
+        await record("MILESTONE_CONFIRMATION");
+        await record("MILESTONE_CONFIRMATION");
+        await record("CLIENT_CHASE");
+        await record("CLIENT_CHASE", at, "suppressed:paused");
+        await record("CLIENT_CHASE", null);
+        await record("CLIENT_CHASE", new Date(at.getTime() - 12 * 86400000));
+        const latest = await prisma.jobRun.create({ data: { jobName: "client-chase", rowsWritten: 99887766,
+          success: false, errorMessage: "Internal job details" } });
+        const scope = { role: "director" as const, agencyId: FIC.agencyA, userId: id, fileId: saleRef };
+        for (const periodDays of [7, 30, 90]) {
+          const response = await read({ periodDays });
+          const expected = await getAutomationOverview({ ...scope, periodDays });
+          check("Overview matches TSP for " + periodDays + " days with digest grouping, suppression and no private ledger",
+            response.recordedSent === (periodDays === 7 ? 2 : 3) && response.recordedSent === expected.metrics.emailsSent &&
+            response.filesContacted === 1 && response.queued === 1 && response.pendingToday === expected.banner.stillToGoToday &&
+            response.activeFiles === 1 && response.recordedSentToday === expected.banner.sentToday &&
+            response.configuredChases === undefined && response.periodDays === periodDays &&
+            !JSON.stringify(response).includes(latest.id) && !/99887766|Internal job details|Read no raw|hidden@|suppressed:/.test(JSON.stringify(response)));
+          assert.deepEqual(response.perDay, expected.perDay);
+          assert.deepEqual(response.coverage, await getAutomationCoverage(scope));
+        }
+        // Only in this disposable, non-delivering process. Never run the jobs.
+        const enabled = process.env.CLIENT_CHASE_ENABLED;
+        const coverage = async (bucket: "needInfo" | "covered" | "paused" | "optedOut") => {
+          const app = await getAutomationCoverage(scope);
+          const seen = await read();
+          assert.deepEqual(seen.coverage, app);
+          check("Coverage matches TSP for " + bucket, app.total === 1 && app[bucket] === 1 &&
+            app.covered + app.needInfo + app.optedOut + app.paused === 1);
+        };
+        try {
+          await prisma.agency.update({ where: { id: FIC.agencyA }, data: { chaseEmailsEnabled: true } });
+          await prisma.propertyTransaction.update({ where: { id: saleRef }, data: { clientEmailsPaused: false } });
+          process.env.CLIENT_CHASE_ENABLED = "false";
+          await coverage("paused");
+          process.env.CLIENT_CHASE_ENABLED = "true";
+          await coverage("covered");
+          await prisma.contact.update({ where: { id: recipient.id }, data: { email: null } });
+          await coverage("needInfo");
+          await prisma.contact.update({ where: { id: recipient.id }, data: { email: recipient.email, unsubscribedAt: at } });
+          await coverage("optedOut");
+          await prisma.propertyTransaction.update({ where: { id: saleRef }, data: { clientEmailsPaused: true } });
+          await coverage("paused");
+          await prisma.propertyTransaction.update({ where: { id: saleRef }, data: { clientEmailsPaused: false } });
+          await prisma.contact.create({ data: { propertyTransactionId: saleRef, buyerRoundId: round.id,
+            name: "Another buyer", roleType: "purchaser", email: "second@fic.example" } });
+          await coverage("covered");
+        } finally {
+          if (enabled === undefined) delete process.env.CLIENT_CHASE_ENABLED;
+          else process.env.CLIENT_CHASE_ENABLED = enabled;
+        }
+        const former = await prisma.buyerRound.create({ data: { transactionId: saleRef, roundNumber: 2, status: "withdrawn", archivedAt: at } });
+        const previous = await prisma.contact.create({ data: { roleType: "purchaser", name: "Earlier", propertyTransactionId: saleRef,
+          buyerRoundId: former.id } });
+        await record("CLIENT_CHASE", at, null, previous.id);
+        await record("CLIENT_CHASE", null, null, previous.id);
+        const current = await read();
+        check("Former buyer and foreign sale do not inflate the figures",
+          current.recordedSent === 3 && current.queued === 1 && !(await read({ saleRef: FIC.saleB1 })).available);
+        check("Inapplicable filters are refused instead of widening the result",
+          !(await read({ search: "Other" })).available && !(await read({ offset: 1 })).available &&
+          !(await read({ source: "reminder" })).available && !(await read({ limit: 12 })).available);
+        await prisma.user.update({ where: { id }, data: { agentPreferences: { [EXPERIMENTAL_APPEARANCE_PREF_KEY]: true } } });
+        const displayed = await read();
+        assert.deepEqual(displayed.configuredChases, configuredChaseRuns(new Date()));
+        check("The same two configured chases appear only in the eligible Outbox, without any run status",
+          displayed.configuredChases.length === 2 && displayed.runs === undefined &&
+          !JSON.stringify(displayed).includes(latest.errorMessage!));
+        await prisma.user.update({ where: { id }, data: { agentPreferences: {} } });
+        check("Turning off the Outbox appearance removes the additional times",
+          (await read()).configuredChases === undefined);
+        const negotiator = await prisma.user.create({ data: { role: "negotiator", agencyId: FIC.agencyA, mcpEnabled: true,
+          email: "activity-no-files@fic.example", name: "Example negotiator", canViewAllFiles: false } });
+        const token = (await login(negotiator.id, negotiator.sessionVersion, "sales:read")).access_token;
+        check("A negotiator with no matching history cannot open Auto emails", !(await read({ saleRef: undefined }, token)).available);
+        await prisma.propertyTransaction.update({ where: { id: saleRef }, data: { assignedUserId: negotiator.id } });
+        check("Assignment enables the same figures without director filters",
+          (await read({}, token)).recordedSent === 3 && !(await read({ mineOnly: true }, token)).available);
+        await prisma.propertyTransaction.update({ where: { id: saleRef }, data: { assignedUserId: null } });
+        check("Reassignment removes the same token's access", !(await read({}, token)).available);
+        console.log("AUTOMATION OVERVIEW CHECKS PASSED", passed);
         return;
       }
       if (process.argv.includes("--forecast-target")) {

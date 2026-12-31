@@ -14,7 +14,7 @@
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
 import { toUKDateStr, londonDayBounds } from "@/lib/utils";
-import { resolveEmailScope, type EmailScopeInput } from "@/lib/services/automated-emails-scope";
+import { resolveEmailScope, type EmailScopeInput, type ResolvedEmailScope } from "@/lib/services/automated-emails-scope";
 import { sidesWithNoEmail, isActiveRoundContact } from "@/lib/contacts/round-scope";
 
 // Join contact names into a readable phrase: "Jane", "Jane and John",
@@ -107,8 +107,8 @@ export function solicitorProblemWhere(scope: Prisma.OutboundMessageWhereInput, f
   };
 }
 
-export async function getAutomationOverview(input: OverviewInput): Promise<AutomationOverview> {
-  const { txIds, queueScope, solicitorScope } = await resolveEmailScope(input);
+export async function getAutomationOverview(input: OverviewInput, visible?: ResolvedEmailScope): Promise<AutomationOverview> {
+  const { txIds, queueScope, solicitorScope } = visible ?? await resolveEmailScope(input);
 
   const now = new Date();
   const periodStart = new Date(now.getTime() - input.periodDays * DAY);

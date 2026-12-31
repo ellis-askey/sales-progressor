@@ -16,7 +16,7 @@
 // is the file-level companion to the "missing email" cards in Needs attention.
 
 import { prisma } from "@/lib/prisma";
-import { resolveEmailScope, type EmailScopeInput } from "@/lib/services/automated-emails-scope";
+import { resolveEmailScope, type EmailScopeInput, type ResolvedEmailScope } from "@/lib/services/automated-emails-scope";
 import { queueProblemOr, solicitorProblemWhere } from "@/lib/services/automated-emails-overview";
 import { sidesWithNoEmail, sidesOptedOut } from "@/lib/contacts/round-scope";
 import { signPhotosByTx } from "@/lib/services/property-photos";
@@ -35,8 +35,8 @@ export type AutomationCoverage = {
   paused: number;
 };
 
-export async function getAutomationCoverage(input: EmailScopeInput): Promise<AutomationCoverage> {
-  const { txIds } = await resolveEmailScope(input);
+export async function getAutomationCoverage(input: EmailScopeInput, visible?: ResolvedEmailScope): Promise<AutomationCoverage> {
+  const { txIds } = visible ?? await resolveEmailScope(input);
   if (txIds.length === 0) return { total: 0, covered: 0, needInfo: 0, optedOut: 0, paused: 0 };
 
   const globalOff = chaseGloballyPaused();
