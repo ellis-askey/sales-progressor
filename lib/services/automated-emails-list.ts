@@ -40,7 +40,7 @@ import { londonDayBounds } from "@/lib/utils";
 import { getAutomatedEmailsForTransaction } from "@/lib/services/automated-emails-preview";
 import { queueProblemOr, solicitorProblemWhere } from "@/lib/services/automated-emails-overview";
 import { mapLimit } from "@/lib/services/automated-emails-upcoming";
-import { resolveEmailScope, type EmailScopeInput } from "@/lib/services/automated-emails-scope";
+import { resolveEmailScope, type EmailScopeInput, type ResolvedEmailScope } from "@/lib/services/automated-emails-scope";
 import { signPhotosByTx } from "@/lib/services/property-photos";
 
 export type EmailListTab = "pending" | "sent" | "errored" | "upcoming";
@@ -390,8 +390,18 @@ function buildSolicitorFilter(f: EmailFilters): Prisma.OutboundMessageWhereInput
 }
 
 export async function listAutomatedEmails(input: EmailListInput): Promise<EmailListResponse> {
-  // Single scope resolution feeds both sources (queue + solicitor messages).
-  const { txIds, txAddressById, queueScope, solicitorScope } = await resolveEmailScope(input);
+  const visible = await resolveEmailScope(input);
+  const result = await scopedAutoEmails(prisma, visible, input);
+  if (!visible.txIds.length) return result;
+  const photoByTx = await signPhotosByTx([...new Set(result.rows.map(r => r.transactionId))]);
+  return { ...result, rows: result.rows.map(r => ({ ...r, photoUrl: photoByTx.get(r.transactionId) ?? null })) };
+}
+
+// Share the screen's history, digest counts, problem windows and filters.
+// Use only the caller's scoped database and files. Photo signing is UI-only.
+export async function scopedAutoEmails(db: Prisma.TransactionClient, visible: ResolvedEmailScope,
+  input: EmailFilters & Pick<EmailListInput, "tab" | "periodDays" | "limit">): Promise<EmailListResponse> {
+  const { txIds, txAddressById, queueScope, solicitorScope } = visible;
 
   const pageSize = Math.min(Math.max(input.limit ?? PAGE_SIZE, PAGE_SIZE), 2000);
 
@@ -431,8 +441,8 @@ export async function listAutomatedEmails(input: EmailListInput): Promise<EmailL
   // to one recipient in one send) as ONE email, matching what the client got.
   const sentEmailCount = async (since: Date): Promise<number> => {
     const [nonMilestone, digests] = await Promise.all([
-      prisma.outboundEmailQueue.count({ where: qWhere({ emailType: { not: "MILESTONE_CONFIRMATION" }, sentAt: { gte: since } }) }),
-      prisma.outboundEmailQueue.groupBy({
+      db.outboundEmailQueue.count({ where: qWhere({ emailType: { not: "MILESTONE_CONFIRMATION" }, sentAt: { gte: since } }) }),
+      db.outboundEmailQueue.groupBy({
         by: ["recipientContactId", "sentAt"],
         where: { AND: [queueScope, qFilter, { emailType: "MILESTONE_CONFIRMATION", sentAt: { gte: since } }] },
       }),
@@ -444,13 +454,13 @@ export async function listAutomatedEmails(input: EmailListInput): Promise<EmailL
   // queue-only (solicitor chases send synchronously). A null solicitor where
   // means the active filters exclude solicitor sends → that count is 0.
   const [qPending, qSent7d, qSent30d, qErrored, sSent7d, sSent30d, sErrored] = await Promise.all([
-    prisma.outboundEmailQueue.count({ where: qWhere({ sentAt: null, errorAt: null }) }),
+    db.outboundEmailQueue.count({ where: qWhere({ sentAt: null, errorAt: null }) }),
     sentEmailCount(sevenDaysAgo),
     sentEmailCount(thirtyDaysAgo),
-    prisma.outboundEmailQueue.count({ where: qWhere(queueProblemPred) }),
-    solSent7dWhere ? prisma.outboundMessage.count({ where: solSent7dWhere }) : 0,
-    solSent30dWhere ? prisma.outboundMessage.count({ where: solSent30dWhere }) : 0,
-    solErroredWhere ? prisma.outboundMessage.count({ where: solErroredWhere }) : 0,
+    db.outboundEmailQueue.count({ where: qWhere(queueProblemPred) }),
+    solSent7dWhere ? db.outboundMessage.count({ where: solSent7dWhere }) : 0,
+    solSent30dWhere ? db.outboundMessage.count({ where: solSent30dWhere }) : 0,
+    solErroredWhere ? db.outboundMessage.count({ where: solErroredWhere }) : 0,
   ]);
   const counts = {
     pending: qPending,
@@ -465,7 +475,7 @@ export async function listAutomatedEmails(input: EmailListInput): Promise<EmailL
   let hasMore = false;
 
   if (input.tab === "pending") {
-    const queueRows = await prisma.outboundEmailQueue.findMany({
+    const queueRows = await db.outboundEmailQueue.findMany({
       where: qWhere({ sentAt: null, errorAt: null }),
       select: queueRowSelect,
       orderBy: { scheduledFor: "asc" },
@@ -477,11 +487,11 @@ export async function listAutomatedEmails(input: EmailListInput): Promise<EmailL
   } else if (input.tab === "sent") {
     const sentSol = sWhere({ sentAt: { gte: thirtyDaysAgo } });
     const [queueRows, messageRows] = await Promise.all([
-      prisma.outboundEmailQueue.findMany({
+      db.outboundEmailQueue.findMany({
         where: qWhere({ sentAt: { gte: thirtyDaysAgo } }),
         select: queueRowSelect, orderBy: { sentAt: "desc" }, take: pageSize + 1,
       }),
-      sentSol ? prisma.outboundMessage.findMany({ where: sentSol, select: messageRowSelect, orderBy: { sentAt: "desc" }, take: pageSize + 1 }) : [],
+      sentSol ? db.outboundMessage.findMany({ where: sentSol, select: messageRowSelect, orderBy: { sentAt: "desc" }, take: pageSize + 1 }) : [],
     ]);
     const merged = [
       ...mapQueueRowsCollapsed(queueRows, "sent", (r) => r.sentAt, txAddressById),
@@ -493,13 +503,13 @@ export async function listAutomatedEmails(input: EmailListInput): Promise<EmailL
     // Problems tab = the same windowed problem predicate as the overview, so a
     // bounced/blocked/deferred send appears here too, not just hard errors.
     const [queueRows, messageRows] = await Promise.all([
-      prisma.outboundEmailQueue.findMany({
+      db.outboundEmailQueue.findMany({
         where: qWhere(queueProblemPred),
         select: queueRowSelect,
         orderBy: [{ bouncedAt: "desc" }, { blockedAt: "desc" }, { errorAt: "desc" }, { deferredAt: "desc" }],
         take: pageSize + 1,
       }),
-      solErroredWhere ? prisma.outboundMessage.findMany({ where: solErroredWhere, select: messageRowSelect, orderBy: { sentAt: "desc" }, take: pageSize + 1 }) : [],
+      solErroredWhere ? db.outboundMessage.findMany({ where: solErroredWhere, select: messageRowSelect, orderBy: { sentAt: "desc" }, take: pageSize + 1 }) : [],
     ]);
     const problemAt = (r: EmailRow) => (r.errorAt ?? r.sentAt)?.getTime() ?? 0;
     const merged = [
@@ -509,13 +519,9 @@ export async function listAutomatedEmails(input: EmailListInput): Promise<EmailL
     hasMore = merged.length > pageSize;
     rows = merged.slice(0, pageSize);
   } else {
+    if (db !== prisma) throw new Error("Forecasts require the TSP screen.");
     rows = await buildUpcomingRows(txIds, txAddressById, input);
   }
-
-  // Property photos for the rows on screen — one query + batch-sign, so every
-  // feed row can show its property (previously address-only).
-  const photoByTx = await signPhotosByTx([...new Set(rows.map((r) => r.transactionId))]);
-  rows = rows.map((r) => ({ ...r, photoUrl: photoByTx.get(r.transactionId) ?? null }));
 
   return { rows, counts, hasMore };
 }

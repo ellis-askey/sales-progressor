@@ -1093,6 +1093,12 @@ async function main() {
         if (process.argv.includes("--file-access")) {
           const { canAgentAccessFile } = await import("@/lib/security/agent-file-access");
           const failures: string[] = [];
+          await prisma.propertyTransaction.update({ where: { id: FIC.saleX1 }, data: { serviceType: "self_managed" } });
+          const autoMarker = await prisma.outboundEmailQueue.create({ data: {
+            emailType: "CLIENT_CHASE", sourceId: randomUUID(), recipientContactId: buyer.id,
+            recipientEmail: "fixture@example.invalid", scheduledFor: new Date(), sentAt: new Date(),
+            payload: { subject: "History access", text: "Synthetic test" },
+          } });
           await prisma.notification.create({ data: { userId: limited.id, type: "solicitor_update",
             transactionId: FIC.saleX1, payload: { message: "Synthetic linked alert" } } });
           const compare = async (label: string, expected: boolean, draft = false) => {
@@ -1117,7 +1123,12 @@ async function main() {
               updates: await has("get_recent_updates", { source: "fileActivity", ...ref, kinds: ["notification"] }, "Synthetic linked alert"),
             };
             const mismatches = Object.entries(result).filter(([, value]) => value !== allowed).map(([op]) => op);
-            console.log("FILE ACCESS", label, allowed ? "allow" : "deny", JSON.stringify(result));
+            // TSP Auto emails stays personal for negotiators, even with wider agency file access.
+            const autoExpected = allowed && (file.agentUserId === limited.id || file.assignedUserId === limited.id);
+            const history = await has("get_email_activity", { view: "history" }, autoMarker.id);
+            const perFile = await has("get_email_activity", { view: "history", ...ref }, autoMarker.id);
+            if (autoExpected !== history || autoExpected !== perFile) mismatches.push("autoEmails");
+            console.log("FILE ACCESS", label, allowed ? "allow" : "deny", JSON.stringify({ ...result, history, perFile }));
             if (mismatches.length) failures.push(label + " (" + mismatches.join(", ") + ")");
           };
           const setFile = async (agentUserId: string, assignedUserId: string | null = null) =>
@@ -1419,6 +1430,80 @@ async function main() {
       });
       check("Sent totals include null reasons and successful retries, never suppressed rows",
         shown.length === 2 && shown.every(row => row.id === accepted.id || row.id === delivered.id));
+      {
+        const file = FIC.saleX1;
+        const age = (days: number) => new Date(Date.now() - days * 86400000);
+        const clerk = (days: number, fail = false, transactionId: string = file, buyerRoundId: string | null = null) =>
+          prisma.outboundMessage.create({ data: {
+            transactionId, buyerRoundId, type: "outbound", channel: "email", purpose: "chase",
+            isAutomated: true, createdByRole: "director", contactIds: [], subject: "Private letterhead",
+            recipientName: "Example law team", recipientEmail: "unlisted@example.invalid",
+            status: fail ? "failed" : "delivered", content: "Hidden solicitor content", sentAt: age(days),
+            ...(fail ? { failedAt: age(days), failureReason: "provider-specific data" } : { deliveredAt: age(days) }),
+          } });
+        const notice = await clerk(1);
+        const failed = await clerk(9, true);
+        const former = await clerk(2, false, file, pastBuyer.id);
+        const foreign = await clerk(3, true, FIC.saleB1);
+        const older = await clerk(45);
+        const digest = await Promise.all([queued(future, "MILESTONE_CONFIRMATION"), queued(future, "MILESTONE_CONFIRMATION")]);
+        await prisma.outboundEmailQueue.updateMany({ where: { id: { in: digest.map(r => r.id) } }, data: { sentAt: age(4) } });
+        const cancelled = await queued(future);
+        const stalled = await queued(future);
+        const delay = await queued(future);
+        const bounce = await queued(future);
+        await prisma.outboundEmailQueue.update({ where: { id: cancelled.id },
+          data: { errorAt: age(2), errorMessage: "Cancelled by a colleague" } });
+        await prisma.outboundEmailQueue.update({ where: { id: stalled.id },
+          data: { errorAt: age(3), errorMessage: "retry_age_exceeded" } });
+        await prisma.outboundEmailQueue.update({ where: { id: delay.id },
+          data: { sentAt: age(4), deferredAt: age(2), deferredCount: 2 } });
+        await prisma.outboundEmailQueue.update({ where: { id: bounce.id },
+          data: { sentAt: age(6), bouncedAt: age(5) } });
+        type Report = { available?: boolean; items: { emailRef: string; status: string; reason?: string;
+          updatesInDigest?: number; source: string }[]; days: number; nextOffset: number | null };
+        const read = async (options: object) =>
+          JSON.parse((await call("get_email_activity", options, readonly.access_token))[1].text) as Report;
+        const find = (data: Report, id: string) => data.items.find(r => r.emailRef === id);
+        const history = await read({ view: "history", saleRef: file });
+        const problems = await read({ view: "problems", saleRef: file });
+        const recent = await read({ view: "problems", periodDays: 7 });
+        const short = await read({ view: "history", search: "Example law", recipientRoles: ["solicitor"], limit: 1 });
+        const later = await read({ view: "history", search: "Example law", recipientRoles: ["solicitor"], limit: 1,
+          offset: short.nextOffset });
+        const marked = await read({ view: "history", deliveryStatuses: ["delivered"], categories: ["chase"] });
+        check("History covers client mail and solicitor chases, groups a digest and omits the previous buyer",
+          history.days === 30 && find(history, notice.id)?.source === "message" && find(history, delivered.id)?.status === "delivered" &&
+          history.items.filter(i => digest.some(r => r.id === i.emailRef)).length === 1 &&
+          history.items.some(i => i.updatesInDigest === 2) && !find(history, withheld.id) && !find(history, paused.id) &&
+          !find(history, former.id) && !find(history, older.id));
+        check("Problems uses TSP's period, includes failures, bounces and repeated deferrals, and excludes cancellation",
+          find(problems, failed.id)?.status === "failed" && find(problems, stalled.id)?.reason === "The retry window closed." &&
+          find(problems, bounce.id)?.status === "bounced" && find(problems, delay.id)?.status === "deferred" &&
+          !find(problems, cancelled.id) && !find(problems, paused.id) && !find(recent, failed.id) && !!find(recent, stalled.id));
+        check("History reads support search, roles, status, category and separate pages",
+          short.nextOffset === 1 && short.items[0].emailRef === notice.id && later.items[0].emailRef === failed.id &&
+          later.nextOffset === null && !!find(marked, notice.id) && !find(marked, failed.id));
+        check("History never returns another agency, withheld payloads, raw provider details or credentials",
+          !/Private letterhead|Hidden solicitor content|provider-specific|unlisted@|never-return-this|sender_unverified|suppressed:/.test(
+            JSON.stringify([history, problems, recent, marked, short, later])) &&
+          (await read({ view: "history", saleRef: FIC.saleB1 })).available === false &&
+          (await read({ search: "Example law" })).available === false &&
+          !find(recent, foreign.id) && !find(short, former.id));
+        await prisma.outboundMessage.deleteMany({ where: { id: { in: [former.id, foreign.id] } } });
+        const { listAutomatedEmails } = await import("@/lib/services/automated-emails-list");
+        const tsp = (tab: "errored" | "sent") =>
+          listAutomatedEmails({ role: "director", agencyId: FIC.agencyA, userId: id, fileId: file, tab });
+        for (const [tab, feed] of [["sent", history], ["errored", problems]] as const) {
+          const screen = await tsp(tab);
+          const ids = screen.rows.map(m => m.id).sort();
+          assert.deepEqual(feed.items.map(m => m.emailRef).sort(), ids, "Auto emails comparison for " + tab);
+        }
+        check("Both filtered lists match the TSP view on eligible records without scheduling any sends",
+          !(await prisma.outboundEmailQueue.findUniqueOrThrow({ where: { id: stalled.id } })).sentAt);
+        await prisma.outboundMessage.deleteMany({ where: { id: { in: [notice.id, failed.id, older.id] } } });
+        await prisma.outboundEmailQueue.deleteMany({ where: { id: { in: [cancelled, stalled, delay, bounce, ...digest].map(r => r.id) } } });
+      }
       const queryMail = async (args: Record<string, unknown> = {}, token = first.access_token) =>
         JSON.parse((await call("get_pending_emails", args, token))[1].text);
       const visibleMail = await queryMail({ saleRef: FIC.saleX1 }, readonly.access_token);

@@ -81,6 +81,12 @@ export async function resolveEmailScope(input: EmailScopeInput): Promise<Resolve
     where: buildTxWhere(input),
     select: { id: true, propertyAddress: true, activeBuyerRoundId: true },
   });
+  return emailScopeForFiles(transactions);
+}
+
+export function emailScopeForFiles(
+  transactions: { id: string; propertyAddress: string; activeBuyerRoundId: string | null }[],
+): ResolvedEmailScope {
   const txIds = transactions.map((t) => t.id);
   const txAddressById = new Map(transactions.map((t) => [t.id, t.propertyAddress]));
   const activeRoundIds = transactions

@@ -5,7 +5,7 @@ import { z } from "zod";
 import { deliveryFields, queueDelivery } from "@/lib/email/queue-delivery";
 import { toUKDateStr } from "@/lib/utils";
 import { rollToWorkingDay, isWorkingDay } from "@/lib/emails/working-hours";
-import { buildTxWhere } from "@/lib/services/automated-emails-scope";
+import { buildTxWhere, emailScopeForFiles } from "@/lib/services/automated-emails-scope";
 import { scopeTransactionWhere } from "@/lib/security/access-scope";
 import type { McpIdentityRow } from "@/lib/mcp/oauth/identity";
 import { hashPayload, recordPersistentAudit } from "@/lib/mcp/actions/persistence";
@@ -25,10 +25,10 @@ const unavailable = () => new FileRefusal("This message is no longer available t
 // Use the Auto emails book, which can be narrower than ordinary file access.
 // For agencies, having a matching non-draft self-managed file also satisfies
 // the self-managed history gate. Never count projected future chase events.
-async function book(tx: Tx, ctx: MailContext, saleRef?: string) {
+async function book(tx: Tx, ctx: MailContext, saleRef?: string, mineOnly?: boolean) {
   const { id, role, agencyId } = ctx.identity;
   if (role !== "director" && role !== "negotiator" && role !== "sales_progressor") throw unavailable();
-  const where = buildTxWhere({ role, userId: id, agencyId, accessScope: ctx.scope, fileId: saleRef });
+  const where = buildTxWhere({ role, userId: id, agencyId, accessScope: ctx.scope, fileId: saleRef, mineOnly });
   const files = await tx.propertyTransaction.findMany({
     where: { AND: [scopeTransactionWhere(ctx.scope), where, { status: { not: "draft" }, isDemo: false }] },
     select: { id: true, activeBuyerRoundId: true, propertyAddress: true, assignedUserId: true, agentUserId: true },
@@ -120,19 +120,73 @@ async function prepare(tx: Tx, ctx: MailContext, request: Change) {
   };
 }
 
+const feedFilters = {
+  search: z.string().trim().min(1).max(160).optional().describe("Search property, recipient, address or subject."),
+  categories: z.array(z.enum(["chase", "notification"])).min(1).max(2).optional(),
+  recipientRoles: z.array(z.enum(["vendor", "purchaser", "solicitor", "broker"])).min(1).max(4).optional(),
+  deliveryStatuses: z.array(z.enum(["sent", "delivered", "deferred", "bounced", "blocked", "errored", "failed"])).min(1).max(7).optional(),
+  periodDays: z.union([z.literal(7), z.literal(30), z.literal(90)]).optional().describe("Problems window only, default 30 days."),
+  fromDate: z.string().date().optional().describe("Created on or after YYYY-MM-DD."),
+  mineOnly: z.boolean().optional().describe("For a director, restrict to owned or assigned sales."),
+};
+
+async function history(tx: Tx, files: Files, view: "history" | "problems", offset: number, limit: number,
+  filters: z.infer<z.ZodObject<typeof feedFilters>>) {
+  if (offset >= 2000 || (view === "history" && filters.periodDays !== undefined)) throw unavailable();
+  const { scopedAutoEmails } = await import("@/lib/services/automated-emails-list");
+  const visible = emailScopeForFiles(files);
+  // Keep TSP's suppression and digest rules. Apply the same strict buyer
+  // check as the per-file activity tool and exclude staff messages.
+  visible.queueScope = {
+    AND: [visible.queueScope, { recipientUserId: null, recipientContact: { OR: [
+      { roleType: { not: "purchaser" } },
+      { buyerRoundId: { in: visible.activeRoundIds } },
+      { buyerRoundId: null, propertyTransactionId: { in: files.filter(f => f.activeBuyerRoundId === null).map(f => f.id) } },
+    ] } }],
+  };
+  visible.solicitorScope = { AND: [visible.solicitorScope,
+    { OR: [{ buyerRoundId: null }, { buyerRoundId: { in: visible.activeRoundIds } }] }] };
+  const result = await scopedAutoEmails(tx, visible, {
+    tab: view === "history" ? "sent" : "errored", limit: offset + limit + 1, periodDays: filters.periodDays,
+    search: filters.search, categories: filters.categories, deliveryStatuses: filters.deliveryStatuses,
+    recipientRoles: filters.recipientRoles, fromDate: filters.fromDate ? new Date(filters.fromDate) : undefined,
+  });
+  const items = result.rows.slice(offset, offset + limit).map(r => ({
+    emailRef: r.id, saleRef: r.transactionId, address: r.transactionAddress, recipient: r.recipientName,
+    role: r.recipientRole, type: r.emailType, source: r.source, updatesInDigest: r.bundleCount,
+    status: r.deliveryStatus === "sent" ? "Delivery unconfirmed" : r.deliveryStatus,
+    recordedAt: r.errorAt ?? r.sentAt,
+    ...(r.deliveryStatus === "failed" || r.deliveryStatus === "errored"
+      ? { reason: r.errorMessage === "retry_age_exceeded" ? "The retry window closed." : "Check the failure details in TSP." }
+      : {}),
+  }));
+  const end = offset + items.length;
+  const more = result.hasMore || end < result.rows.length;
+  return {
+    view, days: view === "problems" ? filters.periodDays ?? 30 : 30, items,
+    nextOffset: more && items.length > 0 && end < 2000 ? end : null,
+    refineFilters: more && (end >= 2000 || !items.length),
+  };
+}
+
 export function registerPendingMailTools(server: McpServer, ctx: MailContext) {
   server.registerTool("get_email_activity", {
-    description: "Check recent client email queue outcomes on one eligible sale, including paused, opted-out or failed attempts. " +
-      "Rows can share a single digest. Only Delivered confirms delivery. Excludes solicitor messages. Never retry a withheld email.",
-    inputSchema: { saleRef: ref, limit: z.number().int().min(1).max(100).optional(), offset: z.number().int().min(0).optional() },
-  }, async ({ saleRef, limit = 25, offset = 0 }) => {
+    description: "Pass saleRef alone for client queue outcomes including withheld emails. Choose view history for the last 30 days of Auto emails, or problems for failures, bounces, blocks and repeat deferrals. These views include solicitor chases. Restrict by saleRef or search the current Auto emails book. No bodies or provider errors. Never retry withheld emails.",
+    inputSchema: { saleRef: ref.optional(), view: z.enum(["history", "problems"]).optional(), ...feedFilters,
+      limit: z.number().int().min(1).max(100).optional(), offset: z.number().int().min(0).optional() },
+  }, async ({ saleRef, view, limit = 25, offset = 0, ...filters }) => {
     const correlationId = randomUUID();
     const audit = (outcome: string) => recordPersistentAudit(ctx.mcp, {
       correlationId, actorUserId: ctx.actor.userId, agencyId: ctx.actor.agency, tool: "get_email_activity", saleId: saleRef, outcome,
     });
     try {
       const data = await ctx.mcp.withScope(ctx.scope, async tx => {
-        const files = await book(tx, ctx, saleRef);
+        if (!view && (!saleRef || Object.values(filters).some(value => value !== undefined))) throw unavailable();
+        const files = await book(tx, ctx, saleRef, filters.mineOnly);
+        if (view) {
+          if (saleRef && !await ctx.canOpen(files[0])) throw unavailable();
+          return history(tx, files, view, offset, limit, filters);
+        }
         const [file] = files;
         if (!await ctx.canOpen(file)) throw unavailable();
         const rows = await tx.outboundEmailQueue.findMany({
@@ -156,7 +210,9 @@ export function registerPendingMailTools(server: McpServer, ctx: MailContext) {
         return { items, nextOffset: rows.length > limit ? offset + limit : null };
       });
       await audit("ok");
-      return fileReply("Queue entries by creation date. Check the reason before following up. Respect pauses and opt-outs.", data);
+      return fileReply(view
+        ? "Auto emails for your permitted files. Several steps can share a digest. Only delivered confirms delivery. A failed or deferred attempt is not proof of receipt. For withheld entries use saleRef without view. This check changes nothing. Use nextOffset or narrow the search if refineFilters is true."
+        : "Queue entries by creation date. Check the reason before following up. Respect pauses and opt-outs.", data);
     } catch {
       await audit("denied").catch(() => {});
       return fileReply("Auto emails unavailable for this request.", { available: false });

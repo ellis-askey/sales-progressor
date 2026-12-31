@@ -23,16 +23,18 @@ Guide counts cannot establish a percentage of professional functionality. Use th
 
 | Local runs on 30 and 31 December | Verified result | Limit |
 | --- | --- | --- |
-| Jest | 2,920 passed in 267 suites on Updates, including the two inventory checks | Includes workflow inventory, relisting and the restriction on direct application database imports. |
-| TypeScript | Passed on Updates. | Recheck after integrating. |
-| Database integration | 110 passed in 15 suites on Updates | Current account required to open approval details. Includes incorrect account and invalid form submission. |
+| Jest | 2,920 passed in 267 suites on Auto emails, including the two inventory checks | Includes workflow inventory, relisting and the restriction on direct application database imports. |
+| TypeScript | Passed on Auto emails. | Recheck after integrating. |
+| Database integration | 110 passed in 15 suites on the standalone Auto emails rerun | Current account required to open approval details. Includes incorrect account and invalid form submission. |
 | Canonical MCP | 281 passed on directory choices. The 10,504-file sweep took 10,435 ms. | Includes broker and solicitor assignment refusal, restricted writes and one-use approvals. See the [portfolio investigation](#portfolio-read-investigation) for earlier timeouts. |
-| Local acceptance | 101 passed on Updates, plus both inventory tests | New proposals stayed private, including a second application and unchanged edited or released history. One earlier directory run lost its local connection. The standalone rerun passed. |
-| [Authenticated pilot](../../../scripts/mcp-pilot-verify.ts) | 424 checks passed on planned completion with all 41 sales reads exercised and 80 sales changes or proposals refused on a read-only grant | Includes release SQL checks. Selected writes, refusals and saved outcomes. Simulated object storage. No real messages or payments. |
-| Separate file comparison | **8 of 8 agree on Updates** | Initial run failed 4 scenarios. Ten comparisons per scenario plus denial tests below. |
+| Local acceptance | 102 passed on Auto emails, plus both inventory tests | New proposals stayed private, including a second application and unchanged edited or released history. One earlier directory run lost its local connection. The standalone rerun passed. |
+| [Authenticated pilot](../../../scripts/mcp-pilot-verify.ts) | 429 checks passed on Auto emails with all 41 sales reads exercised and 80 sales changes or proposals refused on a read-only grant | Includes release SQL checks. Selected writes, refusals and saved outcomes. Simulated object storage. No real messages or payments. |
+| Separate file comparison | **8 of 8 agree on Auto emails** | Initial run failed 4 scenarios. Ten file checks and two narrower email checks per scenario plus denial tests below. |
 | Claude Code | The installed CLI connected to the local server with the temporary grant. | Connection health only. No hosted chat, prompt or model action. |
 | [Chromium with a local SDK client](../../../e2e/mcp-auth-roundtrip.spec.ts) | Passed sign-in and second factor, consent cancellation, sales catalogues of 41 and 121 tools, optional catalogues of 43 and 135, bell menu and badge, own sending address, reviewed CRM request and profile change, independent email and phone saves, agency script approval and reset, saved preferred broker and fee review, approved personal email template, reopened draft, held email, reviewed replacement, replay refusal and retrieval of the former buyer’s archive and a separate [existing sale import](#existing-sale-import), owner invoice record and reversal with separate approvals, PDF-only void menu, and personal creation and edit | Neither native client has been verified. Real provider storage and file rendering remain open. |
 | Help and safeguards | Help review gate and milestone authority checks passed. | Private Help proposals require owner review on the matching build. Guidance was not published. |
+
+**Intermittent database failures.** On Auto emails the first database run passed 108 of 110. The Support unread count was still one immediately after marking read. A pipeline reset test skipped two untouched prospects after a rollback. Both compare timestamps. The whole database run passed on a fresh synthetic database with unchanged code. The exact cause is unconfirmed. Recheck before release.
 
 Run the [original local checks](61-january-pilot.md) plus the file comparison, sale outcomes, bell checks and existing sale import. Suites overlap. Recheck the integrated candidate. The browser left stale generated route types in the disposable Next cache. Regenerate the route types before checking TypeScript if this recurs.
 
@@ -83,7 +85,8 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | invoice-status | `4b52df91` | W099. Correct the completion reminder and protect cancelled invoices. Allow owners to record or undo a payment. |
 | personal-tasks | `b1d756cf`, `a9080511` | Find and manage your own personal to-dos without a sale. Each change requires approval. |
 | planned-completion | `41b5a014` | Change or clear a planned date after exchange with fresh approval. |
-| file-updates | This candidate | Read recent Updates across permitted files and filter by day, type, side and stage. |
+| file-updates | `fbcdcb11` | Read recent Updates across permitted files and filter by day, type, side and stage. |
+| mail-history | This candidate | Search Auto emails history and check problems across permitted files. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -347,6 +350,16 @@ For recent sale activity use get_recent_updates with source fileActivity. The de
 
 **Separate TSP privacy finding, pending decision.** On a fictitious reassignment, the former negotiator could no longer open the sale. The [bell service](../../../lib/services/agent-bell.ts) and [Updates service](../../../lib/services/agent.ts) still returned 13 notifications about that file, including the property address. The [bell route](../../../app/api/agent/notifications/route.ts) takes the latest 12 and counts qualifying rows. The [Updates page](../../../app/agent/comms/page.tsx) groups even items that have no accessible snapshot. The MCP returned zero for the lost file. No live records were checked. Recommended action is to apply the same visibility as other file activity in both TSP services before counting or limiting results. Keep the records and leave personal tasks available. No changes made to the existing application’s result here.
 
+### Auto emails history and problems
+
+Ask for History over the last 30 days or Problems in the last 7, 30 or 90 days. The [assistant](../../../lib/mcp/pending-mail-tools-canonical.ts) applies the existing Auto emails permissions and current buyer checks before using the [same list rules](../../../lib/services/automated-emails-list.ts) as TSP. Search by property, recipient or subject. Filter by category, role or delivery outcome. Multiple milestones can share one digest. A recorded send alone cannot confirm delivery. Filter further if there are more than 2,000 results.
+
+Ask about an individual file without a view to check client emails withheld because of a pause or opt-out. The two additional views show solicitor chases and client email results without bodies, photos, subject lines, tracking links or raw provider errors. Forecasts and export remain in TSP. Neither view initiates a send or retry.
+
+Five new checks in the [authenticated pilot](../../../scripts/mcp-pilot-verify.ts) compare results with the TSP service and cover grouping, withholding, previous buyers, dates, search and pagination. The eight file scenarios also test both the whole list and an individual sale. A negotiator sees the email only when they own or progress the sale. Wider file access, including access at the same firm, did not broaden Auto emails.
+
+**Help impact** covers W068 finish and W070 retry. The [proposals](../../../prisma/migrations/20261231023000_help_mcp_mail_history/migration.sql) are private.
+
 ## File access release check
 
 **Stricter file access approved 30 December.** The first local retest passed all eight comparisons. From the review checkout with a generated Prisma client run the following isolated check in addition to the normal pilot.
@@ -381,7 +394,7 @@ One raw result from that run was `FILE ACCESS assignment removed deny {"list":tr
 
 ## Handover for the next chat
 
-**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-file-updates` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
+**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-mail-history` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
 
 ### Decisions already given
 
@@ -503,10 +516,10 @@ Record a test reference in the relevant column only after checking the business 
 | help.w065 | Find a task or understand an alert | P | `get_sale_tasks` `amend_task` `reschedule_task` `snooze_task` `get_personal_settings` | Shared queue and reminder history | [Unlinked task search](#personal-to-dos) | — | — |
 | help.w066 | Follow updates across files | D | `get_recent_updates` `get_sale_activity` | Check role filters, stage labels and recent history on each client | [Updates](#updates-across-files) | — | — |
 | help.w067 | Send, schedule or continue email | P | `prepare_email` `preview_email` `send_email` | Scheduled delivery and true threaded continuation | — | — | — |
-| help.w068 | Find an automated email | P | `get_automation_state` `get_pending_emails` `get_email_activity` | Check solicitor history, forecasts, message preview and export | [Pilot](../../../scripts/mcp-pilot-verify.ts) subset | — | — |
+| help.w068 | Find an automated email | P | `get_automation_state` `get_pending_emails` `get_email_activity` | Check forecast, preview and export | [History, problems and search](#auto-emails-history-and-problems) | — | — |
 | mail.pending.move | Move a pending email | D | `get_pending_emails` `preview_manage_pending_email` `manage_pending_email` | Check calendar rollover. Due, parked and MCP-controlled messages stay in TSP | [Pilot](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w113 | Stop a pending email | D | `get_pending_emails` `preview_manage_pending_email` `manage_pending_email` | Check cancellation against delivery. Parked and MCP-controlled messages stay in TSP | [Pilot](../../../scripts/mcp-pilot-verify.ts) | — | — |
-| help.w070 | Send now or diagnose failure | P | `get_email_activity` | Send now, retry and full failure diagnosis | [Pilot](../../../scripts/mcp-pilot-verify.ts) withheld and delivered entries | — | — |
+| help.w070 | Send now or diagnose failure | P | `get_email_activity` | Send now, retry and provider details | [Problems and withheld emails](#auto-emails-history-and-problems) | — | — |
 | help.w071 | Pause the right automation | P | `manage_chase` `change_status` | Compare audience, contact, step and file-level switches | [File, seller and individual contact pause and resume](../../../scripts/mcp-canonical-verify.ts) | — | — |
 | help.w072 | File an incoming message | P | `search_inbound_correspondence` `get_correspondence` | Search connected mailbox and file inbound mail | — | — | — |
 | help.w073 | Understand background activity | P | `get_automation_state` | Explain job eligibility and latest run | — | — | — |
@@ -1061,6 +1074,7 @@ After access correction, branch review and staging approval, use two separate di
 | “Show the documents on this sale. Ask me before opening just the one I select.” | Listing shows no contents. Reject once. Approve only the selected version for the named connection, try a different document, then replay. Verify actual readable content with controlled storage. | — | — |
 | “Save these seller introduction notes and leave the buyer’s call open.” | Check the correct side, date and notes. Change the buyer during approval and verify refusal on the stale request. | — | — |
 | “I promised the buyer a callback on this working day. Record today’s call and set that task.” | Verify one private phone record, one linked task and the new care date. Repeat the same request. No second record from reusing the approval. | — | — |
+| “Which solicitor chases failed in the last week? Check this sale for withheld emails as well.” | Match the visible results, filters and digest count. Confirm that the recipient was not contacted. | — | — |
 | “Move this pending message to Saturday. Do not send it now.” | Verify the next eligible working day and recipient. Try cancellation after a sender claims a different message. No second send or change to held mail. | — | — |
 | “Add a sticky note on this file. Show me what you’ll save.” | Edit the note in TSP before approving an assistant edit. Verify refusal, then refresh and approve. Check the client portal and activity log. | — | — |
 | “Record that keys were collected on this date.” | Check eligibility, saved date, correction history and a refusal for an ineligible sale. No change to legal completion. | — | — |
