@@ -5,7 +5,7 @@
 // -> token -> bearer MCP call -> preview -> human approval on the real session-gated
 // confirm page. Run with node --import tsx scripts/mcp-inapp-serve.ts.
 
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import { execFileSync } from "node:child_process";
@@ -18,7 +18,7 @@ import { generateTotp } from "../lib/security/totp";
 
 test.skip(!process.env.MCP_BROWSER_FIXTURE, "Run the isolated local MCP browser harness");
 const env = JSON.parse(process.env.MCP_BROWSER_FIXTURE || "{}") as {
-  email: string; password: string; totpSecret: string; baseUrl: string; saleRef: string; replacementRef: string;
+  email: string; ownerEmail: string; password: string; totpSecret: string; baseUrl: string; saleRef: string; replacementRef: string;
 };
 const BASE = env.baseUrl;
 const withImport = process.env.MCP_CHECK_IMPORT === "1";
@@ -81,16 +81,7 @@ async function mcpClient(accessToken: string): Promise<Client> {
   return c;
 }
 
-test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> human approval -> execute", async ({ page, context }) => {
-  test.setTimeout(900000);
-  expect(BASE).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
-  page.setDefaultTimeout(180000);
-  await context.route("**/*", route => {
-    const url = new URL(route.request().url());
-    if (url.origin !== BASE && url.origin !== new URL(REDIRECT).origin) return route.abort();
-    return route.continue();
-  });
-
+async function signInForConsent(page: Page, email: string) {
   // DCR (public endpoint).
   const registration = await page.request.post(`${BASE}/api/mcp/oauth/register`, {
     timeout: 180000, data: { redirect_uris: [REDIRECT], client_name: "roundtrip" },
@@ -102,7 +93,7 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
 
   // ── GENUINE login via the real /login UI (password then TOTP) ──
   await page.goto(`${BASE}/login`);
-  await page.fill('input[name="email"]', env.email);
+  await page.fill('input[name="email"]', email);
   await page.fill('input[name="password"]', env.password);
   await page.getByRole("button", { name: /^Sign in$/ }).click();
   // The heading can appear before the inputs are ready. Target each labelled
@@ -142,6 +133,13 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       const mode = choices.length === 3 ? "dark" : "light";
       await page.screenshot({ path: "../mcp-consent-" + mode + ".png", fullPage: true });
+    } else if (scope.includes("business:admin")) {
+      await expect(boxes).toHaveCount(1);
+      const business = page.getByRole("checkbox", { name: /Business administration/ });
+      await expect(business).not.toBeChecked();
+      await business.focus();
+      await page.keyboard.press("Space");
+      await expect(business).toBeChecked();
     } else await expect(boxes).toHaveCount(0);
     const response = page.waitForResponse(r => r.url() === BASE + "/api/mcp/oauth/authorize" && r.request().method() === "POST");
     await page.getByRole("button", { name: allow ? "Allow access" : "Cancel", exact: true }).click();
@@ -169,6 +167,19 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     expect(tok.refresh_token).toBeTruthy();
     return tok;
   }
+  return consent;
+}
+
+test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> human approval -> execute", async ({ page, context }) => {
+  test.setTimeout(900000);
+  expect(BASE).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+  page.setDefaultTimeout(180000);
+  await context.route("**/*", route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== BASE && url.origin !== new URL(REDIRECT).origin) return route.abort();
+    return route.continue();
+  });
+  const consent = await signInForConsent(page, env.email);
 
   console.log("Authenticated with password and second factor");
   await consent("sales:read sales:write", false);
@@ -519,8 +530,128 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
       await frame.evaluate(el => el.scrollIntoView({ block: "center" }));
       await frame.screenshot({ path: "../mcp-canonical.png" });
       console.log("Canonical consent specimen uses the same choices without a live submission");
+      if (process.env.MCP_CHECK_INVOICES === "1") {
+        page.on("pageerror", err => {
+          if (/hydration failed/i.test(err.message)) {
+            console.log("Canonical hydration component names", (err.message.match(/<[A-Z][a-zA-Z0-9]*/g) ?? []).slice(-12).join(" "));
+          }
+        });
+        await page.goto(BASE + "/dev/canonical?view=clients#client-invoices-ledger", { timeout: 240000 });
+        const ledger = page.locator("#client-invoices-ledger");
+        const open = (number: string) => ledger.getByRole("button", { name: new RegExp("Actions for .* " + number) });
+        await expect(open("INV-001")).toBeVisible({ timeout: 120000 });
+        await open("INV-001").evaluate(el => el.scrollIntoView({ block: "center" }));
+        const calls: string[] = [];
+        page.on("request", request => {
+          if (request.headers()["next-action"] || /\/business\/invoices\//.test(request.url())) calls.push(request.method());
+        });
+        await open("INV-001").click();
+        await expect(page.getByText("Download PDF", { exact: true }).last()).toBeVisible();
+        await expect(page.getByText(/^Mark as (un)?paid$/).filter({ visible: true })).toHaveCount(0);
+        await page.getByText("Download PDF", { exact: true }).last().click();
+        await expect(ledger.getByText("Example PDF for INV-001")).toBeVisible();
+        await open("INV-002").click();
+        await page.getByText("Mark as paid", { exact: true }).last().click();
+        await open("INV-002").click();
+        await expect(page.getByText("Mark as unpaid", { exact: true }).last()).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(ledger.locator(".bil-row").nth(1).getByText("Paid", { exact: true })).toBeVisible();
+        await ledger.screenshot({ path: "../invoice-canonical.png" });
+        expect(calls).toEqual([]);
+        console.log("Canonical invoice controls use simulated payments and PDF actions.");
+      }
     }
   } finally {
     await client.close();
+  }
+});
+
+test("owner ledger keeps cancelled invoices for history and restricts payment changes", async ({ page, context }) => {
+  test.skip(process.env.MCP_CHECK_INVOICES !== "1");
+  test.setTimeout(600000);
+  expect(BASE).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+  page.setDefaultTimeout(180000);
+  await context.route("**/*", route => {
+    const origin = new URL(route.request().url()).origin;
+    return origin === BASE || origin === new URL(REDIRECT).origin ? route.continue() : route.abort();
+  });
+  const consent = await signInForConsent(page, env.ownerEmail);
+  await page.goto(BASE + "/agent/settings/invoices", { timeout: 240000 });
+  const essential = page.getByRole("button", { name: "Essential only", exact: true });
+  if (await essential.isVisible() || await essential.waitFor({ state: "visible", timeout: 5000 }).then(() => true, () => false)) {
+    await essential.click();
+    await expect(essential).not.toBeVisible();
+  }
+  const ledger = page.locator(".bil");
+  await expect(ledger.getByText("Void", { exact: true })).toBeVisible({ timeout: 120000 });
+  const open = (number: string) => ledger.getByRole("button", { name: new RegExp("Actions for .* " + number) });
+  const row = ledger.locator(".bil-row").filter({ hasText: "OPEN-2" });
+  for (const [mode, width] of [["light", 390], ["dark", 1280]] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ colorScheme: mode, reducedMotion: "reduce" });
+    // Keep the actual owner layout. Its theme is independent of the approval page.
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    await open("VOID-1").evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+    await open("VOID-1").focus();
+    await page.keyboard.press("Enter");
+    const download = page.getByText("Download PDF", { exact: true });
+    await expect(download).toBeVisible();
+    await expect(page.getByText(/^Mark as (un)?paid$/)).toHaveCount(0);
+    await expect(download).toBeInViewport({ ratio: 1 });
+    await expect(ledger.getByText("Void", { exact: true })).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: "../invoice-" + (width === 390 ? "phone" : "desktop") + ".png", animations: "disabled" });
+    await page.keyboard.press("Escape");
+    await expect(page.getByText("Download PDF", { exact: true })).not.toBeVisible();
+  }
+  await open("OPEN-2").click();
+  await page.getByText("Mark as paid", { exact: true }).click();
+  await expect(row.getByText("Paid", { exact: true })).toBeVisible({ timeout: 60000 });
+  await expect(ledger.locator(".bil-stats")).toContainText("£200.00");
+  await open("OPEN-2").click();
+  await page.getByText("Mark as unpaid", { exact: true }).click();
+  await expect(row.getByText("Awaiting payment", { exact: true })).toBeVisible({ timeout: 60000 });
+  await expect(ledger.locator(".bil-stats")).not.toContainText("£200.00");
+  await expect(ledger.getByText("Void", { exact: true })).toBeVisible();
+  console.log("Owner can record and undo a payment. Void offers PDF only on desktop and phone.");
+  const grant = await consent("sales:read sales:write business:admin");
+  const account = await mcpClient(grant.access_token);
+  try {
+    const readLedger = async () => js<{ ledger: { invoices: Array<{ invoiceRef: string; number: string; status: string }> } }>(
+      await account.callTool({ name: "get_business_settings", arguments: { section: "invoices" } })).ledger;
+    const list = await readLedger();
+    const invoice = list.invoices.find(i => i.number === "OPEN-2")!;
+    const cancelled = list.invoices.find(i => i.number === "VOID-1")!;
+    const propose = async (invoiceRef: string, paid: boolean) => js<{ approvalRef?: string; approvalUrl: string }>(
+      await account.callTool({ name: "preview_change_business_settings",
+        arguments: { change: { operation: "invoicePayment", invoiceRef, paid } } }));
+    expect((await propose(cancelled.invoiceRef, true)).approvalRef).toBeUndefined();
+    for (const paid of [true, false]) {
+      const proposal = await propose(invoice.invoiceRef, paid);
+      expect(proposal.approvalRef).toBeTruthy();
+      expect(new URL(proposal.approvalUrl).origin).toBe(BASE);
+      const execute = async () => js<{ executed?: boolean }>(await account.callTool({
+        name: "change_business_settings", arguments: {
+          change: { operation: "invoicePayment", invoiceRef: invoice.invoiceRef, paid }, approvalRef: proposal.approvalRef,
+        },
+      }));
+      expect((await execute()).executed).not.toBe(true);
+      await page.goto(proposal.approvalUrl);
+      for (const label of ["OPEN-2", "2026-10", "£100.00", paid ? "Outstanding to paid" : "Paid to outstanding", "No money moves"]) {
+        await expect(page.getByText(label, { exact: false }).first()).toBeVisible();
+      }
+      if (paid) await page.screenshot({ path: "../invoice-review.png", fullPage: true });
+      await page.getByRole("button", { name: "Approve", exact: true }).click();
+      await expect(page.getByRole("heading", { name: "Action approved" })).toBeVisible();
+      expect((await execute()).executed).toBe(true);
+      expect((await execute()).executed).not.toBe(true);
+      const fresh = await readLedger();
+      expect(fresh.invoices.find(i => i.invoiceRef === invoice.invoiceRef)?.status).toBe(paid ? "paid" : "sent");
+      expect(fresh.invoices.find(i => i.invoiceRef === cancelled.invoiceRef)?.status).toBe("void");
+      await page.goto(BASE + "/agent/settings/invoices");
+      await expect(row.getByText(paid ? "Paid" : "Awaiting payment", { exact: true })).toBeVisible();
+    }
+    console.log("Owner granted Business administration. Separate payment and correction approvals matched TSP.");
+  } finally {
+    await account.close();
   }
 });

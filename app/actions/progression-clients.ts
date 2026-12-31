@@ -12,6 +12,7 @@ import { sendTeammateSetupEmail } from "@/lib/emails/teammate-invite";
 import { validatedFeeTerms, type ClientFeeModel } from "@/lib/progression/client-fees";
 import { parseInvoiceDesign } from "@/lib/progression/invoice-design";
 import { sendClientInvoice } from "@/lib/progression/client-invoice-send";
+import { recordClientInvoicePayment } from "@/lib/progression/client-invoice-status";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -474,13 +475,9 @@ export async function setClientInvoicePaidAction(invoiceId: string, paid: boolea
   const owner = await resolveBusinessOwner(session);
   if (!owner) return { ok: false, error: "Only a progression-business owner can change this." };
 
-  const inv = await prisma.clientInvoice.findUnique({ where: { id: invoiceId }, select: { progressionBusinessId: true } });
-  if (!inv || inv.progressionBusinessId !== owner.businessId) return { ok: false, error: "Invoice not found." };
-
-  await prisma.clientInvoice.update({
-    where: { id: invoiceId },
-    data: paid ? { status: "paid", paidAt: new Date() } : { status: "sent", paidAt: null },
-  });
+  if (!await recordClientInvoicePayment(prisma, owner.businessId, invoiceId, paid)) {
+    return { ok: false, error: "This invoice can’t be changed. Refresh Invoices and check its status." };
+  }
   revalidatePath("/agent/settings/invoices");
   return { ok: true };
 }

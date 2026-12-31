@@ -190,3 +190,7 @@ Welcome, New sale and connected Clients share the professional [Add Sale journey
 ## Professional directory on the January review branch
 
 New selections on real sales exclude marked demo firms and contacts. [Directory checks](../lib/services/professional-selection.ts) require each named solicitor or broker to belong to the chosen firm when saved. A connected assistant presents both names for approval. Existing appointments stay as recorded. The new broker flags require a migration before rollout. Older unmarked entries still need review.
+
+## Client invoice records on the January review branch
+
+An owner can [record a payment](../lib/progression/client-invoice-status.ts) against a sent or overdue client invoice and undo a mistaken payment record. A void invoice remains available for history. Connected assistants require Business administration, permission to make changes and fresh signed-in approval for each change. No payment or refund is made. The day-before reminder lists tomorrow’s sales without predicting which invoice they will appear on.

@@ -49,6 +49,7 @@ async function main() {
     const password = secret();
     const email = "pilot.totp@fic.example";
     let fixtureId: string;
+    const ownerEmail = "pilot.owner@fic.example";
     const app = new PrismaClient({ datasources: { db: { url: pg.appUrl } } });
     try {
       await app.systemSetting.upsert({ where: { id: "singleton" }, update: { mcpEnabled: true, mcpDeliveryMode: "intercept" },
@@ -65,6 +66,23 @@ async function main() {
           push: { clientConfirmation: true, fileAssigned: false } } },
         totpActivatedAt: new Date(), totpBackupCodes: [] } });
       fixtureId = pilot.id;
+      if (process.env.MCP_CHECK_INVOICES === "1") {
+        const office = await app.progressionBusiness.create({
+          data: { name: "Example Progression", isTsp: false, mcpEnabled: true },
+        });
+        await app.user.create({ data: { email: ownerEmail, name: "Pilot Owner", role: "sales_progressor",
+          progressionBusinessId: office.id, progressionBusinessRole: "owner", mcpEnabled: true,
+          password: await hash(password, 10), totpSecret, totpActivatedAt: new Date(), totpBackupCodes: [] } });
+        for (const [number, periodKey, status] of [
+          ["VOID-1", "2026-09", "void"], ["OPEN-2", "2026-10", "sent"], ["PAID-3", "2026-11", "paid"],
+        ]) {
+          await app.clientInvoice.create({ data: {
+            progressionBusinessId: office.id, agencyId: FIC.agencyA, number, periodKey, status,
+            subtotalPence: 10000, totalPence: 10000, lineCount: 1, vatPence: 0, snapshot: {},
+            paidAt: status === "paid" ? new Date() : null,
+          } });
+        }
+      }
       // Ensure the fixture notice is newer than the saved baseline even if
       // the machine clock did not advance during the user insert.
       await wait(30);
@@ -75,6 +93,7 @@ async function main() {
     }
 
     const env = { ...process.env, NODE_ENV: "development", NEXT_TELEMETRY_DISABLED: "1",
+      ...(process.env.MCP_CHECK_INVOICES === "1" ? { PROGRESSION_BUSINESSES_ENABLED: "true" } : {}),
       MIGRATE_SALE_AGENCY_IDS: process.env.MCP_CHECK_IMPORT === "1" ? FIC.agencyA : "",
       NEXTAUTH_URL: baseUrl, NEXTAUTH_URL_INTERNAL: baseUrl, NEXTAUTH_SECRET: secret(), ADD_SALE_GLASS: "true",
       // Only this temporary local Next process and its disposable database.
@@ -110,7 +129,7 @@ async function main() {
       browser = spawn(process.execPath, [require.resolve("@playwright/test/cli"), "test",
         "e2e/mcp-auth-roundtrip.spec.ts", "--project=chromium", "--reporter=line", "--workers=1"], {
         windowsHide: true, stdio: ["ignore", "inherit", "inherit"],
-        env: { ...env, MCP_BROWSER_FIXTURE: JSON.stringify({ email, password, totpSecret, baseUrl, saleRef: FIC.saleX1, replacementRef: FIC.saleA2 }) },
+        env: { ...env, MCP_BROWSER_FIXTURE: JSON.stringify({ email, ownerEmail, password, totpSecret, baseUrl, saleRef: FIC.saleX1, replacementRef: FIC.saleA2 }) },
       });
       const code = await new Promise<number | null>((ok, fail) => browser!.once("exit", ok).once("error", fail));
       if (code === 0 || interrupted || !input) { process.exitCode = code ?? 1; break; }

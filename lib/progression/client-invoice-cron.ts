@@ -78,12 +78,11 @@ export async function runCompletionReminders(now: Date = new Date()): Promise<{ 
       const list = addresses.map((a) => `• ${a}`).join("\n");
       const htmlList = addresses.map((a) => `<li>${a}</li>`).join("");
       const subject = addresses.length === 1 ? `Completing tomorrow: ${addresses[0]}` : `${addresses.length} sales completing tomorrow`;
-      const text = `Hi,\n\nA quick heads-up from ${biz.name}: ${addresses.length === 1 ? "a sale completes" : "the following sales complete"} tomorrow:\n\n${list}\n\nThey'll be included in your invoice for this month.\n\nThanks,\n${biz.name}`;
+      const text = `Hi,\n\nA quick heads-up from ${biz.name}: ${addresses.length === 1 ? "a sale completes" : "the following sales complete"} tomorrow:\n\n${list}\n\nThanks,\n${biz.name}`;
       const html = `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;color:#0F1B2D;line-height:1.55;">
         <p style="margin:0 0 12px;">Hi,</p>
         <p style="margin:0 0 12px;">A quick heads-up from ${biz.name}: ${addresses.length === 1 ? "a sale completes" : "the following sales complete"} tomorrow:</p>
         <ul style="margin:0 0 12px;padding-left:20px;">${htmlList}</ul>
-        <p style="margin:0 0 12px;">They'll be included in your invoice for this month.</p>
         <p style="margin:16px 0 0;">Thanks,<br/>${biz.name}</p>
       </div>`;
       try {

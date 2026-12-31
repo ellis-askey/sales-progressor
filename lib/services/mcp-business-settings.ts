@@ -8,6 +8,7 @@ import { chaseDefaults, chasePlan } from "./mcp-chase-settings";
 import { clientPlan } from "./mcp-client-agencies";
 import { partnerPlan } from "./mcp-partners";
 import { connectionPlan } from "./mcp-agency-requests";
+import { invoicePaymentPlan } from "./mcp-client-invoices";
 
 type Operator = Membership & { id: string; firmName: string | null };
 const portal = {
@@ -65,6 +66,7 @@ export async function businessSnapshot(db: Prisma.TransactionClient, user: Opera
 export async function businessPlan(db: Prisma.TransactionClient, user: Operator, change: Exclude<BusinessChange, TemplateChange | { operation: "welcomeCall" }>): Promise<AccountPlan> {
   const agencyId = user.agencyId;
   const businessId = user.progressionBusinessId;
+  if (change.operation === "invoicePayment") return invoicePaymentPlan(db, user, change);
   if (change.operation === "connectionResponse") return connectionPlan(db, user, change);
   if (change.operation === "partner") return partnerPlan(db, user, change);
   if ("clientRef" in change) return clientPlan(db, user, change);

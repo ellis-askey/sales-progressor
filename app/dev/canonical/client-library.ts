@@ -58,6 +58,7 @@ export const clientExamples:ClientExample[]=[
   {"id":"client-business-vat-form","title":"VAT registration","part":"vat","group":"Business and team","states":["Registered","Not registered"],"shared":false},
   {"id":"client-business-billing-point-form","title":"Billing point","part":"billingPoint","group":"Business and team","states":["At exchange","At completion"],"shared":false},
   {"id":"client-invoice-schedule-form","title":"Invoice schedule","part":"schedule","group":"Business and team","states":["Manual","Automatic","Reminders"],"shared":false},
+  {"id":"client-invoices-ledger","title":"Issued invoices","part":"issuedInvoices","group":"Business and team","states":["Mixed invoices","Void only","Empty","Change refused"],"shared":false},
   {"id":"client-business-automation-form","title":"Business automations","part":"automation","group":"Business and team","states":["Recommended","Off"],"shared":false},
   {"id":"client-live-portfolio","title":"Live portfolio","part":"livePortfolio","group":"Charts and empty states","states":["Shared portfolio","Small share","Single active agency","Historical only","Large counts","Bright branding","Dark branding","No branding"],"shared":true},
   {"id":"client-example-portfolio","title":"Illustrative portfolio","part":"illustration","group":"Charts and empty states","states":["Example agencies"],"shared":true},

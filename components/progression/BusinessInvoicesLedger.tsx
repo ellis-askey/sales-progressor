@@ -22,7 +22,16 @@ function fmtDate(iso: string | null): string {
 const STATUS_LABEL: Record<LedgerStatus, string> = { sent: "Awaiting payment", paid: "Paid", overdue: "Overdue", void: "Void" };
 const STATUS_TONE: Record<LedgerStatus, "info" | "success" | "danger" | "muted"> = { sent: "info", paid: "success", overdue: "danger", void: "muted" };
 
-export function BusinessInvoicesLedger({ invoices, stats }: { invoices: LedgerInvoice[]; stats: LedgerStats }) {
+type LedgerPreview = {
+  setPaid: (id: string, paid: boolean) => Promise<{ ok: true } | { ok: false; error: string }>;
+  download: (id: string) => void;
+};
+
+export function BusinessInvoicesLedger({ invoices, stats, preview }: {
+  invoices: LedgerInvoice[];
+  stats: LedgerStats;
+  preview?: LedgerPreview;
+}) {
   const router = useRouter();
   const { toast } = useClientToast();
   const [, startTransition] = useTransition();
@@ -32,8 +41,11 @@ export function BusinessInvoicesLedger({ invoices, stats }: { invoices: LedgerIn
     setBusyId(id);
     startTransition(async () => {
       try {
-        const res = await setClientInvoicePaidAction(id, paid);
-        if (res.ok) { toast.success(paid ? "Marked as paid" : "Marked as unpaid"); router.refresh(); }
+        const res = preview ? await preview.setPaid(id, paid) : await setClientInvoicePaidAction(id, paid);
+        if (res.ok) {
+          toast.success(paid ? "Marked as paid" : "Marked as unpaid");
+          if (!preview) router.refresh();
+        }
         else toast.error(res.error);
       } catch { toast.error("Couldn't update. Try again."); }
       finally { setBusyId(null); }
@@ -57,11 +69,15 @@ export function BusinessInvoicesLedger({ invoices, stats }: { invoices: LedgerIn
         <div className="bil-list">
           {invoices.map((inv) => {
             const actions: RowAction[] = [
-              { label: "Download PDF", onClick: () => window.open(`/api/agent/business/invoices/${inv.id}/pdf`, "_blank") },
-              inv.status === "paid"
-                ? { label: "Mark as unpaid", onClick: () => setPaid(inv.id, false) }
-                : { label: "Mark as paid", onClick: () => setPaid(inv.id, true) },
+              { label: "Download PDF", onClick: () => preview
+                ? preview.download(inv.id)
+                : window.open(`/api/agent/business/invoices/${inv.id}/pdf`, "_blank") },
             ];
+            if (inv.status === "paid") {
+              actions.push({ label: "Mark as unpaid", onClick: () => setPaid(inv.id, false) });
+            } else if (inv.status === "sent" || inv.status === "overdue") {
+              actions.push({ label: "Mark as paid", onClick: () => setPaid(inv.id, true) });
+            }
             return (
               <div key={inv.id} className="bil-row" data-busy={busyId === inv.id || undefined}>
                 <div style={{ minWidth: 0, flex: 1 }}>

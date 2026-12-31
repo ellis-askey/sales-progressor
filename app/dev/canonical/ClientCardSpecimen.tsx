@@ -16,6 +16,7 @@ import { Button } from "@/components/arc/button/button";
 import { sample } from "./ClientsSpecimen";
 import { example, salesPreview, invoicePreview } from "./AgencySpecimen";
 import { ClientTeamSpecimen } from "./ClientTeamSpecimen";
+import { BusinessInvoicesSpecimen } from "./BusinessInvoicesSpecimen";
 import { CollectionFooter, FollowUpLoading, ConnectionRequests, FutureClients, AgencyCard, CommercialPerformance, ClientFollowUp, ClientLoading, ClientsUnavailable, CommercialLoading, Mark, ExamplePortfolio, Amount } from "@/components/progression/FutureClients";
 import { LivePortfolio, AgencyCardLoading, RemovedClients, AgenciesToolbar } from "@/components/progression/FutureClients";
 import { DEFAULT_TIERS } from "@/lib/progression/client-fees";
@@ -350,6 +351,7 @@ function ClientFixture({part,state,retry}:{part:string;state:string;retry:()=>vo
     if(client.type===FutureClients)return client;
     return <div className="cp-root">{client}{notice&&<small role="status">{notice}</small>}</div>;
   }
+  if(part==="issuedInvoices")return <BusinessInvoicesSpecimen state={state}/>;
   if(["businessIdentity","team","vat","billingPoint","schedule","automation"].includes(part)||state==="Business settings")
     return <ClientTeamSpecimen part={part} state={state}/>;
   const channels:Record<string,BrandTab>={branding:"Identity",sender:"Sender",replies:"Replies",signature:"Sign-off"};

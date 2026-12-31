@@ -90,6 +90,11 @@ const partner = z.object({
 }).strict();
 export type PartnerChange = z.infer<typeof partner>;
 
+export const invoicePayment = z.object({
+  operation: z.literal("invoicePayment"),
+  invoiceRef: id.describe("An invoice from your business ledger. Check client, number, period and total."),
+  paid: z.boolean().describe("True records a payment you have checked. False corrects a payment recorded in error. No money moves."),
+}).strict();
 export const connectionResponse = z.object({
   operation: z.literal("connectionResponse"), requestRef: id, decision: z.enum(["accept", "decline"]),
 }).strict();
@@ -98,7 +103,7 @@ export const crmInterest = z.object({
 }).strict();
 
 export const businessChange = z.discriminatedUnion("operation", [
-  connectionResponse,
+  connectionResponse, invoicePayment,
   partner,
   ...clientActions,
   welcomeCall, saveTemplate, removeTemplate, templateVisibility,

@@ -2725,8 +2725,80 @@ async function main() {
           check("Ledger pagination keeps totals and excludes the other business at the same agency",
             pageOne.invoices.length === 25 && pageTwo.invoices.length === 2 && pageTwo.nextOffset === null &&
             pageTwo.invoices.at(-1).invoiceRef === older.at(-1)?.id && pageTwo.stats.outstandingPence === 23056);
+          const pay = (invoiceRef: string, paid = true) => ({ operation: "invoicePayment", invoiceRef, paid });
+          const preview = (change: object) => previewAccount("change_business_settings", change, ownerToken);
+          const refused = async (change: object, t = ownerToken) =>
+            !(await invoke(t, "preview_change_business_settings", { change })).approvalRef;
+          const { recordClientInvoicePayment } = await import("@/lib/progression/client-invoice-status");
+          const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+          const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+          const invoiceById = (id: string) => prisma.clientInvoice.findUniqueOrThrow({ where: { id } });
+          check("The TSP payment operation refuses a void, an unrelated invoice and duplicate changes",
+            !await recordClientInvoicePayment(prisma, business.id, { not: "" } as unknown as string, true) &&
+            !await recordClientInvoicePayment(prisma, business.id, due.id, "false" as unknown as boolean) &&
+            !await recordClientInvoicePayment(prisma, business.id, voided.id, true) &&
+            !await recordClientInvoicePayment(prisma, business.id, voided.id, false) &&
+            !await recordClientInvoicePayment(prisma, business.id, unrelated.id, true) &&
+            !await recordClientInvoicePayment(prisma, business.id, paid.id, true) &&
+            !await recordClientInvoicePayment(prisma, business.id, due.id, false));
+          check("Only a business owner with write access may propose a change to an eligible invoice",
+            await refused(pay(late.id), director) && await blocked(staff, "preview_change_business_settings") &&
+            await blocked(ownerRead, "preview_change_business_settings") && await refused(pay(unrelated.id)) &&
+            await refused(pay(voided.id)) && await refused(pay(voided.id, false)) &&
+            await refused(pay(paid.id)) && await refused(pay(due.id, false)));
+          const override = await (await rpc("tools/call", { name: "preview_change_business_settings",
+            arguments: { change: { ...pay(late.id), businessId: outsideOffice.id } } }, ownerToken)).json();
+          check("The schema refuses a supplied business ID before creating an approval",
+            (override.error?.code === -32602 || override.result?.isError === true) && !JSON.stringify(override).includes("approvalRef"));
+          const record = await preview(pay(late.id));
+          const stored = await loadApproval(prisma, record.approvalRef);
+          assert(stored?.display);
+          const shown = JSON.stringify(stored.display.rows);
+          check("Owner sees client, number, period, exact amount and effect. No invoice contents, address or bank data",
+            shown.includes(firstLedger.invoices[0].client) && shown.includes("LATE") && shown.includes("2026-10") &&
+            shown.includes("£110.01") && shown.includes("No money moves") && !/omit-|snapshot|recipient|bank|@/i.test(shown));
+          const secondGrant = (await login(owner.id, owner.sessionVersion, extraScope, ["business:admin"])).access_token;
+          assert(!(await record.apply()).executed);
+          await approve(record.approvalRef, owner.id);
+          check("Approval cannot pay another invoice, undo a payment, change grants or replay",
+            !(await record.apply(pay(due.id))).executed && !(await record.apply(pay(paid.id, false))).executed &&
+            !(await record.apply(pay(late.id), secondGrant)).executed &&
+            (await record.apply()).executed === true && !(await record.apply()).executed);
+          const afterPayment = await ledger();
+          const paidLate = await invoiceById(late.id);
+          assert.deepEqual(paidLate, { ...late, status: "paid", paidAt: paidLate.paidAt, updatedAt: paidLate.updatedAt });
+          check("Recording an overdue payment changes only payment status and dates. Paid and outstanding totals reconcile",
+            !!paidLate.paidAt && afterPayment.stats.paidThisMonthPence === 27066 &&
+            afterPayment.stats.outstandingPence === 12055 && afterPayment.stats.overduePence === 0);
+          const reverse = await preview(pay(late.id, false));
+          assert(!(await reverse.apply()).executed);
+          await approve(reverse.approvalRef, owner.id);
+          assert((await reverse.apply()).executed && !(await reverse.apply()).executed);
+          const restored = await invoiceById(late.id);
+          assert.deepEqual(restored, { ...late, updatedAt: restored.updatedAt });
+          assert.deepEqual((await ledger()).stats, firstLedger.stats);
+          check("Undo uses a new approval and restores the overdue invoice with no payment timestamp",
+            restored.paidAt === null && restored.status === "sent");
+          const pending = await preview(pay(due.id));
+          const pendingRecord = await loadApproval(prisma, pending.approvalRef);
+          const changing = await preview(pay(due.id));
+          await approve(changing.approvalRef, owner.id);
+          const cancelled = await prisma.clientInvoice.update({ where: { id: due.id }, data: { status: "void" } });
+          check("A cancellation closes an open review and invalidates a previously approved payment",
+            !!pendingRecord && !await canReviewApproval(pendingRecord, owner.id) && !(await changing.apply()).executed &&
+            (await ledger()).stats.paidThisMonthPence === 16065 && (await ledger()).stats.outstandingPence === 11001);
+          assert.deepEqual(await invoiceById(due.id), cancelled);
+          assert.deepEqual(await invoiceById(voided.id), voided);
+          assert.deepEqual(await invoiceById(unrelated.id), unrelated);
+          const stale = await preview(pay(paid.id, false));
+          await approve(stale.approvalRef, owner.id);
+          assert(await recordClientInvoicePayment(prisma, business.id, paid.id, false));
+          assert(await recordClientInvoicePayment(prisma, business.id, paid.id, true));
+          check("A new payment after a correction cannot be undone with the previous approval",
+            !(await stale.apply()).executed && (await invoiceById(paid.id)).status === "paid");
           process.env.PROGRESSION_BUSINESSES_ENABLED = "false";
-          try { check("A disabled progression feature prevents invoice reads on a previously working connection", !(await ledger())); }
+          try { check("A disabled progression feature prevents invoice reads and writes on a previously working connection",
+            !(await ledger()) && await refused(pay(late.id))); }
           finally { process.env.PROGRESSION_BUSINESSES_ENABLED = "true"; }
           await prisma.clientInvoice.deleteMany({ where: { id: { in: [late, due, paid, voided, unrelated, ...older].map(i => i.id) } } });
         }

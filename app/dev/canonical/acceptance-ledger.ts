@@ -269,6 +269,17 @@ export const PAGE_REVIEWS: Readonly<Record<string, Review>> = {
 };
 
 export const SPECIMEN_REVIEWS: Readonly<Record<string, Review>> = {
+  "client-invoices-ledger": {
+    revision: "Client invoice actions · 2026-12-31",
+    requirements: [{
+      state: "verified", requirement: "responsive.reflow", component: "client-invoices-ledger",
+      revision: "Client invoice actions · 2026-12-31", variant: "Paid, awaiting payment and void with PDF menu open",
+      theme: "light", viewport: { width: 390, height: 900 }, accountRole: "Synthetic progression owner",
+      evidence: ["browser", "responsive", "automated"],
+      artifacts: ["e2e/mcp-auth-roundtrip.spec.ts", "docs/active/connected-intelligence/evidence/invoice-status/phone.png", "docs/active/connected-intelligence/evidence/invoice-status/desktop.png", "docs/active/connected-intelligence/evidence/invoice-status/canonical.png"],
+      note: "Chromium at 390 and 1280 px with the shared row menu. The void row and menu fit the viewport. Simulated payments and PDF in Canonical. Dark ledger, physical devices, assistive technology, dependency acceptance and visual review remain open.",
+    }],
+  },
   "mcp-connection-review": {
     revision: "MCP draft memorandum · 2026-12-30",
     requirements: [{

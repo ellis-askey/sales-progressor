@@ -329,6 +329,8 @@ export async function reviewAccountChange(subject: Subject, request: AccountChan
         : await businessPlan(db, me, request.change);
     const display = {
       heading: plan.heading, kind: "account" as const, propertyAddress: org.name, rows: plan.rows,
+      ...(request.action === "change_business_settings" && request.change.operation === "invoicePayment"
+        ? { invoiceReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
       ...(request.action === "change_business_settings" && request.change.operation === "connectionResponse"
         ? { connectionReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
       ...(request.action === "manage_support" && request.change.operation === "requestCrm"

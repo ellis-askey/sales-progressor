@@ -4,7 +4,7 @@
 
 **Maintenance rule:** When CC ships a PR that requires founder action, CC must add the action to this file. When Ellis completes a task, strike it through with `~~` markdown but leave it visible.
 
-Last updated: 2026-12-30
+Last updated: 2026-12-31
 
 ## 30 December 2026 • Claude and ChatGPT
 
@@ -13,6 +13,9 @@ Last updated: 2026-12-30
 - [x] ~~Choose connection permissions.~~ Separate opt-ins for personal settings, business administration and support. Require fresh approval for sensitive changes.
 - [x] ~~Decide how to report withheld emails.~~ Exclude them from sends. Preserve opt-outs and pauses.
 - [x] ~~Choose how email and phone alerts should be saved.~~ Keep phone choices unchanged when saving email settings.
+- [x] ~~Confirm the bell, CRM, progression request and sending address rules.~~ Use the seven [recorded decisions](connected-intelligence/62-professional-workflows.md#decisions-already-given) without repeating these questions.
+- [x] ~~Choose how to protect directory selections, completion emails and cancelled invoices.~~ Check new selections only, remove the billing promise and preserve void history.
+- [ ] Review legacy broker entries for missing demo labels before releasing the new directory checks. No older rows were reclassified.
 - [ ] After independent review and staging approval, test both connections against the [live workflow checklist](connected-intelligence/62-professional-workflows.md). Check the private Help proposals in Command before publication.
 
 ---
@@ -246,8 +249,8 @@ no £5 stamped. Laura/Ruby no longer see these 4 (by design).
 
 The [live workflow checklist](connected-intelligence/62-professional-workflows.md) includes the failed file comparison, implementation gaps, review branches and separate Claude and ChatGPT exercises. Staging remains on hold.
 
-- [ ] Decide whether to apply the professional file page’s ownership, assignment, firm and draft restrictions to every MCP operation and enforce business membership on assignments. The synthetic comparison returned inaccessible sale and document metadata in four scenarios.
-- [ ] Decide whether a replacement buyer should remain in TSP or use a separate, single-use approval after the previous buyer’s records have been isolated.
+- [x] ~~Decide whether to apply the professional file page’s ownership, assignment, firm and draft restrictions to every MCP operation and enforce business membership on assignments.~~ See the approved rule under 30 December above.
+- [x] ~~Decide whether a replacement buyer should remain in TSP or use a separate, single-use approval after the previous buyer’s records have been isolated.~~ See the approved rule under 30 December above.
 - [ ] Review the stacked feature branches independently. Require a passing file comparison and an integrated permissions review before approving staging. Verify private Help evidence against the exact build. Only the owner publishes.
 - [ ] After deployment approval and staged checks, use synthetic professional accounts and intercepted delivery. Record the outcome for each native client in the checklist before considering a separate production decision.
 
