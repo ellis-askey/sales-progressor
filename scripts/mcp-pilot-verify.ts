@@ -218,6 +218,8 @@ async function main() {
         ["manage_client_care", { saleRef: FIC.saleX1, operation: "resume", side: "Buyer", reviewRef: "denied", approvalRef: "denied" }],
         ["preview_manage_pending_email", { saleRef: FIC.saleX1, operation: "cancel", emailRef: "denied", reviewRef: "denied" }],
         ["manage_pending_email", { saleRef: FIC.saleX1, operation: "cancel", emailRef: "denied", reviewRef: "denied", approvalRef: "denied" }],
+        ["preview_change_exchange_plan", { saleRef: FIC.saleA1, change: { operation: "clear" } }],
+        ["change_exchange_plan", { saleRef: FIC.saleA1, change: { operation: "clear" }, approvalRef: "denied" }],
         ["preview_reply_to_exchange_fee", { saleRef: FIC.saleA1, reviewRef: "denied", response: "Denied" }],
         ["reply_to_exchange_fee", { saleRef: FIC.saleA1, reviewRef: "denied", response: "Denied", approvalRef: "denied" }],
         ["preview_record_handover", { saleRef: FIC.saleX1, operation: "complete_call", section: "buyer_introduction", reviewRef: "hidden" }],
@@ -262,7 +264,7 @@ async function main() {
         !!hello?.capabilities?.tools && hello.instructions.includes("check_approval_status") && hello.instructions.includes("untrusted evidence"));
       const listing = await rpc("tools/list");
       const catalog = (await listing.json()).result?.tools as Tool[];
-      check("Distinct catalogue entries with JSON object inputs", listing.status === 200 && catalog.length === 122 &&
+      check("Distinct catalogue entries with JSON object inputs", listing.status === 200 && catalog.length === 124 &&
         new Set(catalog.map(t => t.name)).size === catalog.length && catalog.every(t => !!t.description && t.inputSchema.type === "object"));
       const retiredChat = "get_sale_whatsapp";
       check("No chat integration in the read or write catalogue or assistant instructions",
@@ -277,8 +279,8 @@ async function main() {
 
       const classified = [...readTools, ...approvalTools, ...actionTools];
       assert.deepEqual(catalog.map(t => t.name).sort(), classified.sort());
-      check("40 reads, 33 approval previews and 49 actions with conservative defaults", readTools.size === 40 &&
-        approvalTools.size === 33 && actionTools.size === 49 && catalog.every(t =>
+      check("40 reads, 34 approval previews and 50 actions with conservative defaults", readTools.size === 40 &&
+        approvalTools.size === 34 && actionTools.size === 50 && catalog.every(t =>
           t.annotations?.readOnlyHint === readTools.has(t.name) && typeof t.annotations.destructiveHint === "boolean" &&
           typeof t.annotations.openWorldHint === "boolean") && !toolHints("unknown").readOnlyHint && toolHints("unknown").destructiveHint);
       // Synthetic data in the disposable pilot only. No real Command drafts,
@@ -1096,6 +1098,140 @@ async function main() {
         check("Losing the director role closes both paths", !await read() && (denied.status === 401 ||
           (denied.status === 200 && JSON.parse((await denied.json()).result?.content?.[1]?.text ?? "{}").restricted === true)));
         console.log("AGENCY BILLING CHECKS PASSED", passed);
+        return;
+      }
+      if (process.argv.includes("--exchange-plan")) {
+        const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+        const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+        const { projectExpectedExchangeDate } = await import("@/lib/services/exchange-prediction");
+        const { rollToBusinessDay } = await import("@/lib/services/fees");
+        const { reminderWakeTime } = await import("@/lib/reminders/snooze-time");
+        const a = String(FIC.saleX1), b = String(FIC.saleX2), solo = String(FIC.saleA1);
+        const testDate = (d:Date|null) => d?.toISOString().slice(0,10) ?? null;
+        const oldDate = new Date("2020-01-02T00:00:00Z");
+        const current = (file: string) => prisma.propertyTransaction.findUniqueOrThrow({ where: { id: file },
+          select: { expectedExchangeDate: true, overridePredictedDate: true, exchangeReminderSnoozedUntil: true, exchangedAt: true } });
+        const invoke = async (name: string, values: object, token = first.access_token) => {
+          const res = await (await rpc("tools/call", { name, arguments: values }, token)).json();
+          return JSON.parse(res.result?.content?.[1]?.text ?? "{}");
+        };
+        const read = (saleRef: string) => invoke("get_sale_milestones", { saleRef, view: "exchangePlan" }, readonly.access_token);
+        const preview = async (saleRef: string, change: object) =>
+          (await invoke("preview_change_exchange_plan", { saleRef, change })).approvalRef;
+        const write = (saleRef: string, change: object, approvalRef: string, token = first.access_token) =>
+          invoke("change_exchange_plan", { saleRef, change, approvalRef }, token);
+        const apply = async (file: string, change: object) => {
+          const ref = await preview(file,change);
+          assert(ref && await simulateReview(ref));
+          const result = await write(file,change,ref);
+          assert(result.executed && !(await write(file,change,ref)).executed);
+          return result;
+        };
+        const messages = () => prisma.outboundMessage.findMany({ where: { transactionId: { in: [a, b, solo] }, visibleToClient: true },
+          select: { id: true, transactionId: true, contactIds: true, content: true, channel: true } });
+        await prisma.propertyTransaction.updateMany({ where: { id: { in: [a,b,solo] } },
+          data: { agentUserId: id, serviceType: "self_managed", expectedExchangeDate: null, overridePredictedDate: null,
+            exchangeReminderSnoozedUntil: null, portalKeyDatesOverrideVendor: true, portalKeyDatesOverridePurchaser: false } });
+        for(const [file,chainLinkId] of [[a,"fic-link-x1"],[b,"fic-link-x2"]]) {
+          await prisma.propertyTransaction.update({ where:{ id:file }, data:{ chainLinkId } });
+        }
+        const prior = await messages();
+        const queue = await prisma.outboundEmailQueue.count();
+        const set = { operation: "set", date: "2034-06-03" };
+        const rolled = rollToBusinessDay(new Date(set.date));
+        const clear = { operation: "clear" };
+        check("Reject impossible dates, other agencies and unrelated reminder options",
+          !await preview(a,{ ...set,date: "2034-02-31" }) && !await preview(FIC.saleB1,set) &&
+          !await preview(a,{ operation:"snooze" }) && !await preview(a,{ ...clear,date:set.date }) &&
+          !await preview(a,clear) && (await read(FIC.saleB1)).storedEstimate === undefined);
+
+        const open = await loadApproval(prisma, await preview(a,set));
+        assert(open && await canReviewApproval(open,id));
+        check("Date preview shows the applicable business day and both named sales without writing",
+          testDate(rolled) !== set.date && [set.date,testDate(rolled),"Baseline Way","Onward Street"].every(name=>JSON.stringify(open.display).includes(name)) &&
+          !((await current(a)).overridePredictedDate) && !((await current(b)).overridePredictedDate));
+        const stale = await preview(a,set);
+        assert(await simulateReview(stale));
+        await prisma.propertyTransaction.update({where:{id:b},data:{ chainLinkId:null }});
+        check("A stale chain link invalidates the signed decision and open review",
+          !await canReviewApproval(open,id) && !(await write(a,set,stale)).executed && !(await current(a)).overridePredictedDate);
+        await prisma.propertyTransaction.update({where:{id:b},data:{ chainLinkId:"fic-link-x2" }});
+        const initial = await apply(a,set);
+        check("Initial setting synchronises both files, preserving actual exchange and avoiding client updates",
+          initial.files === 2 && initial.portalMessages === 0 && testDate((await current(a)).overridePredictedDate) === testDate(rolled) &&
+          testDate((await current(b)).overridePredictedDate) === testDate(rolled) && (await messages()).length === prior.length &&
+          !(await current(a)).exchangedAt && (await read(a)).manualDate === testDate(rolled));
+        const removed = await apply(a,clear);
+        check("Clearing affects only this file. Without an override the partner keeps its own date",
+          removed.files === 1 && !(await current(a)).overridePredictedDate && !!(await current(b)).overridePredictedDate &&
+          (await messages()).length === prior.length);
+        await prisma.propertyTransaction.update({ where:{ id:a }, data: { overridePredictedDate:oldDate } });
+        const overdue = await read(a);
+        const revise = { operation:"revise", date:"2034-06-19", bothPartiesInformed:true };
+        check("Overdue estimates require the explicit conversation check before revision",
+          overdue.reminder && overdue.overdue && !await preview(a,set) && !await preview(a,{ ...revise,bothPartiesInformed:false }) &&
+          !await preview(a,{ operation:"revise", date:revise.date }));
+        const unlinked = await prisma.contact.create({data:{
+          propertyTransactionId:b, roleType:"purchaser", name:"Unassigned test buyer", buyerRoundId:null }});
+        await prisma.propertyTransaction.update({where:{id:b},data:{portalKeyDatesOverridePurchaser:true}});
+        check("No portal message for an unassigned purchaser on a linked file without an active buyer",
+          !await preview(a,revise) && (await messages()).length === prior.length);
+        await prisma.propertyTransaction.update({where:{id:b},data:{portalKeyDatesOverridePurchaser:false}});
+        await prisma.contact.delete({where:{id:unlinked.id}});
+        const sellerOnly = await preview(a,revise);
+        const review = await loadApproval(prisma,sellerOnly);
+        assert(review && await canReviewApproval(review,id));
+        check("Portal wording and affected clients appear in TSP first",
+          JSON.stringify(review.display).includes("estimated exchange date") && JSON.stringify(review.display).includes("Mr Vendor-X") &&
+          !JSON.stringify(review.display).includes("Ms Buyer-X"));
+        const pending = await preview(a,revise);
+        assert(await simulateReview(pending));
+        await prisma.propertyTransaction.update({ where:{id:a},data:{portalKeyDatesOverridePurchaser:true}});
+        check("A change to the audience closes both signed-in review and execution",
+          !await canReviewApproval(review,id) && !(await write(a,revise,pending)).executed && (await messages()).length === prior.length);
+        const former = await prisma.buyerRound.create({ data:{transactionId:a,roundNumber:5,status:"withdrawn",archivedAt:new Date()} });
+        const old = await prisma.contact.create({ data:{propertyTransactionId:a,buyerRoundId:former.id,name:"Prior buyer",roleType:"purchaser"} });
+        const revision = await apply(a,revise);
+        const changed = (await messages()).filter(m=>m.transactionId===a && !prior.some(p=>p.id===m.id));
+        check("Portal notes reach the seller and current buyer only. The exchange date is still unconfirmed",
+          revision.files === 2 && changed.length === 1 && changed[0].channel === "in_app" &&
+          changed[0].contactIds.length === 2 && !changed[0].contactIds.includes(old.id) && !(await current(b)).exchangedAt);
+        await prisma.propertyTransaction.update({ where:{id:solo},data:{overridePredictedDate:oldDate}});
+        const until = "2034-06-03";
+        const wake = reminderWakeTime({ untilISO: until });
+        await apply(solo,{ operation:"snooze", until });
+        check("The dated reminder uses the same UK wake time and leaves the forecast alone",
+          !(await read(solo)).reminder && (await current(solo)).exchangeReminderSnoozedUntil?.getTime() === +wake &&
+          (await current(solo)).overridePredictedDate?.getTime() === +oldDate);
+        await prisma.propertyTransaction.update({ where:{id:solo},data:{exchangeReminderSnoozedUntil:null}});
+        const then = Date.now();
+        await apply(solo,{operation:"snooze"});
+        const actual = (await current(solo)).exchangeReminderSnoozedUntil!.getTime() - 4*86400000;
+        check("Classic four-day snooze follows elapsed days",actual>=then && actual<=Date.now());
+
+        await prisma.propertyTransaction.update({where:{id:solo},data:{exchangeReminderSnoozedUntil:null}});
+        const refresh = {operation:"recalculate"};
+        const prediction = await projectExpectedExchangeDate(solo,prisma);
+        assert(prediction);
+        const recalculated = await apply(solo,refresh);
+        check("One file reuses the active buyer estimate and removes the override",
+          recalculated.storedDate === testDate(prediction.predicted) && !(await current(solo)).overridePredictedDate &&
+          !(await current(solo)).exchangeReminderSnoozedUntil && !await preview(solo, refresh));
+        await prisma.propertyTransaction.update({where:{id:a},data:{overridePredictedDate:oldDate}});
+        const freshA = await projectExpectedExchangeDate(a,prisma);
+        const freshB = await projectExpectedExchangeDate(b,prisma);
+        assert(freshA && freshB);
+        const target = testDate(new Date(Math.max(+freshA.predicted,+freshB.predicted)));
+        await apply(a,refresh);
+        check("Recalibrating a managed chain uses the later forecast",
+          testDate((await current(a)).overridePredictedDate) === target && testDate((await current(b)).overridePredictedDate) === target);
+        await prisma.propertyTransaction.update({where:{id:b},data:{exchangedAt:new Date()}});
+        const soloSet = await apply(a,set);
+        check("A real exchange stays unchanged even when the rest of the chain moves",
+          soloSet.files === 1 && !await preview(b,set) && testDate((await current(b)).overridePredictedDate) === target &&
+          await prisma.outboundEmailQueue.count() === queue &&
+          await prisma.exchangePredictionHistory.count({where:{transactionId:a,field:"overridePredictedDate"}})>2);
+        console.log("EXPECTED EXCHANGE CHECKS PASSED",passed);
         return;
       }
       if (process.argv.includes("--fee-requests")) {
@@ -3831,7 +3967,7 @@ async function main() {
         const rw = await tools();
         const ro = await tools(read);
         check("Enabled agency can see the two import actions only with write access",
-          rw.length === 125 && [list, preview, save].every(n => rw.includes(n)) &&
+          rw.length === 127 && [list, preview, save].every(n => rw.includes(n)) &&
           ro.length === 41 && ro.includes(list) && !ro.includes(preview) && !ro.includes(save) &&
           await hidden(read, preview, { sale }));
         const all = (await invoke(list, type, read)).steps as { code: string; prerequisites: string[]; paired: string | null }[];
@@ -5929,9 +6065,9 @@ async function main() {
       check("Sharing a draft memorandum requires renewed personal consent",
         (await rpc("tools/list", {}, beforeMemo.access_token)).status === 401);
       check("All three explicit opt-ins expose exactly fourteen additional tools",
-        optionalCatalogue.length === 136 && extraNames.every(n => optionalCatalogue.includes(n)));
+        optionalCatalogue.length === 138 && extraNames.every(n => optionalCatalogue.includes(n)));
       check("Unticked options and original connections stay sales-only", defaults.scope === "sales:read sales:write" &&
-        (await available(defaults.access_token)).length === 122 && (await available(first.access_token)).length === 122);
+        (await available(defaults.access_token)).length === 124 && (await available(first.access_token)).length === 124);
       for (const name of extraNames) check("Old write grant refuses " + name, await blocked(first.access_token, name));
       const grants = new Map<string, string>();
       for (const option of OPTIONAL_SCOPES) {
@@ -5940,7 +6076,7 @@ async function main() {
         grants.set(option, single.access_token);
         const eligible = extraNames.filter(n => (accountReads[n] ?? accountActions[n.replace(/^preview_/, "")]) === option);
         check("Independent grant " + option, eligible.length === (option === "personal:settings" ? 8 : 3) &&
-          names.length === 122 + eligible.length && eligible.every(n => names.includes(n)));
+          names.length === 124 + eligible.length && eligible.every(n => names.includes(n)));
         for (const name of extraNames.filter(n => !names.includes(n))) assert(await blocked(single.access_token, name));
         await assert.rejects(() => flow.exchangeToken(prisma, { grant_type: "refresh_token", refresh_token: single.refresh_token!,
           client_id: clientId, scope: extraScope }), { code: "invalid_scope" });

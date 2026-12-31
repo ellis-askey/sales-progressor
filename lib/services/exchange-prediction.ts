@@ -49,6 +49,34 @@ export async function refreshExpectedExchangeDate(
   transactionId: string,
   client: Client = prisma,
 ): Promise<Date | null> {
+  const draft = await projectExpectedExchangeDate(transactionId, client);
+  if (!draft) return null;
+  const { predicted, previousDate, inputsSnapshot } = draft;
+  // Capture-only prediction history (PR4), change-only by calendar day. Written
+  // BEFORE the stored-column update so a failed insert leaves the stored value
+  // unchanged and the change is re-detected on the next recompute (self-healing);
+  // no product behaviour depends on it. Same `client` handle as the update below.
+  await recordPredictionChangeIfMoved(client, {
+    transactionId,
+    field: "expectedExchangeDate",
+    previousDate,
+    predictedDate: predicted,
+    source: "system_recompute",
+    isOverride: false,
+    changedByUserId: null,
+    inputsSnapshot,
+  });
+
+  await client.propertyTransaction.update({
+    where: { id: transactionId },
+    data: { expectedExchangeDate: predicted },
+  });
+
+  return predicted;
+}
+
+// Read exactly the same forecast without saving a prediction or its history.
+export async function projectExpectedExchangeDate(transactionId: string, client: Client) {
   const txn = await client.propertyTransaction.findUnique({
     where: { id: transactionId },
     select: {
@@ -117,19 +145,8 @@ export async function refreshExpectedExchangeDate(
   // overridePredictedDate remains the separate agent-set layer that wins on
   // every display surface.
   const predicted = calculatePhaseAwarePrediction(phaseAware, startAnchor, null);
-
-  // Capture-only prediction history (PR4), change-only by calendar day. Written
-  // BEFORE the stored-column update so a failed insert leaves the stored value
-  // unchanged and the change is re-detected on the next recompute (self-healing);
-  // no product behaviour depends on it. Same `client` handle as the update below.
-  await recordPredictionChangeIfMoved(client, {
-    transactionId,
-    field: "expectedExchangeDate",
-    previousDate: txn.expectedExchangeDate,
-    predictedDate: predicted,
-    source: "system_recompute",
-    isOverride: false,
-    changedByUserId: null,
+  return {
+    predicted, previousDate: txn.expectedExchangeDate,
     inputsSnapshot: {
       completedCodes,
       tenure: txn.tenure,
@@ -137,14 +154,7 @@ export async function refreshExpectedExchangeDate(
       isShareOfFreehold: txn.isShareOfFreehold,
       effectiveStartDate: effectiveStartDate ? effectiveStartDate.toISOString() : null,
     },
-  });
-
-  await client.propertyTransaction.update({
-    where: { id: transactionId },
-    data: { expectedExchangeDate: predicted },
-  });
-
-  return predicted;
+  };
 }
 
 // ─── Nightly refresh (audit DATA-003) ─────────────────────────────────────────

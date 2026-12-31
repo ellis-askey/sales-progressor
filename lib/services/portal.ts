@@ -3284,8 +3284,20 @@ export async function postExchangeDateUpdateToClients(
   transactionId: string,
   newDate: Date,
   actorId: string,
+  client: import("@prisma/client").Prisma.TransactionClient = prisma,
 ): Promise<void> {
-  const tx = await prisma.propertyTransaction.findUnique({
+  const data = await exchangeDatePortalNote(client, transactionId, newDate, actorId);
+  if (data) await client.outboundMessage.create({ data });
+}
+
+// A review must show the same portal audience and message that would be saved.
+export async function exchangeDatePortalNote(
+  client: import("@prisma/client").Prisma.TransactionClient,
+  transactionId: string,
+  newDate: Date,
+  actorId: string,
+) {
+  const tx = await client.propertyTransaction.findUnique({
     where: { id: transactionId },
     select: {
       agencyId: true,
@@ -3308,7 +3320,7 @@ export async function postExchangeDateUpdateToClients(
   const showPurchaser = tx.portalKeyDatesOverridePurchaser ?? displayDefault;
   if (!showVendor && !showPurchaser) return;
 
-  const allContacts = await prisma.contact.findMany({
+  const allContacts = await client.contact.findMany({
     where: {
       propertyTransactionId: transactionId,
       OR: [
@@ -3325,23 +3337,21 @@ export async function postExchangeDateUpdateToClients(
     weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC",
   });
 
-  await prisma.outboundMessage.create({
-    data: {
-      agencyId: tx.agencyId,
-      transactionId,
-      channel: "in_app",
-      purpose: "notification",
-      status: "sent",
-      type: "outbound",
-      contactIds: contacts.map((c) => c.id),
-      visibleToClient: true,
-      isAutomated: true,
-      createdById: actorId,
-      content:
-        `We've updated the estimated exchange date to ${dateStr}.\n\n` +
-        `This is our best estimate based on where things have got to so far. It can still shift as the sale moves forward, and we'll let you know if it does.`,
-    },
-  });
+  return {
+    agencyId: tx.agencyId,
+    transactionId,
+    channel: "in_app",
+    purpose: "notification",
+    status: "sent",
+    type: "outbound",
+    contactIds: contacts.map((c) => c.id),
+    visibleToClient: true,
+    isAutomated: true,
+    createdById: actorId,
+    content:
+      `We've updated the estimated exchange date to ${dateStr}.\n\n` +
+      `This is our best estimate based on where things have got to so far. It can still shift as the sale moves forward, and we'll let you know if it does.`,
+  } satisfies import("@prisma/client").Prisma.OutboundMessageUncheckedCreateInput;
 }
 
 export async function getPortalTimeline(

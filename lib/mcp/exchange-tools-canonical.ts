@@ -17,6 +17,7 @@
 // different one (ABA), is single-use / connection-bound, and co-commits the approval with the whole
 // sweep + confirmation. The human sees the exact outstanding steps + fee BEFORE approving.
 import { z } from "zod";
+import { planAction } from "@/lib/mcp/actions/exchange-plan";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { AccessScope } from "@/lib/security/access-scope";
 import type { McpActor } from "@/lib/mcp/audit";
@@ -219,6 +220,21 @@ export function registerCanonicalExchangeTools(server: McpServer, scope: AccessS
 
   const details = { ...saleRef, reviewRef: z.string().min(1).max(150),
     response: z.string().trim().min(1).max(4000).describe("Only the reply requested by TSP. Never include payment details.") };
+  server.registerTool("preview_change_exchange_plan", {
+    description: "Review an expected exchange date, not actual exchange. Read get_sale_milestones with view exchangePlan first. For overdue revisions the user must already have spoken to both parties. A date can move linked sales and post portal updates. Confirm the rolled date, files and recipients. Clear removes only this file’s override. Recalculate uses the latest managed chain estimate. Snooze hides a Hub reminder for four days or until a working day at 6am UK time.",
+    inputSchema: planAction.shape,
+  }, async request => {
+    const { changeExchangePlan } = await import("@/lib/services/mcp-exchange-plan");
+    return changeExchangePlan({ scope, actor, mcp, baseUrl }, request);
+  });
+  server.registerTool("change_exchange_plan", {
+    description: "Apply exactly one approved expected-date or Hub reminder change. Require the same dates, files, recipients and connection.",
+    inputSchema: { ...planAction.shape, approvalRef: z.string().min(1) },
+  }, async ({ approvalRef, ...request }) => {
+    const { changeExchangePlan } = await import("@/lib/services/mcp-exchange-plan");
+    return changeExchangePlan({ scope, actor, mcp, baseUrl }, request, approvalRef);
+  });
+
   server.registerTool("preview_reply_to_exchange_fee", {
     description: "Ask an agency user to check a reply about the exchange fee on one sale in TSP. Use the reviewRef in get_sale_milestones with view exchangeFees. No reply is sent until separately approved.",
     inputSchema: details,

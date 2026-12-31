@@ -18,7 +18,7 @@ export const salesReadTools = new Set([
 export const salesApprovalTools = new Set([
   "preview_amend_referral_fee", "preview_amend_sale_details", "preview_amend_sale_price", "preview_amend_share_of_freehold",
   "preview_assign_broker", "preview_assign_file", "preview_assign_solicitor", "preview_chain_resolution",
-  "preview_change_status", "preview_checkpoint", "preview_confirm_completion", "preview_confirm_exchange",
+  "preview_change_exchange_plan", "preview_change_status", "preview_checkpoint", "preview_confirm_completion", "preview_confirm_exchange",
   "preview_contact_change", "preview_create_sale", "preview_email", "preview_enquiry_chase",
   "preview_grow_chain", "preview_invite_chain_neighbour", "preview_invite_to_portal", "preview_manage_booking",
   "preview_manage_chain_structure", "preview_manage_client_care", "preview_manage_pending_email", "preview_manage_sticky_note", "preview_milestone_confirmation", "preview_read_document", "preview_record_handover", "preview_replace_buyer", "preview_retain_position", "preview_reverse_milestone",
@@ -28,7 +28,7 @@ export const salesApprovalTools = new Set([
 export const salesActionTools = new Set([
   "add_sale_note", "amend_referral_fee", "amend_sale_details", "amend_sale_price",
   "amend_share_of_freehold", "amend_task", "assign_broker", "assign_file",
-  "assign_solicitor", "change_status", "complete_task", "confirm_chain_ready",
+  "assign_solicitor", "change_exchange_plan", "change_status", "complete_task", "confirm_chain_ready",
   "confirm_chain_resolution", "confirm_completion", "confirm_exchange", "confirm_milestone",
   "confirm_retain_position", "create_sale", "create_task", "grow_chain",
   "invite_chain_neighbour", "invite_to_portal", "log_chain_update", "manage_booking",

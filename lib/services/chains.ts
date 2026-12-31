@@ -1374,8 +1374,9 @@ export async function getUninvitedNeighbourCount(transactionId: string): Promise
 export async function getManagedChainSiblingIds(
   transactionId: string,
   scope: AccessScope,
+  client: Prisma.TransactionClient = prisma,
 ): Promise<string[]> {
-  const self = await prisma.propertyTransaction.findUnique({
+  const self = await client.propertyTransaction.findUnique({
     where: { id: transactionId },
     select: { agencyId: true, chainLink: { select: { chainId: true } } },
   });
@@ -1384,7 +1385,7 @@ export async function getManagedChainSiblingIds(
 
   // Every claimed slot in the same chain (a real managed file, not a stub), minus
   // this file. Dedupe in case a stale historical link still carries the same id.
-  const links = await prisma.chainLink.findMany({
+  const links = await client.chainLink.findMany({
     where: { chainId, transactionId: { not: null } },
     select: { transactionId: true },
   });
@@ -1400,7 +1401,7 @@ export async function getManagedChainSiblingIds(
   //  - the acting user may change (their access scope), so an SP only ever moves
   //    their own assigned files, not other files in the same agency; and
   //  - haven't exchanged (an exchanged file's date is real, not a forecast).
-  const inScope = await prisma.propertyTransaction.findMany({
+  const inScope = await client.propertyTransaction.findMany({
     where: {
       id: { in: siblingIds },
       agencyId: self.agencyId,

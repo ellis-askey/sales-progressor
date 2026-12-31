@@ -54,6 +54,7 @@ export interface SaleReader {
   // Detail reads (I-3). Each returns null when the sale is not found / out of scope.
   getMilestones(ref: string, opts?: MilestoneReadOpts): Promise<unknown | null>;
   getExchangeFees?(ref: string, offset: number): Promise<unknown | null>;
+  getExchangePlan?(ref: string): Promise<unknown | null>;
   getActivity(ref: string, limit: number, cursor?: string | null): Promise<unknown | null>;
   getTasks(ref: string): Promise<unknown | null>;
   getHandovers?(ref: string): Promise<{ handovers: unknown[] } | null>;
@@ -221,6 +222,13 @@ export class CanonicalSaleReader implements SaleReader {
   }
   getSale(ref: string) { return canonicalOverview(this.db, this.scope, ref, this.actor); }
   getMilestones(ref: string, opts?: MilestoneReadOpts) { return canonicalMilestones(this.db, this.scope, ref, opts); }
+  async getExchangePlan(ref: string) {
+    if (!this.actor) return null;
+    const { readExchangePlan } = await import("@/lib/services/mcp-exchange-plan");
+    return readExchangePlan({ mcp: this.db, scope: this.scope, actor: {
+      userId: this.actor, scopeKind: this.scope.kind, agency: this.scope.kind === "agency" ? this.scope.agencyIds[0] : "(TSP internal)",
+    } }, ref);
+  }
   async getExchangeFees(ref: string, offset: number) {
     if (!this.actor || this.scope.kind !== "agency") return null;
     const { readExchangeFees } = await import("@/lib/services/mcp-billing-adjustment");

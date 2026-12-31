@@ -2875,15 +2875,17 @@ export type HubAttentionItem = {
 // round-scoped). Standalone = just this file. Chain = this file AND every other
 // managed sale we track in it (stub/neighbour links don't feed recalibrate, so
 // they don't count). Used to fade the pointless Recalibrate option (critique #288).
-async function exchangeReadyMap(
+export async function exchangeReadyMap(
   txIds: string[],
   vis: AgentVisibility,
+  client: Prisma.TransactionClient = prisma,
+  restriction?: Prisma.PropertyTransactionWhereInput,
 ): Promise<Map<string, boolean>> {
   const out = new Map<string, boolean>();
   if (txIds.length === 0) return out;
 
   // The chains the input files sit in.
-  const inputTxs = await prisma.propertyTransaction.findMany({
+  const inputTxs = await client.propertyTransaction.findMany({
     where: { id: { in: txIds } },
     select: { id: true, chainLink: { select: { chainId: true } } },
   });
@@ -2895,8 +2897,8 @@ async function exchangeReadyMap(
   const membersByChain = new Map<string, string[]>();
   const allIds = new Set<string>(txIds);
   if (chainIds.length) {
-    const nodes = await prisma.chainLink.findMany({
-      where: { chainId: { in: chainIds }, transaction: { is: buildTxWhere(vis) } },
+    const nodes = await client.chainLink.findMany({
+      where: { chainId: { in: chainIds }, transaction: { is: restriction ? { AND: [buildTxWhere(vis), restriction] } : buildTxWhere(vis) } },
       select: { chainId: true, transactionId: true },
     });
     for (const n of nodes) {
@@ -2910,17 +2912,17 @@ async function exchangeReadyMap(
 
   // Gate state (VM18 + PM25, PM25 round-scoped) for every file we might check.
   const ids = [...allIds];
-  const rounds = await prisma.propertyTransaction.findMany({
+  const rounds = await client.propertyTransaction.findMany({
     where: { id: { in: ids } },
     select: { id: true, activeBuyerRoundId: true },
   });
   const roundByTx = new Map(rounds.map((t) => [t.id, t.activeBuyerRoundId]));
-  const gateDefs = await prisma.milestoneDefinition.findMany({
+  const gateDefs = await client.milestoneDefinition.findMany({
     where: { code: { in: ["VM18", "PM25"] } },
     select: { id: true, code: true },
   });
   const gateCodeById = new Map(gateDefs.map((d) => [d.id, d.code]));
-  const gateComps = await prisma.milestoneCompletion.findMany({
+  const gateComps = await client.milestoneCompletion.findMany({
     where: { transactionId: { in: ids }, state: "complete", milestoneDefinitionId: { in: gateDefs.map((d) => d.id) } },
     select: { transactionId: true, milestoneDefinitionId: true, buyerRoundId: true },
   });

@@ -66,6 +66,7 @@ export interface ApprovalDisplay {
   setupChoice?: { request: import("@/lib/services/mcp-sale-setup").SetupChoice; snapshot: string };
   queueEdit?: { request: import("@/lib/services/mcp-mail-preview").QueueEdit; snapshot: string };
   feeReply?: { request: import("@/lib/services/mcp-billing-adjustment").FeeReply; snapshot: string };
+  exchangePlan?: { request: import("@/lib/mcp/actions/exchange-plan").ExchangePlanAction; snapshot: string };
   personMatch?: { request: import("@/lib/services/mcp-linked-people").PersonMatch; snapshot: string };
   writingStyleReview?: { snapshot: string };
   mailReview?: { change: import("../actions/account-requests").UnfiledMail; snapshot: string };
