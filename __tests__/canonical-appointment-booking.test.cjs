@@ -8,6 +8,17 @@ const { sampleSchedule, today } = require("../app/dev/canonical/appointments/ava
 const { formValues, changeValues, toRequest, saleExamples } = require("../components/appointments/settings-form.js");
 const { initialPolicy, initialSchedule, saveRequest } = require("../lib/services/appointments/settings-model.ts");
 
+test("sale activity keeps the original booking and distinguishes a move in UK time", () => {
+  const { scheduledActivity } = require("../lib/services/appointments/activity.ts");
+  const call = changeCall(appointment("Appointment booked"), { action: "move", slot: moved });
+  const [changed, original] = activityEntries([call]);
+  assert.equal(changed.content, "Seller · Video appointment rescheduled from 14 Jan 2027 at 10:30 to 15 Jan 2027 at 14:00 UK time");
+  assert.equal(original.content, "Seller · Video appointment booked for 14 Jan 2027 at 10:30 UK time");
+  assert.equal(changed.visibleToClient, false);
+  assert.equal(scheduledActivity(new Date("2027-07-02T08:00Z"), new Date("2027-07-01T23:30Z")),
+    "Video appointment rescheduled from 00:30 to 09:00 on 2 Jul 2027 UK time");
+});
+
 test("the same account fields round-trip defaults without trusting names or owner IDs", () => {
   const policy = { ...initialPolicy, platform: "teams", enabled: true, trigger: "handover",
     followUp: { days: 1, count: 2 }, hostUserId: "host-id", portal: true, otherParty: "status" };

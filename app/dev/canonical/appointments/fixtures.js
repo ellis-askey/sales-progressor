@@ -1,4 +1,5 @@
 import { DEFAULT_WELCOME_CALL_SCRIPT as script } from "@/lib/intro-call/script";
+import { scheduledActivity } from "@/lib/services/appointments/activity";
 export const people = {
   Purchaser: {
     name: "Sam Taylor",
@@ -64,26 +65,30 @@ export function activityEntries(calls) {
   return calls
     .flatMap((call) =>
       call.events.map(({ label, at, slot }, index) => {
-        const scheduled = slot ? " for " + slot.day + " at " + slot.time : "";
+        // Fixture IDs represent London wall time in January.
+        const previous = label === "Rescheduled" && call.events[index + 1]?.slot;
+        const scheduled = slot && (label === "Appointment booked" || label === "Rescheduled");
         const message = {
           "Invitation sent": "Sent a video call invitation to " + call.name,
           "Invitation resent": "Resent the video call invitation to " + call.name,
           "Invitation withdrawn": "Withdrew the video call invitation for " + call.name,
-          "Appointment booked": "Booked a video call with " + call.name + scheduled,
-          Rescheduled: "Moved the video call with " + call.name + " to " + slot?.day + " at " + slot?.time,
           Cancelled: "Cancelled the video call with " + call.name,
           Completed: "Marked the video call with " + call.name + " as completed",
           "No-show": "Recorded a no-show for " + call.name + "’s video call",
           "Not required": "Marked the video call with " + call.name + " as not required",
           "Not invited": "Reopened video appointments for " + call.name,
         }[label];
+        const content = scheduled
+          ? (call.party === "Vendor" ? "Seller" : "Buyer") + " · " +
+            scheduledActivity(new Date(slot.id + "Z"), previous ? new Date(previous.id + "Z") : undefined)
+          : message + ".";
         return {
           kind: "comm",
           id: "sample-video-" + call.party + "-" + (call.events.length - index),
           type: "internal_note",
           method: null,
           at,
-          content: message + ".",
+          content,
           isAuditNote: true,
           isAutomated: false,
           editableByAuthor: false,

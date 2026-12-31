@@ -33,6 +33,7 @@ export const sections = [
           "Cancelled",
           "No-show",
           "Not required",
+          "Rescheduled",
         ],
       },
       {
@@ -48,6 +49,7 @@ export const sections = [
           "Cancelled",
           "No-show",
           "Not required",
+          "Rescheduled",
         ],
       },
       {

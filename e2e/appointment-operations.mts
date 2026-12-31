@@ -105,6 +105,8 @@ export async function exerciseBooking({ test, client, makeSale, auth, team, req 
     const key = link(issued.token);
     const pick = await view(key);
     assert.equal(pick.other, undefined);
+    assert.deepEqual(await clientAction(client, key, { action: "read", forAppointment: "0".repeat(64) }),
+      { issue: "withdrawn" });
     const start = pick.days[2].slots[0].id;
     const confirmed = await clientAction(client, key, {
       action: "book",
@@ -113,6 +115,7 @@ export async function exerciseBooking({ test, client, makeSale, auth, team, req 
       question: "Survey timing?",
     });
     assert.equal(confirmed.view?.slot?.id, start);
+    assert.equal(confirmed.view?.reference, pick.reference);
     assert.equal((await clientAction(client, key, { action: "read" })).issue, "withdrawn");
     assert.equal((await read(t)).call.question, "Survey timing?");
     assert.equal((await jobs(id, "chase")).filter((j: any) => j.state === "waiting").length, 0);
@@ -147,6 +150,8 @@ export async function exerciseBooking({ test, client, makeSale, auth, team, req 
     assert.equal(second.message.calendar.match(/UID:.+/)[0], first.message.calendar.match(/UID:.+/)[0]);
     assert.match(second.message.calendar, /SEQUENCE:4/);
     const management = link(second.token);
+    const refreshed = await clientAction(client, management, { action: "read", forAppointment: pick.reference });
+    assert.equal(refreshed.view?.slot?.id, moved.view.slot.id);
     await clientAction(client, management, { action: "cancel", revision: moved.view.revision });
     await capture();
     assert.equal((await read(t)).call.status, "Cancelled");
@@ -426,6 +431,17 @@ export async function exerciseBooking({ test, client, makeSale, auth, team, req 
       assert.equal(event.id, originalId);
       const moved = await read(target);
       assert.equal(moved.call.scheduled?.id, booked.slots[1].id);
+      const notes = await client.outboundMessage.findMany({
+        where: { transactionId: target.transactionId, isAuditNote: true },
+        select: { content: true, visibleToClient: true },
+      });
+      const { scheduledActivity } = await import("../lib/services/appointments/activity");
+      const from = new Date(initial.slots[0].id);
+      const to = new Date(booked.slots[1].id);
+      for (const text of [scheduledActivity(from), scheduledActivity(to, from)]) {
+        assert.equal(notes.filter((n: any) => !n.visibleToClient && n.content === "Seller · " + text).length, 1);
+      }
+      assert.ok(!JSON.stringify(notes).includes("Next steps?") && !JSON.stringify(notes).includes(event.hangoutLink));
       await save(moved, "cancel");
       await runCalendar(client, a);
       assert.equal(event, null);

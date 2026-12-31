@@ -1,5 +1,13 @@
 # Appointments in Canonical
 
+## Returning to an appointment · 31 December 2026
+
+The [activity timeline](/dev/canonical?view=appointments&immersive=1&area=sale&example=sale-activity-history&state=8) and [Activity & notes](/dev/canonical?view=appointments&immersive=1&area=sale&example=sale-activity-notes&state=8) each have a Rescheduled case. The two entries use the shared [UK time formatter](../../../../lib/services/appointments/activity.ts). The action timestamp stays with the feed. A move shows the previous and new times, without meeting links or questions. Pre-existing audit messages remain untouched.
+
+The client’s [appointment card](/dev/canonical?view=appointments&immersive=1&area=portal&example=portal-appointment&state=2) keeps its existing controls. The client portal receives fresh data from PortalAutoRefresh when the client returns. An email-link tab checks the same appointment while idle and cannot switch to another contact when a different link replaces the browser cookie. Agent preview keeps its original refresh policy.
+
+Review references include the [fixture assertions](../../../../__tests__/canonical-appointment-booking.test.cjs), [mobile return and draft scenarios](../../../../e2e/appointment-drawer.mts) and [provider and access scenarios](../../../../e2e/appointment-operations.mts). Canonical uses sample data only. Signed-in staging checks are separate from the isolated suite.
+
 ## Wiring Phases 5–9 · Local review · 31 December 2026
 
 [All appointment examples](/dev/canonical?view=appointments) retain their original review IDs and sample controls. No component has a real provider, database or email action in Canonical. Reused the previously reviewed provider editors, invitation actions, date picker, review, pending, cancellation and recovery screens, portal cards, calendar, reminder groups and outcome drawer. No new visual states. The shared date tile now receives the whole timestamp so a late summer UTC slot shows the correct UK day. Its existing Hub stylesheet also loads in the booking route.

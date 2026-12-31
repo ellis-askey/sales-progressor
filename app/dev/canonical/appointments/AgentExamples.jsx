@@ -127,11 +127,14 @@ export function AgentExamples({ id, index, option, layout = false }) {
                 ][index - 8]
               : "Not invited"));
     const nextDay = index && ["hub-calendar", "hub-daily-schedule"].includes(id);
-    const call = appointment(
-      provider || issue === "confirmation" ? "Appointment booked" : direct || issue || resetBuyer ? "Not invited" : vendorStatus,
-      "Vendor",
-      diary ? (nextDay ? moved : first) : undefined,
-    );
+    const rescheduled = (id === "sale-activity-history" || id === "sale-activity-notes") && option === "Rescheduled";
+    const call = rescheduled
+      ? changeCall(appointment("Appointment booked"), { action: "move", slot: moved })
+      : appointment(
+          provider || issue === "confirmation" ? "Appointment booked" : direct || issue || resetBuyer ? "Not invited" : vendorStatus,
+          "Vendor",
+          diary ? (nextDay ? moved : first) : undefined,
+        );
     if (provider) call.medium = provider;
     if (option === "Manual joining link") {
       call.manualLink = true;

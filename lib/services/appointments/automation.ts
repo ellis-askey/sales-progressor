@@ -14,6 +14,7 @@ import { booking } from "./booking";
 import { plan } from "./jobs";
 import { calendarFor, cancelMeeting } from "./calendar";
 import { appendAudit } from "@/lib/services/activity";
+import { scheduledActivity } from "./activity";
 
 type Trigger = "creation" | "handover" | "introduction";
 export const automated = () =>
@@ -188,7 +189,9 @@ export async function reconcile(
     await appendAudit(
       db,
       target.transactionId,
-      ok ? "Video appointment confirmed after calendar check" : "Calendar check found no new booking",
+      ok
+        ? (target.side === "vendor" ? "Seller" : "Buyer") + " · " + scheduledActivity(row.startsAt, old?.startsAt)
+        : "Calendar check found no new booking",
       null,
     );
   });

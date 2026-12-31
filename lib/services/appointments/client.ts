@@ -15,7 +15,7 @@ import { todayInLondon } from "@/lib/todo/recurrence";
 
 type Credential = { kind: "portal" | "link"; token: string };
 const action = z.discriminatedUnion("action", [
-  z.strictObject({ action: z.literal("read") }),
+  z.strictObject({ action: z.literal("read"), forAppointment: z.string().length(64).optional() }),
   z.strictObject({ action: z.literal("refresh") }),
   z.strictObject({ action: z.literal("again"), revision: z.string().length(64) }),
   z.strictObject({ action: z.enum(["join", "cancel", "callback"]), revision: z.string().length(64) }),
@@ -126,6 +126,8 @@ async function project(db: DB, access: Access, target: DirectTarget, now: Date, 
   }
   const canManage = state.connected && (!o || o.startsAt > now);
   return {
+    // Identifies the same appointment across grant rotation. This confers no access.
+    reference: grantDigest("appointment:" + row.id),
     revision: grantDigest(JSON.stringify(state.stamp)),
     slot,
     canManage,
@@ -178,6 +180,8 @@ export async function clientAction(
     const [id, occurrenceId, expiry, email] = JSON.parse(
       unseal("pending", Buffer.from(auth.token.slice(8), "base64url")),
     );
+    if (req.forAppointment && req.forAppointment !== grantDigest("appointment:" + id))
+      return { issue: "withdrawn" };
     return withAppointment<ClientResult>(client, id, async (db, access, target, now) => {
       const row = await db.appointment.findUniqueOrThrow({
         where: { id },
@@ -239,6 +243,10 @@ export async function clientAction(
     : { grants: { some: { tokenDigest: digest } } };
   const owner = await client.appointment.findFirst({ where, select: { id: true } });
   check(owner, "denied");
+  // A second tab may have opened a different buyer's or seller's link in
+  // this browser. Never hydrate the original tab with that cookie's details.
+  if (req.action === "read" && req.forAppointment && req.forAppointment !== grantDigest("appointment:" + owner.id))
+    return { issue: "withdrawn" };
   return withAppointment<ClientResult>(client, owner.id, async (db, access, target, now) => {
     const row = await db.appointment.findFirst({
       where: { ...where, id: owner.id, ...access.binding },

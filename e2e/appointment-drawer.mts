@@ -44,7 +44,11 @@ export async function exerciseDrawers(
         }, []);
         return <BookingJourney/>;
       }
-      createRoot(document.getElementById('fixture')).render(<ShellFeedbackProvider>{window.booking?<BookingRoute/>:<Sale/>}</ShellFeedbackProvider>);
+      const root = createRoot(document.getElementById('fixture'));
+      window.renderPortal = view => root.render(<ShellFeedbackProvider>
+        {view && <BookingJourney portal="test-portal" initial={view}/>}
+      </ShellFeedbackProvider>);
+      root.render(<ShellFeedbackProvider>{window.booking?<BookingRoute/>:<Sale/>}</ShellFeedbackProvider>);
     `,
     },
     platform: "browser",
@@ -126,17 +130,26 @@ export async function exerciseDrawers(
       });
     const sampleCode = "x".repeat(43);
     const bookingPath = "https://drawer.invalid/portal/appointments";
+    const snapshots: import("../lib/services/appointments/client").ClientView[] = [];
+    let returns = 0;
     await page.goto(invitation ? bookingPath + "#" + sampleCode : "https://drawer.invalid/");
     if (invitation) {
       let token = invitation;
       await page.setViewportSize({ width: 390, height: 844 });
       await page.exposeFunction("manage", async (input, fragment?: string) => {
-        if (input.action === "read") {
+        if (input.action === "read" && !input.forAppointment) {
           expect(fragment).toBe(sampleCode);
           expect(await page.evaluate(() => Reflect.get(window, "routeUrl"))).toBe(bookingPath);
         }
         expect(page.url()).toBe(bookingPath);
         const { management, ...result } = await clientAction(client, { kind: "link", token }, input);
+        if (input.forAppointment) {
+          expect(fragment).toBeUndefined();
+          expect(result.view?.reference).toBe(input.forAppointment);
+          returns++;
+          return result;
+        }
+        if (result.view) snapshots.push(result.view);
         if (management) token = management;
         // Reproduce the initial URL being restored on a cookie-setting response.
         await page.evaluate((code) => history.replaceState(null, "", "#" + code), sampleCode);
@@ -178,6 +191,12 @@ export async function exerciseDrawers(
       await expect(page.locator(".hw-cal-face")).toHaveCSS("flex-direction", "column");
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
       await shot("client-confirmed");
+      await page.evaluate(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+        window.dispatchEvent(new Event("focus"));
+      });
+      await expect.poll(() => returns).toBe(1);
+      await expect(button("Reschedule")).toBeVisible();
       await click("Reschedule");
       await choose();
       await expect(page.getByRole("textbox")).toHaveValue("Check survey date");
@@ -192,6 +211,29 @@ export async function exerciseDrawers(
       await click("Book again");
       await expect(page.locator(".slots button").first()).toBeVisible();
       expect((await check()).call.status).toBe("Awaiting booking");
+      // Simulate PortalAutoRefresh delivering successive server props to
+      // the same mounted card, without a full reload or a second appointment.
+      const portal = (view: (typeof snapshots)[number] | null) =>
+        page.evaluate((v) => Reflect.get(window, "renderPortal")(v), view);
+      const [invited, booked, moved] = snapshots;
+      await portal(invited);
+      await expect(button("Choose a time")).toBeVisible();
+      await portal(booked);
+      const card = page.locator(".appointment-portal .callRow").first();
+      await expect(card).toContainText(booked.slot!.time);
+      await portal(moved);
+      await expect(card).toContainText(moved.slot!.time);
+      await expect(button("Manage")).toBeVisible();
+      await shot("portal-moved");
+      await click("Manage");
+      await page.getByRole("button", { name: "Reschedule" }).click();
+      await choose();
+      await page.getByRole("textbox").fill("Keep this pending question");
+      await portal({ ...moved, revision: "x".repeat(64) });
+      await expect(page.getByRole("textbox")).toHaveValue("Keep this pending question");
+      await portal(null);
+      await expect(card).toHaveCount(0);
+      expect(returns).toBe(1);
       expect(errors).toEqual([]);
       return;
     }

@@ -31,6 +31,67 @@ export function BookingJourney({ initial, portal }: { initial?: ClientView; port
   const [saving, wait] = useState(false);
   const first = useRef(true),
     working = useRef(false);
+  // PortalAutoRefresh already reloads the page data on return. React keeps
+  // this component mounted, so adopt the new snapshot when back at the card.
+  // Keep edits on their original revision until saved or abandoned.
+  const lastPortal = useRef(initial);
+  useEffect(() => {
+    if (!portal || !initial || initial === lastPortal.current || saving || working.current) return;
+    if (stage !== "portal" && stage !== "cancelled") return;
+    lastPortal.current = initial;
+    if (stage === "cancelled" && initial.revision === v?.revision) return;
+    if (initial.revision !== v?.revision) show(null);
+    set(initial);
+    date(initial.days[0]?.date ?? "");
+    write(initial.question);
+    notice(undefined);
+    go("portal");
+  }, [portal, initial, saving, stage, v?.revision]);
+
+  // The email-link management screen lives outside the portal layout.
+  // Refresh idle views on return, never while typing or confirming a change.
+  useEffect(() => {
+    if (portal || !v || saving || issue || panel || slot || note !== v.question ||
+        !["confirmed", "moved", "portal", "pick"].includes(stage)) return;
+    const { reference, revision } = v;
+    let disposed = false;
+    let timer: number | undefined;
+    function onReturn() {
+      window.clearTimeout(timer);
+      if (document.visibilityState !== "visible") return;
+      timer = window.setTimeout(async () => {
+        if (working.current) return;
+        try {
+          const result = await manageBooking({ action: "read", forAppointment: reference });
+          if (disposed || working.current) return;
+          if (result.issue === "withdrawn" || result.issue === "invalid" || result.issue === "expired") {
+            notice(result.issue);
+            return;
+          }
+          const fresh = result.view;
+          if (!fresh || fresh.reference !== reference) return;
+          set(fresh);
+          date((d) => fresh.days.some((x) => x.date === d) ? d : fresh.days[0]?.date ?? "");
+          if (fresh.revision !== revision) {
+            write(fresh.question);
+            go(fresh.slot ? (stage === "portal" ? "portal" : "confirmed") : "pick");
+          }
+        } catch {
+          // Preserve the last view after a transient failure. Actions still
+          // verify the grant and revision before returning a link or writing.
+        }
+      }, 150);
+    }
+    document.addEventListener("visibilitychange", onReturn);
+    window.addEventListener("focus", onReturn);
+    return () => {
+      disposed = true;
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onReturn);
+      window.removeEventListener("focus", onReturn);
+    };
+  }, [portal, v, stage, saving, issue, panel, slot, note]);
+
   const run = useCallback(
     async (action: string, fragment?: string) => {
       if (working.current) return;
@@ -62,6 +123,7 @@ export function BookingJourney({ initial, portal }: { initial?: ClientView; port
         const fresh = result.view;
         if (!fresh) return;
         set(fresh);
+        if (portal) lastPortal.current = initial;
         show(null);
         pick(undefined);
         date(fresh.days[0]?.date ?? "");
@@ -84,7 +146,7 @@ export function BookingJourney({ initial, portal }: { initial?: ClientView; port
         working.current = false;
       }
     },
-    [v?.revision, slot?.id, note, portal],
+    [v?.revision, slot?.id, note, portal, initial],
   );
   useEffect(() => {
     if (!first.current || portal) return;

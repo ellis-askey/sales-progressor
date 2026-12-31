@@ -3,6 +3,7 @@ import type { PrismaClient } from "@prisma/client";
 import type { Session } from "next-auth";
 import { z } from "zod";
 import { appendAudit } from "@/lib/services/activity";
+import { scheduledActivity } from "./activity";
 import { createManualTask } from "@/lib/services/manual-tasks";
 import { check, type DB, type Access } from "./access";
 import { booking, type BookingChange } from "./booking";
@@ -263,7 +264,7 @@ export async function applyChange(
       },
       held.version,
     );
-    label = eventLabels[booked ? "rescheduled" : "booked"] + " for " + uk.format(start) + " UK time";
+    label = scheduledActivity(start, booked ? occurrence?.startsAt : undefined);
     if (!connectedFlow())
       captured = await capture(db, target, receipt.id + ":" + receipt.version, change, start);
   } else if (action === "skip") {
