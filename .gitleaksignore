@@ -67,3 +67,6 @@ a55f0826faf2f9c0392c6074b5afdcbd268fe989:lib/command/help/decisions.jsonl:generi
 
 # Verified the review-access.ts checksum for draft memorandum approvals.
 48c8e38fbd59b00fcb95e6d7053ed93615280040:lib/command/help/decisions.jsonl:generic-api-key:146
+
+# Verified the review-access.ts checksum for personal tasks.
+b1d756cf9586d4d5e074db11ed4bc00b89abd2fb:lib/command/help/decisions.jsonl:generic-api-key:151
