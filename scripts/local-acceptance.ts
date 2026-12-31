@@ -475,8 +475,16 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     check("Help: Shared Support read receipts add a single private proposal", supportReadHelp.rows.length === 1 &&
       (await count()) === original + ids.length + 99 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
 
+    const reminderDueDrafts = migration("20261231095200_help_mcp_reminder_due");
+    await admin.query(reminderDueDrafts);
+    await admin.query(reminderDueDrafts);
+    const reminderDueHelp = await admin.query(`SELECT guide FROM "HelpRevision" WHERE decision='draft' AND actor IS NULL
+      AND source='jan04-reminder-due' AND guide='help.w051' AND version=3`);
+    check("Help: Reminder dates and selected snoozes add a single private proposal", reminderDueHelp.rows.length === 1 &&
+      (await count()) === original + ids.length + 100 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
+
     await admin.query("ROLLBACK TO SAVEPOINT seeded");
-    newGuides.push("help.w009", "help.w049", "files.find", "help.w043", "help.w055", "help.w056", "help.w054", "help.w066", "help.w041", "help.w074", "help.w019", "help.w099", "help.w020", "help.w013", "help.w081", "help.w086", "help.w087", "help.w102", "help.w075", "help.w035", "help.w089", "help.w091", "help.w014", "help.w088", "templates.share", "help.w093", "help.w094", "help.w095", "help.w018");
+    newGuides.push("help.w051", "help.w009", "help.w049", "files.find", "help.w043", "help.w055", "help.w056", "help.w054", "help.w066", "help.w041", "help.w074", "help.w019", "help.w099", "help.w020", "help.w013", "help.w081", "help.w086", "help.w087", "help.w102", "help.w075", "help.w035", "help.w089", "help.w091", "help.w014", "help.w088", "templates.share", "help.w093", "help.w094", "help.w095", "help.w018");
     await admin.query('UPDATE "HelpRevision" SET actor=$1 WHERE guide=ANY($2)', ["owner", newGuides]);
     await admin.query(`
       UPDATE "HelpRevision" SET actor='owner' WHERE guide IN ('help.w010','help.w015','help.w070','help.w111');
@@ -538,6 +546,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     await admin.query(pageDrafts);
     await admin.query(privacyDrafts);
     await admin.query(supportReadDrafts);
+    await admin.query(reminderDueDrafts);
     check("Help: edited or released assistant guidance is protected", (await count()) === protectedCount);
     check("Help: no changes to edited, released, rejected, stale or superseded guides",
       JSON.stringify(before) === JSON.stringify(await history()));

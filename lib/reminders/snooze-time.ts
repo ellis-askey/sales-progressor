@@ -1,5 +1,14 @@
 import { addWorkingDays, rollToWorkingDay } from "@/lib/emails/working-hours";
-import { toUKDateStr } from "@/lib/utils";
+import { formatDate, toUKDateStr } from "@/lib/utils";
+
+export function snoozeNoteContent(input: { milestoneNames: string[]; wakeDate: Date; reason: string | null }) {
+  const when = formatDate(input.wakeDate);
+  const names = input.milestoneNames;
+  const head = names.length === 1
+    ? `"${names[0]}" snoozed until ${when}.`
+    : `${names.length} reminders snoozed until ${when}: ${names.join(", ")}.`;
+  return input.reason ? `${head} ${input.reason}` : head;
+}
 
 export function reminderWakeTime(choice: { hours?: number; untilISO?: string; workingDays?: number }, now = new Date()): Date {
   const days = choice.hours == null ? choice.workingDays ?? 1 : choice.hours >= 168 ? 5 : Math.max(1, Math.round(choice.hours / 24));

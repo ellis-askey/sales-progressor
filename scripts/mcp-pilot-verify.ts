@@ -330,6 +330,82 @@ async function main() {
       check("The queue drain leaves one unsent email on hold with a correspondence record", drained.sent === 0 &&
         drained.skipped === 1 && row.sentAt === null && row.errorAt === null && !!row.outboundMessageId);
       const other = await login();
+      if (process.argv.includes("--reminder-due")) {
+        const file = async (name: string, agentUserId: string) => prisma.propertyTransaction.create({ data: {
+          agencyId: FIC.agencyA, propertyAddress: name, agentUserId, serviceType: "self_managed",
+          status: "active", tenure: "freehold", purchaseType: "mortgage",
+        } });
+        const worker = await prisma.user.create({ data: { name: "Reminder worker", role: "negotiator", canViewAllFiles: false,
+          agencyId: FIC.agencyA, email: "reminder@example.invalid", mcpEnabled: true } });
+        const token = (await login(worker.id, worker.sessionVersion)).access_token;
+        const sale = await file("Reminder Street", worker.id);
+        const otherFile = await file("Elsewhere", worker.id);
+        const hidden = await file("Restricted", id);
+        const task = async (transactionId: string, name: string) => {
+          const rule = await prisma.reminderRule.create({ data: { name: "Chase: " + name } });
+          const log = await prisma.reminderLog.create({ data: { transactionId, reminderRuleId: rule.id, nextDueDate: new Date() } });
+          return prisma.chaseTask.create({ data: { transactionId, reminderLogId: log.id, dueDate: new Date() } });
+        };
+        const first = await task(sale.id, "Report");
+        const second = await task(sale.id, "Searches");
+        const third = await task(sale.id, "Survey");
+        const otherTask = await task(otherFile.id, "Other file");
+        const privateTask = await task(hidden.id, "Invisible milestone");
+        const log = (t: typeof first) => prisma.reminderLog.findUniqueOrThrow({ where: { id: t.reminderLogId } });
+        const notes = () => prisma.outboundMessage.findMany({ where: { transactionId: sale.id, type: "internal_note" }, orderBy: { createdAt: "asc" } });
+        const change = (args: Record<string, unknown>) => call("manage_chase", args, token);
+        const snooze = { action: "snooze_many", taskIds: [first.id, second.id, first.id, privateTask.id, otherTask.id, "missing"],
+          transactionId: sale.id, reason: "  Waiting for reports  ", dateISO: "2029-07-07", idempotencyKey: "w051-many" };
+        const write = await (await rpc("tools/call", { name: "manage_chase", arguments: snooze }, readonly.access_token)).json();
+        check("Read-only access cannot snooze an entire selection", /disabled|not found/i.test(JSON.stringify(write)) && !(await log(first)).snoozedUntil);
+        const batch = await change(snooze);
+        const saved = JSON.parse(batch[1]?.text ?? "{}");
+        check("Snooze only the selected pending reminders on this file, once each",
+          JSON.stringify(saved.succeededTaskIds) === JSON.stringify([first.id, second.id]) &&
+          JSON.stringify(saved.skippedTaskIds) === JSON.stringify([privateTask.id, otherTask.id, "missing"]) &&
+          !JSON.stringify(batch).includes("Invisible milestone") && !(await log(otherTask)).snoozedUntil && !(await log(privateTask)).snoozedUntil);
+        check("Saturday rolls to Monday at 6 am UK for both reminders", saved.wakeDate === "2029-07-09T05:00:00.000Z" &&
+          (await log(first)).snoozedUntil?.toISOString() === saved.wakeDate && (await log(second)).nextDueDate.toISOString() === saved.wakeDate &&
+          (await log(second)).statusReason === "Waiting for reports" &&
+          await prisma.chaseTask.count({ where: { id: { in: [first.id, second.id] }, status: "cancelled" } }) === 2);
+        const retry = await change(snooze);
+        const activity = await notes();
+        check("Retry preserves one shared internal note with the names and reason", JSON.parse(retry[1].text).duplicate &&
+          activity.length === 1 && /2 reminders snoozed.*Report, Searches.*Waiting for reports/.test(activity[0].content) &&
+          activity[0].contactIds.length === 0 && !activity[0].visibleToClient && activity[0].createdById === worker.id);
+        const extend = { action: "extend", logId: first.reminderLogId, dateISO: "2029-12-25", reason: "Extended" };
+        const updated = await change(extend);
+        const christmas = "2029-12-27T06:00:00.000Z";
+        check("Extension honours Christmas bank holidays and leaves the other reminder alone", JSON.parse(updated[1].text).wakeDate === christmas &&
+          (await log(first)).snoozedUntil?.toISOString() === christmas && (await log(first)).statusReason === "Extended" &&
+          (await log(second)).snoozedUntil?.toISOString() === saved.wakeDate && (await notes()).length === 1);
+        const refused = await change({ ...extend, logId: third.reminderLogId });
+        check("A live unsnoozed reminder cannot be extended", !refused[1] && !(await log(third)).snoozedUntil);
+        const single = { action: "snooze", taskId: third.id, days: 7, reason: "Survey pending" };
+        const bad = await change({ ...single, dateISO: "2029-11-23" });
+        const invalid = await change({ action: "snooze", taskId: third.id, dateISO: "2029-02-31" });
+        check("Ambiguous and nonexistent return dates never change a task", !bad[1] && !invalid[1] && !(await log(third)).snoozedUntil);
+        const singleResult = await change(single);
+        const { reminderWakeTime } = await import("@/lib/reminders/snooze-time");
+        check("Seven working days is distinct from the five-day next-week shortcut", JSON.parse(singleResult[1].text).wakeDate ===
+          reminderWakeTime({ workingDays: 7 }).toISOString() && (await log(third)).nextDueDate.getTime() !== reminderWakeTime({ hours: 168 }).getTime() &&
+          (await notes()).length === 2);
+        await prisma.reminderLog.update({ where: { id: second.reminderLogId }, data: { status: "completed" } });
+        const completed = await change({ ...extend, logId: second.reminderLogId });
+        check("Completed reminders cannot be extended", !completed[1] && (await log(second)).statusReason === "Waiting for reports");
+        const wake = { action: "wake", logId: first.reminderLogId };
+        const due = await change(wake);
+        const actual = await log(first);
+        check("The wake reply and stored due time agree and the old reason clears", JSON.parse(due[1].text).nextDueDate === actual.nextDueDate.toISOString() &&
+          actual.statusReason === null && actual.snoozedUntil === null && /6 am UK time/.test(due[0].text));
+        await prisma.propertyTransaction.update({ where: { id: sale.id }, data: { agentUserId: id } });
+        const lost = await change({ ...extend, logId: third.reminderLogId });
+        const noWake = await change({ ...wake, logId: third.reminderLogId });
+        check("After reassignment neither extend nor wake can reach the file", !lost[1] && !noWake[1] &&
+          (await log(third)).statusReason === "Survey pending" && !!(await log(third)).snoozedUntil);
+        console.log("REMINDER CHECKS PASSED", passed);
+        return;
+      }
       if (process.argv.includes("--sale-import")) {
         const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
         const { loadApproval } = await import("@/lib/mcp/http/confirm-page");

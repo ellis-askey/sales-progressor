@@ -560,9 +560,11 @@ async function main(): Promise<void> {
     const snoozeRes = txt(await manageChase({ action: "snooze", taskId: a1Chase.task, days: 5, reason: "awaiting pack" }));
     const snoozeRow = (await admin.query(`SELECT ct.status s, rl."snoozedUntil" su FROM "ChaseTask" ct JOIN "ReminderLog" rl ON rl.id=ct."reminderLogId" WHERE ct.id=$1`, [a1Chase.task])).rows[0];
     check("manage_chase snooze: chase task cancelled + reminder snoozedUntil set", snoozeRow.s === "cancelled" && !!snoozeRow.su && /Snoozed/.test(snoozeRes));
-    await manageChase({ action: "wake", logId: a1Chase.log });
-    const wokeRow = (await admin.query(`SELECT "snoozedUntil" su FROM "ReminderLog" WHERE id=$1`, [a1Chase.log])).rows[0];
-    check("manage_chase wake: reminder snoozedUntil cleared (chase live again)", wokeRow.su === null);
+    const wakeResult = await manageChase({ action: "wake", logId: a1Chase.log });
+    const wokeRow = (await admin.query(`SELECT "snoozedUntil" su, "nextDueDate" due FROM "ReminderLog" WHERE id=$1`, [a1Chase.log])).rows[0];
+    const wakeData = JSON.parse(wakeResult.content[1]?.text ?? "{}");
+    check("manage_chase wake: snooze cleared and reply reports the stored due time", wokeRow.su === null &&
+      wakeData.nextDueDate === wokeRow.due.toISOString() && /6 am UK time/.test(txt(wakeResult)));
 
     // ── hold_lane (solicitor lane → SolicitorChaseState upsert, a NEW write grant) ──
     const holdRes = txt(await manageChase({ action: "hold_lane", transactionId: FIC.saleA1, side: "vendor", milestoneCode: "VM7", dateISO: "2027-01-15" }));
@@ -718,12 +720,13 @@ async function main(): Promise<void> {
       tasks: Array<{ id: string; kind: string; logId?: string; dueNow?: boolean; escalatedBy?: { ref: string; name: string } | null }>;
       awaitingChaseRegeneration: Array<{ logId: string }>;
     } | null;
+    const taskReadAt = Date.now();
     const fullTasks = (await canonicalTasks(mcp, scopeAgencyA, FIC.saleA1)) as FullTasks;
-    // Finding A: a1Chase was snoozed then woken earlier — chase stays cancelled; the woken reminder
-    // is due now and appears in awaitingChaseRegeneration (regenerates on the engine's next run).
+    // The cancelled task only awaits regeneration from 6 am UK on the wake day.
     const wokenReminder = fullTasks?.tasks.find((t) => t.kind === "reminder" && t.logId === a1Chase.log);
-    check("FindingA get_sale_tasks: woken reminder is dueNow (actionable immediately)", !!wokenReminder && wokenReminder.dueNow === true);
-    check("FindingA get_sale_tasks: awaitingChaseRegeneration lists the woken log (cancelled chase, due reminder — engine re-materialises)", !!fullTasks && fullTasks.awaitingChaseRegeneration.some((r) => r.logId === a1Chase.log));
+    const expectedDue = wokeRow.due.getTime() <= taskReadAt;
+    check("FindingA get_sale_tasks: dueNow follows the saved 6 am wake time", !!wokenReminder && wokenReminder.dueNow === expectedDue);
+    check("FindingA get_sale_tasks: regeneration waits for the due time", !!fullTasks && fullTasks.awaitingChaseRegeneration.some((r) => r.logId === a1Chase.log) === expectedDue);
     // Finding C: escalation attribution is exposed on the read-back.
     const escChase = fullTasks?.tasks.find((t) => t.id === a1Chase.task);
     check("FindingC get_sale_tasks: escalatedBy attribution exposed (ref+name)", !!escChase?.escalatedBy && typeof escChase.escalatedBy.ref === "string" && typeof escChase.escalatedBy.name === "string");

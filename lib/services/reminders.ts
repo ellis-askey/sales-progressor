@@ -1694,8 +1694,22 @@ export async function cancelChaseTask(taskId: string, agencyId: string) {
   });
 }
 
-// A snooze wake-up is set either by a quick gap from now (hours) or an explicit
-// date the agent picked (untilISO). Exactly one is expected; hours is the default.
+export async function extendReminderSnooze(
+  logId: string,
+  choice: SnoozeWake & { reason?: string | null },
+  scope: AccessScope,
+  db: InjectableDb = prisma,
+) {
+  const reason = choice.reason?.trim() || null;
+  const wakeDate = reminderWakeTime(choice);
+  const result = await db.reminderLog.updateMany({
+    where: { AND: [scopeReminderLogWhere(scope, logId), { status: "active", snoozedUntil: { gt: new Date() } }] },
+    data: { snoozedUntil: wakeDate, nextDueDate: wakeDate, statusReason: reason },
+  });
+  return { ok: result.count === 1, wakeDate };
+}
+
+// Snooze until a calendar day or use the menu's quick gap.
 export interface SnoozeWake {
   hours?: number;
   untilISO?: string;
@@ -1765,9 +1779,10 @@ export async function wakeUpReminderLog(logId: string, scope: AccessScope, db: I
   });
   if (!log) throw new Error("Reminder log not found");
 
-  await db.reminderLog.update({
+  return db.reminderLog.update({
     where: { id: logId },
     data: { snoozedUntil: null, nextDueDate: setUkChaseTime(new Date()), statusReason: null },
+    select: { transactionId: true, nextDueDate: true, status: true },
   });
 }
 

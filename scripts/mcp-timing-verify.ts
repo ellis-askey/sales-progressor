@@ -25,6 +25,18 @@ async function run() {
       scope, { userId: FIC.userADirector, agency: FIC.agencyA, scopeKind: "agency" }, db,
     );
     const change = handlers.get("manage_chase")!;
+    const { snoozeChoice } = await import("@/lib/services/mcp-reminders");
+    const { isWorkingDay } = await import("@/lib/emails/working-hours");
+    const from = new Date("2026-07-01T11:00:00Z");
+    assert.equal(snoozeChoice(7, undefined, undefined, from).untilISO, "2026-07-10");
+    assert.throws(() => snoozeChoice(undefined, "2026-07-01", undefined, from));
+    let working = 0;
+    const cursor = new Date(from);
+    while (working < 365) {
+      cursor.setUTCDate(cursor.getUTCDate() + 1);
+      if (isWorkingDay(cursor)) working++;
+    }
+    assert.equal(snoozeChoice(365, undefined, undefined, from).untilISO, cursor.toISOString().slice(0, 10));
     const task = await prisma.chaseTask.findFirstOrThrow({ where: { transactionId: FIC.saleA1 } });
     const logId = task.reminderLogId;
     assert(logId);
@@ -39,7 +51,8 @@ async function run() {
     const checkAt = async (now: number, wakeAt: number) => {
       mock.timers.enable({ apis: ["Date"], now });
       try {
-        const response = await change({ action: "wake", logId });
+        const args = { action: "wake", logId, idempotencyKey: "timing-" + now };
+        const response = await change(args);
         const log = await prisma.reminderLog.findUniqueOrThrow({ where: { id: logId } });
         assert.equal(log.snoozedUntil, null);
         assert.equal(log.nextDueDate.getTime(), wakeAt);
@@ -47,6 +60,17 @@ async function run() {
         console.log(JSON.stringify({ checked: new Date().toISOString(), nextDue: log.nextDueDate.toISOString(),
           reply: response.content[0].text, ...visible }));
         assert.deepEqual(visible, { due: now >= wakeAt, awaiting: now >= wakeAt });
+        const reply = response.content[0].text;
+        assert.match(reply, /6 am UK time/);
+        assert.match(reply, wakeAt === Date.parse("2026-12-30T06:00:00Z") ? /30 December 2026/ : /1 July 2026/);
+        assert.match(reply, visible.due ? /due now/i : /will be due/i);
+        assert.match(reply, /nothing was sent/i);
+        const detail = JSON.parse(response.content[1].text);
+        assert.equal(detail.nextDueDate, new Date(wakeAt).toISOString());
+        assert.equal(detail.dueNow, visible.due);
+        const again = await change(args);
+        assert.equal(JSON.parse(again.content[1].text).duplicate, true);
+        assert.doesNotMatch(again.content[0].text, /due now|will be due/i);
         if (now < wakeAt) {
           mock.timers.setTime(wakeAt);
           assert.deepEqual(await read(), { due: true, awaiting: true });
@@ -60,7 +84,7 @@ async function run() {
     for (const at of [Date.parse("2026-12-30T06:00:00Z"), Date.parse("2026-07-01T05:00:00Z")]) {
       for (const delta of [-1000, 0, 1000]) await checkAt(at + delta, at);
     }
-    console.log("W051 OBSERVED 6 WINDOWS. Compare the reply against due and awaiting before deciding policy.");
+    console.log("W051 PASS 6 WINDOWS. Wake reply, saved due time, task state, regeneration and replay agree.");
 
     // These are observations, not an alternative to the integration assertions.
     // The application and storage drivers can use clocks with different precision.
@@ -111,4 +135,9 @@ async function run() {
     await pg.stop();
   }
 }
-run().catch(error => { console.error(error); process.exitCode = 1; });
+// Like canonical-verify, exit only after the clients and disposable server
+// have finished closing. A test timer can otherwise keep Node open on Windows.
+run().then(() => {
+  console.log("TIMING CHECKS PASSED. Disposable database closed.");
+  process.exit(0);
+}).catch(error => { console.error(error); process.exit(1); });

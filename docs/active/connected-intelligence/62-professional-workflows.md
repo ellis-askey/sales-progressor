@@ -6,8 +6,8 @@ Use the [pilot evidence](61-january-pilot.md) for the earlier local run. Every r
 
 | Current assessment | Guides |
 | --- | ---: |
-| D · Direct operation available for the principal step, variants need verification | 33 |
-| P · Partial support or adjacent evidence only | 65 |
+| D · Direct operation available for the principal step, variants need verification | 34 |
+| P · Partial support or adjacent evidence only | 64 |
 | G · No matching implementation identified | 0 |
 | T · Current signed-in TSP, identity provider or device step | 16 |
 
@@ -23,11 +23,11 @@ Guide counts cannot establish a percentage of professional functionality. Use th
 
 | Local runs on 30 and 31 December | Verified result | Limit |
 | --- | --- | --- |
-| Jest | 2,920 passed in 267 suites on file alert privacy, including the two inventory checks | Includes workflow inventory, relisting and the restriction on direct application database imports. |
-| TypeScript | Passed on file alert privacy. | Recheck after integrating. |
-| Database integration | 109 of 110 in 15 suites on file alert privacy, then 110 of 110 on a fresh database without a code change. The focused Support suite passed 24 of 24 after the correction. | Current account required to open approval details. Includes incorrect account and invalid form submission. |
-| Canonical MCP | 279 of 281 on enquiry actions before 6 am UK. The 10,504-file sweep took 846 ms. Two reminder assertions failed. Earlier run passed 281 on directory choices. | Includes broker and solicitor assignment refusal, restricted writes and one-use approvals. See the [portfolio investigation](#portfolio-read-investigation) for earlier timeouts. |
-| Local acceptance | 109 passed on Support read receipts, plus both inventory tests | New proposals stayed private, including a second application and unchanged edited or released history. The directory and page shortcut runs each lost a local database connection once. Both passed on a standalone rerun. |
+| Jest | 2,920 passed in 267 suites on reminder due time, including the two inventory checks | Includes workflow inventory, relisting and the restriction on direct application database imports. |
+| TypeScript | Passed on reminder due time. | Recheck after integrating. |
+| Database integration | 114 of 114 in 15 suites on reminder due time. Includes the 24 Support checks. The earlier intermittent results are recorded below. | Current account required to open approval details. Includes incorrect account and invalid form submission. |
+| Canonical MCP | 281 of 281 on reminder due time, including the two earlier wake failures. The 10,504-file sweep took 2,235 ms. | Includes broker and solicitor assignment refusal, restricted writes and one-use approvals. See the [portfolio investigation](#portfolio-read-investigation) for earlier timeouts. |
+| Local acceptance | 110 passed on reminder due time | New proposals stayed private, including a second application and unchanged edited or released history. The directory and page shortcut runs each lost a local database connection once. Both passed on a standalone rerun. |
 | [Authenticated pilot](../../../scripts/mcp-pilot-verify.ts) | 430 checks passed on Support read receipts with all 41 sales reads exercised and 80 sales changes or proposals refused on a read-only grant | Includes release SQL checks. Selected writes, refusals and saved outcomes. Simulated object storage. No real messages or payments. |
 | Separate file comparison | **8 of 8 agree on file alert privacy** | Initial run failed 4 scenarios. Two TSP feeds, ten MCP file checks and two narrower email checks per scenario plus denial tests below. |
 | [Local HTTP end to end](../../../scripts/mcp-e2e-verify.ts) | 34 of 34 on the completion diary. OAuth, scope, human approval, effects, independent recipients, retries and reporting. | The first run forced interception and failed five queue checks. Repeated with the fixture’s intended queue enabled in a disposable database and external connections blocked. No external sends. |
@@ -101,7 +101,8 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | sale-search | `43ad9ccd` | Find all accessible results across pages, narrow by status or own and assigned files. |
 | page-shortcuts | `5f74449b` | Find Search shortcuts and explain access to Reminders and New sale. |
 | file-alert-privacy | `ac6febb5` | Hide notifications for inaccessible files in the bell and Updates. Preserve personal tasks and history. |
-| support-read | This candidate | Mark only the last reviewed Support message and keep later replies unread. |
+| support-read | `8b5f05bf` | Mark only the last reviewed Support message and keep later replies unread. |
+| reminder-due | This candidate | Report the 6 am UK boundary and support selected snoozes and extension. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -258,6 +259,18 @@ The pilot checked a director and negotiator in the same agency, a verified domai
 The first Chromium run timed out on returning from second factor. Two orphaned disposable PostgreSQL workers were stopped after checking the parent processes and start times. A separate rerun passed in two minutes. The read-only connection returned the signed-in person’s work address and the browser opened Sending addresses in Connections. The opt-ins remained separate and could be selected by keyboard in [light mode](evidence/sender-status/light.png) at 360 × 780 and [dark mode](evidence/sender-status/dark.png) at 1280 × 960. [Canonical](evidence/sender-status/canonical.png) had no choices preselected. The narrow view scrolls vertically. No physical device, screen reader or native client was tested.
 
 **Help impact** covers W087 title, answer, start and finish, W102 start and W114 finish. The [private proposals](../../../prisma/migrations/20261230214500_help_mcp_sender_status/migration.sql) require owner review.
+
+### Delay and wake checks
+
+**W051** Use `manage_chase` with `snooze` for one pending task or `snooze_many` for selected task IDs and one sale. Look up current IDs with `get_sale_tasks`. The response separates successful and skipped selections. One private Activity note records the names, actual date and shared reason. Specifying seven working days no longer selects the five-day Next week shortcut. `extend` changes an active future snooze by log ID and creates no second note.
+
+- [x] Waking removes the snooze and its reason. An active reminder is due at 6 am UK that day. No email goes out and the next engine run handles eligible tasks. An inactive reminder stays inactive.
+- [x] [Timing](../../../scripts/mcp-timing-verify.ts) failed on the original reply at 05:59:59. The saved time, reply, task list and regeneration now agree one second before, at and after 6 am in summer and winter. A retry makes no new claim about today's schedule.
+- [x] [Authenticated pilot](../../../scripts/mcp-pilot-verify.ts) with `--reminder-due` passed 119 checks. Cases include read-only denial, mixed and duplicate IDs, reassignment, a completed reminder, invalid dates, partial success, one note, seven working days, a weekend and Christmas. The original 2031 holiday fixture lay beyond the seeded calendar. The repeat uses 2029 within coverage. The separate timing run also checked 7 and 365 working days and rejected a return date of today. It completed with the database closed after a previous process stayed open after testing.
+- [x] The first full Jest run had seven Welcome email failures with no signing key in the isolated checkout, plus one incomplete reminder module mock. The repeat with an ephemeral test key and the real shared extension function passed 2,920 of 2,920. No credentials were committed.
+- [ ] Compare actual queue and Activity entries with the replies in both hosted clients. Include a new message arriving during Support review and loss of file access before retrying a snooze.
+
+**Help impact** The [private W051 finish proposal](../../../prisma/migrations/20261231095200_help_mcp_reminder_due/migration.sql) covers the saved date, batch results, team note and wake time. No change to clearing a milestone, chasing a contact, enquiry holds or task assignment.
 
 ### Shared Support read receipts
 
@@ -485,7 +498,7 @@ One raw result from that run was `FILE ACCESS assignment removed deny {"list":tr
 
 ## Handover for the next chat
 
-**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-support-read` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
+**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-reminder-due` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
 
 ### Decisions already given
 
@@ -511,7 +524,7 @@ All seven questions in the last decision round have answers and implementations 
 
 The additional privacy decision is also settled. Keep alerts visible only for currently visible files in both TSP screens. Keep personal reminders and the underlying history. See [Updates across files](#updates-across-files).
 
-On 31 December the founder approved correcting Support read receipts and the time reported when waking a chase. Keep the 6 am UK schedule. Support is corrected locally. The reminder change is next.
+On 31 December the founder approved correcting Support read receipts and the time reported when waking a chase. Keep the 6 am UK schedule. Both changes have local evidence. Run the shared conversation and timing checks against the integrated build.
 
 Do not repeat answered questions. If a genuinely new decision is needed, explain a typical example, recommend an option, explain the consequence in plain English and ask once. Keep working on independent items.
 
@@ -524,6 +537,7 @@ Continue through the partial guides and unmapped [actions and API methods](#impl
 - [x] **Connection permissions agreed.** Separate opt-ins for personal settings, business administration and support. Reconnect to add access, require fresh approval for sensitive changes and keep credentials, payment details and provider sign-in in TSP. Local checks passed for the scenarios above. Both hosted client checks remain open.
 - [x] **Independent notifications approved.** Keep phone alert choices when saving email settings. Use the same rule in TSP and each connected assistant. A local in-memory test of the actual TSP actions turned off only the client confirmation email. The confirmation phone alert also changed from on to off and the file assignment phone alert from off to on. The morning digest remained off. The [browser regression check](#independent-email-and-phone-choices) now passes locally.
 - [x] **Delivery correction approved.** Distinguish withheld messages from sends. Preserve queue retirement and recipient preferences. Verify paused and opted-out records against actual sent totals, history and the MCP. Send now and retry remain separate work.
+- [x] **Support and reminder timing approved and checked locally.** Keep later replies unread. [Waking a chase](#delay-and-wake-checks) retains TSP's 6 am UK schedule.
 - [x] **Bell decision approved.** Use TSP’s bell with current file access. Reading in chat leaves the bell untouched. See [local checks](#bell-checks).
 - [x] **TSP alert privacy approved and checked locally.** Preserve linked history after access changes. Filter before the menu and count limits. Keep personal alerts. Recheck both TSP layouts on staging.
 - [x] **CRM decision approved.** Use Support for agency directors and negotiators. One signed-in approval per request. Recording interest does not start an integration. See [agency requests](#agency-requests) for local results.
@@ -597,7 +611,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w048 | Chase a link and mark readiness | P | `get_chain_assessment` `get_chain_checkins` `mark_chain_chased` `mark_chain_complete` `confirm_chain_ready` `log_chain_update` `save_chain_intel` `set_chain_progress` `preview_chain_resolution` `confirm_chain_resolution` | Neighbour settings, live chase delivery and conflicts | — | — | — |
 | help.w049 | Understand a missing queue | D | `search_help` | Test hosted access explanations. Check work and delayed reminders separately. | [History and assignment](#page-shortcuts-and-reminders) | — | — |
 | help.w050 | Clear a reminder | P | `get_work_queue` `confirm_milestone` | Clear a specific reminder with any required prerequisite | — | — | — |
-| help.w051 | Delay or bring back reminders | P | `manage_chase` | Bulk snooze and extend. Two early-morning wake assertions failed | [Single reminder snooze and wake](../../../scripts/mcp-canonical-verify.ts) | — | — |
+| help.w051 | Delay or bring back reminders | D | `manage_chase` | Test named selections, skipped tasks, extension and the UK wake boundary in both clients | [Delay and wake checks](#delay-and-wake-checks) | — | — |
 | help.w052 | Chase without duplicating contact | P | `get_automation_state` `manage_chase` | Check escalation, log conversion and preview before contact | [Recorded chase once and escalation with push held](../../../scripts/mcp-canonical-verify.ts) | — | — |
 | help.w053 | Inspect a chase timeline | P | `get_sale_activity` `get_automation_state` | Match full conditional chase history | — | — | — |
 | help.w054 | Find the next enquiry to act on | D | `get_enquiries` `get_work_queue` | Check list, summary and latest movement against each client | [Enquiries queue](#enquiries-queue) | — | — |
@@ -679,8 +693,8 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 156 | 31 |
-| G | 179 | 86 |
+| R | 157 | 31 |
+| G | 178 | 86 |
 | H | 58 | 35 |
 | X | 0 | 23 |
 
@@ -856,7 +870,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [support](../../../app/actions/support.ts) | `getSupportConversationAction` `listSupportConversationsAction` `markSupportReadAction` `sendSupportMessageAction` `startSupportConversationAction` | — | — | `get_support` `manage_support` |
 | [survey-booking](../../../app/actions/survey-booking.ts) | `getSurveyBookingOptions` `recordSurveyBooking` | — | — | `manage_booking` |
 | [survey-email](../../../app/actions/survey-email.ts) | — | `buildSurveyorEmailDraft` | — | — |
-| [tasks](../../../app/actions/tasks.ts) | `advanceChaseTaskAction` `extendReminderSnoozeAction` `snoozeTaskAction` `wakeupReminderAction` | `advanceManyChaseTasksAction` `chaseNowFromLogAction` `completeTaskAction` `getTransactionReminderCountAction` `markStepsChasedAction` `runReminderEngineAction` `snoozeManyAction` | — | `manage_chase` |
+| [tasks](../../../app/actions/tasks.ts) | `advanceChaseTaskAction` `extendReminderSnoozeAction` `snoozeManyAction` `snoozeTaskAction` `wakeupReminderAction` | `advanceManyChaseTasksAction` `chaseNowFromLogAction` `completeTaskAction` `getTransactionReminderCountAction` `markStepsChasedAction` `runReminderEngineAction` | — | `manage_chase` |
 | [transaction-summary](../../../app/actions/transaction-summary.ts) | — | `generateTransactionSummaryAction` | — | — |
 | [transactions](../../../app/actions/transactions.ts) | `assignUserAction` `changeStatusAction` `confirmSaleDetailsAction` `createTransactionAction` `getSaleDetailsDelta` `reassignAgentAction` `relistTransactionAction` `saveBrokerReferralAction` `saveCompletionDateAction` `saveContactEmailAction` `saveIsShareOfFreeholdAction` `savePriceAction` `savePurchaseTypeAction` `saveSolicitorsAction` | `acknowledgeRelistAction` `applyRelistFileUpdatesAction` `attachRelistMosAction` `clearChainReconnectPendingAction` `clearChainSetupPendingAction` `discardDraftAction` `getPriorEarnedReferralAction` `recalibrateExchangeDateAction` `recoverSaleSetupAction` `reviseOverdueExchangeDateAction` `saveAddressAction` `saveAgentFeeAction` `saveDraftAction` `saveHousingAssociationAction` `saveOverrideDateAction` `snoozeExchangeReminderAction` `switchServiceTypeAction` `toggleSuppressPortalConfirmEmailsAction` | `getSolicitorPortalLinkAction` | `assign_file` `change_status` `create_sale` `amend_sale_details` `manage_contact` `amend_share_of_freehold` `amend_sale_price` `get_handover` `record_handover` `assign_solicitor` `assign_broker` `preview_replace_buyer` `replace_buyer` |
 | [two-factor](../../../app/actions/two-factor.ts) | — | — | `disableTwoFactor` `enableTwoFactor` `getTwoFactorStatus` `startTwoFactorEnrollment` | — |

@@ -15,7 +15,11 @@ jest.mock("@/lib/prisma", () => ({
     $transaction: jest.fn((run: (tx: object) => unknown) => run({})),
   },
 }));
-jest.mock("@/lib/services/reminders", () => ({ advanceChaseTask: jest.fn(), snoozeReminderLog: jest.fn() }));
+jest.mock("@/lib/services/reminders", () => ({
+  advanceChaseTask: jest.fn(),
+  snoozeReminderLog: jest.fn(),
+  extendReminderSnooze: jest.requireActual("@/lib/services/reminders").extendReminderSnooze,
+}));
 jest.mock("@/lib/services/milestones", () => ({}));
 jest.mock("@/lib/services/milestone-confirm-notify", () => ({}));
 jest.mock("@/lib/services/comms", () => ({ createCommunicationRecord: jest.fn(async () => ({})) }));

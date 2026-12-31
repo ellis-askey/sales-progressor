@@ -9,15 +9,14 @@ import { hasAdminPowers } from "@/lib/agent-session";
 import { txWhereWorkQueue } from "@/lib/services/work-queue";
 import { requireSession } from "@/lib/session";
 import { getAccessScope, scopeChaseTaskWhere, scopeReminderLogWhere, TSP_ONLY_TX_WHERE } from "@/lib/security/access-scope";
-import { completeChaseTask, advanceChaseTask, advanceChasesForMilestones, snoozeReminderLog, wakeUpReminderLog, recordManualChase, escalateChaseTask, runReminderEngine, evaluateTransactionReminders, setUkChaseTime, isUniqueViolation, type SnoozeWake, type SnoozeResult } from "@/lib/services/reminders";
+import { completeChaseTask, advanceChaseTask, advanceChasesForMilestones, snoozeReminderLog, extendReminderSnooze, wakeUpReminderLog, recordManualChase, escalateChaseTask, runReminderEngine, evaluateTransactionReminders, setUkChaseTime, isUniqueViolation, type SnoozeWake, type SnoozeResult } from "@/lib/services/reminders";
 import { completeMilestone, maybeAutoCompleteTransaction } from "@/lib/services/milestones";
 import { sendMilestoneConfirmationNotifications } from "@/lib/services/milestone-confirm-notify";
 import { createCommunicationRecord } from "@/lib/services/comms";
 import { postChaseEcho, classifyChaseFromCode } from "@/lib/services/chase-echo";
 import { prisma } from "@/lib/prisma";
 import { touchLastActivity } from "@/lib/services/activity";
-import { reminderWakeTime } from "@/lib/reminders/snooze-time";
-import { formatDate } from "@/lib/utils";
+import { snoozeNoteContent } from "@/lib/reminders/snooze-time";
 import { pushChaseEscalation } from "@/lib/agent/push-events";
 import type { AccessScope } from "@/lib/security/access-scope";
 
@@ -41,12 +40,7 @@ async function logSnoozeNote(input: {
   createdByRole: string;
   scope: AccessScope;
 }) {
-  const when = formatDate(input.wakeDate);
-  const names = input.milestoneNames;
-  const head = names.length === 1
-    ? `"${names[0]}" snoozed until ${when}.`
-    : `${names.length} reminders snoozed until ${when}: ${names.join(", ")}.`;
-  const content = input.reason ? `${head} ${input.reason}` : head;
+  const content = snoozeNoteContent(input);
   await createCommunicationRecord({
     transactionId: input.transactionId,
     type: "internal_note",
@@ -286,14 +280,9 @@ export async function snoozeManyAction(taskIds: string[], opts: SnoozeOptions, p
 export async function extendReminderSnoozeAction(logId: string, choice: SnoozeOptions, pathname: string) {
   const session = await requireSession();
   const scope = getAccessScope(session);
-  const reason = choice.reason?.trim() || null;
-  const wakeDate = reminderWakeTime(choice);
-  const result = await prisma.reminderLog.updateMany({
-    where: { AND: [scopeReminderLogWhere(scope, logId), { status: "active", snoozedUntil: { gt: new Date() } }] },
-    data: { snoozedUntil: wakeDate, nextDueDate: wakeDate, statusReason: reason },
-  });
+  const result = await extendReminderSnooze(logId, choice, scope);
   revalidateReminderSurfaces(pathname);
-  return { ok: result.count === 1 };
+  return { ok: result.ok };
 }
 
 export async function wakeupReminderAction(logId: string, pathname: string) {

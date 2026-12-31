@@ -6,7 +6,7 @@
 //
 // Class D = clear user instruction + stated consequence, audited, NO approval token —
 // because every op here is internal, reversible, and sends NOTHING to a client:
-//   manage_chase: record · snooze · wake · escalate · hold_lane
+//   manage_chase: record · snooze · snooze_many · extend · wake · escalate · hold_lane
 //                 · pause_file/resume_file · pause_party/resume_party · pause_contact/resume_contact
 //   manage_task : assign · reassign · reopen
 //
@@ -29,7 +29,7 @@ import { executeIdempotentWrite, recordPersistentAudit } from "@/lib/mcp/actions
 import {
   recordManualChase,
   escalateChaseTask,
-  snoozeReminderLog,
+  extendReminderSnooze,
   wakeUpReminderLog,
 } from "@/lib/services/reminders";
 import { rescheduleChaseThread, type ChaseLaneTarget } from "@/lib/services/chase-reschedule";
@@ -42,6 +42,7 @@ import {
 import { notifyTaskChange, taskError, updateLinkedTask } from "@/lib/services/mcp-tasks";
 import { listAssignableAgentsForAgency } from "@/lib/services/agency-team";
 import { touchLastActivity } from "@/lib/services/activity";
+import { snoozeForAssistant, snoozeChoice, SnoozeRefusal } from "@/lib/services/mcp-reminders";
 
 type ToolOutput = { content: Array<{ type: "text"; text: string }> };
 function out(note: string, payload?: unknown): ToolOutput {
@@ -66,7 +67,7 @@ function holdLaneRefusal(target: ChaseLaneTarget, milestoneCode: string | undefi
 }
 
 const CHASE_ACTIONS = [
-  "record", "snooze", "wake", "escalate", "hold_lane",
+  "record", "snooze", "snooze_many", "extend", "wake", "escalate", "hold_lane",
   "pause_file", "resume_file", "pause_party", "resume_party", "pause_contact", "resume_contact",
 ] as const;
 type ChaseAction = (typeof CHASE_ACTIONS)[number];
@@ -81,8 +82,8 @@ export function registerCanonicalChaseTools(server: McpServer, scope: AccessScop
       title: "Manage a chase (internal, no send)",
       description:
         "Perform an INTERNAL chase operation on a sale in your scope. This NEVER emails or pushes a client. " +
-        "Actions: record (log that you chased, e.g. by phone - bumps the chase count, no send; it captures NO free-text note - the record always reads 'Manual chase recorded.' and any note you supply is ignored, so add context with add_sale_note instead); snooze (pause a chase task for `days` or until `dateISO`); " +
-        "wake (un-snooze a reminder `logId` now); escalate (flag a chase task to the file owner - notifies internal staff only, held on staging); " +
+        "Actions: record (log that you chased, e.g. by phone - bumps the chase count, no send; it captures NO free-text note - the record always reads 'Manual chase recorded.' and any note you supply is ignored, so add context with add_sale_note instead); snooze (pause one pending chase task), snooze_many (selected pending taskIds on ONE transactionId, check succeededTaskIds and skippedTaskIds, one shared internal Activity note), extend (change the date of an active future snooze by logId). For these three choose days in working days from today OR dateISO. Check the actual return date and tell the user that a new snooze records the reason on the file. " +
+        "wake (remove snooze from `logId`, report the actual due time at 6 am UK today, never sends); escalate (flag a chase task to the file owner - notifies internal staff only, held on staging); " +
         "hold_lane (move ONE chase lane's next send to `dateISO` - lane chosen by target: client needs `contactId` + `milestoneCode`, solicitor needs `side` + `milestoneCode`, enquiry needs `enquiryScope` only - the enquiry raise lane is anchored to PM14 automatically so `milestoneCode` is NOT used there; a lane whose chase has already finished can't be held); " +
         "pause_file/resume_file (the file-wide Automatic-chasing master); pause_party/resume_party (`audience`: vendor | purchaser | vendorSolicitor | purchaserSolicitor); pause_contact/resume_contact (`contactId`). " +
         "To actually SEND a chase email to a client or solicitor, use preview_email then send_email with the chaseTaskId bound (that path is approval-gated and advances the chase safely). " +
@@ -90,14 +91,15 @@ export function registerCanonicalChaseTools(server: McpServer, scope: AccessScop
       inputSchema: {
         action: z.enum(CHASE_ACTIONS),
         taskId: z.string().optional().describe("Chase task id (record / escalate / snooze) - from get_sale_tasks"),
-        logId: z.string().optional().describe("Reminder log id (wake) - from get_sale_tasks"),
-        transactionId: z.string().optional().describe("Sale id (hold_lane / pause_* / resume_*)"),
+        taskIds: z.array(z.string().min(1)).min(1).optional().describe("Pending chase task ids on the specified sale for snooze_many"),
+        logId: z.string().optional().describe("Reminder log id (wake / extend) - from get_sale_tasks"),
+        transactionId: z.string().optional().describe("Sale id (snooze_many / hold_lane / pause_* / resume_*)"),
         contactId: z.string().optional().describe("Contact id (pause_contact / resume_contact; or hold_lane client lane)"),
         audience: z.enum(["vendor", "purchaser", "vendorSolicitor", "purchaserSolicitor"]).optional().describe("Party (pause_party / resume_party)"),
         side: z.enum(["vendor", "purchaser"]).optional().describe("Solicitor side (hold_lane solicitor lane)"),
         enquiryScope: z.enum(["raise", "reply"]).optional().describe("Enquiry lane (hold_lane enquiry lane)"),
         milestoneCode: z.string().optional().describe("Milestone code for a client/solicitor hold_lane - the chase to hold, from get_sale_tasks. NOT used by the enquiry lane (raise is anchored to PM14 automatically; reply targets the reply-loop)."),
-        dateISO: z.string().optional().describe("yyyy-mm-dd (hold_lane, or snooze until a date)"),
+        dateISO: z.string().optional().describe("yyyy-mm-dd (hold_lane, snooze, snooze_many or extend)"),
         days: z.number().int().min(1).max(365).optional().describe("Snooze: working days from today"),
         reason: z.string().optional().describe("Snooze / escalate reason (optional)"),
         ...idem,
@@ -121,24 +123,52 @@ export function registerCanonicalChaseTools(server: McpServer, scope: AccessScop
             await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "manage_chase", action, saleId: result?.transactionId ?? null, outcome: "completed", resultSummary: duplicate ? "idempotent replay - not re-applied" : "manual chase recorded" }).catch(() => {});
             return out(duplicate ? "That chase was already recorded - nothing changed." : "Recorded that you chased this. The chase count went up; no email or push was sent.", { duplicate });
           }
-          case "snooze": {
-            if (!a.taskId) return out("snooze needs a taskId (from get_sale_tasks).");
-            if (a.days == null && !a.dateISO) return out("snooze needs either `days` or a `dateISO` to wake on.");
-            const taskId = String(a.taskId);
-            const wake = a.dateISO ? { untilISO: String(a.dateISO) } : { hours: Number(a.days) * 24 };
-            const { duplicate, result } = await executeIdempotentWrite(mcp, scope, actor.userId, { idempotencyKey, agencyId }, (tx) =>
-              snoozeReminderLog(taskId, wake, a.reason ? String(a.reason) : null, scope, tx),
+          case "snooze":
+          case "snooze_many":
+          case "extend": {
+            const choice = snoozeChoice(a.days, a.dateISO, a.reason);
+            const key = { idempotencyKey, agencyId };
+            if (action === "extend") {
+              if (!a.logId) return out("Choose a snoozed reminder from get_sale_tasks.");
+              const logId = a.logId;
+              const { duplicate, result } = await executeIdempotentWrite(mcp, scope, actor.userId, key, async (tx) => {
+                const changed = await extendReminderSnooze(logId, choice, scope, tx);
+                if (!changed.ok) throw new SnoozeRefusal("Choose an active reminder that is still snoozed on a file you can access.");
+                return changed.wakeDate;
+              });
+              await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "manage_chase", action, outcome: "completed", resultSummary: duplicate ? "idempotent replay" : "return date changed" }).catch(() => {});
+              if (!result) return out("This date change was already applied. Check get_sale_tasks.", { duplicate });
+              return out(`The snooze now ends at 6 am UK time on ${result.toISOString().slice(0, 10)}.`, { wakeDate: result.toISOString() });
+            }
+            const bulk = action === "snooze_many";
+            const taskIds = bulk ? a.taskIds : a.taskId ? [a.taskId] : [];
+            if (!taskIds?.length || (bulk && !a.transactionId)) return out(bulk
+              ? "Choose one sale and its pending chase task IDs from get_sale_tasks."
+              : "Choose a pending chase task from get_sale_tasks.");
+            const { duplicate, result } = await executeIdempotentWrite(mcp, scope, actor.userId, key, (tx) =>
+              snoozeForAssistant(tx, scope, actor.userId, taskIds, bulk ? a.transactionId : undefined, choice),
             );
-            await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "manage_chase", action, saleId: result?.transactionId ?? null, outcome: "completed", resultSummary: duplicate ? "idempotent replay" : `snoozed to ${result?.wakeDate?.toISOString() ?? "?"}` }).catch(() => {});
-            if (duplicate) return out("That snooze was already applied - nothing changed.", { duplicate });
-            return out(`Snoozed "${result?.milestoneName ?? "the chase"}" until ${result?.wakeDate ? result.wakeDate.toISOString().slice(0, 10) : "the chosen day"}. The chase resumes by itself then.`, { wakeDate: result?.wakeDate?.toISOString() ?? null });
+            await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "manage_chase", action, saleId: result?.transactionId ?? null, outcome: "completed", resultSummary: duplicate ? "idempotent replay" : `snoozed ${result?.succeededTaskIds.length}` }).catch(() => {});
+            if (!result) return out("This snooze was already applied. Check get_sale_tasks.", { duplicate });
+            const skipped = result.skippedTaskIds.length;
+            const subject = bulk ? `${result.succeededTaskIds.length} reminders` : `"${result.milestoneNames[0]}"`;
+            const extra = skipped ? ` Skipped ${skipped} unavailable tasks. Check get_sale_tasks.` : "";
+            return out(`Snoozed ${subject} until 6 am UK time on ${result.wakeDate.slice(0, 10)}. Added one internal Activity note.${extra}`, result);
           }
           case "wake": {
             if (!a.logId) return out("wake needs a logId (the reminder log id, from get_sale_tasks).");
             const logId = String(a.logId);
-            await executeIdempotentWrite(mcp, scope, actor.userId, { idempotencyKey, agencyId }, (tx) => wakeUpReminderLog(logId, scope, tx));
-            await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "manage_chase", action, outcome: "completed", resultSummary: "woken" }).catch(() => {});
-            return out("Woke the chase - it's live again from now.");
+            const { duplicate, result } = await executeIdempotentWrite(mcp, scope, actor.userId, { idempotencyKey, agencyId }, (tx) => wakeUpReminderLog(logId, scope, tx));
+            await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "manage_chase", action, saleId: result?.transactionId ?? null, outcome: "completed", resultSummary: duplicate ? "idempotent replay" : "snooze cleared" }).catch(() => {});
+            if (!result) return out("Already applied. Check get_sale_tasks for the current schedule.", { duplicate });
+            const nextDueDate = result.nextDueDate.toISOString();
+            const active = result.status === "active";
+            const dueNow = active && result.nextDueDate.getTime() <= Date.now();
+            const day = result.nextDueDate.toLocaleDateString("en-GB", { timeZone: "Europe/London", dateStyle: "long" });
+            const timing = !active ? "The reminder is inactive."
+              : dueNow ? `The reminder is due now. Its scheduled time was 6 am UK time on ${day}.`
+              : `The reminder will be due at 6 am UK time on ${day}.`;
+            return out(`The snooze is off. ${timing} Nothing was sent.`, { nextDueDate, dueNow, active });
           }
           case "escalate": {
             if (!a.taskId) return out("escalate needs a taskId (from get_sale_tasks).");
@@ -237,6 +267,9 @@ export function registerCanonicalChaseTools(server: McpServer, scope: AccessScop
         }
       } catch (err) {
         await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "manage_chase", action, outcome: "failed", resultSummary: (err as Error).message }).catch(() => {});
+        if (action === "snooze" || action === "snooze_many" || action === "extend" || action === "wake") {
+          return out(err instanceof SnoozeRefusal ? err.message : "Could not change the reminder. Check the date and available tasks on this file.");
+        }
         return out(`Could not ${action}: ${(err as Error).message}`);
       }
     },
