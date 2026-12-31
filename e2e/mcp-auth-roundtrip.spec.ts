@@ -77,7 +77,8 @@ function checkClaudeTransport(token: string) {
 async function mcpClient(accessToken: string): Promise<Client> {
   const transport = new StreamableHTTPClientTransport(new URL(RES), { requestInit: { headers: { Authorization: `Bearer ${accessToken}` } } });
   const c = new Client({ name: "roundtrip", version: "0.0.0" });
-  await c.connect(transport);
+  // Match the initial request budget when compiling a fresh local server.
+  await c.connect(transport, { timeout: 240000 });
   return c;
 }
 
@@ -124,6 +125,7 @@ async function signInForConsent(page: Page, email: string) {
       await expect(page.getByText(/Share setup progress, inbox addresses, sync status and whether your chase writing style has been learned/)).toBeVisible();
       await expect(page.getByText(/preferred partners, referral fees, private firm notes and incoming business requests/)).toBeVisible();
       await expect(page.getByText(/Owners also share client agencies, contacts, rates, sending addresses, invoice totals, status and schedules/)).toBeVisible();
+      await expect(page.getByText(/Directors can also share billing totals, pending credits and terms status/)).toBeVisible();
       await expect(page.getByText(/Agencies can also share CRM requests/)).toBeVisible();
       await expect(page.getByText("Each change needs your approval in TSP.", { exact: false })).toHaveCount(scope.includes("sales:write") ? 1 : 0);
       await expect(page.getByText("Approve each change in TSP.", { exact: false })).toHaveCount(0);
@@ -193,7 +195,7 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     data: { jsonrpc: "2.0", id: 0, method: "ping" }, failOnStatusCode: false, timeout: 240000 });
   const reader = await mcpClient(read.access_token);
   try {
-    const listed = await reader.listTools();
+    const listed = await reader.listTools(undefined, { timeout: 240000 });
     expect(listed.tools).toHaveLength(withImport ? 41 : 40);
     expect(listed.tools.some(t => /whatsapp/i.test(t.name))).toBe(false);
     expect(listed.tools.some(tool => tool.name === "get_import_steps")).toBe(withImport);
@@ -273,6 +275,13 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
   const account = await mcpClient(complete.access_token);
   try {
     expect((await account.listTools()).tools).toHaveLength(withImport ? 137 : 134);
+    const totals = js<{ agencyBilling: { month: string; current: { beforeCreditPence: number; pendingCreditPence: number; afterCreditPence: number } } }>(
+      await account.callTool({ name: "get_business_settings", arguments: { section: "agencyBilling" } }));
+    expect(totals.agencyBilling.month).toMatch(/^\d{4}-\d{2}$/);
+    const liveMonth = totals.agencyBilling.current;
+    expect(liveMonth.afterCreditPence).toBe(liveMonth.beforeCreditPence - liveMonth.pendingCreditPence);
+    expect(JSON.stringify(totals)).not.toMatch(/cardNumber|stripe|paymentMethod|invoiceId|password/i);
+    console.log("Director read current agency totals after separate consent");
     const change = { operation: "profile", field: "jobTitle", value: "Local test role" };
     const review = js<{ approvalRef: string; approvalUrl: string }>(await account.callTool({
       name: "preview_change_personal_settings", arguments: { change },
@@ -794,6 +803,9 @@ test("owner ledger keeps cancelled invoices for history and restricts payment ch
   try {
     const readLedger = async () => js<{ ledger: { invoices: Array<{ invoiceRef: string; number: string; status: string }> } }>(
       await account.callTool({ name: "get_business_settings", arguments: { section: "invoices" } })).ledger;
+    const restricted = js<{ agencyBilling?: unknown }>(
+      await account.callTool({ name: "get_business_settings", arguments: { section: "agencyBilling" } }));
+    expect(restricted.agencyBilling).toBeUndefined();
     const list = await readLedger();
     const invoice = list.invoices.find(i => i.number === "OPEN-2")!;
     const cancelled = list.invoices.find(i => i.number === "VOID-1")!;

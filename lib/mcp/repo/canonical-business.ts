@@ -17,6 +17,7 @@
 // + bounded top-K lists, canonical reuse (risk.ts / risk-input.ts), tenant + role isolation.
 
 import { z } from "zod";
+import { progressionBusinessesEnabled, progressionBillingCollectEnabled } from "@/lib/progression/flags";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Prisma } from "@prisma/client";
 import type { AccessScope } from "@/lib/security/access-scope";
@@ -25,6 +26,7 @@ import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
 import { recordAudit, type McpActor } from "@/lib/mcp/audit";
 import { sweepByChunks } from "@/lib/mcp/repo/sweep";
 import { fmtCurrencyPence } from "@/lib/utils";
+import { billingMonthKey } from "@/lib/billing/period";
 import { RETIRED_ENQUIRY_CODES } from "@/lib/milestone-prerequisites";
 import { deriveRiskInput, type RiskInputTx } from "@/lib/services/risk-input";
 import { calculateRiskScore } from "@/lib/services/risk";
@@ -48,40 +50,48 @@ export async function canonicalBilling(mcp: McpPrisma, scope: AccessScope, actor
   // DB-layer isolation is agency-only (RLS); billing is ALSO director-only — enforced here
   // in the app layer by re-reading the caller's role through the restricted own-row read.
   const identity = await mcp.readIdentity(actorUserId);
-  if (!identity) return null;
+  if (!identity || identity.deactivatedAt) return { restricted: true, note: "Billing is unavailable for this connection." };
 
   // §1d — external progression-business OWNER: their OWN business's current-month bill to TSP
   // (£5-per-sale + subscription), restricted to their own business (scope.businessId) and to the
   // owner role. A non-owner business member is refused. Uses the canonical app-layer summary via
   // the privileged bridge (the restricted role has no business-billing surface).
   if (scope.kind === "business") {
-    if (identity.progressionBusinessRole !== "owner") {
-      return { restricted: true, note: "Business billing is limited to the business owner." };
+    if (!progressionBusinessesEnabled() || identity.role !== "sales_progressor" || identity.agencyId ||
+        identity.progressionBusinessId !== scope.businessId || identity.progressionBusinessRole !== "owner") {
+      return { restricted: true, note: "Business billing is available only to the owner of the connected business when enabled." };
     }
     const { getBusinessBillingSummary } = await import("@/lib/progression/business-billing");
     const s = await getBusinessBillingSummary(scope.businessId).catch(() => null);
-    if (!s) return { restricted: true, note: "Business billing is unavailable right now." };
-    const totalPence = s.basePence + s.seatsPence + s.perSalePence;
+    const after = await mcp.readIdentity(actorUserId);
+    if (!s || !after || after.deactivatedAt || after.sessionVersion !== identity.sessionVersion ||
+        after.role !== "sales_progressor" || after.agencyId || after.progressionBusinessId !== scope.businessId || after.progressionBusinessRole !== "owner" ||
+        !progressionBusinessesEnabled()) return { restricted: true, note: "Business billing is unavailable right now." };
+    const totalPence = s.totalPence;
+    const collecting = progressionBillingCollectEnabled();
     return {
       business: true,
-      month: s.monthStart.toISOString().slice(0, 7),
+      month: billingMonthKey(s.monthStart),
       subscription: { activeMembers: s.memberCount, extraSeats: s.extraMembers, base: fmtCurrencyPence(s.basePence), seats: fmtCurrencyPence(s.seatsPence) },
       perSaleThisMonth: { count: s.saleCount, total: fmtCurrencyPence(s.perSalePence), billedOnAdd: s.addedSaleCount, billedOnExchange: s.migratedBilledCount },
       totalThisMonth: fmtCurrencyPence(totalPence),
-      note: "Your progression business's current-month bill TO TSP (subscription base + extra seats, plus £5 per sale — organic sales billed on add, migrated sales on exchange). Restricted to the business owner and your own business. Recorded in TSP; collection may be dark on this environment (nothing is charged unless billing collection is switched on).",
+      estimated: true,
+      note: "This is the business’s full-month plan calculation, including active team members and sales. " +
+        "Sales added here count on addition. Imported sales count at exchange. " +
+        (collecting ? "Check the next payment and any partial first month in TSP." : "No payment yet. These figures show what the plan would cost.") +
+        " Only the owner can review the plan in Settings › Billing. Keep payment details and any change of plan in TSP.",
     };
   }
 
   // Agency scope: director-only agency INVOICE view.
-  const directorLike = identity.role === "director" || identity.role === "admin" || identity.role === "superadmin";
-  if (!directorLike) {
+  if (identity.role !== "director" || identity.progressionBusinessId) {
     return { restricted: true, note: "Billing visibility is limited to directors. Your role does not have access to the agency's billing." };
   }
-  if (scope.kind !== "agency") {
+  if (scope.kind !== "agency" || !identity.agencyId || scope.agencyIds.length !== 1 || identity.agencyId !== scope.agencyIds[0]) {
     return { restricted: true, note: "Billing is an agency view; it is not available for this connection's scope." };
   }
   const take = Math.min(Math.max(Math.trunc(opts.limit ?? 24) || 1, 1), MAX_LIST);
-  return mcp.withScope(scope, async (tx) => {
+  const result = await mcp.withScope(scope, async (tx) => {
     const invoices = await tx.invoice.findMany({
       orderBy: { monthStart: "desc" },
       take,
@@ -90,7 +100,7 @@ export async function canonicalBilling(mcp: McpPrisma, scope: AccessScope, actor
     const view = invoices.map((inv) => {
       const totalPence = inv.lines.reduce((a, l) => a + l.totalPence, 0);
       return {
-        month: inv.monthStart.toISOString().slice(0, 7),
+        month: billingMonthKey(inv.monthStart),
         status: inv.status, // building | issued | paid | failed | void
         issuedAt: inv.issuedAt ? inv.issuedAt.toISOString().slice(0, 10) : null,
         paidAt: inv.paidAt ? inv.paidAt.toISOString().slice(0, 10) : null,
@@ -99,7 +109,8 @@ export async function canonicalBilling(mcp: McpPrisma, scope: AccessScope, actor
         totalPence,
       };
     });
-    const building = view.find((v) => v.status === "building") ?? null;
+    const current = billingMonthKey(new Date());
+    const building = view.find(v => v.status === "building" && v.month === current) ?? null;
     const outstanding = view.filter((v) => v.status === "issued");
     return {
       invoices: view,
@@ -107,9 +118,16 @@ export async function canonicalBilling(mcp: McpPrisma, scope: AccessScope, actor
       currentMonth: building, // the accruing (not-yet-issued) invoice, if any
       outstandingCount: outstanding.length,
       outstandingPence: outstanding.reduce((a, v) => a + v.totalPence, 0),
-      note: `Agency billing (director-only). Invoices newest first; 'building' = the current accruing month, 'issued' = raised + awaiting payment, 'paid' = settled. Totals are summed from invoice lines. Returned ${view.length} most-recent month(s). Figures are recorded in TSP; treat Stripe as the source of truth for payment settlement.`,
+      note: "Agency invoice records. An invoice marked building is a provisional snapshot. For the live month and pending credits ask for agencyBilling in get_business_settings with Business administration. Outstanding counts include issued invoices on this page only. Check failed or void invoices separately. Payment details and settlement checks stay in TSP.",
     };
   });
+  const currentIdentity = await mcp.readIdentity(actorUserId);
+  if (!currentIdentity || currentIdentity.deactivatedAt || currentIdentity.role !== "director" ||
+      currentIdentity.progressionBusinessId || currentIdentity.agencyId !== identity.agencyId ||
+      currentIdentity.sessionVersion !== identity.sessionVersion) {
+    return { restricted: true, note: "Check your billing access in TSP." };
+  }
+  return result;
 }
 
 // ── get_reporting (fees / risk / weekly-brief-equivalent) ────────────────────────
@@ -308,9 +326,9 @@ export function registerCanonicalBusinessTools(server: McpServer, scope: AccessS
   server.registerTool(
     "get_billing",
     {
-      title: "Agency billing (director-only, read-only)",
+      title: "Agency invoice records or a progression owner’s platform bill",
       description:
-        "The agency's billing — DIRECTOR-ONLY. Invoices newest first (month, status building/issued/paid, issued/paid dates, line count, total), the current accruing month, and outstanding (issued-but-unpaid) count + total. A non-director caller is told billing is director-only. Recorded in TSP; Stripe is the source of truth for payment settlement.",
+        "Read recorded invoices as an agency director, newest first. Outstanding totals cover issued invoices in these results. For the live UK month and pending credits use get_business_settings with agencyBilling. A progression owner sees the cost of their own plan instead. Keep payment details in TSP.",
       inputSchema: { limit: z.number().int().min(1).max(200).optional().describe("Max recent months returned (default 24, cap 200)") },
     },
     async (a: Record<string, unknown>) => {

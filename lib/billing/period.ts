@@ -80,3 +80,9 @@ export function billingMonthRange(d: Date): { start: Date; end: Date } {
   const end = billingMonthStart(intoNext);
   return { start, end };
 }
+
+// Match the Billing screen even when UK midnight falls on the previous UTC date.
+export function billingMonthKey(instant: Date): string {
+  const parts = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", year: "numeric", month: "2-digit" }).formatToParts(instant);
+  return parts.find(p => p.type === "year")!.value + "-" + parts.find(p => p.type === "month")!.value;
+}

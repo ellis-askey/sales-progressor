@@ -13,6 +13,7 @@
 // serviceType), so the page total and the issued invoice always agree.
 // The cron is just a periodic aggregator for billing-history purposes.
 
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { billingMonthRange } from "@/lib/billing/period";
 import { computeFee, type FeeKind } from "@/lib/billing/fee";
@@ -59,14 +60,14 @@ export type RunningTotal = {
   pendingCreditPence: number;
 };
 
-export async function getCurrentMonthRunningTotal(agencyId: string, now: Date = new Date()): Promise<RunningTotal> {
+export async function getCurrentMonthRunningTotal(agencyId: string, now: Date = new Date(), db: Prisma.TransactionClient = prisma): Promise<RunningTotal> {
   const { start, end } = billingMonthRange(now);
 
   // Pull the agency's VAT state + fee tier override once — both apply to all
   // this agency's lines. The fee tier handles legacy agencies (locked-in flat
   // fee instead of the £250/£300/£350 sliding scale); without it, the page
   // and the issued invoice would silently overcharge them.
-  const agency = await prisma.agency.findUnique({
+  const agency = await db.agency.findUnique({
     where: { id: agencyId },
     select: {
       vatRegisteredAt: true,
@@ -85,7 +86,7 @@ export async function getCurrentMonthRunningTotal(agencyId: string, now: Date = 
   // this month. Trial-file exchanges leave billedAtExchange null and so
   // never appear here — they aren't "value given away" for billing
   // purposes either, they're just not billable.
-  const rows = await prisma.propertyTransaction.findMany({
+  const rows = await db.propertyTransaction.findMany({
     where: {
       agencyId,
       billedAtExchange: { gte: start, lt: end },
@@ -141,7 +142,7 @@ export async function getCurrentMonthRunningTotal(agencyId: string, now: Date = 
 
   // Trial exchanges this month — value given away in the trial window.
   // freeOnExchange=true files exchange normally (exchangedAt set) but don't bill.
-  const trialRows = await prisma.propertyTransaction.findMany({
+  const trialRows = await db.propertyTransaction.findMany({
     where: {
       agencyId,
       freeOnExchange: true,
@@ -159,7 +160,7 @@ export async function getCurrentMonthRunningTotal(agencyId: string, now: Date = 
 
   // Pending credits — unapplied CreditNote rows for this agency, will apply
   // to the next building-invoice run.
-  const creditAgg = await prisma.creditNote.aggregate({
+  const creditAgg = await db.creditNote.aggregate({
     where: { agencyId, appliedAt: null },
     _sum: { amountPence: true },
   });

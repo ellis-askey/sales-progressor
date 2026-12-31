@@ -17,6 +17,7 @@
 // model (firstOutsourcedFree = true). Each is run through computeFee for the
 // £ value that would otherwise have been billed.
 
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { computeFee } from "@/lib/billing/fee";
 
@@ -29,11 +30,11 @@ export type LifetimeMetrics = {
   savedViaTrialLifetimePence: number;
 };
 
-export async function getLifetimeMetrics(agencyId: string): Promise<LifetimeMetrics> {
+export async function getLifetimeMetrics(agencyId: string, db: Prisma.TransactionClient = prisma): Promise<LifetimeMetrics> {
   // Billed lifetime: sum of all InvoiceLine.totalPence across this agency's
   // invoices, excluding building (it's provisional) and void. credit_applied
   // lines are negative so they naturally net out.
-  const billedAgg = await prisma.invoiceLine.aggregate({
+  const billedAgg = await db.invoiceLine.aggregate({
     where: {
       invoice: { agencyId, status: { in: ["issued", "paid", "failed"] } },
     },
@@ -46,7 +47,7 @@ export async function getLifetimeMetrics(agencyId: string): Promise<LifetimeMetr
   // net, so computeFee gives the gross value that was waived. Fee tier override
   // applies so a legacy agency's figure reflects what they ACTUALLY would have
   // paid (their flat fee), not the standard sliding scale.
-  const agency = await prisma.agency.findUnique({
+  const agency = await db.agency.findUnique({
     where: { id: agencyId },
     select: {
       vatRegisteredAt: true,
@@ -59,7 +60,7 @@ export async function getLifetimeMetrics(agencyId: string): Promise<LifetimeMetr
   const feeOverride = agency
     ? { feeTier: agency.feeTier, legacyOutsourcedFeePence: agency.legacyOutsourcedFeePence }
     : null;
-  const trials = await prisma.propertyTransaction.findMany({
+  const trials = await db.propertyTransaction.findMany({
     where: {
       agencyId,
       exchangedAt: { not: null },

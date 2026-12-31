@@ -13,6 +13,7 @@
 // strings — they survive a future User deletion (SetNull cascade on the FK,
 // see PR 1 schema). The FK to User is a convenience pointer.
 
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { parseTermsSections, type TermsSection } from "@/lib/billing/terms-sections";
 
@@ -28,8 +29,8 @@ export type ActiveTermsVersion = {
  * empty or all rows are future-dated. The PR 6 ship state returns null
  * (no row seeded — terms copy comes from Ellis as a separate step).
  */
-export async function getActiveTermsVersion(now: Date = new Date()): Promise<ActiveTermsVersion | null> {
-  const row = await prisma.termsVersion.findFirst({
+export async function getActiveTermsVersion(now: Date = new Date(), db: Prisma.TransactionClient = prisma): Promise<ActiveTermsVersion | null> {
+  const row = await db.termsVersion.findFirst({
     where: { effectiveFrom: { lte: now } },
     orderBy: { effectiveFrom: "desc" },
     select: { id: true, versionTag: true, bodySections: true, effectiveFrom: true },

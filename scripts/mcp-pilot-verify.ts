@@ -657,6 +657,154 @@ async function main() {
         console.log("AUTOMATION OVERVIEW CHECKS PASSED", passed);
         return;
       }
+      if (process.argv.includes("--agency-billing")) {
+        const { billingMonthKey, billingMonthStart } = await import("@/lib/billing/period");
+        const { getCurrentMonthRunningTotal } = await import("@/lib/billing/running-total");
+        const { getLifetimeMetrics } = await import("@/lib/billing/lifetime");
+        const { WELCOME_EXCHANGE_VERSION } = await import("@/lib/billing/pricing-version");
+        const extra = "sales:read business:admin";
+        const previous = await login(id, user.sessionVersion, extra, ["business:admin"]);
+        await prisma.mcpOAuthGrant.update({ where: { id: previous.grantId },
+          data: { accountBinding: JSON.stringify(["agency", FIC.agencyA, "director", 15]) } });
+        check("An older optional grant does not include the live billing figures",
+          (await rpc("tools/call", { name: "get_business_settings", arguments: { section: "agencyBilling" } }, previous.access_token)).status === 401);
+        const director = (await login(id, user.sessionVersion, extra, ["business:admin"])).access_token;
+        const read = async (token = director) => {
+          const r = await (await rpc("tools/call", { name: "get_business_settings", arguments: { section: "agencyBilling" } }, token)).json();
+          return JSON.parse(r.result?.content?.[1]?.text ?? "{}").agencyBilling;
+        };
+        const ledger = async (token = readonly.access_token) => JSON.parse((await call("get_billing", {}, token))[1].text);
+        const now = new Date();
+        const firstOfMay = new Date("2024-04-30T23:00:00Z");
+        check("All 48 UK months use the same month key as the start of the billing period",
+          [2024, 2026, 2027, 2028].every(year => Array.from({ length: 12 }, (_, month) => month)
+            .every(month => {
+              const start = billingMonthStart(new Date(Date.UTC(year, month, 15)));
+              const key = year + "-" + String(month + 1).padStart(2, "0");
+              return billingMonthKey(start) === key && billingMonthKey(new Date(+start - 1)) !== key;
+            })));
+        const a = FIC.agencyA;
+        const b = FIC.agencyB;
+        const charge = (agencyId: string, amountPence: number, status: "building" | "paid" | "failed" | "void" | "issued", monthStart: Date) =>
+          prisma.invoice.create({ data: { agencyId, status, monthStart, stripeInvoiceId: "hidden-fixture-" + status + agencyId,
+            lines: { create: { kind: "in_house_fee", amountPence, totalPence: amountPence, description: "Do not return this line" } } } });
+        await charge(a, 1212, "paid", firstOfMay);
+        await charge(a, 4567, "issued", new Date("2024-05-31T23:00:00Z"));
+        await charge(a, 1001, "failed", new Date("2024-06-30T23:00:00Z"));
+        await charge(a, 8765, "void", new Date("2024-07-31T23:00:00Z"));
+        await charge(a, 999, "building", new Date("2024-08-31T23:00:00Z"));
+        await charge(b, 87654, "paid", firstOfMay);
+        const recorded = await ledger();
+        check("London month, agency and outstanding count survive summer time. An old provisional record is not this month",
+          billingMonthKey(firstOfMay) === "2024-05" && billingMonthKey(new Date(+firstOfMay-1)) === "2024-04" &&
+          billingMonthKey(new Date("2024-12-31T23:59:59Z")) === "2024-12" && billingMonthKey(billingMonthStart(now)) === billingMonthKey(now) &&
+          recorded.currentMonth === null && recorded.outstandingCount === 1 && recorded.outstandingPence === 4567 &&
+          recorded.invoices.some((x: { month: string; totalPence: number }) => x.month === "2024-05" && x.totalPence === 1212) &&
+          !/87654|hidden-fixture|Do not return/.test(JSON.stringify(recorded)));
+        const tx = (agencyId: string, address: string, free = false) => prisma.propertyTransaction.create({
+          data: { agencyId, propertyAddress: address, status: "active", isDemo: false, serviceType: "self_managed",
+            exchangedAt: now, billedAtExchange: free ? null : now, freeOnExchange: free,
+            pricingVersion: WELCOME_EXCHANGE_VERSION, priceAtExchange: 30000000, purchasePrice: 30000000 },
+        });
+        const gift = await tx(a, "Private free exchange", true);
+        const sale = await tx(a, "Private billed exchange");
+        await tx(b, "Other agency charge");
+        const credit = (agencyId: string, amountPence: number, appliedAt: Date | null) =>
+          prisma.creditNote.create({ data: { agencyId, amountPence, appliedAt, reason: "Do not return credit reasons" } });
+        await credit(a, 912, null);
+        await credit(a, 613, now);
+        await credit(b, 827, null);
+        const terms = await prisma.termsVersion.create({ data: { versionTag: "fixture-current", effectiveFrom: new Date(+now-60000),
+          bodySections: [{ heading: "Fixture terms", body: "Do not return this text" }] } });
+        await prisma.termsVersion.create({ data: { versionTag: "fixture-next", effectiveFrom: new Date(+now+86400000), bodySections: [] } });
+        await prisma.agencyExchangeOffer.create({ data: { agencyId: a } });
+        const old = process.env.OUTSOURCED_INTAKE_ENABLED;
+        try {
+          process.env.OUTSOURCED_INTAKE_ENABLED = "false";
+          const current = await read();
+          const expected = await getCurrentMonthRunningTotal(a);
+          const history = await getLifetimeMetrics(a);
+          check("The current total matches Account even before accrual. Only the agency’s unapplied credit reduces it",
+            current.month === billingMonthKey(now) && current.current.beforeCreditPence === expected.totalPence && expected.totalPence > 0 &&
+            current.current.pendingCreditPence === 912 && current.current.afterCreditPence === expected.totalPence-912 &&
+            current.current.trialExchanges === expected.trialExchangeCount && current.current.exchanges === expected.lines.length &&
+            current.history.invoiceCount === 3 && current.history.billedLifetimePence === 6780 &&
+            current.history.billedLifetimePence === history.billedLifetimePence &&
+            current.history.savedViaTrialLifetimePence === history.savedViaTrialLifetimePence);
+          check("The effective terms and eligible offer have separate states", current.firstExchangeOffer === "unused" &&
+            current.terms.version === "fixture-current" && current.terms.acknowledgedAt === null);
+          await prisma.agencyExchangeOffer.update({ where: { agencyId: a }, data: { awardedSaleId: gift.id, awardedAt: now } });
+          await prisma.pricingAcknowledgement.create({ data: { agencyId: a, termsVersionId: terms.id,
+            acknowledgedByName: "Signatory test", acknowledgedByEmail: "signatory@example.invalid", acknowledgedAt: now } });
+          const updated = await read();
+          const output = JSON.stringify(updated);
+          check("No sale reference, address, signatory, provider details, terms text or credit note escapes",
+            updated.firstExchangeOffer === "used" && updated.terms.acknowledgedAt === now.toISOString() &&
+            ![sale.id, gift.id, "Private", "Signatory", "signatory@", "hidden-fixture", "Do not return", "stripe", "card"].some(s => output.includes(s)));
+          process.env.OUTSOURCED_INTAKE_ENABLED = "true";
+          check("Only show the offer when Account shows it", (await read()).firstExchangeOffer === null);
+        } finally {
+          if (old === undefined) delete process.env.OUTSOURCED_INTAKE_ENABLED;
+          else process.env.OUTSOURCED_INTAKE_ENABLED = old;
+        }
+        const otherTeam = await prisma.progressionBusiness.create({ data: { name: "Independent business", isTsp: false, mcpEnabled: true } });
+        const manager = await prisma.user.create({ data: { name: "External owner", role: "sales_progressor", mcpEnabled: true,
+          email: "agency-total@example.invalid", progressionBusinessRole: "owner", progressionBusinessId: otherTeam.id } });
+        const owner = (await login(manager.id, manager.sessionVersion, extra, ["business:admin"])).access_token;
+        check("No access through a sales-only grant or a progression owner", !await read(readonly.access_token) && !await read(owner));
+        const colleague = await prisma.user.create({ data: { name: "Plan member", role: "sales_progressor", mcpEnabled: true,
+          email: "member-plan@example.invalid", progressionBusinessRole: "progressor", progressionBusinessId: otherTeam.id } });
+        const memberToken = (await login(colleague.id, colleague.sessionVersion, "sales:read")).access_token;
+        const ownership = (await login(manager.id, manager.sessionVersion, "sales:read")).access_token;
+        await prisma.user.create({ data: { name: "Old plan member", role: "sales_progressor", deactivatedAt: now,
+          email: "old-plan@example.invalid", progressionBusinessRole: "progressor", progressionBusinessId: otherTeam.id } });
+        const pipelineItem = async (isMigrated: boolean, charged: boolean, ref: string) =>
+          prisma.propertyTransaction.create({ data: { agencyId: b, progressionBusinessId: otherTeam.id,
+            propertyAddress: "Hidden line " + ref, status: "active", isDemo: false, isMigrated,
+            businessPerSaleChargedAt: charged ? now : null } });
+        await pipelineItem(false, true, "added");
+        await pipelineItem(true, false, "pending");
+        await pipelineItem(true, true, "exchanged");
+        const { getBusinessBillingSummary } = await import("@/lib/progression/business-billing");
+        const { fmtCurrencyPence } = await import("@/lib/utils");
+        const compare = await getBusinessBillingSummary(otherTeam.id);
+        const prevCollection = process.env.PROGRESSION_BILLING_COLLECT;
+        const prevBusiness = process.env.PROGRESSION_BUSINESSES_ENABLED;
+        try {
+          process.env.PROGRESSION_BILLING_COLLECT = "false";
+          const costs = await ledger(ownership);
+          check("Owners see the UK plan calculation for their own team without hidden lines or pending imports",
+            costs.business && costs.estimated && costs.month === billingMonthKey(compare.monthStart) &&
+            costs.subscription.activeMembers === 2 && costs.subscription.extraSeats === 1 &&
+            costs.perSaleThisMonth.count === 2 && costs.perSaleThisMonth.billedOnAdd === 1 &&
+            costs.perSaleThisMonth.billedOnExchange === 1 && compare.pendingMigratedCount === 1 &&
+            costs.totalThisMonth === fmtCurrencyPence(compare.totalPence) && costs.note.includes("No payment yet") &&
+            !/Hidden line|example.invalid|Plan member|stripe|card|private|pendingCredit/i.test(JSON.stringify(costs)));
+          process.env.PROGRESSION_BILLING_COLLECT = "true";
+          check("Collection does not turn a month estimate into the next payment. Members cannot open billing",
+            (await ledger(ownership)).note.includes("partial first month") && (await ledger(memberToken)).restricted === true);
+          process.env.PROGRESSION_BUSINESSES_ENABLED = "false";
+          check("The Billing page and calculation require the same product switch",
+            (await ledger(ownership)).restricted === true);
+          process.env.PROGRESSION_BUSINESSES_ENABLED = "true";
+          await prisma.user.update({ where: { id: manager.id }, data: { progressionBusinessRole: "progressor" } });
+          const deniedPlan = await rpc("tools/call", { name: "get_billing", arguments: {} }, ownership);
+          check("A previous owner loses the plan when membership changes",
+            deniedPlan.status === 401 || (deniedPlan.status === 200 &&
+              JSON.parse((await deniedPlan.json()).result?.content?.[1]?.text ?? "{}").restricted === true));
+        } finally {
+          if (prevCollection === undefined) delete process.env.PROGRESSION_BILLING_COLLECT;
+          else process.env.PROGRESSION_BILLING_COLLECT = prevCollection;
+          if (prevBusiness === undefined) delete process.env.PROGRESSION_BUSINESSES_ENABLED;
+          else process.env.PROGRESSION_BUSINESSES_ENABLED = prevBusiness;
+        }
+        await prisma.user.update({ where: { id }, data: { role: "negotiator" } });
+        const denied = await rpc("tools/call", { name: "get_billing", arguments: {} }, readonly.access_token);
+        check("Losing the director role closes both paths", !await read() && (denied.status === 401 ||
+          (denied.status === 200 && JSON.parse((await denied.json()).result?.content?.[1]?.text ?? "{}").restricted === true)));
+        console.log("AGENCY BILLING CHECKS PASSED", passed);
+        return;
+      }
       if (process.argv.includes("--forecast-target")) {
         const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
         const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
