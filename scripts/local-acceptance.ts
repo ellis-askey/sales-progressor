@@ -680,7 +680,15 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       AND source='jan04-email-forecast' AND ((guide='help.w068' AND version=7) OR (guide='help.w052' AND version=3))`)).rows.length === 2 &&
       (await count()) === original + ids.length + 146 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
 
+    const clientUpdateDraft = migration("20261231192000_help_client_update_review");
+    await admin.query(clientUpdateDraft);
+    await admin.query(clientUpdateDraft);
+    check("Help: Combined client updates remain in private review", (await admin.query(`SELECT guide FROM "HelpRevision" WHERE decision='draft' AND actor IS NULL
+      AND source='jan04-update-tray' AND ((guide='help.w070' AND version=8) OR (guide='help.w113' AND version=5) OR (guide='help.w068' AND version=8))`)).rows.length === 3 &&
+      (await count()) === original + ids.length + 149 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
+
     await admin.query("ROLLBACK TO SAVEPOINT seeded");
+    newGuides.push("help.w070", "help.w113", "help.w068");
     newGuides.push("help.w068", "help.w052");
     newGuides.push("help.w013");
     newGuides.push("help.w070");
@@ -792,6 +800,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     await admin.query(sendNowReminderDraft);
     await admin.query(bellClearDraft);
     await admin.query(emailForecastDraft);
+    await admin.query(clientUpdateDraft);
     check("Help: edited or released assistant guidance is protected", (await count()) === protectedCount);
     check("Help: no changes to edited, released, rejected, stale or superseded guides",
       JSON.stringify(before) === JSON.stringify(await history()));

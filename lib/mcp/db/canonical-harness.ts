@@ -109,7 +109,11 @@ export async function startCanonicalPg(opts?: { port?: number; dir?: string; log
   const runId = randomUUID();
   const dir = (opts?.dir ?? resolve(tmpdir(), "tsp-canonical")) + "-" + runId;
   const log = opts?.log ?? (() => {});
-  const pg = new EmbeddedPostgres({ databaseDir: dir, user: "postgres", password: "postgres", port, persistent: false });
+  // Combined step emails contain the portal arrow. The Windows default
+  // code page cannot store it in a signed review. Keep real message text
+  // intact in the disposable database on every platform.
+  const pg = new EmbeddedPostgres({ databaseDir: dir, user: "postgres", password: "postgres", port, persistent: false,
+    initdbFlags: ["--encoding=UTF8"] });
   await pg.initialise();
   const stop = await startTestServer(pg, dir, runId, port);
 

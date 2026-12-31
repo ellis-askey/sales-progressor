@@ -391,9 +391,14 @@ export async function drainMilestoneDigests(): Promise<DrainResult> {
 //
 // Returns the number of rows that were successfully handed to SendGrid.
 // Added 2026-08-09 for the review-tray "Send now" button.
-export async function drainMilestoneDigestsForFile(transactionId: string): Promise<number> {
+export async function drainMilestoneDigestsForFile(transactionId: string, reviewed?: {
+  rows: import("@prisma/client").OutboundEmailQueue[];
+  check: (rows: import("@prisma/client").OutboundEmailQueue[], claimedAt?: Date) => Promise<boolean>;
+}): Promise<number> {
   const now = new Date();
-  const due = await prisma.outboundEmailQueue.findMany({
+  // A signed approval binds the specific rows and their contents. A later
+  // addition stays queued. The ordinary TSP button still reads its own batch.
+  const due = reviewed?.rows ?? await prisma.outboundEmailQueue.findMany({
     where: {
       emailType: "MILESTONE_CONFIRMATION",
       ...waitingMail, // Flush any date, excluding messages already claimed for Send now.
@@ -402,10 +407,11 @@ export async function drainMilestoneDigestsForFile(transactionId: string): Promi
     orderBy: { scheduledFor: "asc" },
   });
 
-  const grouped = groupByRecipient(await releasableMessages(due));
+  const grouped = groupByRecipient(reviewed ? due : await releasableMessages(due));
   let handedOff = 0;
 
   for (const [contactId, rows] of grouped) {
+    if (reviewed && !await reviewed.check(rows)) break;
     // Never send only part of an edited digest to a changed address.
     // Repeat the individual Send now checks for every row in this group.
     let withheld: string | undefined;
@@ -414,6 +420,7 @@ export async function drainMilestoneDigestsForFile(transactionId: string): Promi
       if (!outcome.ok) { withheld = outcome.code; break; }
     }
     if (withheld) {
+      if (reviewed) break;
       await prisma.outboundEmailQueue.updateMany({
         where: { OR: rows.map(pendingSnapshot) },
         data: { errorAt: now, errorMessage: withheld },
@@ -426,6 +433,7 @@ export async function drainMilestoneDigestsForFile(transactionId: string): Promi
     try {
       decision = decideSendForGroup(rows, groupLogoBand, groupTheme);
     } catch (err) {
+      if (reviewed) break;
       const message = err instanceof Error ? err.message : "decide error";
       await prisma.outboundEmailQueue.updateMany({
         where: { OR: rows.map(pendingSnapshot) },
@@ -444,6 +452,7 @@ export async function drainMilestoneDigestsForFile(transactionId: string): Promi
       if (decision.mode === "single") {
         const senderTxId = transactionIdFromSourceId(decision.row.sourceId);
         const sender = senderTxId ? await resolveAgencySenderForTransaction(senderTxId) : null;
+        if (reviewed && !await reviewed.check(rows, now)) throw new Error("suppressed:review_changed");
         await sendEmail({
           to: recipientEmail,
           subject: decision.payload.subject,
@@ -463,6 +472,7 @@ export async function drainMilestoneDigestsForFile(transactionId: string): Promi
       } else {
         const senderTxId = transactionIdFromSourceId(decision.rows[0].sourceId);
         const sender = senderTxId ? await resolveAgencySenderForTransaction(senderTxId) : null;
+        if (reviewed && !await reviewed.check(rows, now)) throw new Error("suppressed:review_changed");
         await sendEmail({
           to: recipientEmail,
           subject: decision.assembled.subject,

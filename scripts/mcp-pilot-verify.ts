@@ -518,6 +518,68 @@ async function main() {
         assert.deepEqual(await read(), queued);
         await update({ sentAt: new Date() });
         check("A worker winning first blocks a second send", !(await propose()).approvalRef);
+
+        // Review before send is file-specific. In intercept mode even
+        // approved edits/cancellations leave the actual queued mail alone.
+        const current = await prisma.propertyTransaction.findUniqueOrThrow({ where: { id: saleRef } });
+        const portalToken = "fictional-pilot-review";
+        await contact({ portalToken });
+        const updates = { view: "updates" };
+        const listUpdates = (extra: object = {}) => request("get_pending_emails", { ...updates, ...extra }, readonly.access_token);
+        const insertStep = (code: string) => prisma.outboundEmailQueue.create({ data: {
+          emailType: "MILESTONE_CONFIRMATION", sourceId: saleRef + ":" + code, recipientContactId: buyer.id,
+          recipientEmail: queued.recipientEmail, scheduledFor: future, payload: {
+            subject: "My step " + code, text: "Progress", html: "<p>Private layout</p>", milestoneCode: code, recipientSide: "purchaser",
+            address: current.propertyAddress, firstName: "Client", portalUrl: "https://example.invalid/portal/" + portalToken + "/progress",
+          },
+        } });
+        await insertStep("PM3");
+        await insertStep("PM4");
+        const tray = await listUpdates();
+        const digest = tray.recipients?.[0];
+        assert(digest?.combined && digest.removable.length === 2 && tray.reviewRef && tray.batchRef, tray.note);
+        check("Only the current file can open the complete combined update with no secure links",
+          tray.totalUpdates === 2 && tray.recipients.length === 1 && digest.address === queued.recipientEmail &&
+          !/fictional-pilot-review|https?:|Private layout|<p>/.test(JSON.stringify(tray)) &&
+          !(await listUpdates({ saleRef: FIC.saleB1 })).available && !(await listUpdates({ offset: 1 })).available);
+        const flush = { operation: "send_updates", emailRef: tray.batchRef, reviewRef: tray.reviewRef };
+        check("A single recipient cannot request a batch send, change sale or inject wording",
+          !(await propose({ ...flush, emailRef: digest.emailRef })).approvalRef &&
+          !(await propose({ ...flush, saleRef: FIC.saleB1 })).approvalRef &&
+          !(await propose({ ...flush, text: "Wrong" })).approvalRef);
+        for (const args of [flush, { ...flush, operation: "cancel_updates" },
+          { ...flush, operation: "cancel_updates", emailRef: digest.emailRef },
+          { ...flush, operation: "remove_update", emailRef: digest.removable[0].emailRef },
+          { ...flush, operation: "edit_update", emailRef: digest.emailRef, subject: "Example", text: "Two steps confirmed." }]) {
+          const proposal = await propose(args);
+          assert(proposal.approvalRef, proposal.note);
+          const screen = await loadApproval(prisma, proposal.approvalRef);
+          assert(screen && await canReviewApproval(screen, id));
+          const display = JSON.stringify(screen.display);
+          check("A separate review shows the recipient and test status for " + args.operation,
+            display.includes(queued.recipientEmail) && display.includes("Test only") && !display.includes(portalToken) &&
+            !await canReviewApproval(screen, FIC.userBDirector));
+          assert(await simulateReview(proposal.approvalRef));
+          const alternative = args.operation === "cancel_updates" ? "send_updates" : "cancel_updates";
+          check("Another action or connection cannot reuse " + args.operation,
+            !(await apply(proposal.approvalRef, { ...args, operation: alternative })).executed &&
+            !(await apply(proposal.approvalRef, args, other.access_token)).executed);
+          const done = await apply(proposal.approvalRef, args);
+          check("Intercepted " + args.operation + " changes no messages and never reaches the provider",
+            done.executed && done.delivery === "intercepted_held" && done.sent === false &&
+            !(await apply(proposal.approvalRef, args)).executed && (await listUpdates()).reviewRef === tray.reviewRef);
+        }
+        const stale = await loadApproval(prisma, (await propose(flush)).approvalRef);
+        assert(stale && await canReviewApproval(stale, id));
+        await insertStep("PM5");
+        check("A later confirmation invalidates the review before approval",
+          !await canReviewApproval(stale, id) && !(await propose(flush)).approvalRef);
+        await contact({ stepConfirmPausedAt: new Date() });
+        const held = await listUpdates();
+        const pausedGroup = { ...flush, reviewRef: held.reviewRef, emailRef: held.batchRef };
+        check("A paused current update can be cancelled, never sent or edited",
+          !held.canSendBatch && !held.recipients[0].canEdit && !(await propose(pausedGroup)).approvalRef &&
+          !!(await propose({ ...pausedGroup, operation: "cancel_updates" })).approvalRef);
         console.log("SEND NOW CHECKS PASSED", passed);
         return;
       }

@@ -288,3 +288,200 @@ it("keeps the provider receipt and blocks resending if the buyer changes during 
   expect((await v.send()).ok).toBe(false);
   expect(sendChainEmail).toHaveBeenCalledTimes(1);
 });
+
+async function updates(label: string, codes = ["VM3", "VM4"]) {
+  const { readUpdateTray, requestUpdates } = await import("@/lib/services/mcp-confirm-review");
+  const { getPendingConfirmQueueForFile } = await import("@/app/actions/confirm-review-queue");
+  const ctx = { ...await liveWriter(mockDb, actorId, grantId), baseUrl: "https://example.invalid/" };
+  const v = await pending("updates-" + label);
+  const saleRef = v.sale.id;
+  const token = "fictional-review-" + label;
+  const set = await prisma.contact.update({ where: { id: v.person.id }, data: { portalToken: token } });
+  let sequence = 0;
+  const add = async (milestoneCode: string, recipient = set) => {
+    const portalUrl = "https://example.invalid/portal/" + recipient.portalToken + "/progress";
+    return prisma.outboundEmailQueue.create({ data: {
+      sourceId: saleRef + ":" + milestoneCode, emailType: "MILESTONE_CONFIRMATION",
+      recipientEmail: recipient.email!, recipientContactId: recipient.id, scheduledFor: new Date(+v.email.scheduledFor + ++sequence),
+      payload: { subject: "One update " + milestoneCode, text: "Here is your update.\n\nOpen " + portalUrl, html: "<p>Test</p>",
+        milestoneCode, address: v.sale.propertyAddress, portalUrl, firstName: "Example", recipientSide: recipient.roleType },
+    } });
+  };
+  for (const code of codes) await add(code);
+  const load = () => readUpdateTray(ctx, saleRef);
+  const web = async () => {
+    const result = await getPendingConfirmQueueForFile(saleRef);
+    if (!result.ok) throw new Error(result.error);
+    return result;
+  };
+  const call = async (args: Record<string, unknown>, ref?: string) => {
+    const result = await requestUpdates(ctx, args, ref);
+    return { note: result.content[0].text, ...JSON.parse(result.content[1].text) };
+  };
+  const approve = async (operation: string, extra: Record<string, unknown> = {}) => {
+    const tray = await load();
+    const args = { saleRef, reviewRef: tray.reviewRef, emailRef: tray.batchRef, operation, ...extra };
+    const plan = await call(args);
+    if (!plan.approvalRef) throw new Error(plan.note);
+    const ok = await activatePersistentApproval((q, params) => prisma.$queryRawUnsafe(q, ...params), plan.approvalRef, actorId);
+    expect(ok).toBe(true);
+    return (changes: Record<string, unknown> = {}) => call({ ...args, ...changes }, plan.approvalRef);
+  };
+  return { ...v, ctx, add, approve, load, call, web, saleRef, token };
+}
+
+it("matches the TSP grouped review, edits the true merged email then sends exactly that email once", async () => {
+  const v = await updates("digest");
+  const first = await v.load();
+  const original = (await v.web()).digests[0];
+  expect(first.recipients[0].text).toContain("→");
+  expect(first.recipients[0]).toMatchObject({ subject: original.subject, combined: true, canEdit: true });
+  expect(first.recipients[0].removable.map(r => r.line)).toEqual(original.sections.flatMap(s => s.bullets.map(b => b.line)));
+  expect(JSON.stringify(first)).not.toMatch(/fictional-review|https?:|<p>|portalUrl/);
+  const changes = { subject: "Good progress", text: "Both steps are complete." };
+  const edit = await v.approve("edit_update", { emailRef: first.recipients[0].emailRef, ...changes });
+  expect((await edit({ text: "No approval for this" })).saved).toBeFalsy();
+  expect((await edit()).saved).toBe(true);
+  expect((await v.web()).digests[0]).toMatchObject({ overridden: true, subject: changes.subject, bodyText: changes.text });
+  expect(sendEmail).not.toHaveBeenCalled();
+  const apply = await v.approve("send_updates");
+  const outcome = await apply();
+  expect(outcome).toMatchObject({ executed: true, acceptedUpdates: 2, delivered: false });
+  expect((await apply()).executed).toBeFalsy();
+  expect((await v.load()).totalUpdates).toBe(0);
+  expect((await sendPendingConfirmEmailsNow({ transactionId: v.saleRef }))).toMatchObject({ sent: 0 });
+  expect(sendEmail).toHaveBeenCalledTimes(1);
+  expect(sendEmail).toHaveBeenCalledWith(expect.objectContaining({ ...changes, html: expect.stringContaining(v.token), to: v.person.email }));
+  expect((await v.read()).sentAt).toBeNull();
+  expect(sendChainEmail).not.toHaveBeenCalled();
+});
+
+it("removing a paired line drops both rows and the obsolete digest edit, with an internal note", async () => {
+  const v = await updates("pair", ["VM12", "PM15", "VM4"]);
+  const edit = await updateDigestForRecipient({ transactionId: v.saleRef, recipientContactId: v.person.id,
+    subject: "Combined edit", bodyText: "Old wording" });
+  expect(edit.ok).toBe(true);
+  const pair = (await v.web()).digests[0].sections.flatMap(s => s.bullets).find(b => b.emailIds.length === 2);
+  if (!pair) throw new Error("Pair missing");
+  const group = (await v.load()).recipients[0];
+  expect(group.text).toBe("Old wording");
+  const part = group.removable.find(r => r.line === pair.line);
+  if (!part) throw new Error("No paired line");
+  const remove = await v.approve("remove_update", { emailRef: part.emailRef });
+  expect(await remove()).toMatchObject({ cancelled: 2 });
+  const after = await v.load();
+  expect(after.recipients[0]).toMatchObject({ combined: false, steps: ["VM4"], subject: "One update VM4" });
+  expect(JSON.stringify(after)).not.toContain("Old wording");
+  expect(await prisma.outboundMessage.count({ where: { transactionId: v.saleRef, type: "internal_note" } })).toBe(1);
+  expect(sendEmail).not.toHaveBeenCalled();
+});
+
+it("edits one step email through the original branded renderer and preserves the secure button and date", async () => {
+  const v = await updates("single", ["VM3"]);
+  const batch = await v.load();
+  const first = (await v.web()).items[0];
+  const input = { emailRef: batch.recipients[0].emailRef, subject: "Today’s news", text: "We have heard from your solicitor." };
+  expect((await v.call({ saleRef: v.saleRef, operation: "edit_update", ...input, text: "See https://example.invalid/", reviewRef: batch.reviewRef })).applicable).toBe(false);
+  expect((await (await v.approve("edit_update", input))()).saved).toBe(true);
+  const saved = (await v.web()).items[0];
+  expect(saved).toMatchObject({ id: first.id, portalUrl: first.portalUrl, scheduledFor: first.scheduledFor,
+    html: expect.stringContaining(input.text), bodyText: input.text, subject: input.subject });
+  expect(saved.html).toContain(v.token);
+  expect(sendEmail).not.toHaveBeenCalled();
+});
+
+it("cancels one recipient, leaves the other alone, then cancels the rest without touching the chase", async () => {
+  const v = await updates("two");
+  const another = await prisma.contact.create({ data: { propertyTransactionId: v.saleRef,
+    roleType: "vendor", email: "second@fic.example", name: "Joint seller", portalToken: "fictional-review-second" } });
+  await v.add("VM3", another);
+  const { recipients } = await v.load();
+  expect(recipients).toHaveLength(2);
+  const stop = await v.approve("cancel_updates", { emailRef: recipients[0].emailRef });
+  expect(await stop()).toMatchObject({ cancelled: 2 });
+  expect((await v.load()).recipients.map(r => r.recipient)).toEqual([another.name]);
+  expect(await (await v.approve("cancel_updates"))()).toMatchObject({ cancelled: 1 });
+  expect((await v.load()).recipients).toHaveLength(0);
+  expect(await v.read()).toMatchObject({ sentAt: null, errorAt: null });
+  expect(sendEmail).not.toHaveBeenCalled();
+  expect(sendChainEmail).not.toHaveBeenCalled();
+});
+
+it.each(["new", "edited", "paused", "address", "buyer", "moved", "unsubscribed", "token", "retry", "claimed"])(
+  "blocks a batch if its approval becomes stale after %s", async reason => {
+    const v = await updates("stale-" + reason);
+    const flush = await v.approve("send_updates");
+    const person = { id: v.person.id };
+    const entry = (await v.web()).items[0];
+    if (reason === "new") await v.add("VM5");
+    if (reason === "edited") await updateDigestForRecipient({ transactionId: v.saleRef, recipientContactId: person.id,
+      subject: "Different words", bodyText: "The approval must lapse." });
+    if (reason === "paused") await prisma.contact.update({ where: person, data: { stepConfirmPausedAt: new Date() } });
+    if (reason === "address") await prisma.contact.update({ where: person, data: { email: "changed@fic.example" } });
+    if (reason === "token") await prisma.contact.update({ where: person, data: { portalToken: "different-fake-token" } });
+    if (reason === "unsubscribed") await prisma.contact.update({ where: person, data: { unsubscribedAt: new Date() } });
+    if (reason === "buyer") {
+      const next = await prisma.buyerRound.create({ data: { transactionId: v.saleRef, roundNumber: 2 } });
+      await prisma.propertyTransaction.update({ where: { id: v.saleRef }, data: { activeBuyerRoundId: next.id } });
+    }
+    if (reason === "moved") await prisma.propertyTransaction.update({ where: { id: v.saleRef }, data: { agencyId: FIC.agencyB } });
+    if (reason === "claimed") await prisma.outboundEmailQueue.update({ where: { id: entry.id }, data: { scheduledFor: PARKED } });
+    if (reason === "retry") {
+      const row = await prisma.outboundEmailQueue.findUniqueOrThrow({ where: { id: entry.id } });
+      await prisma.outboundEmailQueue.update({ where: { id: entry.id }, data: { payload: { ...row.payload as object, mcpRetry: {} } } });
+      await expect(v.load()).rejects.toThrow();
+      const read = await prisma.outboundEmailQueue.findUniqueOrThrow({ where: { id: entry.id } });
+      expect(read.errorAt).toBeNull();
+    }
+    expect((await flush()).executed).toBeFalsy();
+    expect(sendEmail).not.toHaveBeenCalled();
+    expect(sendChainEmail).not.toHaveBeenCalled();
+  },
+);
+
+it("does not repeat a digest in competing TSP and approved sends", async () => {
+  const v = await updates("concurrent");
+  const flush = await v.approve("send_updates");
+  await Promise.all([flush(), flush(), sendPendingConfirmEmailsNow({ transactionId: v.saleRef })]);
+  expect(sendEmail).toHaveBeenCalledTimes(1);
+  expect((await v.web()).items).toHaveLength(0);
+});
+
+it("rechecks the next recipient between handoffs, excludes new rows and reports a partial batch truthfully", async () => {
+  const v = await updates("partial");
+  const another = await prisma.contact.create({ data: { propertyTransactionId: v.saleRef,
+    roleType: "vendor", email: "also@fic.example", name: "Another seller", portalToken: "fictional-review-partial-next" } });
+  await v.add("VM3", another);
+  const flush = await v.approve("send_updates");
+  jest.mocked(sendEmail).mockImplementationOnce(async () => {
+    await v.add("VM4", another);
+    return undefined;
+  });
+  expect(await flush()).toMatchObject({ acceptedUpdates: 2, reviewedUpdates: 3, delivered: false, delivery: "check_in_tsp" });
+  expect(sendEmail).toHaveBeenCalledTimes(1);
+  expect((await v.web()).items).toHaveLength(2);
+});
+
+it("reports a rejected handoff without a false timeline entry, a second attempt or raw errors", async () => {
+  const v = await updates("failure");
+  const flush = await v.approve("send_updates");
+  jest.mocked(sendEmail).mockRejectedValueOnce(new Error("fictional-private-error"));
+  const result = await flush();
+  expect(result).toMatchObject({ acceptedUpdates: 0, delivered: false, delivery: "check_in_tsp" });
+  expect(JSON.stringify(result)).not.toContain("fictional-private-error");
+  expect(await prisma.outboundMessage.count({ where: { transactionId: v.saleRef } })).toBe(0);
+  expect((await flush()).executed).toBeFalsy();
+  expect(sendEmail).toHaveBeenCalledTimes(1);
+});
+
+it("can stop an otherwise current paused update but never release it or edit it", async () => {
+  const v = await updates("stopped");
+  await prisma.contact.update({ where: { id: v.person.id }, data: { stepConfirmPausedAt: new Date() } });
+  const tray = await v.load();
+  expect(tray.canSendBatch).toBe(false);
+  expect(tray.recipients[0].canEdit).toBe(false);
+  expect((await v.call({ saleRef: v.saleRef, operation: "send_updates", emailRef: tray.batchRef, reviewRef: tray.reviewRef })).approvalRef)
+    .toBeUndefined();
+  expect(await (await v.approve("cancel_updates"))()).toMatchObject({ cancelled: 2 });
+  expect(sendEmail).not.toHaveBeenCalled();
+});

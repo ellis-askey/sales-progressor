@@ -116,7 +116,7 @@ export async function readMailPreview(db: SaleDb, file: File, who: McpIdentityRo
     canEdit: false, status, sentAt: msg.sentAt };
 }
 
-export type QueueEdit = z.infer<typeof editSchema> | import("./mcp-send-now").SendNowRequest | import("./mcp-next-chase").NextChase;
+export type QueueEdit = z.infer<typeof editSchema> | import("./mcp-send-now").SendNowRequest | import("./mcp-next-chase").NextChase | import("./mcp-confirm-review").ReviewUpdates;
 
 export function assertPlainEdit(subject: string, text: string) {
   for (const copy of [subject, text]) {
@@ -171,6 +171,10 @@ async function planEdit(db: SaleDb, fresh: SaleClient, request: z.infer<typeof e
 }
 
 export async function currentEditReview(ctx: SaleClient, request: QueueEdit) {
+  if (request.operation === "edit_update" || request.operation === "remove_update" || request.operation === "cancel_updates" || request.operation === "send_updates") {
+    const { currentUpdatesReview } = await import("./mcp-confirm-review");
+    return currentUpdatesReview(ctx, request);
+  }
   if (request.operation === "send_now") {
     const { currentSendNowReview } = await import("./mcp-send-now");
     return currentSendNowReview(ctx, request);
