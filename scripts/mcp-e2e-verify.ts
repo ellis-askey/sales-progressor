@@ -107,7 +107,7 @@ async function main(): Promise<void> {
   const { buildApp } = await import("@/lib/mcp/http/server");
   const { FIC, DEV_PASSWORD } = await import("@/lib/mcp/db/seed-canonical");
 
-  const authDb = new PrismaClient({ datasources: { db: { url: pg.appUrl } } });
+  const authDb = new PrismaClient({ datasources: { db: { url: pg.prismaAppUrl } } });
   const mcpDb = new McpPrisma(pg.mcpUrl);
   // This live-server e2e verifies the LIVE execution path (confirm -> effects reach 'done').
   // ADR-021's fail-closed default is "intercept" (which HOLDS external effects), so set this

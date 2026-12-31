@@ -819,7 +819,7 @@ async function main(): Promise<void> {
   say("\nLocal acceptance environment -- bringing up an isolated embedded postgres (real schema + fictitious seed)...");
   const pg = await startCanonicalPg({ port: PORT, dir: DIR, log: (s) => say("  " + s) });
   // From here the app code sees the embedded DB as its database.
-  process.env.DATABASE_URL = pg.appUrl;
+  process.env.DATABASE_URL = pg.prismaAppUrl;
   process.env.DIRECT_URL = pg.superuserUrl;
 
   // ── ISOLATION VERIFICATION (fail-closed — abort before ANY mutation if anything looks wrong) ──
@@ -869,7 +869,7 @@ async function main(): Promise<void> {
     }
     throw new Error("Background sale checks are still running.");
   }
-  const app = new PC({ datasources: { db: { url: pg.appUrl } } });
+  const app = new PC({ datasources: { db: { url: pg.prismaAppUrl } } });
   try {
     // ── Representative synthetic data (reusing the existing fictitious seeds; no real data) ──
     say("\n=== Representative synthetic data (fictitious) ===");

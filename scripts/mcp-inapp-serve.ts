@@ -50,7 +50,7 @@ async function main() {
     const email = "pilot.totp@fic.example";
     let fixtureId: string;
     const ownerEmail = "pilot.owner@fic.example";
-    const app = new PrismaClient({ datasources: { db: { url: pg.appUrl } } });
+    const app = new PrismaClient({ datasources: { db: { url: pg.prismaAppUrl } } });
     try {
       await app.systemSetting.upsert({ where: { id: "singleton" }, update: { mcpEnabled: true, mcpDeliveryMode: "intercept" },
         create: { id: "singleton", mcpEnabled: true, mcpDeliveryMode: "intercept" } });
@@ -113,7 +113,7 @@ async function main() {
       FUTUREGLASS_AUTHORIZED_USER_ID: process.env.MCP_CHECK_CANONICAL === "1" ? fixtureId : "",
       NEXT_PUBLIC_BASE_URL: baseUrl, MCP_PUBLIC_BASE_URL: baseUrl, MCP_TOKEN_SECRET: secret(),
       ADMIN_TOTP_ENCRYPTION_KEY: secret(), ADMIN_AUDIT_HMAC_KEY: secret(),
-      DATABASE_URL: pg.appUrl, DIRECT_URL: pg.superuserUrl, MCP_DATABASE_URL: pg.mcpUrl,
+      DATABASE_URL: pg.prismaAppUrl, DIRECT_URL: pg.superuserUrl, MCP_DATABASE_URL: pg.mcpUrl,
       MCP_DELIVERY_MODE: "intercept", MCP_GLOBAL_DISABLE: "false", PROGRESSION_BILLING_COLLECT: "false",
       EMAIL_SANDBOX_MODE: "true", DEV_EMAIL_REDIRECT: "sink@example.invalid", SENDGRID_API_KEY: "",
       STRIPE_SECRET_KEY: "", WHATSAPP_ACCESS_TOKEN: "", VAPID_PRIVATE_KEY: "", ANTHROPIC_API_KEY: "",

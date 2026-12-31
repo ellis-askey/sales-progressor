@@ -12,6 +12,7 @@ import { createServer } from "node:net";
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { realpath, rm } from "node:fs/promises";
+import { existsSync, realpathSync } from "node:fs";
 import { basename, dirname, resolve, sep } from "node:path";
 import EmbeddedPostgres from "embedded-postgres";
 import { Client } from "pg";
@@ -24,6 +25,7 @@ export interface CanonicalPg {
   port: number;
   superuserUrl: string; // postgres — used for db push + seed only
   appUrl: string; // tsp_app — ordinary application (BYPASSRLS); the live-app analogue
+  prismaAppUrl: string; // bounded fixture pool for concurrent setup on Windows
   mcpUrl: string; // tsp_mcp — restricted MCP role (RLS + write-guard apply)
   stop: () => Promise<void>;
 }
@@ -76,16 +78,18 @@ async function startTestServer(pg: EmbeddedPostgres, dir: string, runId: string,
     throw new Error("Refusing an unrecognised temporary test directory.");
   }
   function control(...args: string[]) {
-    // Never inherit the controller's pipes in a long-lived server.
-    const result = spawnSync(controller, ["-D", target, "-w", "-t", "30", ...args], {
-      stdio: "ignore", windowsHide: true, timeout: 40_000,
+    // A busy Windows host can take more than 30s to initialise the server.
+    // pg_ctl can return a timeout while the server continues to boot.
+    const seconds = 240;
+    const result = spawnSync(controller, ["-D", target, "-w", "-t", String(seconds), ...args], {
+      stdio: "ignore", windowsHide: true, timeout: (seconds + 30) * 1000,
     });
     if (result.error || result.status !== 0) throw new Error("Disposable Postgres could not " + args[0]);
   }
-  control("start", "-l", resolve(target, "postgres.log"), "-o", "-h 127.0.0.1 -p " + port);
   let stopped = false;
   function stop() {
     if (stopped) return;
+    if (realpathSync(dir) !== target) throw new Error("Test directory changed before shutdown.");
     control("stop", "-m", "fast");
     stopped = true;
     process.off("exit", onExit);
@@ -94,6 +98,24 @@ async function startTestServer(pg: EmbeddedPostgres, dir: string, runId: string,
     try { stop(); } catch { process.exitCode = 1; }
   }
   process.once("exit", onExit);
+  try {
+    control("start", "-l", resolve(target, "postgres.log"), "-o", "-h 127.0.0.1 -p " + port);
+  } catch (error) {
+    // Never stop another database on a reused port or remove a directory
+    // whose server has not shut down. Use only this validated cluster root.
+    if (await realpath(dir) !== target) {
+      process.off("exit", onExit);
+      throw new Error("Test directory changed during startup.");
+    }
+    if (existsSync(resolve(target, "postmaster.pid"))) {
+      try { stop(); } catch (cleanupError) {
+        throw new AggregateError([error, cleanupError], "Check the failed test cluster at " + target);
+      }
+    } else {
+      process.off("exit", onExit);
+    }
+    throw error;
+  }
   let cleanup: Promise<void> | undefined;
   return () => cleanup ??= (async () => {
     if (await realpath(dir) !== target) throw new Error("Test directory changed before shutdown.");
@@ -113,7 +135,9 @@ export async function startCanonicalPg(opts?: { port?: number; dir?: string; log
   // code page cannot store it in a signed review. Keep real message text
   // intact in the disposable database on every platform.
   const pg = new EmbeddedPostgres({ databaseDir: dir, user: "postgres", password: "postgres", port, persistent: false,
-    initdbFlags: ["--encoding=UTF8"] });
+    // Only this empty disposable cluster is created without a disk flush.
+    // The running server keeps its normal durability and transaction settings.
+    initdbFlags: ["--encoding=UTF8", "--no-sync"] });
   await pg.initialise();
   const stop = await startTestServer(pg, dir, runId, port);
 
@@ -151,10 +175,21 @@ export async function startCanonicalPg(opts?: { port?: number; dir?: string; log
   }
 
   const url = (user: string, pw: string) => `postgresql://${user}:${pw}@127.0.0.1:${port}/postgres`;
+  // On Windows each new connection starts another server process. Bound
+  // Prisma's initial burst when building all the milestones for a test sale.
+  // Leave raw pg clients, the restricted role and transaction limits alone.
+  const appUrl = url(APP_DB_ROLE, APP_DB_PASSWORD);
+  const fixture = new URL(appUrl);
+  if (process.platform === "win32") {
+    fixture.searchParams.set("connection_limit", "5");
+    fixture.searchParams.set("connect_timeout", "60");
+    fixture.searchParams.set("pool_timeout", "90");
+  }
   return {
     port,
     superuserUrl,
-    appUrl: url(APP_DB_ROLE, APP_DB_PASSWORD),
+    appUrl,
+    prismaAppUrl: fixture.href,
     mcpUrl: url(MCP_DB_ROLE, MCP_DB_PASSWORD),
     stop,
   };
