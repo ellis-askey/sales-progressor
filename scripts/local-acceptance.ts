@@ -491,8 +491,16 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     check("Help: Chase timeline adds a single private proposal", timelineHelp.rows.length === 1 &&
       (await count()) === original + ids.length + 101 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
 
+    const propertyEditDrafts = migration("20261231101500_help_mcp_property_edits");
+    await admin.query(propertyEditDrafts);
+    await admin.query(propertyEditDrafts);
+    const propertyEditHelp = await admin.query(`SELECT guide FROM "HelpRevision" WHERE decision='draft' AND actor IS NULL
+      AND source='jan04-property-edits' AND guide IN ('help.w024','help.w026') AND version=5`);
+    check("Help: Address and agent fee changes each add a private proposal", propertyEditHelp.rows.length === 2 &&
+      (await count()) === original + ids.length + 103 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
+
     await admin.query("ROLLBACK TO SAVEPOINT seeded");
-    newGuides.push("help.w053", "help.w051", "help.w009", "help.w049", "files.find", "help.w043", "help.w055", "help.w056", "help.w054", "help.w066", "help.w041", "help.w074", "help.w019", "help.w099", "help.w020", "help.w013", "help.w081", "help.w086", "help.w087", "help.w102", "help.w075", "help.w035", "help.w089", "help.w091", "help.w014", "help.w088", "templates.share", "help.w093", "help.w094", "help.w095", "help.w018");
+    newGuides.push("help.w024", "help.w026", "help.w053", "help.w051", "help.w009", "help.w049", "files.find", "help.w043", "help.w055", "help.w056", "help.w054", "help.w066", "help.w041", "help.w074", "help.w019", "help.w099", "help.w020", "help.w013", "help.w081", "help.w086", "help.w087", "help.w102", "help.w075", "help.w035", "help.w089", "help.w091", "help.w014", "help.w088", "templates.share", "help.w093", "help.w094", "help.w095", "help.w018");
     await admin.query('UPDATE "HelpRevision" SET actor=$1 WHERE guide=ANY($2)', ["owner", newGuides]);
     await admin.query(`
       UPDATE "HelpRevision" SET actor='owner' WHERE guide IN ('help.w010','help.w015','help.w070','help.w111');
@@ -556,6 +564,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     await admin.query(supportReadDrafts);
     await admin.query(reminderDueDrafts);
     await admin.query(timelineDrafts);
+    await admin.query(propertyEditDrafts);
     check("Help: edited or released assistant guidance is protected", (await count()) === protectedCount);
     check("Help: no changes to edited, released, rejected, stale or superseded guides",
       JSON.stringify(before) === JSON.stringify(await history()));

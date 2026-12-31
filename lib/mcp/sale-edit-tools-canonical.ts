@@ -19,7 +19,8 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { AccessScope } from "@/lib/security/access-scope";
 import type { McpActor } from "@/lib/mcp/audit";
 import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
-import { createPersistentApproval, hashPayload } from "@/lib/mcp/actions/persistence";
+import { createPersistentApproval, consumeAndExecute, readPersistentApprovalStatus, hashPayload } from "@/lib/mcp/actions/persistence";
+import { addressChange, feeChange, fileChangePlan } from "@/lib/services/mcp-property-edits";
 import { amendDownstreamDisclosure, commercialFeeGateMessage } from "@/lib/mcp/preview-disclosure";
 
 type ToolOutput = { content: Array<{ type: "text"; text: string }> };
@@ -121,8 +122,44 @@ export function registerCanonicalSaleEditTools(server: McpServer, scope: AccessS
   );
 
   // ── Sale details (tenure / purchase method / shared ownership / managed development) ──
+  type Special = {
+    saleRef: string; address?: z.infer<typeof addressChange>; agentFee?: z.infer<typeof feeChange>;
+    tenure?: string; purchaseMethod?: string; sharedOwnership?: boolean; managedDevelopment?: boolean;
+  };
+  async function propertyChange(a: Special, approvalRef?: string): Promise<ToolOutput> {
+    if ((a.address && a.agentFee) || [a.tenure, a.purchaseMethod, a.sharedOwnership, a.managedDevelopment].some(v => v !== undefined)) {
+      return out("Review the property address, agent fee and tenure or purchase settings separately.", { changed: false });
+    }
+    const ref = String(a.saleRef);
+    const prepare = (tx: import("@prisma/client").Prisma.TransactionClient) =>
+      fileChangePlan(tx, scope, actor.userId, ref, a.address, a.agentFee);
+    try {
+      const plan = await mcp.withScopeAndActor(scope, actor.userId, prepare);
+      if (!plan) return out("No available change. Check your file access, role and the current value.", { changed: false });
+      const expected = { action: "amend_sale_details", agencyId: bindingAgencyId, saleId: ref,
+        payloadHash: plan.payloadHash, stateVersion: plan.stateVersion };
+      if (!approvalRef) {
+        const { ref: review } = await createPersistentApproval(mcp, actor.userId, expected, plan.display, undefined, actor.grantId);
+        return out(plan.display.heading + ". " + approvalLinkNote(review, "After confirmation use amend_sale_details with the same values and approvalRef."),
+          { ...plan.display, approvalRef: review, approvalUrl: approvalUrl(review), requiresUserConfirmation: true });
+      }
+      await consumeAndExecute(mcp, scope, actor.userId, { ref: approvalRef, expected, idempotencyKey: "property-edit:" + approvalRef,
+        executingGrantId: actor.grantId }, async tx => {
+        const fresh = await prepare(tx);
+        if (!fresh || fresh.stateVersion !== expected.stateVersion || fresh.payloadHash !== expected.payloadHash) throw new Error("Review again");
+        await fresh.apply();
+        return { result: true, summary: a.agentFee ? "agent fee changed" : "property address changed" };
+      });
+      return out(a.agentFee ? "Agent fee saved. No payment or invoice changed." : "Property address saved.", { changed: true });
+    } catch {
+      return out("Nothing was changed. Check access and review the current value in TSP before trying again.", { changed: false });
+    }
+  }
+
   const detailArgs = {
     ...saleRef,
+    address: addressChange.optional(),
+    agentFee: feeChange.optional(),
     tenure: tenureEnum.optional().describe("New tenure (omit to leave unchanged)"),
     purchaseMethod: purchaseTypeEnum.optional().describe("New purchase method: mortgage | cash_buyer | cash_from_proceeds (omit to leave unchanged)"),
     sharedOwnership: z.boolean().optional().describe("Shared-ownership flag (omit to leave unchanged)"),
@@ -142,11 +179,12 @@ export function registerCanonicalSaleEditTools(server: McpServer, scope: AccessS
   server.registerTool(
     "preview_amend_sale_details",
     {
-      title: "Preview amending tenure / purchase method / shared ownership / managed development",
-      description: "Preview changing a sale's tenure, purchase method, shared-ownership or managed-development setting, and mint a bound approval the user must confirm. This is CONSEQUENTIAL: it runs the canonical milestone cascade — milestones that no longer apply become not-required (completed ones are reversed), ones that apply again return, their reminders/chases are deactivated/reactivated, and the exchange gate re-syncs. The preview discloses exactly which milestones change and the before/after progress. Pass only the setting(s) you want to change. Nothing changes here.",
+      title: "Preview a change to property details, address or selling agent fee",
+      description: "Preview a full replacement property address or an agency user's selling agent fee, each separately. No referral, payment or invoice changes. For milestone changes, preview the sale's tenure, purchase method, shared-ownership or managed-development setting, and mint a bound approval the user must confirm. This is CONSEQUENTIAL: it runs the canonical milestone cascade — milestones that no longer apply become not-required (completed ones are reversed), ones that apply again return, their reminders/chases are deactivated/reactivated, and the exchange gate re-syncs. The preview discloses exactly which milestones change and the before/after progress. Pass only the setting(s) you want to change. Nothing changes here.",
       inputSchema: detailArgs,
     },
     async (a) => {
+      if (a.address || a.agentFee) return propertyChange(a);
       const sale = await loadSale(String(a.saleRef));
       if (!sale) return out(`No sale found for "${a.saleRef}" within your permitted scope. No approval issued.`);
       const t = resolveTarget(sale, a as Record<string, unknown>);
@@ -202,11 +240,12 @@ export function registerCanonicalSaleEditTools(server: McpServer, scope: AccessS
   server.registerTool(
     "amend_sale_details",
     {
-      title: "Amend tenure / purchase method / shared ownership / managed development (approved)",
-      description: "Apply a user-approved sale-details change using an approvalRef from preview_amend_sale_details. Runs the canonical confirmSaleDetailsAction cascade (milestones/reminders/exchange gate) with the approval consumed ATOMICALLY (a crash rolls back both; a replay changes nothing again). Refused if the settings changed since you previewed (re-preview).",
+      title: "Amend property details, address or selling agent fee (approved)",
+      description: "Apply a user-approved sale-details change using an approvalRef from preview_amend_sale_details. Use address or agentFee separately. Only milestone-related settings run the canonical confirmSaleDetailsAction cascade (milestones/reminders/exchange gate) with the approval consumed ATOMICALLY (a crash rolls back both; a replay changes nothing again). Refused if the settings changed since you previewed (re-preview).",
       inputSchema: { ...detailArgs, approvalRef: z.string().min(1).describe("From preview_amend_sale_details (user-confirmed)") },
     },
     async (a) => {
+      if (a.address || a.agentFee) return propertyChange(a, a.approvalRef);
       const sale = await loadSale(String(a.saleRef));
       if (!sale) return out(`No sale found for "${a.saleRef}" within your permitted scope.`);
       const t = resolveTarget(sale, a as Record<string, unknown>);
@@ -217,18 +256,39 @@ export function registerCanonicalSaleEditTools(server: McpServer, scope: AccessS
       const actorName = (await mcp.readIdentity(actor.userId))?.name ?? null;
       let replay = false;
       const REPLAY = "__amend_sale_details_replay__";
+      let reviewMatched = false;
       try {
         const { consumeApprovalOnTx } = await import("@/lib/mcp/actions/persistence");
         const { confirmSaleDetailsAction } = await import("@/app/actions/transactions");
         const coreTxHook = async (ptx: import("@prisma/client").Prisma.TransactionClient) => {
           const res = await consumeApprovalOnTx(ptx, { ref: String(a.approvalRef), expected: binding, idempotencyKey: `amenddetails:${String(a.approvalRef)}`, actorUserId: actor.userId, executingGrantId: actor.grantId }, async () => undefined);
           if ("replay" in res) { replay = true; throw new Error(REPLAY); }
+          reviewMatched = true;
         };
         await confirmSaleDetailsAction({ transactionId: t.transactionId, newTenure: t.newTenure, newPurchaseType: t.newPurchaseType, newHasManagementPack: t.newHasManagementPack, newIsSharedOwnership: t.newIsSharedOwnership }, { scope, actorUserId: actor.userId, actorName, coreTxHook });
         return out(`Updated the sale details and recalculated the milestone checklist, reminders and exchange gate accordingly.`, { changed: true });
       } catch (err) {
         if (replay) return out("That change was already applied; nothing changed again.", { changed: false, duplicate: true });
-        return out(`Not changed: ${(err as Error).message}. If the settings changed since you previewed, preview again.`, { changed: false });
+        // The app refreshes the page after the database commit. A standalone
+        // connector can lack that request context. Verify the same connection,
+        // consumed approval and current values before reporting a saved edit.
+        if (reviewMatched) {
+          const status = await readPersistentApprovalStatus(mcp, actor.userId, String(a.approvalRef), {
+            scope, grantId: actor.grantId,
+          }).catch(() => null);
+          if (status?.status === "executed" && status.action === binding.action && status.saleId === sale.id) {
+            const saved = await loadSale(sale.id);
+            if (saved && saved.tenure === t.newTenure && saved.purchaseType === t.newPurchaseType &&
+              saved.hasManagementPack === t.newHasManagementPack && saved.isSharedOwnership === t.newIsSharedOwnership) {
+              return out("TSP saved the reviewed settings. Refresh the file to check its activity and steps. Do not repeat the edit.",
+                { changed: true, refreshRequired: true });
+            }
+          }
+          if (!status || status.status === "unknown" || status.status === "executed") {
+            return out("Could not verify the current settings. Check the sale in TSP before retrying.", { changed: null });
+          }
+        }
+        return out("The settings were not changed. Check access and preview the latest file again.", { changed: false });
       }
     },
   );

@@ -847,5 +847,10 @@ export async function canonicalOverview(mcp: McpPrisma, scope: AccessScope, ref:
   const [phRows, saleMeta] = await fileSupplement(scope, ref);
   const priceHistory = phRows.map((p) => ({ from: p.oldPrice != null ? fmtCurrencyPence(p.oldPrice) : "not set", to: p.newPrice != null ? fmtCurrencyPence(p.newPrice) : "not set", at: p.createdAt.toISOString() }));
   const clientAgency = saleMeta?.progressionBusinessId && saleMeta.agency ? { name: saleMeta.agency.name } : null;
-  return { ...core, priceHistory, clientAgency };
+  const fee = actor && scope.kind === "agency" && scope.mcpFile?.id === actor
+    ? await mcp.withScopeAndActor(scope, actor, async tx => {
+        const { describeAgentFee } = await import("@/lib/services/mcp-property-edits");
+        return describeAgentFee(tx, scope, actor, ref);
+      }) : {};
+  return { ...core, ...fee, priceHistory, clientAgency };
 }

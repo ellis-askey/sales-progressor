@@ -6,12 +6,12 @@ Use the [pilot evidence](61-january-pilot.md) for the earlier local run. Every r
 
 | Current assessment | Guides |
 | --- | ---: |
-| D · Direct operation available for the principal step, variants need verification | 35 |
-| P · Partial support or adjacent evidence only | 63 |
+| D · Direct operation available for the principal step, variants need verification | 37 |
+| P · Partial support or adjacent evidence only | 61 |
 | G · No matching implementation identified | 0 |
 | T · Current signed-in TSP, identity provider or device step | 16 |
 
-The table records some local evidence on 81 of 114 rows, including failed comparisons. Verified in hosted Claude on 0 rows and in ChatGPT on 0 rows. A link can describe only one step and does not certify the guide.
+The table records some local evidence on 85 of 114 rows, including failed comparisons. Verified in hosted Claude on 0 rows and in ChatGPT on 0 rows. A link can describe only one step and does not certify the guide.
 
 **Zero unmatched guides does not mean full coverage.** For example, an assistant can request a memorandum from a draft. Upload, extraction and submission still happen in TSP. See the [implementation review](#implementation-review) for other open actions and API methods.
 
@@ -23,12 +23,12 @@ Guide counts cannot establish a percentage of professional functionality. Use th
 
 | Local runs on 30 and 31 December | Verified result | Limit |
 | --- | --- | --- |
-| Jest | 2,920 passed in 267 suites on Chase timeline, including the two inventory checks | Includes workflow inventory, relisting and the restriction on direct application database imports. |
-| TypeScript | Passed on Chase timeline. | Recheck after integrating. |
+| Jest | 2,920 passed in 267 suites on property edits, including the two inventory checks | Includes workflow inventory, relisting and the restriction on direct application database imports. |
+| TypeScript | Passed on property edits. | Recheck after integrating. |
 | Database integration | 114 of 114 in 15 suites on reminder due time. Includes the 24 Support checks. The earlier intermittent results are recorded below. | Current account required to open approval details. Includes incorrect account and invalid form submission. |
-| Canonical MCP | 281 of 281 on reminder due time, including the two earlier wake failures. The 10,504-file sweep took 2,235 ms. | Includes broker and solicitor assignment refusal, restricted writes and one-use approvals. See the [portfolio investigation](#portfolio-read-investigation) for earlier timeouts. |
-| Local acceptance | 111 passed on Chase timeline | New proposals stayed private, including a second application and unchanged edited or released history. The directory and page shortcut runs each lost a local database connection once. Both passed on a standalone rerun. |
-| [Authenticated pilot](../../../scripts/mcp-pilot-verify.ts) | 430 checks passed on Support read receipts with all 41 sales reads exercised and 80 sales changes or proposals refused on a read-only grant | Includes release SQL checks. Selected writes, refusals and saved outcomes. Simulated object storage. No real messages or payments. |
+| Canonical MCP | 281 of 281 on property edits, including the two earlier wake failures. The 10,504-file sweep took 799 ms. | Includes broker and solicitor assignment refusal, restricted writes and one-use approvals. See the [portfolio investigation](#portfolio-read-investigation) for earlier timeouts. |
+| Local acceptance | 112 passed on property edits | New proposals stayed private, including a second application and unchanged edited or released history. The directory and page shortcut runs each lost a local database connection once. Both passed on a standalone rerun. |
+| [Authenticated pilot](../../../scripts/mcp-pilot-verify.ts) | 434 checks passed on property edits with all 41 sales reads exercised and 80 sales changes or proposals refused on a read-only grant | Includes release SQL checks. Selected writes, refusals and saved outcomes. Simulated object storage. No real messages or payments. |
 | Separate file comparison | **8 of 8 agree on file alert privacy** | Initial run failed 4 scenarios. Two TSP feeds, ten MCP file checks and two narrower email checks per scenario plus denial tests below. |
 | [Local HTTP end to end](../../../scripts/mcp-e2e-verify.ts) | 34 of 34 on the completion diary. OAuth, scope, human approval, effects, independent recipients, retries and reporting. | The first run forced interception and failed five queue checks. Repeated with the fixture’s intended queue enabled in a disposable database and external connections blocked. No external sends. |
 | Claude Code | The installed CLI connected to the local server with the temporary grant. | Connection health only. No hosted chat, prompt or model action. |
@@ -103,7 +103,8 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | file-alert-privacy | `ac6febb5` | Hide notifications for inaccessible files in the bell and Updates. Preserve personal tasks and history. |
 | support-read | `8b5f05bf` | Mark only the last reviewed Support message and keep later replies unread. |
 | reminder-due | `608296ef` | Report the 6 am UK boundary and support selected snoozes and extension. |
-| chase-timeline | This candidate | Read the Chase timeline on eligible agency files and distinguish a manual record from a delivery receipt. |
+| chase-timeline | `7be01bfe` | Read the Chase timeline on eligible agency files and distinguish a manual record from a delivery receipt. |
+| property-edits | This candidate | Correct an address or agent fee after separate review. Verify saved sale settings and profile access. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -261,13 +262,22 @@ The first Chromium run timed out on returning from second factor. Two orphaned d
 
 **Help impact** covers W087 title, answer, start and finish, W102 start and W114 finish. The [private proposals](../../../prisma/migrations/20261230214500_help_mcp_sender_status/migration.sql) require owner review.
 
+### Property and personal details
+
+- [x] **W022 and W024** Use `preview_amend_sale_details` with a complete address and approve in TSP before `amend_sale_details`. Preview and save a price separately. The [signed-in pilot](../../../scripts/mcp-pilot-verify.ts) with `--property-edits` passed 127 checks. It covered a flat address, price history, a managed freehold, shared ownership, a share of freehold, three purchase methods and reverting to freehold. The first standalone run hit a page refresh error after saving. The connector now checks the consumed approval and stored settings before reporting success.
+- [x] **W026** Directors and negotiators with file access can review a fixed selling fee in pounds or a percentage with the VAT setting, switch between them and separately clear the fee. A different VAT setting, connection, reassignment or intervening edit cannot reuse that approval. The solicitor and broker amounts stayed unchanged. Four saves left four internal audit notes. Both progression owner and staff could see the assigned file without access to this fee.
+- [x] **W105** A progression member approved each change to their name, job title, phone and direct mobile. Clearing the optional mobile left the owner's profile untouched. A one-character name, photo and sign-in address received no approval. The main pilot also tested changed values, changed connection, reuse and a concurrent TSP edit.
+- [ ] Recheck the page refresh, checklist effects, fees and individual approvals on staging in both clients. Check prior earnings and referral handling independently.
+
+**Help impact** [Private W024 and W026 finish proposals](../../../prisma/migrations/20261231101500_help_mcp_property_edits/migration.sql) explain complete addresses and fee changes. No profile instructions changed.
+
 ### Chase timeline
 
 **W053** Use `get_automation_state` with `view: "timeline"`. The original settings view stays the default. Agency directors and negotiators need access to the self-managed sale. TSP internal privileged accounts remain outside this connector. The reader checks the file, current user and buyer round again after loading the same threads as the [file tab](../../../app/agent/transactions/[id]/chase/page.tsx). It omits message bodies, subjects, internal notes, avatars and email links. Use `nextOffset` for later threads.
 
 - [x] The original tool returned settings only. The [signed-in run](../../../scripts/mcp-pilot-verify.ts) with `--chase-timeline` passed 117 checks after implementation. TSP and the assistant agreed on counts, order and next date. The old buyer, an unavailable milestone and an outsourced sale stayed out. An agency director retained access after reassignment. The previous negotiator and another agency could not read the sale.
 - [x] A manual chase recorded no send time, recipient or queued email. The assistant labelled the internal record separately from an actual delivery receipt. Plans and recorded activity alone cannot prove delivery.
-- [ ] **TSP display decision pending.** The same manual record showed “Chase emailed” and “Sent” on the application's timeline. The app display is unchanged pending founder approval. Keep the count, actual receipts and stored history. Retest the tab and both assistants together.
+- [ ] **TSP correction approved 31 December.** The same manual record showed “Chase emailed” and “Sent” on the application's timeline. Apply the approved manual label in TSP too. Keep the count, actual receipts and stored history. Retest the tab and both assistants together.
 - [ ] Editing, previewing and skipping the next automated email are separate from inspecting history. Keep the individual action checks open.
 
 **Help impact** A [private W053 finish proposal](../../../prisma/migrations/20261231100500_help_mcp_chase_timeline/migration.sql) covers eligibility and delivery evidence. This run did not approve or publish it.
@@ -510,7 +520,7 @@ One raw result from that run was `FILE ACCESS assignment removed deny {"list":tr
 
 ## Handover for the next chat
 
-**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-chase-timeline` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
+**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-property-edits` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
 
 ### Decisions already given
 
@@ -593,11 +603,11 @@ Record a test reference in the relevant column only after checking the business 
 | help.w019 | Use a memorandum of sale | P | `get_sale_drafts` `preview_read_draft_memo` `read_draft_memo` | Upload, extraction, relist and promotion stay in TSP. Verify native rendering | [Current draft only](#draft-memorandum) | — | — |
 | help.w020 | Bring in an existing sale | P | `get_import_steps` `preview_import_existing_sale` `import_existing_sale` | Enabled agencies only. Self-managed history. Other agents, documents, fees, chain and professional contacts stay in TSP at import | [Existing sale import](#existing-sale-import) | — | — |
 | files.find | Find and open a file | D | `list_sales` `search_sales` `get_sale_details` | Check on a changing portfolio in both clients | [File search](#finding-sales-across-pages) and [access](#file-access-release-check) | — | — |
-| help.w022 | Understand the property file | P | `get_sale_details` `get_sale_activity` `get_sale_milestones` `get_evidence_log` | Compare all conditional panels and file history | — | — | — |
+| help.w022 | Understand the property file | P | `get_sale_details` `get_sale_activity` `get_sale_milestones` `get_evidence_log` | Compare all conditional panels and file history | [File overview](#property-and-personal-details) | — | — |
 | help.w023 | Finish setup | P | `amend_sale_details` | Finish setup checklist and recovery | — | — | — |
-| help.w024 | Correct property details | P | `preview_amend_sale_details` `amend_sale_details` `preview_amend_sale_price` `amend_sale_price` `preview_amend_share_of_freehold` `amend_share_of_freehold` | Verify each address, tenure, management and purchase variant | — | — | — |
+| help.w024 | Correct property details | D | `preview_amend_sale_details` `amend_sale_details` `preview_amend_sale_price` `amend_sale_price` `preview_amend_share_of_freehold` `amend_share_of_freehold` | Check refreshed steps and reminders on staging | [Price, address, tenure and purchase variants](#property-and-personal-details) | — | — |
 | help.w025 | Update people or solicitors | P | `get_sale_contacts` `preview_contact_change` `manage_contact` `preview_assign_solicitor` `assign_solicitor` `preview_assign_broker` `assign_broker` | Check each contact role, partner and onward relationship | [Named approvals, wrong firm, demo, changed person and fees](#sale-outcome-checks) | — | — |
-| help.w026 | Record fees and referrals | P | `get_referral` `preview_amend_referral_fee` `amend_referral_fee` | Agent fees and earnings locks | — | — | — |
+| help.w026 | Record fees and referrals | P | `get_sale_details` `preview_amend_sale_details` `amend_sale_details` `get_referral` `preview_amend_referral_fee` `amend_referral_fee` | Check broker and solicitor earnings locks | [Selling fee and roles](#property-and-personal-details) | — | — |
 | help.w027 | Change who handles a sale | P | `preview_assign_file` `assign_file` | Verify transfers and service type changes | [Director transfer, changed owner, invalid agency and replay](../../../scripts/mcp-canonical-verify.ts) | — | — |
 | help.w028 | Pause or withdraw a sale | D | `preview_change_status` `change_status` | Test hold, withdraw and resume against chain and reminder effects | [Hold, resume, withdrawal and restored buyer reminder](#sale-outcome-checks) | — | — |
 | help.w029 | Handle a replacement buyer | P | `preview_replace_buyer` `replace_buyer` `get_buyer_history` | Relist with a new buyer and retain isolated previous rounds | [Pilot](../../../scripts/mcp-pilot-verify.ts) subset | — | — |
@@ -678,7 +688,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w102 | Verify a business sender | P | `get_business_settings` | Check sender and domain status. Verification remains in TSP | [Owner status](#business-sender-status) | — | — |
 | templates.share | Share templates | D | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` `get_business_settings` `preview_change_business_settings` `change_business_settings` | Test all owner and director variations. Sending an email is separate | [Private and shared copies](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w104 | Check personal integrations | T | — | Member mailbox credentials and provider connections | — | — | — |
-| help.w105 | Change personal details | P | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Profile fields. Sign-in address and photos stay in TSP | — | — | — |
+| help.w105 | Change personal details | D | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Profile fields. Sign-in address and photos stay in TSP | [Four profile fields](#property-and-personal-details) | — | — |
 | help.w106 | Manage account security | T | — | Business account password, two-factor and sessions | — | — | — |
 | help.w107 | Choose business alerts | D | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Own choices only. Device permissions in TSP | [Personal choices and business gate](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w108 | Ask for help and find a reply | P | `get_support` `preview_manage_support` `manage_support` | Start, reply and mark read. Attachments stay in TSP | [Shared receipts and later replies](#shared-support-read-receipts) | — | — |
@@ -705,8 +715,8 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 157 | 31 |
-| G | 178 | 86 |
+| R | 159 | 31 |
+| G | 176 | 86 |
 | H | 58 | 35 |
 | X | 0 | 23 |
 
@@ -884,7 +894,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [survey-email](../../../app/actions/survey-email.ts) | — | `buildSurveyorEmailDraft` | — | — |
 | [tasks](../../../app/actions/tasks.ts) | `advanceChaseTaskAction` `extendReminderSnoozeAction` `snoozeManyAction` `snoozeTaskAction` `wakeupReminderAction` | `advanceManyChaseTasksAction` `chaseNowFromLogAction` `completeTaskAction` `getTransactionReminderCountAction` `markStepsChasedAction` `runReminderEngineAction` | — | `manage_chase` |
 | [transaction-summary](../../../app/actions/transaction-summary.ts) | — | `generateTransactionSummaryAction` | — | — |
-| [transactions](../../../app/actions/transactions.ts) | `assignUserAction` `changeStatusAction` `confirmSaleDetailsAction` `createTransactionAction` `getSaleDetailsDelta` `reassignAgentAction` `relistTransactionAction` `saveBrokerReferralAction` `saveCompletionDateAction` `saveContactEmailAction` `saveIsShareOfFreeholdAction` `savePriceAction` `savePurchaseTypeAction` `saveSolicitorsAction` | `acknowledgeRelistAction` `applyRelistFileUpdatesAction` `attachRelistMosAction` `clearChainReconnectPendingAction` `clearChainSetupPendingAction` `discardDraftAction` `getPriorEarnedReferralAction` `recalibrateExchangeDateAction` `recoverSaleSetupAction` `reviseOverdueExchangeDateAction` `saveAddressAction` `saveAgentFeeAction` `saveDraftAction` `saveHousingAssociationAction` `saveOverrideDateAction` `snoozeExchangeReminderAction` `switchServiceTypeAction` `toggleSuppressPortalConfirmEmailsAction` | `getSolicitorPortalLinkAction` | `assign_file` `change_status` `create_sale` `amend_sale_details` `manage_contact` `amend_share_of_freehold` `amend_sale_price` `get_handover` `record_handover` `assign_solicitor` `assign_broker` `preview_replace_buyer` `replace_buyer` |
+| [transactions](../../../app/actions/transactions.ts) | `assignUserAction` `changeStatusAction` `confirmSaleDetailsAction` `createTransactionAction` `getSaleDetailsDelta` `reassignAgentAction` `relistTransactionAction` `saveAddressAction` `saveAgentFeeAction` `saveBrokerReferralAction` `saveCompletionDateAction` `saveContactEmailAction` `saveIsShareOfFreeholdAction` `savePriceAction` `savePurchaseTypeAction` `saveSolicitorsAction` | `acknowledgeRelistAction` `applyRelistFileUpdatesAction` `attachRelistMosAction` `clearChainReconnectPendingAction` `clearChainSetupPendingAction` `discardDraftAction` `getPriorEarnedReferralAction` `recalibrateExchangeDateAction` `recoverSaleSetupAction` `reviseOverdueExchangeDateAction` `saveDraftAction` `saveHousingAssociationAction` `saveOverrideDateAction` `snoozeExchangeReminderAction` `switchServiceTypeAction` `toggleSuppressPortalConfirmEmailsAction` | `getSolicitorPortalLinkAction` | `assign_file` `change_status` `create_sale` `amend_sale_details` `manage_contact` `amend_share_of_freehold` `amend_sale_price` `get_handover` `record_handover` `assign_solicitor` `assign_broker` `preview_replace_buyer` `replace_buyer` |
 | [two-factor](../../../app/actions/two-factor.ts) | — | — | `disableTwoFactor` `enableTwoFactor` `getTwoFactorStatus` `startTwoFactorEnrollment` | — |
 | [user-weather](../../../app/actions/user-weather.ts) | `setUserWeatherPostcode` | — | — | `get_personal_settings` `change_personal_settings` |
 | [welcome-call-script](../../../app/actions/welcome-call-script.ts) | `getAgencyWelcomeCallScriptAction` `getWelcomeCallScriptAction` `updateAgencyWelcomeCallScript` `updatePersonalWelcomeCallScript` | — | — | `get_personal_settings` `change_personal_settings` `get_business_settings` `change_business_settings` |

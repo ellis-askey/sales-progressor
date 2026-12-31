@@ -330,6 +330,113 @@ async function main() {
       check("The queue drain leaves one unsent email on hold with a correspondence record", drained.sent === 0 &&
         drained.skipped === 1 && row.sentAt === null && row.errorAt === null && !!row.outboundMessageId);
       const other = await login();
+      if (process.argv.includes("--property-edits")) {
+        const agent = await prisma.user.create({ data: { name: "File editor", role: "negotiator", canViewAllFiles: false,
+          agencyId: FIC.agencyA, email: "editor@example.invalid", mcpEnabled: true } });
+        const editor = (await login(agent.id, agent.sessionVersion)).access_token;
+        const second = (await login(agent.id, agent.sessionVersion)).access_token;
+        const sale = await prisma.propertyTransaction.create({ data: { agencyId: FIC.agencyA, agentUserId: agent.id,
+          propertyAddress: "1 Sample Road, London", serviceType: "self_managed", purchasePrice: 25000000,
+          tenure: "freehold", purchaseType: "mortgage", status: "active", referralFee: 8000, brokerReferralFee: 6200 } });
+        const saleRef = sale.id;
+        const recheck = () => prisma.propertyTransaction.findUniqueOrThrow({ where: { id: saleRef } });
+        const audit = () => prisma.outboundMessage.findMany({ where: { transactionId: saleRef, isAuditNote: true } });
+        const submit = async (args: object, token = editor, approvalRef?: string) => {
+          const response = await call(approvalRef ? "amend_sale_details" : "preview_amend_sale_details",
+            { saleRef, ...args, ...(approvalRef ? { approvalRef } : {}) }, token);
+          return JSON.parse(response[1]?.text ?? "{}");
+        };
+        const review = async (ref: string, uid = agent.id) => {
+          const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+          const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+          const recorded = await loadApproval(prisma, ref);
+          assert(recorded && await canReviewApproval(recorded, uid) && !await canReviewApproval(recorded, "other-user"));
+          assert(await activatePersistentApproval((sql, params) => prisma.$queryRawUnsafe(sql, ...params), ref, uid));
+        };
+        const correction = { address: { street: " Flat 2, 1 Sample Road ", town: "London", postcode: "SW1A 2AA" } };
+        const fixed = { agentFee: { kind: "fixed", pounds: 1250.45, vatInclusive: false } };
+        const percentage = { agentFee: { kind: "percentage", percent: 1.25, vatInclusive: true } };
+        const clear = { agentFee: { kind: "clear" } };
+        const proposed = await submit(correction);
+        check("Address preview shows the full current address and replacement before any save", !!proposed.approvalRef &&
+          JSON.stringify(proposed.rows).includes(sale.propertyAddress) && JSON.stringify(proposed.rows).includes("Flat 2, 1 Sample Road, London, SW1A 2AA") &&
+          !(await submit(correction, editor, proposed.approvalRef)).changed && (await recheck()).propertyAddress === sale.propertyAddress);
+        await review(proposed.approvalRef);
+        check("An address approval is bound to its exact change, connection and file",
+          !(await submit(correction, second, proposed.approvalRef)).changed &&
+          !(await submit(fixed, editor, proposed.approvalRef)).changed &&
+          !(await submit({ ...correction, saleRef: FIC.saleB1 }, editor, proposed.approvalRef)).changed);
+        check("An address correction saves once with one internal audit entry",
+          (await submit(correction, editor, proposed.approvalRef)).changed &&
+          !(await submit(correction, editor, proposed.approvalRef)).changed && !(await submit(correction)).approvalRef &&
+          (await recheck()).propertyAddress === "Flat 2, 1 Sample Road, London, SW1A 2AA" && (await audit()).length === 1);
+        check("Address, fee and step-changing edits require separate reviews", !(await submit({ ...correction, ...fixed })).approvalRef &&
+          !(await submit({ ...fixed, managedDevelopment: true })).approvalRef && !(await submit({ ...fixed, saleRef: FIC.saleB1 })).approvalRef);
+        const pending = await submit(fixed);
+        assert(pending.approvalRef);
+        await review(pending.approvalRef);
+        await prisma.propertyTransaction.update({ where: { id: saleRef }, data: { agentFeeAmount: 100000 } });
+        check("A later edit in TSP wins over a stale fee approval", !(await submit(fixed, editor, pending.approvalRef)).changed &&
+          (await recheck()).agentFeeAmount === 100000);
+        const exact = await submit(fixed);
+        await review(exact.approvalRef);
+        check("A different VAT setting cannot use the approval for the displayed fee", JSON.stringify(exact.rows).includes("1250.45 plus VAT") &&
+          !(await submit({ agentFee: { ...fixed.agentFee, vatInclusive: true } }, editor, exact.approvalRef)).changed);
+        assert((await submit(fixed, editor, exact.approvalRef)).changed);
+        const read = async () => JSON.parse((await call("get_sale_details", { saleRef }, editor))[1].text);
+        const fee = await recheck();
+        check("The agency reads the same pence and VAT as TSP", fee.agentFeeAmount === 125045 && fee.agentFeePercent === null &&
+          fee.agentFeeIsVatInclusive === false && (await read()).agentFee === "£1250.45 plus VAT");
+        const director = await submit(percentage, first.access_token);
+        await review(director.approvalRef, id);
+        assert((await submit(percentage, first.access_token, director.approvalRef)).changed);
+        const switched = await recheck();
+        check("A director can replace the fixed fee with a percentage without changing either referral",
+          switched.agentFeeAmount === null && Number(switched.agentFeePercent) === 1.25 && switched.agentFeeIsVatInclusive &&
+          switched.referralFee === 8000 && switched.brokerReferralFee === 6200 && (await read()).agentFee === "1.25% including VAT");
+        const lost = await submit(clear);
+        await review(lost.approvalRef);
+        await prisma.propertyTransaction.update({ where: { id: saleRef }, data: { agentUserId: id } });
+        check("An approved fee change stops after reassignment", !(await submit(clear, editor, lost.approvalRef)).changed &&
+          !JSON.stringify(await call("get_sale_details", { saleRef }, editor)).includes("1.25%"));
+        const final = await submit(clear, first.access_token);
+        await review(final.approvalRef, id);
+        assert((await submit(clear, first.access_token, final.approvalRef)).changed);
+        const updated = await recheck();
+        const notes = await audit();
+        check("Explicit removal clears both fee modes and the four approved updates record only private audit notes",
+          updated.agentFeeAmount === null && updated.agentFeePercent === null && updated.purchasePrice === sale.purchasePrice &&
+          notes.length === 4 && notes.every(note => note.type === "internal_note" && !note.visibleToClient && !note.contactIds.length));
+        const update = async (tool: string, args: object) => {
+          const request = { saleRef, ...args };
+          const preview = await call("preview_" + tool, request, first.access_token);
+          const proposed = JSON.parse(preview[1]?.text ?? "{}");
+          assert(proposed.approvalRef, "No preview for " + tool + " " + preview[0].text.slice(0, 130));
+          await review(proposed.approvalRef, id);
+          const response = await call(tool, { ...request, approvalRef: proposed.approvalRef }, first.access_token);
+          assert(JSON.parse(response[1]?.text ?? "{}").changed, "No verified change for " + tool + " " + response[0].text.slice(0, 154));
+          return recheck();
+        };
+        const price = await update("amend_sale_price", { newPriceInPounds: 275000.50 });
+        check("An approved price change stores the amount in pence with the previous price in history",
+          price.purchasePrice === 27500050 && (await prisma.priceHistory.findFirst({ where: { transactionId: saleRef } }))?.oldPrice === 25000000);
+        const share = { saleRef, shareOfFreehold: true };
+        check("A freehold file cannot opt into share of freehold", !JSON.parse((await call("preview_amend_share_of_freehold", share))[1]?.text ?? "{}").approvalRef);
+        const pack = await update("amend_sale_details", { managedDevelopment: true });
+        check("Management pack on a freehold sale", pack.hasManagementPack && pack.tenure === "freehold");
+        const lease = await update("amend_sale_details", { tenure: "leasehold", sharedOwnership: true, managedDevelopment: false });
+        check("A separate review sets leasehold and shared ownership", lease.tenure === "leasehold" && lease.isSharedOwnership);
+        const shared = await update("amend_share_of_freehold", share);
+        check("Share of freehold clears shared ownership", shared.isShareOfFreehold && !shared.isSharedOwnership);
+        for (const purchaseMethod of ["cash_buyer", "cash_from_proceeds", "mortgage"]) {
+          const saved = await update("amend_sale_details", { purchaseMethod });
+          check("Purchase method saved after review " + purchaseMethod, saved.purchaseType === purchaseMethod);
+        }
+        const back = await update("amend_sale_details", { tenure: "freehold" });
+        check("Returning to freehold clears leasehold-only choices", !back.isShareOfFreehold && !back.isSharedOwnership);
+        console.log("PROPERTY EDIT CHECKS PASSED", passed);
+        return;
+      }
       if (process.argv.includes("--chase-timeline")) {
         const worker = await prisma.user.create({ data: { name: "Timeline worker", role: "negotiator", canViewAllFiles: false,
           agencyId: FIC.agencyA, email: "timeline@example.invalid", mcpEnabled: true } });
@@ -3543,6 +3650,13 @@ async function main() {
       const ownerAuth = await login(owner.id, owner.sessionVersion);
       const staffAuth = await login(progressor.id, progressor.sessionVersion);
       const book = async (token: string) => JSON.stringify(await call("list_sales", {}, token));
+      for (const token of [ownerAuth.access_token, staffAuth.access_token]) {
+        const view = await call("get_sale_details", { saleRef: assigned.id }, token);
+        const fee = await call("preview_amend_sale_details", { saleRef: assigned.id,
+          agentFee: { kind: "fixed", pounds: 500, vatInclusive: true } }, token);
+        check("A progression account can see the sale but cannot read or amend the selling agency fee",
+          !!view[1] && !Object.hasOwn(JSON.parse(view[1].text), "agentFee") && !JSON.stringify(fee).includes("approvalRef"));
+      }
       const businessNews = await updates(staffAuth.access_token);
       check("Business updates never include agency-only items or drafts",
         businessNews.includes("Business release") && !/Agency release|Internal release|Future draft/.test(businessNews));
@@ -3954,6 +4068,33 @@ async function main() {
       }
       assert(!await prisma.businessChaseRuleOverride.count({ where: { progressionBusinessId: business.id, milestoneCode: "PM5" } }));
       const memberPersonal = (await login(progressor.id, progressor.sessionVersion + 1, extraScope, ["personal:settings"])).access_token;
+      const memberFields = () => prisma.user.findUniqueOrThrow({ where: { id: progressor.id },
+        select: { email: true, name: true, jobTitle: true, phone: true, directMobile: true, image: true } });
+      const originalDetails = await memberFields();
+      const ownerDetails = await prisma.user.findUniqueOrThrow({ where: { id: owner.id }, select: { phone: true, name: true } });
+      const memberEdit = async (field: string, value: string) => {
+        const pending = await previewAccount("change_personal_settings", { operation: "profile", field, value }, memberPersonal);
+        assert(!(await pending.apply()).executed);
+        await approve(pending.approvalRef, progressor.id);
+        assert((await pending.apply()).executed);
+        assert(!(await pending.apply()).executed);
+      };
+      await memberEdit("name", "  Sample Member  ");
+      await memberEdit("jobTitle", "Sales progressor");
+      await memberEdit("phone", "020 7946 0200");
+      await memberEdit("directMobile", "07700 900123");
+      const displayed = (await invoke(memberPersonal, "get_personal_settings")).profile;
+      assert.deepEqual(displayed, { name: "Sample Member", jobTitle: "Sales progressor", phone: "020 7946 0200", directMobile: "07700 900123" });
+      await memberEdit("directMobile", "");
+      const details = await memberFields();
+      check("A business member can approve each of four profile fields and remove an optional value without changing anyone else",
+        details.directMobile === null && details.email === originalDetails.email && details.image === originalDetails.image &&
+        JSON.stringify(ownerDetails) === JSON.stringify(await prisma.user.findUniqueOrThrow({ where: { id: owner.id }, select: { phone: true, name: true } })));
+      const deniedProfile = async (field: string, value: string) => !JSON.stringify(await (await rpc("tools/call", {
+        name: "preview_change_personal_settings", arguments: { change: { operation: "profile", field, value } },
+      }, memberPersonal)).json()).includes('"approvalRef":');
+      check("No approval is issued for a one-letter name, profile picture or sign-in address",
+        await deniedProfile("name", "A") && await deniedProfile("image", "fixture") && await deniedProfile("email", "editor@example.invalid"));
       const businessTemplate = await previewAccount(businessTool, saveText, ownerToken);
       await approve(businessTemplate.approvalRef, owner.id);
       const businessRef = (await businessTemplate.apply()).templateRef;
