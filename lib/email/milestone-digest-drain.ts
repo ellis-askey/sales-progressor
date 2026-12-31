@@ -17,6 +17,7 @@
 
 import * as Sentry from "@sentry/nextjs";
 import { prisma } from "@/lib/prisma";
+import { releasableMessages } from "@/lib/email/reviewed-retry";
 import { stepConfirmFileEmailsAllowed } from "@/lib/email/step-confirm-emails";
 import { sendEmail } from "@/lib/email";
 import { isContactEmailSuppressed, isTransientSendError, MAX_SEND_RETRY_MS } from "@/lib/email";
@@ -139,7 +140,7 @@ export async function drainMilestoneDigests(): Promise<DrainResult> {
   // lib/services/portal.ts), so nothing is ever due here on a closed day. The
   // drain is deliberately NOT gated — gating it would hold rows whose age-out
   // clock then dead-letters them when the drain resumes. Weekends still send.
-  const due = await prisma.outboundEmailQueue.findMany({
+  const candidates = await prisma.outboundEmailQueue.findMany({
     where: {
       emailType: "MILESTONE_CONFIRMATION",
       sentAt: null,
@@ -161,6 +162,7 @@ export async function drainMilestoneDigests(): Promise<DrainResult> {
   // due and be dead-lettered without a single send attempt. Measuring from
   // scheduledFor gives every row a full MAX_SEND_RETRY_MS of real retries from
   // when it was actually due. (2026-10-19)
+  const due = await releasableMessages(candidates);
   const ageCutoff = now.getTime() - MAX_SEND_RETRY_MS;
   const aged = due.filter((r) => r.scheduledFor.getTime() < ageCutoff);
   const fresh = due.filter((r) => r.scheduledFor.getTime() >= ageCutoff);
@@ -405,7 +407,7 @@ export async function drainMilestoneDigestsForFile(transactionId: string): Promi
     orderBy: { scheduledFor: "asc" },
   });
 
-  const grouped = groupByRecipient(due);
+  const grouped = groupByRecipient(await releasableMessages(due));
   let handedOff = 0;
 
   for (const [contactId, rows] of grouped) {

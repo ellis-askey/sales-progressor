@@ -624,7 +624,15 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       AND source='jan04-survey-access' AND ((guide='help.w039' AND version=4) OR (guide='help.w067' AND version=4))`)).rows.length === 2 &&
       (await count()) === original + ids.length + 135 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
 
+    const mailRetryDraft = migration("20261231160000_help_mail_retry");
+    await admin.query(mailRetryDraft);
+    await admin.query(mailRetryDraft);
+    check("Help: retry review stays a private proposal", (await admin.query(`SELECT guide FROM "HelpRevision" WHERE decision='draft' AND actor IS NULL
+      AND source='jan04-mail-retry' AND ((guide='help.w070' AND version=5))`)).rows.length === 1 &&
+      (await count()) === original + ids.length + 136 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
+
     await admin.query("ROLLBACK TO SAVEPOINT seeded");
+    newGuides.push("help.w070");
     newGuides.push("help.w039", "help.w067");
     newGuides.push("help.w039");
     newGuides.push("help.w037");
@@ -720,6 +728,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     await admin.query(mortgageStepsDraft);
     await admin.query(directBookingDraft);
     await admin.query(surveyAccessDraft);
+    await admin.query(mailRetryDraft);
     check("Help: edited or released assistant guidance is protected", (await count()) === protectedCount);
     check("Help: no changes to edited, released, rejected, stale or superseded guides",
       JSON.stringify(before) === JSON.stringify(await history()));

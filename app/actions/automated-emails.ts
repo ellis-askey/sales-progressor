@@ -9,6 +9,7 @@
 import { deliveryFields, queueDelivery } from "@/lib/email/queue-delivery";
 import { revalidatePath } from "next/cache";
 import { requireSession } from "@/lib/session";
+import { isReviewedRetry, releaseReviewedRetry } from "@/lib/email/reviewed-retry";
 import { getAccessScope, scopeOwnershipWhere } from "@/lib/security/access-scope";
 import { prisma } from "@/lib/prisma";
 import { sendChainEmail, isUserEmailSuppressed, isContactEmailSuppressed } from "@/lib/email";
@@ -269,9 +270,18 @@ export async function sendPendingEmailNow(emailId: string): Promise<PendingActio
   const txId = await scopedTransactionIdForEmail(emailId, scope);
   if (!txId) return { ok: false, error: "You don't have permission to send this email." };
 
+  const queued = await prisma.outboundEmailQueue.findUnique({ where: { id: emailId } });
+  if (queued && !await releaseReviewedRetry(queued)) {
+    return { ok: false, error: "Check the approved retry, recipient and connection in TSP. Nothing was sent." };
+  }
+
   // Atomic claim.
   const claim = await prisma.outboundEmailQueue.updateMany({
-    where: { id: emailId, sentAt: null, errorAt: null },
+    where: { id: emailId, sentAt: null, errorAt: null,
+      ...(queued && isReviewedRetry(queued) && {
+        scheduledFor: { equals: queued.scheduledFor, lt: PARKED }, recipientEmail: queued.recipientEmail,
+        recipientContactId: queued.recipientContactId, payload: { equals: queued.payload as import("@prisma/client").Prisma.InputJsonValue },
+      }) },
     data: { scheduledFor: PARKED },
   });
   if (claim.count === 0) return { ok: false, error: "This email has already been sent or cancelled." };

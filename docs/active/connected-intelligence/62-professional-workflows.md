@@ -17,6 +17,14 @@ The table records some local evidence on 93 of 114 rows, including failed compar
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
 
+### Failed client email retry
+
+- [x] Use `get_email_activity` with `view: problems` for the permitted Auto emails book. A queue error can supply a `reviewRef`. Use `preview_manage_pending_email` and `manage_pending_email` with `operation: retry`, `saleRef`, `emailRef` and the same reference. Check the recipient, original wording and earliest working window privately in TSP. Each retry needs its own approval.
+- [x] [Retry checks](../../../lib/services/mcp-mail-retry.ts) cover client chases, step updates, ready-to-exchange and completion packs on active sales. Refuse changed addresses, earlier buyers, pauses, cancellations, opt-outs, bounces, provider handoff, another agency, another connection and a different message. No release of an assistant hold, failed solicitor message or staff mail. Testing mode records the held decision and leaves the original failure untouched. A live retry only requeues the original item. A blocked retry at dispatch stays unsent.
+- [x] The local `--mail-retry` pilot passed 118 checks including shared controls. All 14 [database cases](../../../__tests__/mcp/mail-retry.int.test.ts) passed with the provider mocked. Concurrent approval use requeued the original item once. Two worker reads produced one mock send, one timeline entry and no claim of delivery. Rechecked the ordinary worker, grouped confirmations, file flush and manual Send now after a change to the recipient. The reserved-address check, 152 database tests in 19 suites, 357 focused tests, 282 canonical checks, 130 acceptance checks, TypeScript, Help and milestone guards passed.
+- [ ] Verify the review, unchanged error and absence of external delivery in each hosted client on staging. A general Send now action is separate from retry. Do not turn on live delivery for testing.
+- [x] **Help impact** W070 retry has a [private proposal](../../../prisma/migrations/20261231160000_help_mail_retry/migration.sql) for eligible senders. Shared instructions for files, moving mail, correspondence, connections, reminders, alerts and other roles are unchanged. Tests, registry, review records and migration add no reader steps. Owner review and publication pending.
+
 ### Survey access
 
 - [x] After a confirmed survey, use `prepare_email`, `preview_email` and `send_email` with `saleRef` and `surveyAccess`. Choose seller, buyer, keys or other. Only other accepts an optional note. Add `scheduledFor` if needed. The [TSP draft](../../../lib/services/survey-email.ts) supplies the address, level, visit, firm and buyer. Check the full message and any phone number shared with both recipients in TSP. Use the separate approval for this email only. For free editing, open the composer in TSP.
@@ -259,7 +267,8 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | file-progress | `8b6ec4b3` | Explain weighted progress and parallel stages. |
 | mortgage-steps | `c6902982` | Change from cash to mortgage and restore the three steps together. |
 | direct-bookings | `b7c255f6` | Book a survey or valuation, check quotes and contact only the current buyer. |
-| survey-access | This candidate | Prepare the surveyor’s access instructions and copy the current buyer after separate approval. |
+| survey-access | `595d1a27` | Prepare the surveyor’s access instructions and copy the current buyer after separate approval. |
+| mail-retry | This candidate | Review and requeue an unsent client email after an error. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -704,7 +713,7 @@ One raw result from that run was `FILE ACCESS assignment removed deny {"list":tr
 
 ## Handover for the next chat
 
-**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-survey-access` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
+**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-mail-retry` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
 
 ### Decisions already given
 
@@ -744,7 +753,7 @@ Continue through the partial guides and unmapped [actions and API methods](#impl
 
 - [x] **Connection permissions agreed.** Separate opt-ins for personal settings, business administration and support. Reconnect to add access, require fresh approval for sensitive changes and keep credentials, payment details and provider sign-in in TSP. Local checks passed for the scenarios above. Both hosted client checks remain open.
 - [x] **Independent notifications approved.** Keep phone alert choices when saving email settings. Use the same rule in TSP and each connected assistant. A local in-memory test of the actual TSP actions turned off only the client confirmation email. The confirmation phone alert also changed from on to off and the file assignment phone alert from off to on. The morning digest remained off. The [browser regression check](#independent-email-and-phone-choices) now passes locally.
-- [x] **Delivery correction approved.** Distinguish withheld messages from sends. Preserve queue retirement and recipient preferences. Verify paused and opted-out records against actual sent totals, history and the MCP. Send now and retry remain separate work.
+- [x] **Delivery correction approved.** Distinguish withheld messages from sends. Preserve queue retirement and recipient preferences. Verify paused and opted-out records against actual sent totals, history and the MCP. See [failed email retry](#failed-client-email-retry). Immediate send is a separate operation.
 - [x] **Support and reminder timing approved and checked locally.** Keep later replies unread. [Waking a chase](#delay-and-wake-checks) retains TSP's 6 am UK schedule.
 - [x] **Bell decision approved.** Use TSP’s bell with current file access. Reading in chat leaves the bell untouched. See [local checks](#bell-checks).
 - [x] **TSP alert privacy approved and checked locally.** Preserve linked history after access changes. Filter before the menu and count limits. Keep personal alerts. Recheck both TSP layouts on staging.
@@ -839,7 +848,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w068 | Find an automated email | P | `get_automation_state` `get_pending_emails` `get_email_activity` | Check forecast, preview and export | [History, problems and search](#auto-emails-history-and-problems) | — | — |
 | mail.pending.move | Move a pending email | D | `get_pending_emails` `preview_manage_pending_email` `manage_pending_email` | Check calendar rollover. Due, parked and MCP-controlled messages stay in TSP | [Pilot](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w113 | Stop a pending email | D | `get_pending_emails` `preview_manage_pending_email` `manage_pending_email` | Check cancellation against delivery. Check own scheduled messages separately from automatic and parked mail | [Pilot](../../../scripts/mcp-pilot-verify.ts) | — | — |
-| help.w070 | Send now or diagnose failure | P | `get_email_activity` | Send now, retry and provider details | [Problems and withheld emails](#auto-emails-history-and-problems) | — | — |
+| help.w070 | Send now or diagnose failure | P | `get_email_activity` `preview_manage_pending_email` `manage_pending_email` | Send now, other mail types and provider details | [Problems and withheld emails](#auto-emails-history-and-problems) · [Retry](#failed-client-email-retry) | — | — |
 | help.w071 | Pause the right automation | P | `manage_chase` `change_status` `get_automation_state` `preview_amend_sale_details` `amend_sale_details` | Compare audience, contact, step and file-level switches on staging | [Client settings](#client-settings-verification) and [File, seller and individual contact pause and resume](../../../scripts/mcp-canonical-verify.ts) | — | — |
 | help.w072 | File an incoming message | P | `search_inbound_correspondence` `get_correspondence` `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Connected mailbox search, provider originals and attachments | [Needs filing](#needs-filing-verification) | — | — |
 | help.w073 | Understand background activity | P | `get_automation_state` | Explain job eligibility and latest run | — | — | — |
@@ -901,8 +910,8 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 206 | 31 |
-| G | 129 | 86 |
+| R | 207 | 31 |
+| G | 128 | 86 |
 | H | 58 | 35 |
 | X | 0 | 23 |
 
@@ -1067,7 +1076,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [progressor-network](../../../app/actions/progressor-network.ts) | — | `dismissNetworkRequestAction` `requestConnectProgressorAction` `respondToNetworkRequestAction` `toggleProgressorSaveAction` `withdrawNetworkRequestAction` | — | — |
 | [property-extras](../../../app/actions/property-extras.ts) | — | `removePropertyPhotoAction` `removeWhatsappGroupInviteUrlAction` `setPropertyPhotoAction` `setWhatsappGroupInviteUrlAction` | — | — |
 | [reminder-history](../../../app/actions/reminder-history.ts) | — | `reminderHistory` | — | — |
-| [resend-queued-email](../../../app/actions/resend-queued-email.ts) | — | `resendQueuedEmailAction` | — | — |
+| [resend-queued-email](../../../app/actions/resend-queued-email.ts) | `resendQueuedEmailAction` | — | — | `get_email_activity` `preview_manage_pending_email` `manage_pending_email` |
 | [send-quote-link](../../../app/actions/send-quote-link.ts) | — | `sendQuoteLinkToBuyerAction` | — | — |
 | [sent-chase-email](../../../app/actions/sent-chase-email.ts) | — | `getSentChaseEmailAction` | — | — |
 | [sessions](../../../app/actions/sessions.ts) | — | — | `signOutAllDevicesAction` | — |
@@ -1442,6 +1451,7 @@ After branch review and staging approval, use two separate disposable sales and 
 | “Read the memorandum I attached to this draft.” | Use a synthetic file only. Confirm the destination, agency, property, file and version on the signed-in review. Check the client can actually read the contents. Refuse another author, a changed document and a replay. Require separate approval for each edit. | — | — |
 | “Show our support conversation and draft a reply.” | Use test data only. Check audience, status, readable messages, absence of staff notes and attachments, fresh approval and a single saved reply. | — | — |
 | “Was this scheduled email delivered?” | Compare an opt-out, a pause, a handoff awaiting delivery and a confirmed delivery. Check the sent count and never retry the withheld entries. | — | — |
+| “Why did this chase fail? Try that one again.” | Check the original message and recipient on the signed-in review. Test withheld, bounced, cancelled and previously delivered messages separately. Under interception, verify one held decision and no release to the normal queue. | — | — |
 | “Show what you can still do after I revoke this connection.” | Revoke one client in TSP. Confirm the revoked connection cannot read, write or spend an approval. Confirm the other still has only its own grant. | — | — |
 
 Never copy private contents into this checklist. Stop on a permission mismatch, unexpected recipient, fee, real delivery, stale approval or duplicate change. Use the [prior trial order](61-january-pilot.md#decisions-and-trial-order) for connection setup and business-account checks.

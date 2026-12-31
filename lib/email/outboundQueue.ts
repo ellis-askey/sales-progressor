@@ -8,6 +8,7 @@ import { prisma } from "@/lib/prisma";
 import { sendChainEmail, sendEmail, isUserEmailSuppressed, isContactEmailSuppressed, buildOutboundMessageId, isTransientSendError, isSenderIdentityError, MAX_SEND_RETRY_MS } from "@/lib/email";
 import { recordEvent } from "@/lib/command/events/write";
 import { AGENT_COMPOSE_TYPE, type ComposeQueuePayload } from "@/lib/email/compose-queue";
+import { releaseReviewedRetry } from "@/lib/email/reviewed-retry";
 import { isMcpDeliveryLive } from "@/lib/services/mcp-controls";
 import { storeOutboundEmailAttachments } from "@/lib/integrations/mail/outbound-attachments";
 import { isHolidayOrClosureKey } from "@/lib/dates/closed-days";
@@ -306,6 +307,10 @@ export async function drainOutboundQueue(): Promise<{
    // check, atomic claim, send) now fails ONLY this row — a "poison" row can no
    // longer abort the whole batch and block every email queued behind it.
    try {
+    if (!await releaseReviewedRetry(record)) {
+      skipped++;
+      continue;
+    }
     // Retry age-out (P3). A row that has been retrying transient failures for
     // longer than MAX_SEND_RETRY_MS is dead-lettered (a visible errorAt) rather
     // than retried forever or dropped silently. The daily alert surfaces these.

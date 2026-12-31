@@ -330,6 +330,74 @@ async function main() {
       check("The queue drain leaves one unsent email on hold with a correspondence record", drained.sent === 0 &&
         drained.skipped === 1 && row.sentAt === null && row.errorAt === null && !!row.outboundMessageId);
       const other = await login();
+      if (process.argv.includes("--mail-retry")) {
+        const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+        const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+        const saleRef = FIC.saleX1;
+        const api = async (tool: string, args: object, token?: string) => {
+          const r = await call(tool, { saleRef, ...args }, token);
+          return { note: r[0].text, ...JSON.parse(r[1]?.text ?? "{}") };
+        };
+        const failure = await prisma.outboundEmailQueue.create({ data: {
+          emailType: "CLIENT_CHASE", sourceId: saleRef + ":" + buyer.id + ":2026-12-11",
+          recipientContactId: buyer.id, recipientEmail: "buyer-x1@fic.example",
+          errorAt: new Date(Date.now() - 60_000), scheduledFor: new Date(Date.now() - 3600_000), errorMessage: "retry_age_exceeded",
+          payload: { subject: "Example requested forms", text: "Please check https://example.invalid/private-identifier", html: "<p>Test</p>" },
+        } });
+        const failureId = { id: failure.id };
+        const unchanged = () => prisma.outboundEmailQueue.findUniqueOrThrow({ where: failureId });
+        const problems = () => api("get_email_activity", { view: "problems" }, readonly.access_token);
+        const found = await problems();
+        const item = found.items?.find((r: { emailRef: string }) => r.emailRef === failure.id);
+        check("Problems offers a reference without private copy, address or raw provider errors",
+          !!item?.reviewRef && item.status === "errored" && !/private-identifier|requested forms|buyer-x1@|retry_age_exceeded/.test(JSON.stringify(found)));
+        const request = { operation: "retry", emailRef: failure.id, reviewRef: item.reviewRef };
+        const preview = (changes: object = {}) => api("preview_manage_pending_email", { ...request, ...changes });
+        const apply = (approvalRef: string, changes: object = {}, token?: string) =>
+          api("manage_pending_email", { ...request, approvalRef, ...changes }, token);
+        const approval = async () => {
+          const review = await preview();
+          assert(review.approvalRef, review.note);
+          const detail = await loadApproval(prisma, review.approvalRef);
+          assert(detail && await canReviewApproval(detail, id) && !await canReviewApproval(detail, FIC.userBDirector));
+          const display = JSON.stringify(detail.display);
+          assert(display.includes("Example requested forms") && display.includes("buyer-x1@fic.example") && !display.includes("private-identifier"));
+          assert(await simulateReview(review.approvalRef));
+          return review.approvalRef;
+        };
+        const unapproved = await preview();
+        check("No retry by substitution, scheduling override or bypass of named approval",
+          !!unapproved.approvalRef && !(await apply(unapproved.approvalRef)).executed && !JSON.stringify(unapproved).includes("buyer-x1@") &&
+          !(await preview({ saleRef: FIC.saleB1 })).approvalRef && !(await preview({ reviewRef: "wrong" })).approvalRef &&
+          !(await preview({ date: "2030-02-11" })).approvalRef);
+        const stale = await approval();
+        await prisma.outboundEmailQueue.update({ where: failureId, data: { payload: { subject: "Changed", text: "Different" } } });
+        check("Changing the contents cancels approval", !(await apply(stale)).executed);
+        await prisma.outboundEmailQueue.update({ where: failureId, data: { payload: failure.payload as object } });
+        const ref = await approval();
+        check("A second connection and a different operation cannot reuse approval",
+          !(await apply(ref, {}, other.access_token)).executed && !(await apply(ref, { operation: "cancel" })).executed);
+        const data = await apply(ref);
+        const after = await unchanged();
+        check("Intercept mode records only a held decision. It cannot put an ordinary TSP message on the live queue",
+          data.executed && !data.queued && !data.delivered && data.delivery === "intercepted_held" && after.errorMessage === failure.errorMessage &&
+          after.scheduledFor.getTime() === failure.scheduledFor.getTime() && !(await apply(ref)).executed);
+        await prisma.contact.update({ where: { id: buyer.id }, data: { emailsPausedAt: new Date() } });
+        check("A pause blocks the retry review", !(await preview()).approvalRef);
+        await prisma.contact.update({ where: { id: buyer.id }, data: { emailsPausedAt: null, unsubscribedAt: new Date() } });
+        check("An opt-out blocks retry", !(await preview()).approvalRef);
+        await prisma.contact.update({ where: { id: buyer.id }, data: { unsubscribedAt: null, email: "different@fic.example" } });
+        check("No forwarding to an edited address", !(await preview()).approvalRef);
+        await prisma.contact.update({ where: { id: buyer.id }, data: { email: failure.recipientEmail } });
+        await prisma.outboundEmailQueue.update({ where: failureId, data: { deliveredAt: new Date() } });
+        check("A provider delivery stamp blocks retry even if an error remains", !(await preview()).approvalRef);
+        await prisma.outboundEmailQueue.update({ where: failureId, data: { deliveredAt: null, errorMessage: "Cancelled by Example" } });
+        check("Cancellation cannot be undone by a retry", !(await preview()).approvalRef &&
+          !(await problems()).items.some((r: { emailRef: string }) => r.emailRef === failure.id));
+        console.log("MAIL RETRY CHECKS PASSED", passed);
+        return;
+      }
+
       if (process.argv.includes("--survey-access")) {
         const { matchesReviewedCompose } = await import("@/lib/services/mcp-composed-mail");
         const { surveyorDraftFor } = await import("@/lib/services/survey-email");

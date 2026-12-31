@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import { requestRetry, retryReference } from "@/lib/services/mcp-mail-retry";
 import { cancelComposition, scheduledCompositions } from "@/lib/services/mcp-composed-mail";
 import { deliveryFields, queueDelivery } from "@/lib/email/queue-delivery";
 import { toUKDateStr } from "@/lib/utils";
@@ -16,8 +17,8 @@ type MailContext = FileContext & { identity: McpIdentityRow };
 type Tx = Prisma.TransactionClient;
 const ref = z.string().min(1).max(128);
 const changeShape = {
-  saleRef: ref, emailRef: ref, reviewRef: ref.describe("Use the reference from get_pending_emails for this message."),
-  operation: z.enum(["move", "cancel", "cancel_composed"]),
+  saleRef: ref, emailRef: ref, reviewRef: ref.describe("Use get_pending_emails for a pending message or the Problems reviewRef from get_email_activity for a retry."),
+  operation: z.enum(["move", "cancel", "cancel_composed", "retry"]),
   date: z.string().date().optional().describe("Move only. UK date from tomorrow onwards. TSP rolls forward to a working day."),
 };
 type Change = { saleRef: string; emailRef: string; reviewRef: string; operation: "move" | "cancel"; date?: string };
@@ -157,6 +158,8 @@ async function history(tx: Tx, files: Files, view: "history" | "problems", offse
     role: r.recipientRole, type: r.emailType, source: r.source, updatesInDigest: r.bundleCount,
     status: r.deliveryStatus === "sent" ? "Delivery unconfirmed" : r.deliveryStatus,
     recordedAt: r.errorAt ?? r.sentAt,
+    ...(view === "problems" && r.source === "queue" && r.deliveryStatus === "errored" && r.errorAt && !r.sentAt
+      ? { reviewRef: retryReference(r) } : {}),
     ...(r.deliveryStatus === "failed" || r.deliveryStatus === "errored"
       ? { reason: r.errorMessage === "retry_age_exceeded" ? "The retry window closed." : "Check the failure details in TSP." }
       : {}),
@@ -172,7 +175,7 @@ async function history(tx: Tx, files: Files, view: "history" | "problems", offse
 
 export function registerPendingMailTools(server: McpServer, ctx: MailContext) {
   server.registerTool("get_email_activity", {
-    description: "Pass saleRef alone for client queue outcomes including withheld emails. Choose view history for the last 30 days of Auto emails, or problems for failures, bounces, blocks and repeat deferrals. These views include solicitor chases. Restrict by saleRef or search the current Auto emails book. No bodies or provider errors. Never retry withheld emails.",
+    description: "Pass saleRef alone for client queue outcomes including withheld emails. Choose view history for the last 30 days of Auto emails, or problems for failures, bounces, blocks and repeat deferrals. These views include solicitor chases. Restrict by saleRef or search the current Auto emails book. No bodies or provider errors. An errored queue item may have a reviewRef for a separate retry review. Never retry withheld emails.",
     inputSchema: { saleRef: ref.optional(), view: z.enum(["history", "problems"]).optional(), ...feedFilters,
       limit: z.number().int().min(1).max(100).optional(), offset: z.number().int().min(0).optional() },
   }, async ({ saleRef, view, limit = 25, offset = 0, ...filters }) => {
@@ -257,12 +260,18 @@ export function registerPendingMailTools(server: McpServer, ctx: MailContext) {
   }, approvalRef);
   server.registerTool("preview_manage_pending_email", {
     description: "Review moving a future queued email to another working day or cancelling a pending one. " +
-      "Use get_pending_emails first. Use cancel_composed only for your own item from view scheduled. No immediate send. Check the recipient and any adjusted date in TSP.",
+      "Use get_pending_emails first for pending messages. Use cancel_composed for your own scheduled mail. For a failed queue item with reviewRef from get_email_activity problems, use retry without a date. Review the original message and recipient in TSP. No immediate send.",
     inputSchema: changeShape,
-  }, async args => args.operation === "cancel_composed" ? cancelComposition(ctx, args) : run({ ...args, operation: args.operation }));
+  }, async args => {
+    if (args.operation === "retry") return requestRetry(ctx, args);
+    return args.operation === "cancel_composed" ? cancelComposition(ctx, args) : run({ ...args, operation: args.operation });
+  });
   server.registerTool("manage_pending_email", {
-    description: "Apply the unchanged preview_manage_pending_email request once after human approval in TSP.",
+    description: "Apply the unchanged preview_manage_pending_email request once after human approval in TSP. Retry queues a failed message in the working window. Check delivery separately.",
     inputSchema: { ...changeShape, approvalRef: ref },
-  }, async ({ approvalRef, ...request }) => request.operation === "cancel_composed" ? cancelComposition(ctx, request, approvalRef)
-    : run({ ...request, operation: request.operation }, approvalRef));
+  }, async ({ approvalRef, ...request }) => {
+    if (request.operation === "retry") return requestRetry(ctx, request, approvalRef);
+    return request.operation === "cancel_composed" ? cancelComposition(ctx, request, approvalRef)
+      : run({ ...request, operation: request.operation }, approvalRef);
+  });
 }
