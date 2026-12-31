@@ -330,6 +330,89 @@ async function main() {
       check("The queue drain leaves one unsent email on hold with a correspondence record", drained.sent === 0 &&
         drained.skipped === 1 && row.sentAt === null && row.errorAt === null && !!row.outboundMessageId);
       const other = await login();
+      if (process.argv.includes("--file-progress")) {
+        const { getMilestonesForTransaction } = await import("@/lib/services/milestones");
+        const { calculateProgress } = await import("@/lib/services/fees");
+        const { resolveDisplayStages, currentBoardStage } = await import("@/lib/milestones/display-stages");
+        const saleRef = String(FIC.saleX1);
+        const read = async (file = saleRef, history = false) => {
+          const r = await call("get_sale_milestones", { saleRef: file, includeDecisionHistory: history }, readonly.access_token);
+          return JSON.parse(r[1]?.text ?? "{}");
+        };
+        const journey = (rows: { progress: { stages: { key: string; name: string; status: string; completedAt: string | null;
+          forecastDate: string | null; inPlace?: boolean }[] } }, key: string) => rows.progress.stages.find(s => s.key === key)!;
+        const forecast = new Date("2027-03-15"), override = new Date("2027-03-18"), finish = new Date("2027-04-01");
+        const tx = { id: saleRef };
+        await prisma.propertyTransaction.update({ where: tx, data: { expectedExchangeDate: forecast, overridePredictedDate: override,
+          completionDate: finish, purchaseType: "mortgage" } });
+        const weights: Record<string, number> = { VM1: 10, VM7: 10, PM5: 10, PM6: 5, PM11: 15, PM8: 20, PM13: 10, PM20: 20 };
+        for (const [code, weight] of Object.entries(weights)) {
+          await prisma.milestoneDefinition.updateMany({ where: { code }, data: { weight } });
+        }
+        const partial = await read();
+        check("A missing row is flagged. No foreign progress or forecast",
+          partial.progress?.unrecordedSteps.includes("PM5") && partial.progress.percent === 0 && !(await read(FIC.saleB1)).progress);
+        const defs = await prisma.milestoneDefinition.findMany();
+        const def = (code: string) => defs.find(d => d.code === code)!;
+        const when = new Date("2026-11-19T10:30:00.000Z");
+        const complete = new Set(["VM1", "PM1", "PM5", "PM8", "PM14"]);
+        await prisma.milestoneCompletion.createMany({ data: defs.map(d => ({
+          transactionId: saleRef, milestoneDefinitionId: d.id, buyerRoundId: d.side === "vendor" ? null : FIC.roundX1,
+          state: complete.has(d.code) ? "complete" as const : "available" as const, completedAt: complete.has(d.code) ? when : null,
+        })) });
+        const archived = await prisma.buyerRound.create({ data: { transactionId: saleRef, roundNumber: 2 } });
+        await prisma.milestoneCompletion.create({ data: { transactionId: saleRef, milestoneDefinitionId: def("PM11").id,
+          buyerRoundId: archived.id, state: "complete", completedAt: new Date("2024-09-01") } });
+        const compare = async () => {
+          const sale = await prisma.propertyTransaction.findUniqueOrThrow({ where: tx });
+          const m = await getMilestonesForTransaction(sale.id, sale.agencyId);
+          const p = calculateProgress(m.vendor, m.purchaser, sale.createdAt);
+          const stages = resolveDisplayStages([...m.vendor, ...m.purchaser], {
+            expectedExchangeDate: sale.expectedExchangeDate, overridePredictedDate: sale.overridePredictedDate,
+            targetCompletionDate: sale.completionDate }, sale.purchaseType);
+          const result = await read(sale.id, true);
+          const actual = result.progress;
+          assert.deepEqual([actual.percent, actual.vendorPercent, actual.purchaserPercent, actual.boardStage],
+            [p.percent, p.vendorPercent, p.purchaserPercent, currentBoardStage(stages)]);
+          for (const stage of stages) {
+            const r = journey(result, stage.key);
+            assert.deepEqual([r.name, r.status, r.completedAt, r.forecastDate], [stage.name, stage.status,
+              stage.completedAt?.toISOString() ?? null, stage.forecastDate?.toISOString().slice(0, 10) ?? null]);
+          }
+          return result;
+        };
+        const actual = await compare();
+        check("Pooled milestone weights differ from raw counts. All live rows match the TSP file",
+          actual.progress.percent === 40 && actual.progress.vendorPercent === 50 && actual.progress.purchaserPercent === 38 &&
+          !actual.progress.unrecordedSteps.length && actual.summary.complete === 5);
+        check("Finances, searches and enquiries can all be active. The board uses the furthest active stage",
+          ["finances", "searches", "enquiries"].every(key => journey(actual, key).status === "in_progress") &&
+          actual.progress.boardStage === "enquiries" && !JSON.stringify(actual).includes("2024-09-01"));
+        check("An override and completion forecast never become confirmed dates",
+          journey(actual, "exchange").forecastDate === "2027-03-18" && !journey(actual, "exchange").completedAt &&
+          journey(actual, "completion").forecastDate === "2027-04-01" && journey(actual, "completion").status === "pending");
+        await prisma.propertyTransaction.update({ where: tx, data: { purchaseType: "cash_from_proceeds", overridePredictedDate: null } });
+        await prisma.milestoneCompletion.updateMany({ where: { transactionId: saleRef, buyerRoundId: FIC.roundX1,
+          milestoneDefinition: { code: { in: ["PM5", "PM6", "PM11", "PM13", "PM24"] } } }, data: { state: "not_required", completedAt: null } });
+        const cash = await compare();
+        check("Cash is shown as in place. Skipped searches are distinguished from returned results",
+          journey(cash, "finances").inPlace && !journey(cash, "finances").completedAt && journey(cash, "searches").status === "skipped" &&
+          journey(cash, "exchange").forecastDate === "2027-03-15" && cash.progress.percent === 50 &&
+          cash.purchaser.some((m: { code: string; countsTowardsProgress: boolean }) => m.code === "PM13" && !m.countsTowardsProgress));
+        await prisma.milestoneCompletion.updateMany({ where: { transactionId: saleRef, buyerRoundId: FIC.roundX1,
+          milestoneDefinition: { code: "PM20" } }, data: { state: "complete", completedAt: when } });
+        const settled = await compare();
+        check("A settled stage has its own date. The first unsettled stage is next", journey(settled, "enquiries").completedAt === when.toISOString() &&
+          journey(settled, "draft_pack").status === "up_next");
+        await prisma.milestoneCompletion.updateMany({ where: { transactionId: saleRef,
+          OR: [{ buyerRoundId: FIC.roundX1 }, { buyerRoundId: null }] }, data: { state: "not_required", completedAt: null } });
+        const empty = await compare();
+        check("Zero applicable weight follows the file convention without inventing a completion", empty.progress.percent === 100 &&
+          empty.summary.complete === 0 && journey(empty, "completion").status === "skipped");
+        console.log("FILE PROGRESS CHECKS PASSED", passed);
+        return;
+      }
+
       if (process.argv.includes("--search-dates")) {
         const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
         const { loadApproval } = await import("@/lib/mcp/http/confirm-page");

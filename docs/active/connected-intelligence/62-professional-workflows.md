@@ -6,8 +6,8 @@ Use the [pilot evidence](61-january-pilot.md) for the earlier local run. Every r
 
 | Current assessment | Guides |
 | --- | ---: |
-| D · Direct operation available for the principal step, variants need verification | 38 |
-| P · Partial support or adjacent evidence only | 60 |
+| D · Direct operation available for the principal step, variants need verification | 39 |
+| P · Partial support or adjacent evidence only | 59 |
 | G · No matching implementation identified | 0 |
 | T · Current signed-in TSP, identity provider or device step | 16 |
 
@@ -16,6 +16,13 @@ The table records some local evidence on 92 of 114 rows, including failed compar
 **Zero unmatched guides does not mean full coverage.** For example, an assistant can request a memorandum from a draft. Upload, extraction and submission still happen in TSP. See the [implementation review](#implementation-review) for other open actions and API methods.
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
+
+### File progress
+
+- [x] `get_sale_milestones` reports the overall file percentage and each side’s percentage, individual weights, missing records, eight stages, forecast dates and the board position. It reuses the [file’s weighted calculation](../../../lib/milestones/progress-percent.ts) and [stage resolver](../../../lib/milestones/display-stages.ts). An expected date is separate from an event. An empty denominator shows 100% without implying a sale completed.
+- [x] The isolated `--file-progress` run passed 115 checks including common controls. Compared all stages and percentages with TSP’s own file data and calculation. The weighted example had five completed steps out of 36 and showed 40% overall, 50% seller and 38% buyer. Three stages were in progress together. The board used the furthest of them. Tested a skipped stage, cash funding, override precedence, the first unsettled stage, missing records, another agency and a previous buyer’s offer.
+- [ ] Check the same file in hosted Claude and ChatGPT. Separately, a synthetic cash buyer changed to mortgage through TSP’s reversal service without an offer reopened the application only. The valuation and offer stayed not required despite the dialog describing the mortgage steps as reopened. The founder approved restoring the three steps in order or recording all three when the offer is already in. Track that fix under W037. No existing data changed.
+- [x] **Help impact** W038 finish has a [private proposal](../../../prisma/migrations/20261231141700_help_file_progress/migration.sql). Existing file selection, fees, status, buyer replacement, confirmations, reminder actions, timeline, automation and alert steps are unchanged. Tests, review metadata and the draft migration have no separate reader instructions. Owner review pending.
 
 ### Expected search results
 
@@ -224,7 +231,8 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | linked-sales | `1a77c6cd` | Record linked property progress on both sides. |
 | linked-people | `2a028a2c` | Review the same person on two adjacent live files. |
 | onward-mail | `6cdbd8a8` | Review one reminder for a client’s other move. |
-| search-dates | This candidate | Show, set or clear an expected search results date. |
+| search-dates | `c4d7ec34` | Show, set or clear an expected search results date. |
+| file-progress | This candidate | Explain weighted progress and parallel stages. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -669,7 +677,7 @@ One raw result from that run was `FILE ACCESS assignment removed deny {"list":tr
 
 ## Handover for the next chat
 
-**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-search-dates` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
+**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-file-progress` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
 
 ### Decisions already given
 
@@ -768,7 +776,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w035 | Understand WhatsApp on a file | P | `get_sale_whatsapp` | Verify pairing, pasted history, media, provider availability, replies and marking read | [Mapped chats](#whatsapp-history) | — | — |
 | help.w036 | Confirm what has happened | P | `get_sale_milestones` `preview_milestone_confirmation` `confirm_milestone` `get_checkpoints` `preview_checkpoint` `manage_checkpoint` `preview_manage_booking` `manage_booking` | Exercise step-specific details, dependencies and date rules | [Checkpoint read, blocked side and unapproved change refused](../../../scripts/mcp-canonical-verify.ts) and [reminder cases](#clearing-a-reminder) · [Search dates](#expected-search-results) | — | — |
 | help.w037 | Skip a step or correct an error | P | `preview_set_not_required` `set_not_required` `preview_reverse_milestone` `reverse_milestone` `preview_undo_milestone` `undo_milestone` `preview_retain_position` `confirm_retain_position` | Mortgage reinstatement and every reversal consequence | — | — | — |
-| help.w038 | Read progress and outstanding work | P | `get_sale_milestones` `get_evidence_log` `get_checkpoints` | Compare display stages, eligibility and progress weights | [Outstanding blocking checkpoint only](../../../scripts/mcp-canonical-verify.ts) | — | — |
+| help.w038 | Read progress and outstanding work | D | `get_sale_milestones` `get_evidence_log` `get_checkpoints` | Compare roles, recorded and missing rows on staging | [Weighted progress](#file-progress) and [blocking checkpoint](../../../scripts/mcp-canonical-verify.ts) | — | — |
 | help.w039 | Update survey or valuation | D | `preview_manage_booking` `manage_booking` | Verify booking, outcome, changed date and diary in staging | [Survey confirmation, move, keys and desktop valuation](#sale-outcome-checks) | — | — |
 | help.w040 | Get ready to exchange | P | `preview_confirm_exchange` `confirm_exchange` | Full multi-step reconciliation and exceptions | [Both sides on a prepared sale](#sale-outcome-checks) | — | — |
 | help.w041 | Correct a planned date | D | `get_handover` `preview_record_handover` `record_handover` | Check the [diary](#planned-completion-dates), changes and corrections on each client | [Sale outcomes](../../../scripts/mcp-pilot-verify.ts) | — | — |

@@ -15,6 +15,7 @@ import type { Prisma } from "@prisma/client";
 import { linkedTaskWhere } from "@/lib/services/mcp-tasks";
 import type { AccessScope } from "@/lib/security/access-scope";
 import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
+import { pooledCompletionPercent } from "@/lib/milestones/progress-percent";
 import { computeAutoNrCodes } from "@/lib/milestone-auto-nr";
 import { forRound, milestoneScopeWhere } from "@/lib/services/milestone-scope";
 import { liveContacts } from "./current-buyer";
@@ -142,7 +143,7 @@ export async function canonicalMilestones(mcp: McpPrisma, scope: AccessScope, re
     // the definition set the app shows — those codes have no completion row and are not
     // keys in DIRECT_PREREQUISITES, so without this they'd surface as spurious steps.
     const defs = (await tx.milestoneDefinition.findMany({
-      select: { id: true, code: true, name: true, side: true, blocksExchange: true, predecessorCode: true, orderIndex: true },
+      select: { id: true, code: true, name: true, side: true, blocksExchange: true, predecessorCode: true, orderIndex: true, weight: true },
       orderBy: { orderIndex: "asc" },
     })).filter((d) => !RETIRED_ENQUIRY_CODES.has(d.code));
     const completions = await tx.milestoneCompletion.findMany({
@@ -201,6 +202,7 @@ export async function canonicalMilestones(mcp: McpPrisma, scope: AccessScope, re
         code: d.code,
         side: d.side,
         title: d.name,
+        weight: Number(d.weight), countsTowardsProgress: c?.state !== "not_required",
         status,
         blocksExchange: d.blocksExchange,
         prerequisites: prereqs,
@@ -224,7 +226,38 @@ export async function canonicalMilestones(mcp: McpPrisma, scope: AccessScope, re
       (a, m) => { a.total++; if (m.status === "complete") a.complete++; else if (m.status === "available") a.available++; else if (m.status === "locked") a.locked++; else a.notRequired++; return a; },
       { complete: 0, available: 0, locked: 0, notRequired: 0, total: 0 },
     );
-    const base = { transactionType: { tenure: t.tenure, purchaseType: t.purchaseType }, vendor: built.filter((m) => m.side === "vendor"), purchaser: built.filter((m) => m.side === "purchaser"), summary };
+    // File progress uses the recorded rows, not the count of available steps.
+    // getMilestonesForTransaction treats a missing row as incomplete. Flag
+    // gaps so a derived checklist status is never mistaken for a saved one.
+    const forecast = await tx.propertyTransaction.findFirst({
+      where: { id: ref, activeBuyerRoundId: t.activeBuyerRoundId },
+      select: { expectedExchangeDate: true, overridePredictedDate: true, completionDate: true, purchaseType: true },
+    });
+    if (!forecast || forecast.purchaseType !== t.purchaseType) return null;
+    const items = defs.map(d => {
+      const c = byDef.get(d.id);
+      return { code: d.code, side: d.side, weight: Number(d.weight), isComplete: c?.state === "complete",
+        isNotRequired: c?.state === "not_required", completion: c ? { completedAt: c.completedAt } : null };
+    });
+    const vendor = items.filter(d => d.side === "vendor");
+    const purchaser = items.filter(d => d.side === "purchaser");
+    const stages = resolveDisplayStages(items, {
+      expectedExchangeDate: forecast.expectedExchangeDate, overridePredictedDate: forecast.overridePredictedDate,
+      targetCompletionDate: forecast.completionDate,
+    }, forecast.purchaseType);
+    const progress = {
+      percent: pooledCompletionPercent([...vendor, ...purchaser]),
+      vendorPercent: pooledCompletionPercent(vendor), purchaserPercent: pooledCompletionPercent(purchaser),
+      unrecordedSteps: items.filter(d => !d.completion).map(d => d.code),
+      boardStage: currentBoardStage(stages),
+      stages: stages.map(s => ({
+        key: s.key, name: s.name, status: s.status,
+        completedAt: s.completedAt?.toISOString() ?? null, forecastDate: s.forecastDate?.toISOString().slice(0, 10) ?? null,
+        ...(s.key === "finances" && (forecast.purchaseType === "cash_buyer" || forecast.purchaseType === "cash_from_proceeds")
+          ? { inPlace: true, reason: "Cash funding" } : {}),
+      })),
+    };
+    const base = { transactionType: { tenure: t.tenure, purchaseType: t.purchaseType }, vendor: built.filter((m) => m.side === "vendor"), purchaser: built.filter((m) => m.side === "purchaser"), summary, progress };
     if (!opts.includeDecisionHistory) return base;
     // Optional, bounded authoritative decision history. Only read when explicitly requested, so the
     // ordinary checklist call carries no extra payload or query.
