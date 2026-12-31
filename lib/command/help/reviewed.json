@@ -2136,7 +2136,7 @@
   "lib/mcp/comms/recipients.ts": "8a0bb109:6af483ed:aa8edfa6",
   "lib/mcp/correspondence-tools-canonical.ts": "b01b59aa:d73ed22f:9ff811be",
   "lib/mcp/db/canonical-client.ts": "75e3c79f:e98b2488:9efb1921",
-  "lib/mcp/db/canonical-harness.ts": "5f4e9b91:a7e5e92a:5c5395bb",
+  "lib/mcp/db/canonical-harness.ts": "3c89a75b:b62b3a97:c0d85b8d",
   "lib/mcp/db/canonical-rls.ts": "76326afe:e0c9551f:061c1e72",
   "lib/mcp/db/harness.ts": "d245f011:329463c0:092ecff6",
   "lib/mcp/db/mcp-client.ts": "bed22477:2778690d:e6ed854c",

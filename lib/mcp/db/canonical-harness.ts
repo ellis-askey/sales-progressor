@@ -12,7 +12,7 @@ import { createServer } from "node:net";
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { realpath, rm } from "node:fs/promises";
-import { basename, dirname, resolve } from "node:path";
+import { basename, dirname, resolve, sep } from "node:path";
 import EmbeddedPostgres from "embedded-postgres";
 import { Client } from "pg";
 import { PrismaClient } from "@prisma/client";
@@ -28,11 +28,12 @@ export interface CanonicalPg {
   stop: () => Promise<void>;
 }
 
-async function freeLocalPort(): Promise<number> {
+async function freeLocalPort(requested: number): Promise<number> {
+  if (!Number.isInteger(requested) || requested < 0 || requested > 65535) throw new Error("Invalid test port");
   return new Promise((resolve, reject) => {
     const listener = createServer();
     listener.once("error", reject);
-    listener.listen(0, "127.0.0.1", () => {
+    listener.listen(requested, "127.0.0.1", () => {
       const address = listener.address();
       listener.close(() => {
         if (!address || typeof address === "string") reject(new Error("No test port available"));
@@ -42,15 +43,75 @@ async function freeLocalPort(): Promise<number> {
   });
 }
 
+// The approval suites independently refuse databases outside 5460–5469.
+// Only the default may move. Never silently change an explicit request.
+export async function confirmationTestPort(requested = process.env.MCP_TEST_PORT) {
+  if (requested !== undefined) {
+    const port = Number(requested);
+    if (!Number.isInteger(port) || port < 5460 || port > 5469) throw new Error("Expected a local test port in 5460 to 5469");
+    return freeLocalPort(port);
+  }
+  for (const port of [5462, 5460, 5461, 5463, 5464, 5465, 5466, 5467, 5468, 5469]) {
+    try { return await freeLocalPort(port); } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EADDRINUSE") throw error;
+    }
+  }
+  throw new Error("All approved local confirmation test ports are busy.");
+}
+
+// The Windows taskkill used by embedded-postgres can orphan PostgreSQL
+// children and keep the pilot's output pipes open after the last assertion.
+// Use the bundled server controller for this disposable cluster only.
+async function startTestServer(pg: EmbeddedPostgres, dir: string, runId: string, port: number) {
+  if (process.platform !== "win32" || process.arch !== "x64") {
+    await pg.start();
+    return () => pg.stop();
+  }
+  const bundle = "@embedded-postgres/windows-x64";
+  const { pg_ctl: controller } = await import(bundle) as { pg_ctl: string };
+  const root = await realpath(tmpdir());
+  const target = await realpath(dir);
+  if (!target.startsWith(root + sep) || dirname(target) !== await realpath(dirname(dir)) ||
+      basename(target) !== basename(dir) || !basename(target).endsWith("-" + runId)) {
+    throw new Error("Refusing an unrecognised temporary test directory.");
+  }
+  function control(...args: string[]) {
+    // Never inherit the controller's pipes in a long-lived server.
+    const result = spawnSync(controller, ["-D", target, "-w", "-t", "30", ...args], {
+      stdio: "ignore", windowsHide: true, timeout: 40_000,
+    });
+    if (result.error || result.status !== 0) throw new Error("Disposable Postgres could not " + args[0]);
+  }
+  control("start", "-l", resolve(target, "postgres.log"), "-o", "-h 127.0.0.1 -p " + port);
+  let stopped = false;
+  function stop() {
+    if (stopped) return;
+    control("stop", "-m", "fast");
+    stopped = true;
+    process.off("exit", onExit);
+  }
+  function onExit() {
+    try { stop(); } catch { process.exitCode = 1; }
+  }
+  process.once("exit", onExit);
+  let cleanup: Promise<void> | undefined;
+  return () => cleanup ??= (async () => {
+    if (await realpath(dir) !== target) throw new Error("Test directory changed before shutdown.");
+    stop();
+    if (await realpath(dir) !== target) throw new Error("Test directory changed during shutdown.");
+    await rm(target, { recursive: true, force: true, maxRetries: 10, retryDelay: 150 });
+  })();
+}
+
 export async function startCanonicalPg(opts?: { port?: number; dir?: string; log?: (s: string) => void }): Promise<CanonicalPg> {
-  const port = opts?.port || await freeLocalPort();
+  const port = await freeLocalPort(opts?.port ?? 0);
   // A test run never reuses or removes another process's database directory.
   const runId = randomUUID();
   const dir = (opts?.dir ?? resolve(tmpdir(), "tsp-canonical")) + "-" + runId;
   const log = opts?.log ?? (() => {});
   const pg = new EmbeddedPostgres({ databaseDir: dir, user: "postgres", password: "postgres", port, persistent: false });
   await pg.initialise();
-  await pg.start();
+  const stop = await startTestServer(pg, dir, runId, port);
 
   const superuserUrl = `postgresql://postgres:postgres@127.0.0.1:${port}/postgres`;
   try {
@@ -81,7 +142,7 @@ export async function startCanonicalPg(opts?: { port?: number; dir?: string; log
       await seedClient.$disconnect();
     }
   } catch (err) {
-    await pg.stop();
+    await stop();
     throw err;
   }
 
@@ -91,21 +152,6 @@ export async function startCanonicalPg(opts?: { port?: number; dir?: string; log
     superuserUrl,
     appUrl: url(APP_DB_ROLE, APP_DB_PASSWORD),
     mcpUrl: url(MCP_DB_ROLE, MCP_DB_PASSWORD),
-    stop: async () => {
-      try {
-        await pg.stop();
-      } catch (error) {
-        // Windows may still hold files after the embedded server exits.
-        // Retry only its own failed cleanup of this run's disposable cluster.
-        const e = error as NodeJS.ErrnoException;
-        if (process.platform !== "win32" || !["EBUSY", "ENOTEMPTY"].includes(e.code ?? "") ||
-            e.syscall !== "rmdir" || !e.path || resolve(e.path) !== resolve(dir)) throw error;
-        const root = await realpath(tmpdir());
-        const target = await realpath(dir);
-        if (dirname(target) !== root || basename(target) !== basename(dir) ||
-            !basename(target).endsWith("-" + runId)) throw error;
-        await rm(target, { recursive: true, force: true, maxRetries: 10, retryDelay: 150 });
-      }
-    },
+    stop,
   };
 }

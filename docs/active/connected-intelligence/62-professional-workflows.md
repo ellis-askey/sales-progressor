@@ -17,6 +17,12 @@ The table records some local evidence on 93 of 114 rows, including failed compar
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
 
+### Test database shutdown
+
+- [x] The [Windows test runner](../../../lib/mcp/db/canonical-harness.ts) now uses the bundled PostgreSQL controller on loopback. The last two Forecast runs had left a database child holding an output pipe after 120 passing checks. The revised runner exited by itself. Other platforms keep their existing database lifecycle.
+- [x] The [approval test runner](../../../scripts/mcp-confirm-jest.ts) checks for an available local port within the existing test range. Seven checks included an occupied listener, an explicit port conflict, an invalid range and a fallback. All 152 database tests passed across 19 suites. Both 120-check Forecast reruns exited cleanly. The 46 checks through the local server also passed after closing its remaining shared database connection before teardown.
+- [x] **Help impact** Local test setup and cleanup only. No changes to reader steps, roles, application data, scheduling, hosted verification or release status.
+
 ### Monthly fee target
 
 - [x] Use `get_reporting` with `view: exchangeForecast`. The [forecast](../../../lib/services/mcp-forecast.ts) uses the [Files service](../../../lib/services/transactions.ts), current pipeline stages and the signed-in view, restricted again to the connection. It shows 12 UK months, expected exchanges, confidence groups, ranges, cumulative fees, undated files and dates outside the period. Only active files count. Continue with nextOffset for file examples. A personal list still compares against the whole agency’s target.
@@ -277,7 +283,8 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | direct-bookings | `b7c255f6` | Book a survey or valuation, check quotes and contact only the current buyer. |
 | survey-access | `595d1a27` | Prepare the surveyor’s access instructions and copy the current buyer after separate approval. |
 | mail-retry | `303c246f` | Review and requeue an unsent client email after an error. |
-| forecast-target | This candidate | Read predicted exchanges and compare them with the agency’s monthly fee target. Directors can set or remove it. |
+| forecast-target | `6ebabeb4` | Read predicted exchanges and compare them with the agency’s monthly fee target. Directors can set or remove it. |
+| test-db-shutdown | This candidate | Stop Windows test databases cleanly and check availability before starting. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -722,7 +729,7 @@ One raw result from that run was `FILE ACCESS assignment removed deny {"list":tr
 
 ## Handover for the next chat
 
-**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-forecast-target` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
+**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-test-db-shutdown` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
 
 ### Decisions already given
 

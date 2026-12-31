@@ -26,24 +26,26 @@ const DIR = join(tmpdir(), "tsp-confirm-jest-" + randomUUID());
 const say = (s: string) => process.stdout.write(s + "\n");
 
 async function main(): Promise<void> {
-  const { startCanonicalPg } = await import("@/lib/mcp/db/canonical-harness");
+  const { startCanonicalPg, confirmationTestPort } = await import("@/lib/mcp/db/canonical-harness");
   const filter = process.argv[2] ?? "__tests__/mcp/.*\\.int\\.test\\.ts";
 
   say("Booting the isolated dev DB (real schema + seed) for the I-5b jest integration tests...");
   // Suites independently require a loopback 546x dev cluster before mutating any data.
-  const port = Number(process.env.MCP_TEST_PORT ?? 5462);
-  if (!Number.isInteger(port) || port < 5460 || port > 5469) throw new Error("Expected a local test port in 5460 to 5469");
+  const port = await confirmationTestPort();
   const pg = await startCanonicalPg({ port, dir: DIR, log: (s) => say("  " + s) });
   // These integration tests verify the LIVE execution path (effects reach 'done', client
   // notifications dispatch). The fail-closed default is "intercept" (ADR-021), which HOLDS
   // external effects — so enable MCP + set delivery live on this isolated test DB. The
   // intercept default + the HELD gate are verified separately by mcp-controls-verify.
-  const { PrismaClient: PC } = await import("@prisma/client");
-  const seedDb = new PC({ datasources: { db: { url: pg.appUrl } } });
-  await seedDb.systemSetting.upsert({ where: { id: "singleton" }, update: { mcpEnabled: true, mcpDeliveryMode: "live" }, create: { id: "singleton", mcpEnabled: true, mcpDeliveryMode: "live" } });
-  await seedDb.$disconnect();
   let status = 1;
   try {
+    const { PrismaClient: PC } = await import("@prisma/client");
+    const seedDb = new PC({ datasources: { db: { url: pg.appUrl } } });
+    try {
+      await seedDb.systemSetting.upsert({ where: { id: "singleton" }, update: { mcpEnabled: true, mcpDeliveryMode: "live" }, create: { id: "singleton", mcpEnabled: true, mcpDeliveryMode: "live" } });
+    } finally {
+      await seedDb.$disconnect();
+    }
     // Override testPathIgnorePatterns (which excludes *.int.test.ts for normal runs)
     // so the integration tests are included here, against the booted dev DB.
     const run = spawnSync("npx", ["jest", filter, "--runInBand", "--colors", "--testPathIgnorePatterns", "/node_modules/", "/.claude/"], {
@@ -61,7 +63,7 @@ async function main(): Promise<void> {
   } finally {
     await pg.stop();
   }
-  process.exit(status);
+  process.exitCode = status;
 }
 
 main().catch((err) => { process.stderr.write(`confirm-jest runner fatal: ${(err as Error).stack ?? err}\n`); process.exit(1); });

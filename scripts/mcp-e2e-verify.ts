@@ -301,9 +301,12 @@ async function main(): Promise<void> {
     await sql.end();
     await authDb.$disconnect();
     await mcpDb.end();
+    // Sale actions share the isolated application client as well as authDb.
+    const { prisma } = await import("@/lib/prisma");
+    await prisma.$disconnect();
     await pg.stop();
   }
-  process.exit(failures === 0 ? 0 : 1);
+  process.exitCode = failures === 0 ? 0 : 1;
 }
 
 main().catch((err) => { process.stderr.write(`e2e-verify fatal: ${(err as Error).stack ?? err}\n`); process.exit(1); });
