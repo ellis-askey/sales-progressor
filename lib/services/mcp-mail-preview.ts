@@ -116,7 +116,15 @@ export async function readMailPreview(db: SaleDb, file: File, who: McpIdentityRo
     canEdit: false, status, sentAt: msg.sentAt };
 }
 
-export type QueueEdit = z.infer<typeof editSchema> | import("./mcp-send-now").SendNowRequest;
+export type QueueEdit = z.infer<typeof editSchema> | import("./mcp-send-now").SendNowRequest | import("./mcp-next-chase").NextChase;
+
+export function assertPlainEdit(subject: string, text: string) {
+  for (const copy of [subject, text]) {
+    if (secure.test(copy) || clean(copy) !== copy || /[<>\u0000]|\[link kept in TSP\]/i.test(copy)) {
+      throw new FileRefusal("Use plain wording. Keep secure details and links in TSP.");
+    }
+  }
+}
 
 async function planEdit(db: SaleDb, fresh: SaleClient, request: z.infer<typeof editSchema>) {
   const { sale, who } = await currentSale(db, fresh, request.saleRef);
@@ -128,11 +136,7 @@ async function planEdit(db: SaleDb, fresh: SaleClient, request: z.infer<typeof e
   const { subject, text } = request;
   if (!preview.canEdit || !preview.reviewRef || preview.reviewRef !== request.reviewRef ||
       (subject === payload.subject && text === prose)) throw refused();
-  for (const copy of [subject, text]) {
-    if (secure.test(copy) || clean(copy) !== copy || /[<>\u0000]|\[link kept in TSP\]/i.test(copy)) {
-      throw new FileRefusal("Use plain wording. Keep secure details and links in TSP.");
-    }
-  }
+  assertPlainEdit(subject, text);
   const nextText = controls.length ? text + "\n\n" + controls.join("\n") : text;
   const html = await rebuildEmailHtml(row, sale.agencyId, subject, nextText);
   if (!html) throw refused();
@@ -170,6 +174,10 @@ export async function currentEditReview(ctx: SaleClient, request: QueueEdit) {
   if (request.operation === "send_now") {
     const { currentSendNowReview } = await import("./mcp-send-now");
     return currentSendNowReview(ctx, request);
+  }
+  if (request.operation !== "edit") {
+    const { currentNextChaseReview } = await import("./mcp-next-chase");
+    return currentNextChaseReview(ctx, request);
   }
   const plan = await planEdit(prisma, ctx, editSchema.parse(request));
   return reviewedState(plan).display;

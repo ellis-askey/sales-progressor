@@ -10,31 +10,11 @@ import { revalidatePath } from "next/cache";
 import { requireSession } from "@/lib/session";
 import { getAccessScope, scopeOwnershipWhere } from "@/lib/security/access-scope";
 import { prisma } from "@/lib/prisma";
-import { applyAgencySolicitorOverrides } from "@/lib/services/solicitor-cc";
-import { isActiveRoundContact } from "@/lib/contacts/round-scope";
+import { buildChasePreview } from "@/lib/services/chase-preview";
 import { rescheduleChaseThread } from "@/lib/services/chase-reschedule";
-import { setChaseOverride, clearChaseOverride, targetKeyFor } from "@/lib/services/chase-overrides";
-import { assembleDigestPayload, renderEditedChaseEmailHtml } from "@/lib/email/client-chase-digest";
-import { buildContactPauseUrl } from "@/lib/email/unsubscribe";
-import { resolveClientChaseContent } from "@/lib/agency-email/templates";
-import { resolveAgencySenderForTransaction } from "@/lib/email/agency-sender";
-import { buildSolicitorDigestEmail } from "@/lib/solicitor-confirm/digest-email";
-import { signSolicitorToken } from "@/lib/solicitor-confirm/token";
-import { getAvatarPublicUrl } from "@/lib/supabase-storage";
-import { solicitorStepLabel } from "@/lib/solicitor-confirm/codes";
-import { getMilestoneCopy } from "@/lib/portal-copy";
-import { wrapEditedBody } from "@/lib/email/wrap-edited-body";
-import { extractFirstName } from "@/lib/contacts/displayName";
-import { buildEnquiryChaseEmail } from "@/lib/enquiries/chase-email";
-import { buildRaiseBuyerEmail, buildRaiseSolicitorEmail } from "@/lib/enquiries/raise-chase-email";
-import { raiseChaseTargetNext } from "@/lib/enquiries/raise-chase-decision";
-import { resolveEmailTheme, type EmailThemeInput } from "@/lib/email/brand-theme";
+import { setChaseOverride, clearChaseOverride, type ChaseOverrideTarget as TargetInput } from "@/lib/services/chase-overrides";
 import { toUKDateStr } from "@/lib/utils";
 
-type TargetInput =
-  | { kind: "client"; contactId: string }
-  | { kind: "solicitor"; side: "vendor" | "purchaser" }
-  | { kind: "enquiry"; scope: "raise" | "reply" };
 
 async function assertOwns(transactionId: string) {
   const session = await requireSession();
@@ -137,12 +117,6 @@ export async function clearChaseThreadAction(input: {
   return { ok: true };
 }
 
-// Generate the email the next chase WOULD send, so the editor can show + tweak
-// it. Returns the staged override if one exists, else the freshly-generated
-// default — subject/text for the edit fields, plus the fully rendered `html`
-// for the true-to-inbox preview. The html mirrors the send exactly: the branded
-// template normally, or the plain edited-body frame when a body override is
-// staged (wrapEditedBody, same as the cron build + autopilot preview).
 export async function previewChaseEmailAction(input: {
   transactionId: string;
   target: TargetInput;
@@ -152,177 +126,5 @@ export async function previewChaseEmailAction(input: {
   | { ok: false; error: string }
 > {
   await assertOwns(input.transactionId);
-  const target = input.target; // local const so the discriminated union narrows into closures
-
-  // If the agent already staged an edit, prefill with that.
-  const targetKey = targetKeyFor(target);
-  const existing = await prisma.chaseEmailOverride.findUnique({
-    where: {
-      transactionId_targetKey_milestoneCode: {
-        transactionId: input.transactionId, targetKey, milestoneCode: input.milestoneCode,
-      },
-    },
-    select: { subjectOverride: true, bodyOverride: true },
-  });
-
-  const tx = await prisma.propertyTransaction.findUnique({
-    where: { id: input.transactionId },
-    select: {
-      propertyAddress: true, purchasePrice: true, agencyId: true, progressionBusinessId: true, activeBuyerRoundId: true,
-      agency: { select: { name: true, emailTheme: true } },
-      agentUser: { select: { name: true, phone: true, image: true } },
-      assignedUser: { select: { name: true, phone: true, image: true } },
-      vendorSolicitorFirm: { select: { name: true } },
-      purchaserSolicitorFirm: { select: { name: true } },
-      vendorSolicitorContact: { select: { id: true, name: true, phone: true, email: true, secondaryEmail: true } },
-      purchaserSolicitorContact: { select: { id: true, name: true, phone: true, email: true, secondaryEmail: true } },
-      contacts: { select: { id: true, name: true, portalToken: true, roleType: true, buyerRoundId: true } },
-    },
-  });
-  if (!tx) return { ok: false, error: "Transaction not found" };
-  await applyAgencySolicitorOverrides(tx);
-  const brand = tx.agency?.name ?? "Sales Progressor";
-
-  // Enquiry chases: compose the upcoming email exactly as the enquiry crons do
-  // (reply-loop to the solicitor holding the ball; raise to the next buyer /
-  // buyer's-solicitor target), so the timeline preview mirrors the send.
-  if (target.kind === "enquiry") {
-    const person = tx.assignedUser ?? tx.agentUser;
-    const senderName = person?.name ?? brand;
-    const sellerNames = tx.contacts.filter((c) => c.roleType === "vendor").map((c) => c.name);
-    const buyerNames = tx.contacts.filter((c) => c.roleType === "purchaser" && isActiveRoundContact(c, tx.activeBuyerRoundId)).map((c) => c.name);
-    const editedBody = existing?.bodyOverride?.trim() || null;
-    const applyEdit = (m: { subject: string; text: string; html: string }) => ({
-      subject: existing?.subjectOverride ?? m.subject,
-      text: editedBody ?? m.text,
-      html: editedBody ? wrapEditedBody(editedBody) : m.html,
-    });
-
-    if (target.scope === "reply") {
-      const tracker = await prisma.enquiryTracker.findUnique({ where: { transactionId: input.transactionId }, select: { currentlyWith: true } });
-      const seller = (tracker?.currentlyWith ?? "seller_solicitor") === "seller_solicitor";
-      const handler = seller ? tx.vendorSolicitorContact?.name : tx.purchaserSolicitorContact?.name;
-      const firmName = seller ? tx.vendorSolicitorFirm?.name : tx.purchaserSolicitorFirm?.name;
-      const built = buildEnquiryChaseEmail({
-        court: seller ? "seller_solicitor" : "buyer_solicitor",
-        address: tx.propertyAddress,
-        clientNames: seller ? sellerNames : buyerNames,
-        recipientFirstName: handler ? extractFirstName(handler) : undefined,
-        senderName, agencyName: brand, provideUpdateUrl: "#",
-      });
-      const out = applyEdit(built);
-      const sideLabel = seller ? "Seller's solicitor" : "Buyer's solicitor";
-      return { ok: true, ...out, recipientName: firmName ?? sideLabel, recipientRole: sideLabel };
-    }
-
-    // Raise chase: compose whichever target is next in the alternating schedule.
-    const raise = await prisma.enquiryRaiseChase.findUnique({
-      where: { transactionId: input.transactionId },
-      select: { openedAt: true, lastNudgedAt: true, lastTarget: true, nudgeCount: true, escalatedAt: true },
-    });
-    const nextTarget = raise
-      ? raiseChaseTargetNext({ ...raise, expectedDate: null })
-      : "buyer";
-    if (nextTarget === "buyer") {
-      const buyer = tx.contacts.find((c) => c.roleType === "purchaser" && isActiveRoundContact(c, tx.activeBuyerRoundId));
-      const theme = resolveEmailTheme((tx.agency?.emailTheme ?? null) as EmailThemeInput | null);
-      const built = buildRaiseBuyerEmail({
-        firstName: buyer?.name ? extractFirstName(buyer.name) : "there",
-        address: tx.propertyAddress, senderName, agencyName: brand, fileUrl: "#", theme,
-      });
-      const out = applyEdit(built);
-      return { ok: true, ...out, recipientName: buyer?.name ?? "Buyer", recipientRole: "Buyer" };
-    }
-    const built = buildRaiseSolicitorEmail({
-      address: tx.propertyAddress, clientNames: buyerNames,
-      sellerFirmName: tx.vendorSolicitorFirm?.name ?? undefined,
-      recipientFirstName: tx.purchaserSolicitorContact?.name ? extractFirstName(tx.purchaserSolicitorContact.name) : undefined,
-      senderName, agencyName: brand, provideUpdateUrl: "#",
-    });
-    const out = applyEdit(built);
-    return { ok: true, ...out, recipientName: tx.purchaserSolicitorFirm?.name ?? "Buyer's solicitor", recipientRole: "Buyer's solicitor" };
-  }
-
-  if (target.kind === "client") {
-    const c = tx.contacts.find((x) => x.id === target.contactId);
-    if (!c) return { ok: false, error: "Contact not found" };
-    const agencyCopy = await resolveClientChaseContent(tx.agencyId, tx.progressionBusinessId);
-    // Mirror the live send's branding (logo band, themed shell, support contact)
-    // so the preview isn't a logo-less fallback. Same resolver the cron uses.
-    const sender = await resolveAgencySenderForTransaction(input.transactionId, { persona: "personal" });
-    const payload = assembleDigestPayload({
-      transaction: { id: input.transactionId, propertyAddress: tx.propertyAddress },
-      contact: { id: c.id, name: c.name, portalToken: c.portalToken ?? "preview" },
-      milestones: [{ code: input.milestoneCode }],
-      agencyName: brand,
-      recipientSide: c.roleType === "purchaser" ? "purchaser" : "vendor",
-      agencyCopy,
-      theme: sender.theme ?? undefined,
-      studioTheme: sender.studioTheme,
-      identityName: sender.brandName ?? brand,
-      logoUrl: sender.logoUrl,
-      tileColor: sender.tileColor,
-      supportEmail: sender.canReply ? sender.replyTo : undefined,
-    });
-    const bodyOverride = existing?.bodyOverride?.trim() || null;
-    const editedSubject = existing?.subjectOverride ?? payload.subject;
-    return {
-      ok: true,
-      subject: editedSubject,
-      text: bodyOverride ?? payload.text,
-      // An EDITED client chase sends through the branded shell
-      // (renderEditedChaseEmailHtml), NOT the plain wrapEditedBody frame — so
-      // the preview must render the same way to stay byte-faithful to what goes
-      // out. Mirror the cron's exact args (enqueueClientChaseDigest). The plain
-      // frame is correct only for solicitor/enquiry chases, which send plain.
-      html: bodyOverride
-        ? renderEditedChaseEmailHtml({
-            agencyName: tx.agency?.name ?? "Your agent",
-            subject: editedSubject,
-            text: bodyOverride,
-            respondUrl: payload.respondUrl,
-            pauseUrl: buildContactPauseUrl(c.id),
-            unsubscribeUrl: payload.unsubscribeUrl,
-            theme: sender.theme ?? resolveEmailTheme(null),
-            supportEmail: sender.visibleEmail ?? (sender.canReply ? sender.replyTo : undefined),
-            studioTheme: sender.studioTheme,
-            identityName: sender.brandName ?? tx.agency?.name ?? undefined,
-            logoUrl: sender.logoUrl,
-            tileColor: sender.tileColor,
-          })
-        : payload.html,
-      recipientName: c.name,
-      recipientRole: c.roleType === "purchaser" ? "Buyer" : "Seller",
-    };
-  }
-
-  // Solicitor preview.
-  const side = target.side;
-  const sellerNames = tx.contacts.filter((c) => c.roleType === "vendor").map((c) => c.name).join(" & ") || "the seller";
-  const buyerNames = tx.contacts.filter((c) => c.roleType === "purchaser" && isActiveRoundContact(c, tx.activeBuyerRoundId)).map((c) => c.name).join(" & ") || "the buyer";
-  const firmName = side === "vendor" ? tx.vendorSolicitorFirm?.name ?? null : tx.purchaserSolicitorFirm?.name ?? null;
-  const person = tx.assignedUser ?? tx.agentUser;
-  const label = solicitorStepLabel(input.milestoneCode, getMilestoneCopy(input.milestoneCode).label);
-  // Real signed link + QR + avatar so the preview renders the same images the
-  // live send does (the confirmUrl also drives the hosted badge-icon base URL).
-  const token = signSolicitorToken(input.transactionId, side);
-  const base = process.env.NEXTAUTH_URL ?? "https://portal.thesalesprogressor.co.uk";
-  const built = buildSolicitorDigestEmail({
-    brand, address: tx.propertyAddress, pricePence: tx.purchasePrice,
-    sellerNames, buyerNames, side, firmName,
-    ownClientNames: (side === "vendor" ? sellerNames : buyerNames) || tx.propertyAddress,
-    steps: [{ label }],
-    confirmUrl: `${base}/s/${token}`, stopUrl: `${base}/s/${token}/stop`, qrUrl: `${base}/s/${token}/qr`,
-    personName: person?.name ?? brand, personPhone: person?.phone ?? null, avatarUrl: getAvatarPublicUrl(person?.image),
-  });
-  const bodyOverride = existing?.bodyOverride?.trim() || null;
-  const sideLabel = side === "vendor" ? "Seller" : "Buyer";
-  return {
-    ok: true,
-    subject: existing?.subjectOverride ?? built.subject,
-    text: bodyOverride ?? built.text,
-    html: bodyOverride ? wrapEditedBody(bodyOverride) : built.html,
-    recipientName: firmName ?? `${sideLabel}'s solicitor`,
-    recipientRole: `${sideLabel}'s solicitor`,
-  };
+  return buildChasePreview(input);
 }

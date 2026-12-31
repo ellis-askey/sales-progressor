@@ -2359,9 +2359,9 @@ async function main() {
         } });
         const transactionId = sale.id;
         const grant = (await login(worker.id, worker.sessionVersion, "sales:read")).access_token;
-        type Event = { kind: string; category: string; title: string; delivery: string | null };
+        type Event = { emailRef?: string; kind: string; category: string; title: string; delivery: string | null };
         type Timeline = { available: boolean; total: number; nextOffset: number | null; stats: unknown;
-          threads: Array<{ id: string; title: string; events: Event[]; manualChases: number; nextDueAt: string | null }> };
+          threads: Array<{ id: string; title: string; events: Event[]; planned: Array<{ lane: string; emailRef?: string }>; manualChases: number; nextDueAt: string | null }> };
         const view = async (offset = 0, limit = 10, saleRef = transactionId, token = grant): Promise<Timeline> =>
           JSON.parse((await call("get_automation_state", { saleRef, view: "timeline", offset, limit }, token))[1]?.text ?? "{}");
         const earlier = await prisma.buyerRound.create({ data: { transactionId, roundNumber: 1 } });
@@ -2390,6 +2390,8 @@ async function main() {
         await createLog("Missing milestone", "VM199", "active");
         const def = await prisma.milestoneDefinition.findFirstOrThrow({ where: { code: "VM3" } });
         await prisma.milestoneCompletion.create({ data: { transactionId, milestoneDefinitionId: def.id, state: "available" } });
+        const seller = await prisma.contact.create({ data: { propertyTransactionId: transactionId, name: "Example seller", roleType: "vendor",
+          portalToken: "never-share-timeline", isPrincipal: true, email: "seller@fic.example" } });
         const upcoming = await createLog("Next chase", def.code, "active");
         const reference = await getChaseTimeline(transactionId, FIC.agencyA);
         const history = reference.threads.find(t => t.id === past.id);
@@ -2414,12 +2416,58 @@ async function main() {
         check("Only the current buyer and available steps are shown, with no email text or storage links",
           combined.some(t => t.title === "Current buyer") &&
           !/Previous round only|Missing milestone|Private test body|Never return this test subject|sentEmailId|overrideTarget|https?:/.test(JSON.stringify(combined)));
+        const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+        const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+        const receipt = events.find(e => e.delivery === "delivered")?.emailRef;
+        const next = combined.find(t => t.id === upcoming.id)?.planned.find(p => p.lane === "client")?.emailRef;
+        assert(receipt && next);
+        const activity = async (emailRef: string, saleRef = transactionId) =>
+          JSON.parse((await call("get_email_activity", { saleRef, source: "timeline", view: "preview", emailRef }, grant))[1].text);
+        const old = await activity(receipt);
+        check("A stored receipt opens the original text separately. A manual note never opens as a sent email",
+          old.available && old.text === "Private test body" && old.status === "Delivered" && !old.canEdit && !old.reviewRef &&
+          !events.find(e => e.category === "team")?.emailRef && !(await activity(manual.id)).available &&
+          !(await activity(receipt, FIC.saleB1)).available);
+        const preview = await activity(next);
+        check("A planned chase is a forecast with a current recipient, no private control or HTML",
+          preview.canEdit && preview.reviewRef && preview.text.length > 0 && preview.copy.includes("Forecast") &&
+          !/https?:|never-share|<html|portalToken/i.test(JSON.stringify(preview)));
+        const change = { saleRef: transactionId, emailRef: next, reviewRef: preview.reviewRef, operation: "skip_chase" };
+        const propose = async (extra: object = {}) =>
+          JSON.parse((await call("preview_manage_pending_email", { ...change, ...extra }))[1].text);
+        const apply = async (approvalRef: string, extra: object = {}, token?: string) =>
+          JSON.parse((await call("manage_pending_email", { ...change, ...extra, approvalRef }, token))[1].text);
+        check("Do not treat past sends as forecasts or accept dates, unsafe wording or unrelated queue actions",
+          !(await propose({ emailRef: receipt })).approvalRef && !(await propose({ date: "2030-02-12" })).approvalRef &&
+          !(await propose({ operation: "edit_chase", subject: "Update", text: "Visit https://example.invalid/" })).approvalRef &&
+          !(await propose({ operation: "send_now" })).approvalRef && !(await propose({ operation: "unskip_chase" })).approvalRef);
+        const proposal = await propose();
+        assert(proposal.approvalRef, proposal.note);
+        const review = await loadApproval(prisma, proposal.approvalRef);
+        assert(review && await canReviewApproval(review, id) && !await canReviewApproval(review, worker.id));
+        check("Skip review identifies one step and makes no change without consent", JSON.stringify(review.display).includes("one occurrence") &&
+          !(await apply(proposal.approvalRef)).executed);
+        assert(await simulateReview(proposal.approvalRef));
+        check("A different request or connection cannot use this permission",
+          !(await apply(proposal.approvalRef, { operation: "reset_chase" })).executed &&
+          !(await apply(proposal.approvalRef, {}, other.access_token)).executed);
+        const result = await apply(proposal.approvalRef);
+        check("The intercepted decision cannot change a real schedule, trigger a future email or replay",
+          result.executed && result.delivery === "intercepted_held" && !result.sent && !result.saved &&
+          !(await apply(proposal.approvalRef)).executed && await prisma.chaseEmailOverride.count({ where: { transactionId } }) === 0);
+        const edited = await propose({ operation: "edit_chase", subject: "Your update", text: "Please call us." });
+        const pending = await loadApproval(prisma, edited.approvalRef);
+        assert(pending && await canReviewApproval(pending, id));
+        await prisma.contact.update({ where: { id: seller.id }, data: { email: "new@fic.example" } });
+        check("A changed contact blocks an existing edit before approval", !await canReviewApproval(pending, id) &&
+          !(await propose()).approvalRef);
         const settings = JSON.parse((await call("get_automation_state", { saleRef: transactionId }, grant))[1].text);
         check("The original automation settings view stays separate", !!settings.effective && !settings.threads);
         const denied = (t: Timeline) => !t.available && !t.threads && t.total == null && !JSON.stringify(t).includes(past.id);
         check("Other agencies cannot read the timeline", denied(await view(0, 5, FIC.saleB1)));
         await prisma.propertyTransaction.update({ where: { id: transactionId }, data: { agentUserId: id } });
         check("Losing the assignment closes timeline access even for the next page", denied(await view(1)));
+        check("Losing file access also closes both single-message views", !(await activity(next)).available && !(await activity(receipt)).available);
         const director = await view(0, 5, transactionId, readonly.access_token);
         check("An agency director can still see that self-managed timeline", director.available && director.total === 3);
         await prisma.propertyTransaction.update({ where: { id: transactionId }, data: { serviceType: "outsourced" } });

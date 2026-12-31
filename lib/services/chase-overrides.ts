@@ -15,6 +15,7 @@
 //
 // See docs/active/chase-consolidation/00-spec.md.
 
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 
 export type ChaseOverrideTarget =
@@ -90,8 +91,9 @@ export type ChaseOverrideRow = {
 // All overrides for a file, for the timeline to reflect current edits/skips.
 export async function getChaseOverridesForTimeline(
   transactionId: string,
+  db: Pick<Prisma.TransactionClient, "chaseEmailOverride"> = prisma,
 ): Promise<ChaseOverrideRow[]> {
-  return prisma.chaseEmailOverride.findMany({
+  return db.chaseEmailOverride.findMany({
     where: { transactionId },
     select: {
       targetKey: true, milestoneCode: true, subjectOverride: true,
@@ -111,10 +113,10 @@ export async function setChaseOverride(args: {
   bodyOverride?: string | null;
   skipNext?: boolean;
   editedById: string;
-}): Promise<void> {
+}, db: Pick<Prisma.TransactionClient, "chaseEmailOverride"> = prisma): Promise<void> {
   const targetKey = targetKeyFor(args.target);
   const recipientKind = args.target.kind;
-  await prisma.chaseEmailOverride.upsert({
+  await db.chaseEmailOverride.upsert({
     where: {
       transactionId_targetKey_milestoneCode: {
         transactionId: args.transactionId,
@@ -178,8 +180,9 @@ export async function clearChaseOverride(
   transactionId: string,
   target: ChaseOverrideTarget,
   milestoneCode: string,
+  db: Pick<Prisma.TransactionClient, "chaseEmailOverride"> = prisma,
 ): Promise<void> {
-  await prisma.chaseEmailOverride.deleteMany({
+  await db.chaseEmailOverride.deleteMany({
     where: { transactionId, targetKey: targetKeyFor(target), milestoneCode },
   });
 }

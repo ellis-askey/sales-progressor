@@ -17,6 +17,14 @@ The table records some local evidence on 93 of 114 rows, including failed compar
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
 
+### Planned chase wording and skips
+
+- [x] Agency directors and negotiators use `get_automation_state` with view timeline on a permitted self-managed file. Select the emailRef of one planned chase or stored email event. In `get_email_activity`, request view preview and source timeline. [The service](../../../lib/services/mcp-next-chase.ts) checks the current tab, recipient and buyer round, hides private links and distinguishes a forecast from a saved message. A phone log has no email reference.
+- [x] For a forecast with reviewRef, preview and apply `manage_pending_email` with edit_chase, skip_chase, unskip_chase or reset_chase. Editing changes future wording until reset. Skipping affects one occurrence. Undoing that skip keeps the edited words. Reset removes both. The signed-in review identifies the step and recipient. Testing mode leaves the schedule and copy alone. The [app action](../../../app/actions/chase-timeline.ts) and assistant share the renderer and override store.
+- [x] 126 local checks with `--chase-timeline` including changed contact, ownership, interception, cross-file rejection and a real distinction between a synthetic delivery receipt and a phone log. All 12 [database cases](../../../__tests__/mcp/next-chase.int.test.ts) passed. The digest builder skipped one run, recorded no chase, then used the edited words. Separate solicitor, initial enquiry and enquiry reply edits left the seller’s wording alone.
+- [x] Passed TypeScript, all 195 database cases, 373 focused tests, 135 local acceptance checks, Help gate and milestone authority checks. The W053 finish proposal stays private.
+- [ ] Verify both hosted clients. Compare predicted dates and grouped digests separately. Check the [approved follow-up correction](#send-now) for a client chase sent early.
+
 ### Send now
 
 - [x] Local baseline with a slow simulated email provider exposed two handoffs for two clicks, late moves and cancellations and attempted sends to paused or changed addresses. The opt-out check already worked. The founder approved fixing these cases in TSP and the assistants.
@@ -25,6 +33,7 @@ Guide counts cannot establish a percentage of professional functionality. Use th
 - [x] The local `--send-now` pilot passed 117 checks including separation of connections, signed review, changed copy, a pause, changed address and no release during interception. All 17 [isolated database cases](../../../__tests__/mcp/send-now.int.test.ts) passed including blocked edits, TSP and assistant races in both orders, replay, a simulated error without false history, previous buyer, partial digest rollback and changed contact. No real provider or client was involved.
 - [x] Wider checks passed for all 183 database cases, 282 canonical checks, 46 local end-to-end checks, 2,929 app tests and 134 acceptance checks. The private W113 proposal initially missed its previous source name. The corrected migration created three drafts once and released none. The final handoff guard also protects a claimed message from milestone reversal. The 365 focused tests and 17 Send now cases passed again.
 - [ ] Repeat in hosted Claude and ChatGPT after review. Check grouped client updates and other message types separately. No live delivery verified.
+- [ ] A real queued digest sent to the simulated provider once through Send now. Its task and contact chase counts remained zero, the reminder kept its old date and the message link was missing. The founder approved following scheduled delivery rules for successful sends on 31 December. Keep the reminder unchanged on failure or suppression.
 
 ### Individual Auto email previews and edits
 
@@ -303,7 +312,8 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | forecast-target | `6ebabeb4` | Read predicted exchanges and compare them with the agency’s monthly fee target. Directors can set or remove it. |
 | test-db-shutdown | `b42ad5e4` | Stop Windows test databases cleanly and check availability before starting. |
 | mail-preview | `ff5228c3` | Read a permitted Auto email and separately approve edits to a future client chase. |
-| immediate-mail | This candidate | Send one eligible client email with separate approval and the same recipient checks as TSP. |
+| immediate-mail | `2796168a` | Send one eligible client email with separate approval and the same recipient checks as TSP. |
+| chase-controls | This candidate | Open one Chase timeline forecast or receipt and separately review a lasting edit, one skip, undo or reset. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -502,7 +512,7 @@ The first Chromium run timed out on returning from second factor. Two orphaned d
 - [x] A manual chase recorded no send time, recipient or queued email. The assistant labelled the internal record separately from an actual delivery receipt. Plans and recorded activity alone cannot prove delivery.
 - [x] **TSP correction approved 31 December.** The original test of a manual record showed “Chase emailed” and “Sent” in the TSP service despite zero recipients, no send time and zero queued messages. The repeat showed “Manual chase recorded”, count one, no delivery badge and no email link. A separate synthetic delivered email retained its receipt and link. The [signed-in run](../../../scripts/mcp-pilot-verify.ts) passed 118 checks. TSP and both assistant integrations now use the same event. This change leaves stored records alone.
 - [ ] Verify the rendered history on staging and compare both native clients, including a manual contact and a real test message.
-- [ ] Editing, previewing and skipping the next automated email are separate from inspecting history. Keep the individual action checks open.
+- [x] Local forecast and wording checks are recorded [above](#planned-chase-wording-and-skips).
 
 **Help impact** A [private W053 finish proposal](../../../prisma/migrations/20261231100500_help_mcp_chase_timeline/migration.sql) covers eligibility and delivery evidence. This run did not approve or publish it.
 
@@ -748,7 +758,7 @@ One raw result from that run was `FILE ACCESS assignment removed deny {"list":tr
 
 ## Handover for the next chat
 
-**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-immediate-mail` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
+**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-chase-controls` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
 
 ### Decisions already given
 
@@ -865,7 +875,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w050 | Clear a reminder | P | `get_work_queue` `get_sale_tasks` `preview_milestone_confirmation` `confirm_milestone` | Check both clients, special approvals and reminders without a target step | [Selected task, approval and retry](#clearing-a-reminder) | — | — |
 | help.w051 | Delay or bring back reminders | D | `manage_chase` | Test named selections, skipped tasks, extension and the UK wake boundary in both clients | [Delay and wake checks](#delay-and-wake-checks) | — | — |
 | help.w052 | Chase without duplicating contact | P | `get_automation_state` `manage_chase` | Check log conversion and preview before contact | [Manual record and genuine delivery](#chase-timeline) | — | — |
-| help.w053 | Inspect a chase timeline | D | `get_automation_state` | Compare held and delivered mail, future actions and agency tab access in both hosted clients | [Timeline cases](#chase-timeline) | — | — |
+| help.w053 | Inspect a chase timeline | D | `get_automation_state` `get_email_activity` `preview_manage_pending_email` `manage_pending_email` | Compare held and delivered mail, future actions and agency tab access in both hosted clients | [Timeline cases](#chase-timeline) · [Wording and skips](#planned-chase-wording-and-skips) | — | — |
 | help.w054 | Find the next enquiry to act on | D | `get_enquiries` `get_work_queue` | Check list, summary and latest movement against each client | [Enquiries queue](#enquiries-queue) | — | — |
 | help.w055 | Record progress or satisfaction | P | `manage_enquiry` `confirm_milestone` | Check partial reply and satisfaction rules in both clients | [Outstanding note](#enquiry-notes-dates-and-history) and [movement, replies, next side, touch and pack hold](../../../scripts/mcp-canonical-verify.ts) | — | — |
 | help.w056 | Chase a solicitor or defer | P | `preview_enquiry_chase` `send_enquiry_chase` `manage_enquiry` | Check external delivery and both manual logging paths | [Reminders, failures and earlier buyers](#enquiry-notes-dates-and-history) and [logged chase](../../../scripts/mcp-canonical-verify.ts) | — | — |
@@ -945,8 +955,8 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 214 | 31 |
-| G | 121 | 86 |
+| R | 219 | 31 |
+| G | 116 | 86 |
 | H | 58 | 35 |
 | X | 0 | 23 |
 
@@ -1056,7 +1066,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [chain-side-panel](../../../app/actions/chain-side-panel.ts) | `getChainSidePanelData` | — | — | `get_chain_workspace` |
 | [chains](../../../app/actions/chains.ts) | `confirmNoChainAction` `markChainLinkChasedAction` `setChainLinkExchangeReadyAction` `undoNoChainAction` | — | — | `mark_chain_chased` `confirm_chain_ready` `preview_grow_chain` `grow_chain` |
 | [change-password](../../../app/actions/change-password.ts) | — | — | `changePasswordAction` | — |
-| [chase-timeline](../../../app/actions/chase-timeline.ts) | `rescheduleChaseThreadAction` | `clearChaseThreadAction` `editChaseThreadAction` `previewChaseEmailAction` `skipChaseThreadAction` | — | `manage_chase` `get_automation_state` |
+| [chase-timeline](../../../app/actions/chase-timeline.ts) | `clearChaseThreadAction` `editChaseThreadAction` `previewChaseEmailAction` `rescheduleChaseThreadAction` `skipChaseThreadAction` | — | — | `get_automation_state` `get_email_activity` `manage_chase` `manage_pending_email` `preview_manage_pending_email` |
 | [chase-voice](../../../app/actions/chase-voice.ts) | — | `resetVoiceProfileAction` | — | — |
 | [checkpoints](../../../app/actions/checkpoints.ts) | `archiveCheckpointAction` `confirmCheckpointAction` `createCheckpointAction` `nudgeCheckpointAction` | — | — | `manage_checkpoint` |
 | [client-care](../../../app/actions/client-care.ts) | `changeCare` `promiseCallback` `readHubCareSide` `updateCareContacts` | — | — | `get_client_care` `preview_manage_client_care` `manage_client_care` `manage_contact` |
@@ -1113,7 +1123,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [reminder-history](../../../app/actions/reminder-history.ts) | — | `reminderHistory` | — | — |
 | [resend-queued-email](../../../app/actions/resend-queued-email.ts) | `resendQueuedEmailAction` | — | — | `get_email_activity` `preview_manage_pending_email` `manage_pending_email` |
 | [send-quote-link](../../../app/actions/send-quote-link.ts) | — | `sendQuoteLinkToBuyerAction` | — | — |
-| [sent-chase-email](../../../app/actions/sent-chase-email.ts) | — | `getSentChaseEmailAction` | — | — |
+| [sent-chase-email](../../../app/actions/sent-chase-email.ts) | `getSentChaseEmailAction` | — | — | `get_automation_state` `get_email_activity` |
 | [sessions](../../../app/actions/sessions.ts) | — | — | `signOutAllDevicesAction` | — |
 | [signature](../../../app/actions/signature.ts) | — | `applySignatureSourceAction` `previewSignatureAction` `saveSignOffAction` `saveSignatureAction` `sendSignatureTestAction` | — | — |
 | [solicitors](../../../app/actions/solicitors.ts) | `getSolicitorFirmHandlersAction` `addRecommendedSolicitorWithContactAction` `removeRecommendedSolicitorAction` `saveAgencyFirmNoteAction` `upsertRecommendedSolicitorAction` | — | — | `find_solicitor` `get_business_settings` `change_business_settings` |
@@ -1434,6 +1444,7 @@ After branch review and staging approval, use two separate disposable sales and 
 | “Join this sale to the other one below it.” | Review the order. Change the incoming chain before the assistant saves. Verify the old permission cannot merge both chains. Check all four addresses after a fresh review. | — | — |
 | “Add a neighbour above this sale and record that I phoned their agent.” | Check the position and date on the correct file. Check the email queue and the neighbour’s readiness separately. | — | — |
 | “I just phoned the buyer. Record the chase, then show me the timeline.” | Find one manual record and one count increase. Check for no sent badge, message link or new email. Retry once. | — | — |
+| “Skip only the next seller chase. Then show the wording for the following one.” | Confirm one skip. Check that it preserves wording. Undo the skip, then exercise reset separately. Verify no immediate send. | — | — |
 | “Wake this reminder. Is it due yet?” | Compare immediately before and after 6 am UK time. The date must use UK working days. Confirm no send. | — | — |
 | “I confirmed the valuation yesterday. It’s booked for next Monday. Clear just that reminder.” | First leave the mortgage application open. Confirm it separately, then review both dates in TSP. Replace the buyer before execution and verify refusal. Repeat with a current buyer and check the selected task is done. | — | — |
 | “Book a Level 3 survey next Monday with the firm the new buyer picked. They’ll collect keys here.” | Review the chosen and competing quotes, diary email and recipients. Check the previous buyer and quotes are untouched. Repeat with an earlier mortgage offer and the new buyer’s valuation. | — | — |

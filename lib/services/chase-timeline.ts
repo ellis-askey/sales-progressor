@@ -10,7 +10,8 @@
 // Pure read: no writes, no schema of its own. The file page already enforces
 // access (getTransactionByScope / agencyId), so this scopes by transactionId.
 
-import { prisma } from "@/lib/prisma";
+import type { Prisma } from "@prisma/client";
+import { prisma as appDb } from "@/lib/prisma";
 import { addWorkingDays, rollToWorkingDay } from "@/lib/emails/working-hours";
 import { COMPLETION_REMINDER_CODES } from "@/lib/reminders/completion-codes";
 import { isActiveRoundContact } from "@/lib/contacts/round-scope";
@@ -252,6 +253,7 @@ const STATE_ORDER: Record<ChaseThreadState, number> = {
 export async function getChaseTimeline(
   transactionId: string,
   agencyId: string | null,
+  prisma: Prisma.TransactionClient = appDb,
 ): Promise<ChaseTimeline> {
   // Ownership guard mirrors the reminder service: agency users are scoped by
   // agencyId; internal staff (null) already passed the page's scope check.
@@ -428,7 +430,7 @@ export async function getChaseTimeline(
   }
 
   // Agent edit/skip overrides keyed "targetKey|code" (contact:<id>|CODE, sol:<side>|CODE).
-  const overrideRows = await getChaseOverridesForTimeline(transactionId);
+  const overrideRows = await getChaseOverridesForTimeline(transactionId, prisma);
   const overrideByKey = new Map<string, { edited: boolean; skipped: boolean }>();
   for (const o of overrideRows) {
     overrideByKey.set(`${o.targetKey}|${o.milestoneCode}`, {
