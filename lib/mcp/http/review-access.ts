@@ -15,7 +15,7 @@ export async function canReviewApproval(a: ApprovalRecord, uid: string): Promise
     const grant = await reviewGrant(uid, a.grant_id);
     if (!grant || grant.sessionVersion === null || !validPermissions(grant.scopes)) return false;
     const mcp = getMcpDb();
-    const { scope, identity } = await resolveMcpIdentity(mcp, uid, grant.sessionVersion);
+    const { scope, identity, actor } = await resolveMcpIdentity(mcp, uid, grant.sessionVersion);
     if (grant.scopes.some(s => OPTIONAL_SCOPES.includes(s)) &&
         (!grant.accountBinding || grant.accountBinding !== membershipKey(identity))) return false;
     const live = await readPersistentApprovalStatus(mcp, uid, a.id, { scope, grantId: a.grant_id, permissions: grant.scopes });
@@ -41,6 +41,13 @@ export async function canReviewApproval(a: ApprovalRecord, uid: string): Promise
       const { saleImport } = await import("@/lib/mcp/actions/sale-import");
       const fresh = await prepareImport({ identity, grantId: a.grant_id }, saleImport.parse(a.display.importReview.change));
       return !!fresh.display && isDeepStrictEqual(fresh.display, a.display);
+    }
+    if (a.display?.personMatch) {
+      if (live.action !== "grow_chain") return false;
+      const { personMatchDisplay } = await import("@/lib/services/mcp-linked-people");
+      const fresh = await personMatchDisplay({ mcp, scope, actor: { ...actor, grantId: a.grant_id } },
+        a.display.personMatch.request);
+      return isDeepStrictEqual(fresh, a.display);
     }
     if (a.display?.mailReview) {
       if (live.action !== "change_personal_settings") return false;

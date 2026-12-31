@@ -330,6 +330,122 @@ async function main() {
       check("The queue drain leaves one unsent email on hold with a correspondence record", drained.sent === 0 &&
         drained.skipped === 1 && row.sentAt === null && row.errorAt === null && !!row.outboundMessageId);
       const other = await login();
+      if (process.argv.includes("--linked-people")) {
+        const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+        const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+        const { resolveTwinContactOnFile } = await import("@/lib/services/portal-twin");
+        const { getPortalData } = await import("@/lib/services/portal");
+        const saleRef = String(FIC.saleX1), neighbourRef = String(FIC.saleX2);
+        await prisma.propertyTransaction.update({ where: { id: saleRef }, data: { serviceType: "self_managed" } });
+        await prisma.propertyTransaction.update({ where: { id: neighbourRef }, data: { chainLinkId: "fic-link-x2", serviceType: "self_managed" } });
+        const tokenA = randomUUID(), tokenB = randomUUID();
+        await prisma.contact.update({ where: { id: buyer.id }, data: { portalToken: tokenA } });
+        const seller = await prisma.contact.create({ data: { propertyTransactionId: neighbourRef, roleType: "vendor",
+          email: "seller-pair@example.invalid", name: "Synthetic Seller", portalToken: tokenB } });
+        const excluded = await prisma.contact.create({ data: { propertyTransactionId: neighbourRef, roleType: "vendor",
+          name: "Silent helper", portalEligible: false } });
+        const wrongSide = await prisma.contact.create({ data: { propertyTransactionId: neighbourRef, roleType: "purchaser",
+          name: "Wrong direction" } });
+        const former = await prisma.contact.create({ data: { propertyTransactionId: saleRef, roleType: "purchaser", name: "Former buyer" } });
+        const partner = await prisma.contact.create({ data: { propertyTransactionId: neighbourRef, roleType: "vendor", name: "Joint seller" } });
+        const mailCount = await prisma.outboundEmailQueue.count();
+        const invoke = async (name: string, args: object, token?: string) => {
+          const r = await call(name, { ...args }, token);
+          return { text: r[0].text, ...JSON.parse(r[1]?.text ?? "{}") };
+        };
+        const read = (file = saleRef, matchPeople = "either") =>
+          invoke("get_chain_checkins", { saleRef: file, matchPeople }, readonly.access_token);
+        const match = { side: "related_sale", contactRef: buyer.id, neighbourRef, neighbourContactRef: seller.id };
+        const args = { saleRef, action: "match_person", match };
+        const reverse = { saleRef: neighbourRef, action: "match_person",
+          match: { side: "onward_purchase", contactRef: seller.id, neighbourRef: saleRef, neighbourContactRef: buyer.id } };
+        const propose = (input: object = args) => invoke("preview_grow_chain", input);
+        const no = async (extra: object) => !(await propose({ ...args, match: { ...match, ...extra } })).approvalRef;
+        const save = (approvalRef?: string, input: object = args, token?: string) => invoke("grow_chain", { ...input, approvalRef }, token);
+        const proposal = async (input: object = args) => {
+          const decision = await propose(input);
+          assert(decision.approvalRef, decision.text);
+          const row = await loadApproval(prisma, decision.approvalRef);
+          assert(row && await canReviewApproval(row, id) && !await canReviewApproval(row, FIC.userBDirector));
+          return row;
+        };
+        const options = await read();
+        const visiblePairs = JSON.stringify(options);
+        check("Both directions resolve one pair of live files. Current clients only. No tokens, email or internal group",
+          options.choices.length === 1 && options.choices[0].side === "related_sale" &&
+          (await read(neighbourRef, "onward_purchase")).choices[0]?.neighbourRef === saleRef &&
+          (await read(saleRef, "onward_purchase")).choices.length === 0 && (await read(FIC.saleB1)).choices.length === 0 &&
+          [buyer.id, seller.id, partner.id].every(s => visiblePairs.includes(s)) &&
+          ![former.id, wrongSide.id, excluded.id, tokenA, tokenB, "personGroupId", "@"].some(s => visiblePairs.includes(s)));
+        check("No former buyer, uninvited helper, third sale, wrong side, mixed request or unconfirmed change",
+          await no({ contactRef: former.id }) && await no({ neighbourContactRef: wrongSide.id }) &&
+          await no({ neighbourContactRef: excluded.id }) && await no({ neighbourRef: FIC.saleB1 }) &&
+          await no({ side: "onward_purchase" }) && !(await propose({ ...args, direction: "up" })).approvalRef &&
+          !(await propose({ ...args, action: "create" })).approvalRef && !(await save()).executed);
+        const pending = await proposal();
+        const display = JSON.stringify(pending.display);
+        check("Signed-in decision shows the two properties, identities and portal consequence. No portal links",
+          ["Baseline Way", "Onward Street", seller.name, seller.email!, "portal", "buyer-x1@"].every(s => display.includes(s)) &&
+          ![tokenA, tokenB].some(s => display.includes(s)) && !(await save(pending.id)).executed);
+        const stale = await proposal(reverse);
+        assert(await simulateReview(stale.id));
+        const editSeller = (data: { email?: string; name?: string; personGroupId?: string | null; portalEligible?: boolean }) =>
+          prisma.contact.update({ where: { id: seller.id }, data });
+        await editSeller({ email: "buyer-x1@fic.example" });
+        check("An automatic email match needs no decision. Changed contact blocks old display and save",
+          !(await canReviewApproval(pending, id)) && !(await save(stale.id, reverse)).executed && await no({}) &&
+          (await resolveTwinContactOnFile(buyer.id, neighbourRef))?.contactId === seller.id);
+        await editSeller({ email: "corrected-pair@example.invalid", personGroupId: "already-matched" });
+        check("A stored identity cannot be replaced silently", await no({}) && !(await propose(reverse)).approvalRef);
+        await editSeller({ personGroupId: null });
+        const detached = await proposal();
+        await prisma.propertyTransaction.update({ where: { id: neighbourRef }, data: { chainLinkId: null } });
+        check("A detached link cannot match a client through an older chain record",
+          !(await canReviewApproval(detached, id)) && !(await read()).choices.length && await no({}));
+        await prisma.propertyTransaction.update({ where: { id: neighbourRef }, data: { chainLinkId: "fic-link-x2" } });
+        const branch = await proposal();
+        const fork = await prisma.chainLink.create({ data: { chainId: link.chainId, position: link.position + 1,
+          branchKey: "other-property", forkFromLinkId: link.id, stubPropertyAddress: "Other branch" } });
+        check("Branch ambiguity blocks the pair and its pending approval",
+          !(await canReviewApproval(branch, id)) && !(await read()).choices.length && await no({}));
+        await prisma.chainLink.delete({ where: { id: fork.id } });
+        const inaccessible = await proposal();
+        const approved = await proposal();
+        assert(await simulateReview(approved.id));
+        await prisma.propertyTransaction.update({ where: { id: neighbourRef }, data: { agencyId: FIC.agencyB, serviceType: "outsourced" } });
+        await prisma.propertyTransaction.update({ where: { id: saleRef }, data: { serviceType: "outsourced" } });
+        check("Same TSP team does not grant access to a file outside the book at read, decision or execution",
+          !(await read()).choices.length && !(await canReviewApproval(inaccessible, id)) && !(await save(approved.id)).executed && await no({}));
+        await prisma.propertyTransaction.update({ where: { id: neighbourRef }, data: { agencyId: FIC.agencyA, status: "withdrawn" } });
+        check("Neither side of a withdrawn file is eligible", await no({}) && !(await propose(reverse)).approvalRef);
+        await prisma.propertyTransaction.update({ where: { id: neighbourRef }, data: { status: "active" } });
+        const round = await proposal();
+        assert(await simulateReview(round.id));
+        await prisma.propertyTransaction.update({ where: { id: saleRef }, data: { activeBuyerRoundId: null } });
+        check("Changing the active buyer round before saving leaves both contacts untouched",
+          !(await save(round.id)).executed && await no({}) && await prisma.contact.count({ where: { personGroupId: { not: null } } }) === 0);
+        await prisma.propertyTransaction.update({ where: { id: saleRef }, data: { activeBuyerRoundId: FIC.roundX1 } });
+        const verified = await proposal(), second = await proposal(reverse);
+        assert(await simulateReview(verified.id) && await simulateReview(second.id));
+        check("Only the selected pair, side and connection can use this approval",
+          !(await save(verified.id, reverse)).executed && !(await save(verified.id, args, other.access_token)).executed &&
+          !(await save(verified.id, { ...args, match: { ...match, neighbourContactRef: partner.id } })).executed);
+        const outcomes = await Promise.all([save(verified.id), save(second.id, reverse)]);
+        const tied = await prisma.contact.findMany({ where: { personGroupId: { not: null } }, select: { id: true, personGroupId: true } });
+        check("Two simultaneous approvals from opposite sides persist exactly one pair. No repeat or mail",
+          outcomes.filter(o => o.executed).length === 1 && tied.length === 2 &&
+          tied.every(t => [buyer.id, seller.id].includes(t.id) && t.personGroupId === tied[0].personGroupId) &&
+          !(await save(verified.id)).executed && !(await read()).choices.length && await prisma.outboundEmailQueue.count() === mailCount);
+        await editSeller({ name: "Different name", email: "different@example.invalid" });
+        const twinA = await resolveTwinContactOnFile(buyer.id, neighbourRef);
+        const twinB = await resolveTwinContactOnFile(seller.id, saleRef);
+        check("TSP resolves the correct person and real portal on both sides after a name and email change",
+          twinA?.contactId === seller.id && twinA.portalToken === tokenB && twinB?.contactId === buyer.id && twinB.portalToken === tokenA &&
+          (await getPortalData(tokenB))?.kind === "ok" && (await getPortalData(tokenA))?.kind === "ok");
+        console.log("LINKED PEOPLE CHECKS PASSED", passed);
+        return;
+      }
+
       if (process.argv.includes("--linked-sales")) {
         const { getOnwardTrackerView } = await import("@/lib/services/onward");
         const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
