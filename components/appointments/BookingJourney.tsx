@@ -20,12 +20,6 @@ import {
 } from "./ClientPortal";
 type Stage = "pick" | "review" | "confirmed" | "moved" | "cancel" | "cancelled" | "portal";
 
-function clearBookingFragment() {
-  if (location.hash && location.pathname === "/portal/appointments") {
-    history.replaceState(null, "", location.pathname);
-  }
-}
-
 export function BookingJourney({ initial, portal }: { initial?: ClientView; portal?: string }) {
   const [v, set] = useState(initial);
   const [stage, go] = useState<Stage>(portal ? "portal" : "pick");
@@ -95,14 +89,29 @@ export function BookingJourney({ initial, portal }: { initial?: ClientView; port
   useEffect(() => {
     if (!first.current || portal) return;
     first.current = false;
-    const token = window.location.hash.slice(1);
-    clearBookingFragment();
-    void run("read", token || undefined);
+    const token = location.hash.slice(1);
+    if (!token) {
+      void run("read");
+      return;
+    }
+    const path = location.pathname;
+    // Strip the code immediately. On a cold visit this child effect can run
+    // before the App Router installs its History API listener.
+    history.replaceState(history.state, "", path);
+    queueMicrotask(() => {
+      if (location.pathname !== path) return;
+      // Commit the clean path through the now-mounted router *before* the
+      // cookie-setting action. Otherwise a later render can restore the hash.
+      history.replaceState(null, "", path);
+      void run("read", token);
+    });
   }, [portal, run]);
   // A server action that sets the booking cookie can restore the initial URL
   // when the router commits. Clear it again after that commit, without a new read.
   useEffect(() => {
-    if (!portal && !saving) clearBookingFragment();
+    if (!portal && !saving && location.hash && location.pathname === "/portal/appointments") {
+      history.replaceState(null, "", location.pathname);
+    }
   }, [portal, saving, v, issue]);
   function start() {
     show(null);

@@ -20,6 +20,7 @@ export async function exerciseDrawers(
       resolveDir: process.cwd(),
       loader: "tsx",
       contents: `
+      import {useEffect} from 'react';
       import {createRoot} from 'react-dom/client';
       import {ShellFeedbackProvider} from '@/components/layout/futureglass/shell-feedback';
       import {useDirectBooking} from '@/components/appointments/DirectBooking';
@@ -30,7 +31,20 @@ export async function exerciseDrawers(
         return <><button onClick={()=>open(window.initial.target,'Test sale','intro')}>Introduction</button>
           <AppointmentContactAction call={window.initial.call} onOpen={()=>open(window.initial.target,'Test sale')}/>{drawer}</>
       }
-      createRoot(document.getElementById('fixture')).render(<ShellFeedbackProvider>{window.booking?<BookingJourney/>:<Sale/>}</ShellFeedbackProvider>);
+      function BookingRoute() {
+        // The router installs its history listener in a parent effect. A
+        // child-only replaceState during mount misses this listener.
+        useEffect(() => {
+          const original = history.replaceState;
+          history.replaceState = function (...args) {
+            original.apply(history, args);
+            window.routeUrl = location.href;
+          };
+          return () => { history.replaceState = original; };
+        }, []);
+        return <BookingJourney/>;
+      }
+      createRoot(document.getElementById('fixture')).render(<ShellFeedbackProvider>{window.booking?<BookingRoute/>:<Sale/>}</ShellFeedbackProvider>);
     `,
     },
     platform: "browser",
@@ -117,7 +131,10 @@ export async function exerciseDrawers(
       let token = invitation;
       await page.setViewportSize({ width: 390, height: 844 });
       await page.exposeFunction("manage", async (input, fragment?: string) => {
-        if (input.action === "read") expect(fragment).toBe(sampleCode);
+        if (input.action === "read") {
+          expect(fragment).toBe(sampleCode);
+          expect(await page.evaluate(() => Reflect.get(window, "routeUrl"))).toBe(bookingPath);
+        }
         expect(page.url()).toBe(bookingPath);
         const { management, ...result } = await clientAction(client, { kind: "link", token }, input);
         if (management) token = management;
@@ -126,7 +143,7 @@ export async function exerciseDrawers(
         return result;
       });
       await page.evaluate(() => {
-        Object.assign(window, { booking: true });
+        Object.assign(window, { booking: true, routeUrl: location.href });
         document.getElementById("fixture")!.className = "portal-scope";
       });
     }

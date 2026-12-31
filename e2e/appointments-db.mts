@@ -3,7 +3,8 @@
 import assert from "node:assert/strict";
 import { test as suite } from "node:test";
 import { mkdtempSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { realpath, rm } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:net";
@@ -1024,6 +1025,19 @@ await suite("Isolated appointments database", async (t) => {
     await prisma.$disconnect();
     await client.$disconnect();
     await admin.end();
-    await pg.stop();
+    try {
+      await pg.stop();
+    } catch (error) {
+      // On Windows embedded-postgres can attempt cleanup before the last
+      // child releases its directory handle. Retry only this run's directory.
+      const failure = error as NodeJS.ErrnoException;
+      if (process.platform !== "win32" || failure.code !== "EBUSY" ||
+          failure.syscall !== "rmdir" || failure.path !== databaseDir) throw error;
+      const root = await realpath(tmpdir());
+      const folder = await realpath(databaseDir);
+      if (dirname(folder) !== root || basename(folder) !== basename(databaseDir) ||
+          !/^tsp-appointments-[a-zA-Z0-9]{6}$/.test(basename(folder))) throw error;
+      await rm(folder, { recursive: true, maxRetries: 10, retryDelay: 150 });
+    }
   }
 });

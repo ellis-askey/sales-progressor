@@ -942,7 +942,7 @@
   "components/appointments/AppointmentEmail.tsx": "bd6da797:9f89999e:558dddd9",
   "components/appointments/AppointmentSettings.jsx": "5b267231:a746934b:9620d97f",
   "components/appointments/AppointmentWork.tsx": "a74aaa19:71356950:dd3546f0",
-  "components/appointments/BookingJourney.tsx": "beb62de5:d4980305:6031e90f",
+  "components/appointments/BookingJourney.tsx": "8dda68fb:6e1ae431:0c9c2052",
   "components/appointments/ClientBooking.tsx": "166201e4:7df733f6:138535b7",
   "components/appointments/ClientPortal.tsx": "519f2201:6ef14225:32a7782b",
   "components/appointments/Connections.tsx": "eeb54e12:a74cf03e:47b65377",
