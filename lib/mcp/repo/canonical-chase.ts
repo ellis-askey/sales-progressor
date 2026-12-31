@@ -21,6 +21,7 @@
 // (held, never sent), reported honestly. No external send ever runs inside a DB tx.
 
 import { z } from "zod";
+import { handover } from "@/lib/mcp/actions/account-requests";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { AccessScope } from "@/lib/security/access-scope";
 import type { McpActor } from "@/lib/mcp/audit";
@@ -290,20 +291,30 @@ export function registerCanonicalChaseTools(server: McpServer, scope: AccessScop
   server.registerTool(
     "manage_task",
     {
-      title: "Assign, reassign or reopen a task",
+      title: "Assign, request or update a to-do",
       description:
-        "Manage an existing internal task. Actions: assign / reassign (hand the task to a colleague - pass assigneeUserId; the assignee must be an ACTIVE member who already works files in your scope); " +
+        "Use action handover with saleRef and handover.type request, nudge or update. Get recipientRef, taskRef and version from get_sale_tasks view handovers. Requests follow the sale. A nudge alerts the current assignee once in 24 hours. Only the person responsible can change progress. Omit approvalRef for a review, then repeat the exact handover with its separate TSP approvalRef. " +
+        "For an existing internal task: assign / reassign (hand the task to a colleague - pass assigneeUserId; the assignee must be an ACTIVE member who already works files in your scope); " +
         "reopen (a completed task back to open). Use create_task / complete_task / amend_task / reschedule_task / snooze_task for the other task operations. There is no task delete - tasks are never hard-removed. " +
-        "Canonical write through the restricted role; idempotent; audited.",
+        "Use taskId for assign, reassign and reopen only.",
       inputSchema: {
-        action: z.enum(["assign", "reassign", "reopen"]),
-        taskId: z.string().min(1).describe("The task id (from get_sale_tasks)"),
+        action: z.enum(["assign", "reassign", "reopen", "handover"]),
+        saleRef: z.string().min(1).optional(),
+        handover: handover.optional(),
+        approvalRef: z.string().min(1).optional(),
+        taskId: z.string().min(1).optional().describe("The task id (from get_sale_tasks)"),
         assigneeUserId: z.string().optional().describe("Who to assign to (assign / reassign). Must be an active teammate in your scope."),
         ...idem,
       },
     },
     async (a) => {
       const action = String(a.action);
+      if (action === "handover") {
+        const { approvalRef, action: _action, idempotencyKey: _key, ...input } = a;
+        const { reviewHandover } = await import("@/lib/services/mcp-task-requests");
+        return reviewHandover({ mcp, scope, actor, baseUrl }, input, approvalRef);
+      }
+      if (!a.taskId || a.approvalRef || a.handover || a.saleRef) return out("Select one existing task by taskId.");
       const taskId = String(a.taskId);
       const idempotencyKey = a.idempotencyKey ? String(a.idempotencyKey) : undefined;
       const corr = idempotencyKey ?? `manage_task:${action}:${taskId}`;

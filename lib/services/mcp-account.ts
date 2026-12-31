@@ -12,6 +12,7 @@ import { readClientAgencies, readBusinessSender } from "./mcp-client-agencies";
 import { readPartners } from "./mcp-partners";
 import { invoiceLedger } from "./mcp-client-invoices";
 import { readUnfiledMail, unfiledMailPlan } from "./mcp-unfiled-mail";
+import { requestPlan, readRequests } from "./mcp-task-requests";
 import { personalTaskPlan, readPersonalTasks } from "./mcp-personal-tasks";
 import { crmInterestList, crmInterestPlan, incomingConnections } from "./mcp-agency-requests";
 import { readSaleDrafts, saleDraftPlan } from "./mcp-sale-drafts";
@@ -93,7 +94,7 @@ async function sendingAddresses(db: Tx, me: { id: string; agencyId: string | nul
 
 export type AccountRead = {
   conversationRef?: string;
-  section?: "welcomeCall" | "weather" | "productUpdates" | "emailTemplates" | "clients" | "partners" | "sender" | "sendingAddresses" | "crm" | "connections" | "invoices" | "personalTasks" | "unfiledMail";
+  section?: "welcomeCall" | "weather" | "productUpdates" | "emailTemplates" | "clients" | "partners" | "sender" | "sendingAddresses" | "crm" | "connections" | "invoices" | "personalTasks" | "taskRequests" | "unfiledMail";
   taskRef?: string;
   solicitorRef?: string;
   brokerRef?: string;
@@ -111,8 +112,8 @@ export async function readAccount(subject: Subject, tool: "get_sale_drafts" | "g
   if (options.section !== "partners" && (options.solicitorRef || options.brokerRef)) throw new Error();
   if (options.section !== "clients" && options.section !== "sender" && options.clientRef) throw new Error();
   if (options.draftRef && tool !== "get_sale_drafts") throw new Error();
-  if (options.taskRef && options.section !== "personalTasks") throw new Error();
-  if (tool !== "get_sale_drafts" && options.section !== "personalTasks" && options.section !== "emailTemplates" && options.section !== "clients" && options.section !== "partners" &&
+  if (options.taskRef && options.section !== "personalTasks" && options.section !== "taskRequests") throw new Error();
+  if (tool !== "get_sale_drafts" && options.section !== "personalTasks" && options.section !== "taskRequests" && options.section !== "emailTemplates" && options.section !== "clients" && options.section !== "partners" &&
       (options.query !== undefined || (options.section !== "sendingAddresses" && options.section !== "invoices" && options.offset !== undefined))) throw new Error();
   if (!await isMcpEnabledForUser(subject.identity.id)) throw new Error();
   if (options.section === "weather") {
@@ -135,6 +136,10 @@ export async function readAccount(subject: Subject, tool: "get_sale_drafts" | "g
     if (section === "unfiledMail") {
       if (tool !== "get_personal_settings" || conversationRef) throw new Error();
       return readUnfiledMail(db, subject.identity);
+    }
+    if (section === "taskRequests") {
+      if (tool !== "get_personal_settings" || conversationRef) throw new Error();
+      return readRequests(db, subject.identity, options);
     }
     if (section === "personalTasks") {
       if (tool !== "get_personal_settings") throw new Error();
@@ -203,7 +208,7 @@ export async function readAccount(subject: Subject, tool: "get_sale_drafts" | "g
   }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
 }
 
-async function personalPlan(db: Tx, id: string, role: string, change: Exclude<PersonalChange, TemplateChange | { operation: "welcomeCall" | "personalTask" | "unfiledMail" }>): Promise<AccountPlan> {
+async function personalPlan(db: Tx, id: string, role: string, change: Exclude<PersonalChange, TemplateChange | { operation: "welcomeCall" | "personalTask" | "taskRequest" | "unfiledMail" }>): Promise<AccountPlan> {
   if (change.operation === "weatherPostcode" || change.operation === "markUpdatesSeen" || change.operation === "markBellRead") {
     return hubPlan(db, id, role === "sales_progressor", change);
   }
@@ -333,6 +338,7 @@ export async function reviewAccountChange(subject: Subject, request: AccountChan
       : request.action === "manage_support" ? request.change.operation === "requestCrm"
         ? await crmInterestPlan(db, me, request.change) : await supportPlan(db, actor, request.change)
       : request.change.operation === "unfiledMail" ? await unfiledMailPlan(db, subject.identity, request.change)
+      : request.change.operation === "taskRequest" ? await requestPlan(db, subject.identity, request.change.handover)
       : request.change.operation === "personalTask" ? await personalTaskPlan(db, me, request.change)
       : isTemplateChange(request.change)
         ? await templatePlan(db, sessionForIdentity(subject.identity),
@@ -351,6 +357,8 @@ export async function reviewAccountChange(subject: Subject, request: AccountChan
         ? { crmReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
       ...(request.action === "change_personal_settings" && request.change.operation === "unfiledMail"
         ? { mailReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
+      ...(request.action === "change_personal_settings" && request.change.operation === "taskRequest"
+        ? { requestReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
       ...(request.action === "change_personal_settings" && request.change.operation === "personalTask"
         ? { taskReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
       ...(request.action === "change_sale_draft"

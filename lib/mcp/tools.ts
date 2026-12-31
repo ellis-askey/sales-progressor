@@ -187,10 +187,17 @@ export function registerReadTools(
     "get_sale_tasks",
     {
       title: "Get tasks, reminders & chase history",
-      description: "Tasks, reminders and chase history for a sale. pendingReminderCount matches the file badge by counting distinct reminders with a pending chase. Each chase shows priority, escalation, total and manual counts, snooze, dueNow and logId. Manual tasks include assignee and status. Snoozing cancels the pending chase. Waking removes the snooze and sets the active reminder due at 6 am UK on that day. Check nextDueAt and dueNow. When due, a log without a pending chase appears in awaitingChaseRegeneration until the engine recreates its task. To start it early without recording contact, request manage_chase start_from_log with that logId and transactionId. Pass a chase id as historyTaskId to read this reminder’s earlier chases and any related enquiry chases. Drafts, held mail and recorded calls cannot establish email delivery. Use assignableTeammates for reassignment and get_automation_state for holds and the Chase timeline.",
-      inputSchema: { ...saleRefSchema, ...(reader.getReminderHistory ? {historyTaskId: z.string().min(1).optional()} : {}) },
+      description: "Tasks, reminders and chase history for a sale. pendingReminderCount matches the file badge by counting distinct reminders with a pending chase. Each chase shows priority, escalation, total and manual counts, snooze, dueNow and logId. To check routing, ask for view handovers. Use handovers for taskRef, version, progress, recipient, canNudge and nextNudge. Use requestRecipients for a new progressor request or assignable for a named file task. Use manage_task with action handover and separate approval for each request, nudge or update. Snoozing cancels the pending chase. Waking removes the snooze and sets the active reminder due at 6 am UK on that day. Check nextDueAt and dueNow. When due, a log without a pending chase appears in awaitingChaseRegeneration until the engine recreates its task. To start it early without recording contact, request manage_chase start_from_log with that logId and transactionId. Pass a chase id as historyTaskId to read this reminder’s earlier chases and any related enquiry chases. Drafts, held mail and recorded calls cannot establish email delivery. Use assignableTeammates for reassignment and get_automation_state for holds and the Chase timeline.",
+      inputSchema: { ...saleRefSchema, ...(reader.getReminderHistory ? {historyTaskId: z.string().min(1).optional()} : {}), ...(reader.getHandovers ? {view: z.enum(["handovers"]).optional()} : {}) },
     },
     auditHandler(actor, "get_sale_tasks", async (a) => {
+      if (a.view === "handovers") {
+        if (a.historyTaskId) return notFound(String(a.saleRef));
+        const result = await reader.getHandovers?.(String(a.saleRef));
+        if (!result) return notFound(String(a.saleRef));
+        return { output: out("Current assignments, eligible recipients and to-do updates.", result),
+          outcome: "ok", summary: result.handovers.length + " assignments" };
+      }
       if (typeof a.historyTaskId === "string") {
         const result = await reader.getReminderHistory?.(String(a.saleRef), a.historyTaskId);
         if (!result) return notFound(String(a.saleRef));

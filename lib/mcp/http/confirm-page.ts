@@ -61,9 +61,11 @@ interface ApprovalDisplayRow { label: string; value: string }
 interface ApprovalEvidenceItem { role: string; from: string | null; subject: string | null; receivedAt: string | null }
 export interface ApprovalDisplay {
   chaseReview?: { request: import("@/lib/services/mcp-chase-steps").ChaseReview; snapshot: string };
+  taskHandover?: { request: import("@/lib/services/mcp-task-requests").TaskReview; snapshot: string };
   queueEdit?: { request: import("@/lib/services/mcp-mail-preview").QueueEdit; snapshot: string };
   personMatch?: { request: import("@/lib/services/mcp-linked-people").PersonMatch; snapshot: string };
   mailReview?: { change: import("../actions/account-requests").UnfiledMail; snapshot: string };
+  requestReview?: { change: Extract<import("../actions/account-requests").PersonalChange, {operation: "taskRequest"}>; snapshot: string };
   taskReview?: { change: import("../actions/account-requests").PrivateTaskChange; snapshot: string };
   directoryReview?: import("@/lib/services/professional-selection").DirectoryChoice | null;
   memoReview?: { ref: import("../actions/sale-draft-requests").DraftMemo; stateVersion: string };

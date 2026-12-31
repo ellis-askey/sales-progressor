@@ -1,0 +1,253 @@
+import "server-only";
+import { z } from "zod";
+import { revalidatePath } from "next/cache";
+import { prisma } from "@/lib/prisma";
+import type { Prisma } from "@prisma/client";
+import { toUKDateStr } from "@/lib/utils";
+import { scopeFromIdentity, sessionForIdentity, type McpIdentityRow } from "@/lib/mcp/oauth/identity";
+import { handover, type Handover, type AccountPlan } from "@/lib/mcp/actions/account-requests";
+import { fileReply, FileRefusal } from "@/lib/mcp/actions/reviewed-file";
+import type { AccessScope } from "@/lib/security/access-scope";
+import { nudgeWindow } from "@/lib/task-handover";
+import { currentSale, reviewSaleChange, reviewedState, type SaleDb, type SaleReview, type SaleClient } from "./mcp-reviewed-sale";
+import { createManualTask, type ManualTaskWithRelations as Task } from "./manual-tasks";
+import { linkedTaskWhere } from "./mcp-tasks";
+import { touchLastActivity } from "./activity";
+import { eligibleTaskAssignees, requestRecipients, resolveTaskRoutes } from "./task-routing";
+import { checkTaskChange, validateTaskDay } from "./task-change";
+import { relations, sendTaskNudge, taskAlert } from "./task-alerts";
+import { withHandovers } from "./task-handover";
+
+const schema = z.object({ saleRef: z.string().min(1), handover }).strict();
+export type TaskReview = z.infer<typeof schema>;
+type Viewer = { identity: McpIdentityRow; scope: AccessScope; saleId: string | null };
+
+const refuse = () => new FileRefusal("Check the task, recipient and current permissions in TSP.");
+const person = (p: Task["assignedTo"]) => p ? { ref: p.id, name: p.name } : null;
+const version = (t: Task) => t.updatedAt!.toISOString();
+function describe(t: Task, viewer: string, available: boolean) {
+  const window = available && nudgeWindow(t, viewer, Date.now());
+  return { taskRef: t.id, version: version(t), title: t.title, notes: t.notes, status: t.status, progress: t.progressorNote,
+    dueDate: t.dueDate ? toUKDateStr(t.dueDate) : null, request: t.isAgentRequest, creator: person(t.createdBy),
+    recipient: person(t.assignedTo), routingIssue: !!t.routingIssue, canNudge: !!window && window.ready,
+    lastNudge: window && window.last ? new Date(window.last).toISOString() : null,
+    nextNudge: window && !window.ready ? new Date(window.next).toISOString() : null };
+}
+
+// MCP never has a view-as identity. Apply the same account and rollout
+// switches as requireFutureGlassTaskSession, using the connected user.
+async function available(db: SaleDb, id: string) {
+  const { FG_CORE_UNIVERSAL, HUB_FG_CUTOVER, EXPERIMENTAL_APPEARANCE_PREF_KEY, resolveAuthorizedUserIds } =
+    await import("@/lib/agent/experimental-appearance");
+  if (FG_CORE_UNIVERSAL) return true;
+  if (!(await resolveAuthorizedUserIds()).has(id)) return false;
+  if (HUB_FG_CUTOVER) return true;
+  const me = await db.user.findUniqueOrThrow({ where: {id}, select: {agentPreferences: true} });
+  return (me.agentPreferences as Record<string, unknown> | null)?.[EXPERIMENTAL_APPEARANCE_PREF_KEY] === true;
+}
+
+function general(identity: McpIdentityRow): Viewer {
+  const scope = scopeFromIdentity(identity);
+  if (identity.role === "negotiator" && identity.fileOwners === undefined) throw refuse();
+  scope.mcpFile = { id: identity.id, owners: identity.role === "negotiator" ? identity.fileOwners ?? null : null };
+  return { identity, scope, saleId: null };
+}
+
+async function choices(db: SaleDb, viewer: Viewer) {
+  return (await requestRecipients(sessionForIdentity(viewer.identity), viewer.saleId, db, viewer.scope))
+    .map(p => ({ ref: p.id, name: p.name }));
+}
+
+// Never let knowing a task id bridge the personal and file permissions.
+async function audience(db: SaleDb, { identity, scope, saleId }: Viewer): Promise<Prisma.ManualTaskWhereInput> {
+  if (saleId) return { transactionId: saleId, ...linkedTaskWhere(scope, identity.id), isReview: false };
+  const me = await db.user.findFirstOrThrow({ where: { id: identity.id, role: identity.role, agencyId: identity.agencyId,
+    deactivatedAt: null, isDemo: false }, select: { isInHouseProgressor: true } });
+  return {
+    transactionId: null, isReview: false, isInternalSelfAssigned: false, isPossible: false,
+    isAgentRequest: true, sourceMessageId: null,
+    ...(identity.agencyId ? { agencyId: identity.agencyId,
+      OR: [{ createdById: identity.id }, ...(me.isInHouseProgressor ? [{ assignedToId: identity.id }] : [])] }
+      : { agencyId: { not: null }, assignedToId: identity.id }),
+  };
+}
+
+async function list(db: SaleDb, viewer: Viewer, opts: { taskRef?: string; offset?: number; query?: string }, allowedIds?: string[]) {
+  const { taskRef, offset = 0, query } = opts;
+  if (taskRef && (offset || query)) throw refuse();
+  const where = await audience(db, viewer);
+  const rows = await db.manualTask.findMany({ where: { ...where,
+    ...(allowedIds ? { id: { in: allowedIds } } : taskRef ? { id: taskRef } : {}),
+    ...(query ? { title: { contains: query, mode: "insensitive" } } : {}) },
+    include: relations, orderBy: [{status: "asc"}, {createdAt: "desc"}, {id: "asc"}],
+    ...(allowedIds ? {} : {skip: offset, take: 26}) });
+  const shown = allowedIds ? rows : rows.slice(0,25);
+  const ready = await available(db, viewer.identity.id);
+  const routed = await resolveTaskRoutes(shown, viewer.scope, viewer.identity.id, db);
+  if (taskRef && !routed.length) throw refuse();
+  const tasks = await withHandovers(routed, db);
+  return {
+    handovers: tasks.map(t => describe(t, viewer.identity.id, ready)),
+    assignable: ready ? (await eligibleTaskAssignees(sessionForIdentity(viewer.identity), viewer.saleId, db))
+      .map(p => ({ref: p.id, name: p.name, role: p.role})) : [],
+    requestRecipients: ready ? await choices(db, viewer) : [],
+    nextOffset: !allowedIds && rows.length > 25 ? offset + 25 : null,
+  };
+}
+
+export async function readRequests(db: SaleDb, identity: McpIdentityRow,
+  opts: { taskRef?: string; offset?: number; query?: string }) {
+  return list(db, general(identity), opts);
+}
+
+export async function readHandovers(ctx: SaleClient, saleId: string) {
+  try {
+    const { who } = await currentSale(prisma, ctx, saleId);
+    const visible = await ctx.mcp.withScope(ctx.scope, tx => tx.manualTask.findMany({
+      where: { transactionId: saleId, ...linkedTaskWhere(ctx.scope, who.id), isReview: false }, select: { id: true },
+    }));
+    return await list(prisma, { scope: ctx.scope, identity: who, saleId }, {}, visible.map(t => t.id));
+  } catch { return null; }
+}
+
+async function plan(db: SaleDb, viewer: Viewer, change: Handover): Promise<AccountPlan> {
+  const { identity, scope, saleId } = viewer;
+  const id = identity.id;
+  const session = sessionForIdentity(identity);
+  const paths: [string, "layout"][] = [["/agent", "layout"]];
+  const ready = await available(db, id);
+  if (change.type === "request") {
+    if (!ready || !identity.agencyId || scope.kind !== "agency") throw refuse();
+    if (change.dueDate) validateTaskDay(change.dueDate);
+    const recipient = (await choices(db, viewer)).find(p => p.ref === change.recipientRef);
+    if (!recipient || recipient.ref === id) throw refuse();
+    return {
+      heading: "Send a request to " + recipient.name, state: { recipient, change, saleId },
+      rows: [{label: "To-do", value: change.title}, {label: "Due", value: change.dueDate ?? "Inbox, no date"},
+        {label: "In-app alert", value: recipient.name},
+        {label: "If the file moves", value: saleId ? "The open request follows the sale." : "No linked sale. This stays with the named person."}],
+      body: change.notes, bodyLabel: "Notes",
+      async apply() {
+        const task = await createManualTask({ agencyId: identity.agencyId, createdById: id, isAgentRequest: true,
+          title: change.title, notes: change.notes, dueDate: change.dueDate,
+          transactionId: saleId ?? undefined, assignedToId: saleId ? undefined : recipient.ref }, db);
+        await taskAlert(db, session, task, recipient.ref, "task_assigned");
+        return { paths, personalTask: { taskRef: task.id, version: version(task) } };
+      },
+    };
+  }
+
+  const where = { ...await audience(db, viewer), id: change.taskRef };
+  const stored = await db.manualTask.findFirst({ where, include: relations });
+  if (!stored || version(stored) !== change.version) throw refuse();
+  const [task] = await resolveTaskRoutes([stored], scope, id, db);
+  if (!task) throw refuse();
+  const [current] = await withHandovers([task], db);
+  const state = describe(current, id, ready);
+  const rows = [{label: "To-do", value: task.title}, {label: "Created by", value: task.createdBy.name},
+    {label: "Responsible", value: task.routingIssue ? "Check assignment in TSP" : task.assignedTo?.name ?? task.createdBy.name}];
+  if (change.type === "nudge") {
+    if (!state.canNudge || !state.recipient || state.recipient.ref !== change.recipientRef) throw refuse();
+    return {
+      heading: "Remind " + state.recipient.name + " about this to-do", rows, state,
+      body: "Send one reminder in TSP. You can remind this colleague again after 24 hours.",
+      bodyLabel: "In-app alert",
+      async apply() {
+        const outcome = await sendTaskNudge(db, id, scope, task.id, change.recipientRef);
+        if (outcome.status !== "sent") throw refuse();
+        return { paths, personalTask: { taskRef: task.id, version: state.version } };
+      },
+    };
+  }
+
+  if (change.dueDate) validateTaskDay(change.dueDate);
+  const { title, notes, progress, status, dueDate } = change;
+  if (task.routingIssue || (task.isAgentRequest && !task.assignedTo)) throw refuse();
+  checkTaskChange(task, id, { title, notes, progressorNote: progress, status, dueDate });
+  const before = rows.length;
+  const diff = (label: string, was: string | null, next: string | null | undefined) => {
+    if (next !== undefined && was !== next) rows.push({label: "Current " + label, value: was ?? "None"},
+      {label: "New " + label, value: next ?? "Clear this field"});
+  };
+  diff("title", task.title, title);
+  diff("notes", task.notes, notes);
+  diff("due date", state.dueDate, dueDate);
+  diff("progress", task.progressorNote, progress);
+  diff("status", task.status, status);
+  if (before === rows.length) throw refuse();
+  const changedStatus = status !== undefined && status !== task.status;
+  const changedProgress = progress !== undefined && progress !== task.progressorNote;
+  const follows = !!(task.isAgentRequest && saleId && changedStatus);
+  if (follows && status === "open") {
+    const [again] = await resolveTaskRoutes([{...task, status: "open", assignedTo: null}], scope, id, db);
+    // After a handover the former finisher cannot see the newly assigned person's details.
+    if (!again || again.assignedTo?.id !== id) throw refuse();
+    rows.push({label: "Reopen", value: "The open request follows the sale again."});
+  }
+  if ((changedStatus || changedProgress) && task.createdBy.id !== id) {
+    rows.push({label: "In-app alerts", value: "Tell " + task.createdBy.name + " about each progress or status change."});
+  }
+  return {
+    heading: "Update this to-do", rows, state,
+    async apply() {
+      const at = new Date();
+      const saved = await db.manualTask.updateMany({
+        where: { ...where, updatedAt: stored.updatedAt, status: stored.status, assignedToId: stored.assignedToId },
+        data: { title, notes,
+          ...(follows ? {assignedToId: status === "done" ? id : null} : {}),
+          ...(changedStatus ? {status, completedAt: status === "done" ? at : null} : {}),
+          ...(dueDate !== undefined ? {dueDate: dueDate ? new Date(dueDate) : null} : {}),
+          ...(changedProgress ? {progressorNote: progress, progressorNoteAt: progress ? at : null} : {}) },
+      });
+      if (saved.count !== 1) throw refuse();
+      if (saleId) await touchLastActivity(saleId, db);
+      if (changedProgress) await taskAlert(db, session, task, task.createdBy.id, progress ? "task_progress" : "task_cleared", at);
+      if (changedStatus) await taskAlert(db, session, task, task.createdBy.id, status === "done" ? "task_completed" : "task_reopened", at);
+      const savedTask = await db.manualTask.findFirstOrThrow({ where: {id: task.id}, select: {updatedAt: true} });
+      return {paths, personalTask: { taskRef: task.id, version: savedTask.updatedAt.toISOString() }};
+    },
+  };
+}
+
+export async function requestPlan(db: SaleDb, identity: McpIdentityRow, change: Handover) {
+  return plan(db, general(identity), change);
+}
+
+async function prepare(db: SaleDb, ctx: SaleClient, input: TaskReview): Promise<SaleReview> {
+  const { who, sale } = await currentSale(db, ctx, input.saleRef);
+  const change = input.handover;
+  if (change.type !== "request") {
+    const ok = await ctx.mcp.withScope(ctx.scope, tx => tx.manualTask.findFirst({
+      where: {transactionId: sale.id, ...linkedTaskWhere(ctx.scope, who.id), id: change.taskRef, isReview: false},
+      select: { id: true },
+    }));
+    if (!ok) throw refuse();
+  }
+  const p = await plan(db, { identity: who, scope: ctx.scope, saleId: sale.id }, change);
+  return {
+    heading: p.heading, rows: [{label: "Sale", value: sale.propertyAddress}, ...p.rows],
+    body: p.body ?? "Save this change in TSP.", bodyLabel: p.bodyLabel ?? "What will change",
+    state: { sale, task: p.state }, taskHandover: input,
+    async save(approvalRef) {
+      const saved = await p.apply(approvalRef);
+      return { note: change.type === "nudge" ? "Recorded one reminder in TSP." :
+        change.type === "request" ? "Created the request and its in-app alert." : "Updated the to-do.",
+        result: { saleRef: sale.id, ...saved.personalTask } };
+    },
+  };
+}
+
+export async function currentTaskHandover(ctx: SaleClient, input: TaskReview) {
+  return reviewedState(await prepare(prisma, ctx, schema.parse(input))).display;
+}
+
+export async function reviewHandover(ctx: SaleClient, input: unknown, approvalRef?: string) {
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) return fileReply("Select the sale, operation and required task details.", { applicable: false });
+  const answer = await reviewSaleChange(ctx, "manage_task", parsed.data, approvalRef,
+    (db, fresh) => prepare(db, fresh, parsed.data));
+  if (approvalRef) {
+    try { revalidatePath("/agent", "layout"); } catch { /* Outside Next. */ }
+  }
+  return answer;
+}

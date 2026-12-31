@@ -41,6 +41,20 @@ export const privateTask = z.object({
 }).strict();
 export type PrivateTaskChange = z.infer<typeof privateTask>;
 
+// A linked request follows the file. A general request stays with a named
+// progressor. Never accept a raw alert payload or a user-selected sender.
+const assignment = { taskRef: id, version: z.string().datetime() };
+export const handover = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("request"), recipientRef: id, title: taskTitle,
+    notes: taskNote.optional(), dueDate: taskDay.optional() }).strict(),
+  z.object({ type: z.literal("nudge"), ...assignment, recipientRef: id }).strict(),
+  z.object({ type: z.literal("update"), ...assignment, title: taskTitle.optional(),
+    notes: taskNote.nullable().optional(), dueDate: taskDay.nullable().optional(),
+    status: z.enum(["open","done"]).optional(), progress: taskNote.nullable().optional() }).strict(),
+]);
+export const taskRequest = z.object({ operation: z.literal("taskRequest"), handover }).strict();
+export type Handover = z.infer<typeof handover>;
+
 export const unfiledMail = z.object({
   operation: z.literal("unfiledMail"),
   choice: z.discriminatedUnion("type", [
@@ -52,7 +66,7 @@ export const unfiledMail = z.object({
 export type UnfiledMail = z.infer<typeof unfiledMail>;
 
 export const personalChange = z.discriminatedUnion("operation", [
-  privateTask, unfiledMail,
+  privateTask, taskRequest, unfiledMail,
   welcomeCall, saveTemplate, duplicateTemplate, removeTemplate,
   z.object({ operation: z.literal("weatherPostcode"), postcode: z.string().trim().max(32).nullable()
     .describe("Your UK postcode. Use null to clear this Hub setting.") }).strict(),

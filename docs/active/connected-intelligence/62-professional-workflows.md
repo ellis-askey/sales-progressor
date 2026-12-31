@@ -6,8 +6,8 @@ Use the [pilot evidence](61-january-pilot.md) for the earlier local run. Every r
 
 | Current assessment | Guides |
 | --- | ---: |
-| D · Direct operation available for the principal step, variants need verification | 39 |
-| P · Partial support or adjacent evidence only | 58 |
+| D · Direct operation available for the principal step, variants need verification | 40 |
+| P · Partial support or adjacent evidence only | 57 |
 | G · No matching implementation identified | 0 |
 | T · Current signed-in TSP, identity provider or device step | 16 |
 | X · Retired professional workflow, separate from coverage | 1 |
@@ -17,6 +17,17 @@ The table records some local evidence on 93 of 114 rows, including failed compar
 **Zero unmatched guides does not mean full coverage.** For example, an assistant can request a memorandum from a draft. Upload, extraction and submission still happen in TSP. See the [implementation review](#implementation-review) for other open actions and API methods.
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
+
+### Task requests and reminders to colleagues
+
+- [x] Use `get_sale_tasks` with `view: handovers` for current file tasks, assignees, progress, versions and eligibility. A named to-do stays with the person. A request on a sale follows its current progressor while open. TSP’s [recipient checks](../../../lib/services/task-routing.ts) and current file permissions apply. The [shared reminder](../../../lib/services/task-alerts.ts) is an in-app alert, with one per task and recipient in 24 hours. Only the creator can send it.
+- [x] Choose `manage_task` with `action: handover`, saleRef and a handover object. Use type request with recipientRef from requestRecipients, title and optional notes and date. Use type nudge with taskRef, recipientRef and version, or update with taskRef, version and the exact changes. Only the person responsible can update progress or status. Only the author can change the wording. Review once in TSP and repeat the same call with its approvalRef.
+- [x] For a [general request](../../../lib/services/mcp-task-requests.ts), reconnect with Personal settings and drafts and ask `get_personal_settings` for `taskRequests`. Use its own eligible recipients and versions. Choose operation taskRequest and the same handover options in `preview_change_personal_settings` and `change_personal_settings`. These requests stay with the named person and are separate from the personalTasks list. Verify current coverage. An unavailable assignment needs attention in TSP.
+- [x] Permanent deletion has no recovery. Keep it in TSP under the [task removal decision](41-phase2-plan.md#3a-task-removal--deferral-decision-3-code-verified). The restricted role excludes possible promises from the retired integration. Do not offer promotion, deletion or automation of those records.
+- [x] Reviewed the disclosure of colleague names, notes and task requests in [light at 360 × 780](evidence/task-requests/light.png) and [dark at 1280 × 960](evidence/task-requests/dark.png). Chromium exercised the real connection page renderer and the menu of choices in the [mcp-connection-review specimen](../../../app/dev/canonical/McpConsentSpecimen.tsx) separately in both themes at both widths. The synthetic director could review who would receive access, read the three options, use Space to choose and reach the decision without sideways scrolling. The phone page scrolls vertically. The specimen has no submission. No new controls or layout changes. These were isolated renders. Repeat in the signed-in app and /dev/canonical on the release revision, including screen reader, device and owner review.
+- [x] 127 authenticated local checks covered a file request, a named request, a change of progressor, the 24 hour wait, insufficient permission, prior consent and completion. The earlier concurrency test reproduced two alerts when a browser acted during an older assistant transaction. After fixing the competing writes, 25 database and consent tests passed. In the regression test only the browser alert was saved. Task fields including the date and version stayed unchanged.
+- [x] Verified the [private drafts](../../../prisma/migrations/20261231202000_help_task_requests/migration.sql) for W063 finish, W064 retry, W065 finish and W114 finish. The Help and milestone gates, 144 local acceptance checks and 22 focused tests passed. The main action is now available on W063. Finish, restore or delete and finding tasks remain partial while work on other options continues.
+- [ ] Verify the consent page and each outcome on the reviewed staging build in both clients with eligible and restricted accounts.
 
 ### Starting and marking chases
 
@@ -388,7 +399,8 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | update-tray | `5c54fc94` | Review a sale’s client updates together, edit one email, remove a paired update, cancel or send the reviewed batch. |
 | local-startup | `e6fdb1f4` | Limit concurrent Windows test connections and stop the disposable database after late startup. |
 | withdraw-whatsapp | `e2e8c4e6` | Withdraw the retired chat tool and supersede its earlier pilot. Block release while the source branches disagree. |
-| manual-chases | This candidate | Open an early task and compare Mark chased, a private log and marking steps after a manual check-in. |
+| manual-chases | `b154df31` and `3ffc8b5f` | Open an early task and compare Mark chased, a private log and marking steps after a manual check-in. |
+| task-requests | This candidate | Review task requests, reminders to colleagues, progress, completion and routing after a handover. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -823,7 +835,7 @@ One raw result from that run was `FILE ACCESS assignment removed deny {"list":tr
 
 ## Handover for the next chat
 
-**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-manual-chases` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
+**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-task-requests` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
 
 ### Decisions already given
 
@@ -952,9 +964,9 @@ Record a test reference in the relevant column only after checking the business 
 | help.w060 | Promise a callback | D | `get_client_care` `preview_manage_client_care` `manage_client_care` | Check the private phone record and linked task | [Pilot](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w061 | Fix missing contact details | D | `get_client_care` `get_sale_contacts` `preview_manage_client_care` `manage_client_care` | Check review and Activity for both clients | [Joint contacts](#client-care-contact-details) | — | — |
 | help.w062 | Create a personal or file task | D | `create_task` `preview_change_personal_settings` `change_personal_settings` | Compare Inbox, dated, file and unlinked to-dos on both clients | [Personal to-dos](#personal-to-dos) | — | — |
-| help.w063 | Assign or request work | P | `manage_task` | Request and review flows and assignee discovery | [Eligible colleague and deactivated or wrong agency refusal](../../../scripts/mcp-canonical-verify.ts) | — | — |
-| help.w064 | Finish, restore or delete | P | `complete_task` `manage_task` `preview_change_personal_settings` `change_personal_settings` | Creator-only deletion and restoration of overdue dates stay in TSP. Check shared reviews separately | [Personal](#personal-to-dos) and [file reopening](../../../scripts/mcp-canonical-verify.ts) | — | — |
-| help.w065 | Find a task or understand an alert | P | `get_sale_tasks` `amend_task` `reschedule_task` `snooze_task` `get_personal_settings` | Shared queue and reminder history | [Unlinked task search](#personal-to-dos) | — | — |
+| help.w063 | Assign or request work | D | `manage_task` `get_sale_tasks` `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Check the current route, role and version after a handover | [Eligible colleague and deactivated or wrong agency refusal](../../../scripts/mcp-canonical-verify.ts) · [Task requests](#task-requests-and-reminders-to-colleagues) | — | — |
+| help.w064 | Finish, restore or delete | P | `complete_task` `manage_task` `preview_change_personal_settings` `change_personal_settings` | Creator-only deletion and restoration of overdue dates stay in TSP. Check shared reviews separately | [Personal](#personal-to-dos) and [file reopening](../../../scripts/mcp-canonical-verify.ts) · [Task requests](#task-requests-and-reminders-to-colleagues) | — | — |
+| help.w065 | Find a task or understand an alert | P | `get_sale_tasks` `amend_task` `reschedule_task` `snooze_task` `get_personal_settings` | Shared queue and reminder history | [Unlinked task search](#personal-to-dos) · [Task requests](#task-requests-and-reminders-to-colleagues) | — | — |
 | help.w066 | Follow updates across files | D | `get_recent_updates` `get_sale_activity` | Check role filters, stage labels and recent history on each client | [Updates](#updates-across-files) | — | — |
 | help.w067 | Send, schedule or continue email | P | `prepare_email` `preview_email` `send_email` `get_pending_emails` `preview_manage_pending_email` `manage_pending_email` | Attachments, provider routes and role variations | [Composer](#composed-email-verification) · [Client reminders](#linked-move-reminders) · [Survey access](#survey-access) | — | — |
 | help.w068 | Find an automated email | P | `get_automation_state` `get_pending_emails` `get_email_activity` `preview_manage_pending_email` `manage_pending_email` | Check forecast filters, digest edits, other notification types and export | [History, problems and search](#auto-emails-history-and-problems) · [Individual messages](#individual-auto-email-previews-and-edits) · [Estimates](#forecasts-and-combined-reminders) · [Review tray](#review-before-send) | — | — |
@@ -1022,9 +1034,9 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 230 | 31 |
-| G | 95 | 84 |
-| H | 60 | 33 |
+| R | 231 | 32 |
+| G | 93 | 83 |
+| H | 61 | 33 |
 | X | 8 | 27 |
 
 - **R** has a related MCP operation to investigate. It can be a subset. For example, a chain can be created through MCP. Starting a chain and connecting its first neighbour atomically from the Hub needs a separate check.
@@ -1167,7 +1179,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [invite-director](../../../app/actions/invite-director.ts) | — | — | `cancelDirectorInvitation` `inviteDirector` `resendInvitation` | — |
 | [invite-negotiator](../../../app/actions/invite-negotiator.ts) | — | — | `cancelNegotiatorInvitation` `inviteNegotiator` `resendNegotiatorInvitation` | — |
 | [join-requests](../../../app/actions/join-requests.ts) | — | — | `approveJoinRequestAction` `rejectJoinRequestAction` | — |
-| [manual-tasks](../../../app/actions/manual-tasks.ts) | `createFutureGlassManualTaskAction` `createManualTaskAction` `updateFutureGlassManualTaskAction` `updateManualTaskAction` | `deleteManualTaskAction` `nudgeTaskAction` | — | `create_task` `amend_task` `complete_task` `manage_task` `reschedule_task` `preview_change_personal_settings` `change_personal_settings` | `dismissPossiblePromiseAction` `promotePossiblePromiseAction` |
+| [manual-tasks](../../../app/actions/manual-tasks.ts) | `createFutureGlassManualTaskAction` `createManualTaskAction` `nudgeTaskAction` `updateFutureGlassManualTaskAction` `updateManualTaskAction` | — | `deleteManualTaskAction` | `amend_task` `change_personal_settings` `complete_task` `create_task` `get_personal_settings` `get_sale_tasks` `manage_task` `preview_change_personal_settings` `reschedule_task` | `dismissPossiblePromiseAction` `promotePossiblePromiseAction` |
 | [messaging](../../../app/actions/messaging.ts) | — | `fetchStaffSideAction` `markStaffConversationReadAction` `sendStaffMessageAction` | — | — |
 | [migrate-sale](../../../app/actions/migrate-sale.ts) | `migrateBoardwalkSaleAction` | — | — | `get_import_steps` `preview_import_existing_sale` `import_existing_sale` |
 | [milestones](../../../app/actions/milestones.ts) | `changeBookingDateAction` `confirmDiaryEventAction` `confirmExchangeReconciliationAction` `confirmMilestoneAction` `executeUndoMilestoneAction` `getExchangeReconciliationList` `getUndoImpactAction` `markNotRequiredAction` `reinstateAsMortgageBuyerAction` `reverseMilestoneAction` `setSearchesExpectedBackAction` | `reconcileClaimMilestonesAction` | — | `manage_booking` `confirm_exchange` `confirm_milestone` `undo_milestone` `set_not_required` `reverse_milestone` |
@@ -1381,7 +1393,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | `POST /api/agent/team/[id]/photo` | G | — |
 | `GET /api/agent/team/pending` | G | — |
 | `POST /api/agent/team/resend-invite` | H | — |
-| `GET /api/agent/to-do/assignees` | G | — |
+| `GET /api/agent/to-do/assignees` | R | `get_sale_tasks` `get_personal_settings` |
 | `DELETE /api/agent/upload-avatar` | G | — |
 | `POST /api/agent/upload-avatar` | G | — |
 | `POST /api/agent/upload-property-photo` | G | — |
@@ -1576,6 +1588,8 @@ After branch review and staging approval, use two separate disposable sales and 
 | “Show me the latest messages from that group.” | Check that neither client offers a chat tool or claims to have opened a messaging account. A logged contact method is historical. | — | — |
 | “Open the survey task early without contacting the buyer.” | Verify the current round, assignee, return date and no second task when repeated. | — | — |
 | “Mark these two reminders chased. Who will see that?” | Compare the first portal update and current contacts. Replay, change a step, try a second file, then use the after-check-in option and check that this sends nothing. | — | — |
+| “Ask the progressor to check the diary on this sale. Remind them tomorrow.” | Confirm the current name, in-app alert and 24-hour limit. Move the file to another person before approval and ensure a reminder cannot use the old recipient. | — | — |
+| “Has my general request been done?” | Use Personal settings. Check progress, completion, permissions and a named recipient losing active coverage. A request linked to a file stays separate. | — | — |
 | “Show me the chase that’s going out tomorrow and soften the wording.” | Show only the selected chase. Keep private links in TSP. Check that another edit hides the approval and prevents saving. Compare the original schedule, refusal after a pause and held result under interception. | — | — |
 | “How far short of this month’s target are we? Set next month’s to £8,000.” | Explain that one target covers every month. Check the visible sales and dates, compare agency and business fees, require a director and verify the separate approvals to set, change and remove the target. | — | — |
 | “Show what you can still do after I revoke this connection.” | Revoke one client in TSP. Confirm the revoked connection cannot read, write or spend an approval. Confirm the other still has only its own grant. | — | — |

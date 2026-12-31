@@ -55,6 +55,7 @@ export interface SaleReader {
   getMilestones(ref: string, opts?: MilestoneReadOpts): Promise<unknown | null>;
   getActivity(ref: string, limit: number, cursor?: string | null): Promise<unknown | null>;
   getTasks(ref: string): Promise<unknown | null>;
+  getHandovers?(ref: string): Promise<{ handovers: unknown[] } | null>;
   getChain(ref: string): Promise<unknown | null>;
   getContacts(ref: string): Promise<unknown | null>;
   getAutomationState(ref: string): Promise<unknown | null>;
@@ -220,6 +221,13 @@ export class CanonicalSaleReader implements SaleReader {
   getMilestones(ref: string, opts?: MilestoneReadOpts) { return canonicalMilestones(this.db, this.scope, ref, opts); }
   getActivity(ref: string, limit: number, cursor?: string | null) { return canonicalActivity(this.db, this.scope, ref, limit, cursor); }
   getTasks(ref: string) { return canonicalTasks(this.db, this.scope, ref, this.actor); }
+  async getHandovers(ref: string) {
+    if (!this.actor) return null;
+    const { readHandovers } = await import("@/lib/services/mcp-task-requests");
+    return readHandovers({mcp: this.db, scope: this.scope, actor: {
+      userId: this.actor, scopeKind: this.scope.kind, agency: this.scope.kind === "agency" ? this.scope.agencyIds[0] : "(TSP internal)",
+    }}, ref);
+  }
   getChain(ref: string) { return canonicalChain(this.db, this.scope, ref); }
   getContacts(ref: string) { return canonicalContacts(this.db, this.scope, ref); }
   getAutomationState(ref: string) { return canonicalAutomationState(this.db, this.scope, ref); }

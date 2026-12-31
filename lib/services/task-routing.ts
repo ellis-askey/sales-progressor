@@ -29,12 +29,50 @@ export function fileRecipient(file:File){
   return p.isInHouseProgressor && p.agencyId===file.agencyId && (p.role==="director" || p.role==="negotiator") ? p:null;
 }
 
-export async function requestRecipients(session:Session,transactionId?:string|null,db:Prisma.TransactionClient=prisma){
+export async function eligibleTaskAssignees(session: Session, transactionId?: string | null, db:Prisma.TransactionClient=prisma) {
+  const { id, role, progressionBusinessId } = session.user;
+  const scope = getAccessScope(session);
+  if (scope.kind === "demo") return [];
+  const file = transactionId ? await db.propertyTransaction.findFirst({
+    where: { AND: [scopeTransactionWhere(scope), { id: transactionId, isDemo: false }] },
+    select: { agencyId: true, assignedUserId: true, progressionBusinessId: true, progressionBusiness: { select: { isTsp: true } } },
+  }) : null;
+  if (transactionId && !file) return [];
+
+  // A linked internal task already follows file visibility in the workspace and
+  // property file. Personal tasks keep their existing creator-only visibility.
+  const sameBook = file && ["sales_progressor", "admin", "superadmin"].includes(role) && (progressionBusinessId
+    ? file.progressionBusinessId === progressionBusinessId
+    : file.progressionBusinessId === null || file.progressionBusiness?.isTsp === true);
+  const agencyTeam = file && scope.kind === "agency" && file.agencyId === session.user.agencyId;
+  return db.user.findMany({
+    where: {
+      isDemo: false,
+      deactivatedAt: null,
+      OR: [{ id }, ...(sameBook && file ? [{
+        role: "sales_progressor" as const,
+        progressionBusinessId: progressionBusinessId ?? null,
+        OR: [
+          ...(file.assignedUserId ? [{ id: file.assignedUserId }] : []),
+          ...(progressionBusinessId ? [{ progressionBusinessRole: "owner" as const }, { canViewAllFiles: true }] : []),
+        ],
+      }] : []), ...(agencyTeam ? [{
+        agencyId: session.user.agencyId,
+        progressionBusinessId: null,
+        role: { in: ["director" as const, "negotiator" as const] },
+      }] : [])],
+    },
+    select: { id: true, name: true, image: true, role: true },
+    orderBy: { name: "asc" },
+  });
+}
+
+export async function requestRecipients(session:Session,transactionId?:string|null,db:Prisma.TransactionClient=prisma,limit?:AccessScope){
   const {id,agencyId,role}=session.user;
   const scope=getAccessScope(session);
   if(!agencyId || scope.kind!=="agency" || !["director","negotiator"].includes(role))return [];
   const files=await db.propertyTransaction.findMany({
-    where:{AND:[scopeTransactionWhere(scope)],agencyId,isDemo:false,assignedUserId:{not:null},
+    where:{AND:[scopeTransactionWhere(scope),...(limit?[scopeTransactionWhere(limit)]:[])],agencyId,isDemo:false,assignedUserId:{not:null},
       ...(transactionId?{id:transactionId,status:{in:["active","on_hold"]}}:{status:"active"})},
     select:fileFields,
   });

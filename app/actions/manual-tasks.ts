@@ -12,9 +12,9 @@
 
 import type {Prisma} from "@prisma/client";
 import {createHash, createHmac} from "node:crypto";
-import {nudgeWindow} from "@/lib/task-handover";
+import {sendTaskNudge, taskAlert} from "@/lib/services/task-alerts";
 import {withHandovers} from "@/lib/services/task-handover";
-import {resolveTaskRoutes,requestRecipients,taskPerson} from "@/lib/services/task-routing";
+import {eligibleTaskAssignees,resolveTaskRoutes,requestRecipients,taskPerson} from "@/lib/services/task-routing";
 import { checkTaskChange } from "@/lib/services/task-change";
 import {touchLastActivity} from "@/lib/services/activity";
 import { revalidatePath } from "next/cache";
@@ -251,43 +251,6 @@ async function requireFutureGlassTaskSession() {
   return session;
 }
 
-async function eligibleTaskAssignees(session: Awaited<ReturnType<typeof requireFutureGlassTaskSession>>, transactionId?: string | null, db:Prisma.TransactionClient=prisma) {
-  const { id, role, progressionBusinessId } = session.user;
-  const scope = getAccessScope(session);
-  if (scope.kind === "demo") return [];
-  const file = transactionId ? await db.propertyTransaction.findFirst({
-    where: { AND: [scopeTransactionWhere(scope), { id: transactionId, isDemo: false }] },
-    select: { agencyId: true, assignedUserId: true, progressionBusinessId: true, progressionBusiness: { select: { isTsp: true } } },
-  }) : null;
-  if (transactionId && !file) return [];
-
-  // A linked internal task already follows file visibility in the workspace and
-  // property file. Personal tasks keep their existing creator-only visibility.
-  const sameBook = file && isInternalRole(role) && (progressionBusinessId
-    ? file.progressionBusinessId === progressionBusinessId
-    : file.progressionBusinessId === null || file.progressionBusiness?.isTsp === true);
-  const agencyTeam = file && scope.kind === "agency" && file.agencyId === session.user.agencyId;
-  return db.user.findMany({
-    where: {
-      isDemo: false,
-      deactivatedAt: null,
-      OR: [{ id }, ...(sameBook && file ? [{
-        role: "sales_progressor" as const,
-        progressionBusinessId: progressionBusinessId ?? null,
-        OR: [
-          ...(file.assignedUserId ? [{ id: file.assignedUserId }] : []),
-          ...(progressionBusinessId ? [{ progressionBusinessRole: "owner" as const }, { canViewAllFiles: true }] : []),
-        ],
-      }] : []), ...(agencyTeam ? [{
-        agencyId: session.user.agencyId,
-        progressionBusinessId: null,
-        role: { in: ["director" as const, "negotiator" as const] },
-      }] : [])],
-    },
-    select: { id: true, name: true, image: true, role: true },
-    orderBy: { name: "asc" },
-  });
-}
 
 export async function listFutureGlassTaskAssignees(transactionId?:string|null, request=false){
   const session=await requireFutureGlassTaskSession();
@@ -304,11 +267,6 @@ async function destination(db:Prisma.TransactionClient, session:TaskSession, fil
   return taskPerson(selected);
 }
 
-async function taskAlert(db:Prisma.TransactionClient,session:TaskSession,task:ManualTaskWithRelations,userId:string|undefined,type:"task_assigned"|"task_completed"|"task_nudge"|"task_progress"|"task_cleared"|"task_reopened"|"task_returned",at=new Date()){
-  if(!userId || (userId===session.user.id && type!=="task_returned"))return;
-  await db.notification.create({data:{userId,type,createdAt:at,readAt:type==="task_returned"?at:null,transactionId:task.transactionId,
-    payload:{taskId:task.id,actorId:session.user.id}}});
-}
 
 export async function createFutureGlassManualTaskAction(input: CreateManualTaskInput) {
   const session=await requireFutureGlassTaskSession();
@@ -415,27 +373,7 @@ export async function nudgeTaskAction(id:string,expectedRecipient:string){
   const session=await requireFutureGlassTaskSession();
   const viewer=session.user.id;
   const scope=getAccessScope(session);
-  const result=await prisma.$transaction(async db=>{
-    // Serialise double-clicks and concurrent tabs before reading the last nudge.
-    await db.$queryRaw`SELECT id FROM "ManualTask" WHERE id=${id} AND "createdById"=${viewer} FOR UPDATE`;
-    const task=await db.manualTask.findFirst({
-      where:{id,createdById:viewer,isReview:false,isPossible:false,status:"open"},
-      include:{createdBy:{select:{id:true,name:true,image:true,role:true}},
-        assignedTo:{select:{id:true,name:true,image:true,role:true}},
-        transaction:{select:{propertyAddress:true,photoStoragePath:true}}},
-    });
-    if(!task)return {status:"changed" as const};
-    if(task.transactionId)await db.$queryRaw`SELECT id FROM "PropertyTransaction" WHERE id=${task.transactionId} FOR SHARE`;
-    const [routed]=await resolveTaskRoutes([task],scope,viewer,db);
-    if(!routed || routed.assignedTo?.id!==expectedRecipient)return {status:"changed" as const};
-    const [current]=await withHandovers([routed],db);
-    const at=new Date();
-    const window=nudgeWindow(current,viewer,+at);
-    if(!window)return {status:"changed" as const};
-    if(!window.ready)return {status:"recent" as const,at:new Date(window.last)};
-    await taskAlert(db,session,current,expectedRecipient,"task_nudge",at);
-    return {status:"sent" as const,at};
-  },{isolationLevel:"ReadCommitted"});
+  const result=await prisma.$transaction(db=>sendTaskNudge(db,viewer,scope,id,expectedRecipient),{isolationLevel:"ReadCommitted"});
   if(result.status==="sent")revalidateTodos();
   return result;
 }

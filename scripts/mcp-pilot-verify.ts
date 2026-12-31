@@ -139,6 +139,7 @@ async function main() {
     process.env.DATABASE_URL = pg.appUrl;
     process.env.DIRECT_URL = pg.superuserUrl;
     process.env.MCP_DATABASE_URL = pg.mcpUrl;
+    if (process.argv.includes("--task-requests")) process.env.FG_CORE_UNIVERSAL = "true";
     process.env.ADD_SALE_GLASS = "true";
     const { prisma } = await import("@/lib/prisma");
     const { FIC } = await import("@/lib/mcp/db/seed-canonical");
@@ -360,6 +361,117 @@ async function main() {
       check("The queue drain leaves one unsent email on hold with a correspondence record", drained.sent === 0 &&
         drained.skipped === 1 && row.sentAt === null && row.errorAt === null && !!row.outboundMessageId);
       const other = await login();
+      if (process.argv.includes("--task-requests")) {
+        const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+        const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+        const scope = "sales:read sales:write personal:settings";
+        const extras = ["personal:settings"];
+        const t = (await login(id, user.sessionVersion, scope, extras)).access_token;
+        const stale = await login(id, user.sessionVersion, scope, extras);
+        await prisma.mcpOAuthGrant.update({ where: {id: stale.grantId},
+          data: {accountBinding: JSON.stringify(["agency", FIC.agencyA, "director", 13])} });
+        check("Previous Personal settings access cannot see general task requests", (await rpc("tools/list", {}, stale.access_token)).status === 401);
+        const people = await Promise.all(["Morgan", "Fran"].map(name => prisma.user.create({
+          data: {name, role: "negotiator", isInHouseProgressor: true, agencyId: FIC.agencyA, mcpEnabled: true,
+            email: "task-" + name + "@example.invalid"} })));
+        const [p1,p2] = people;
+        const [t1,t2] = await Promise.all(people.map(async p => (await login(p.id, p.sessionVersion, scope, extras)).access_token));
+        const sale = await prisma.propertyTransaction.create({ data: { propertyAddress: "Example Handover Street",
+          status: "active", agencyId: FIC.agencyA, agentUserId: p1.id, serviceType: "self_managed", assignedUserId: p1.id } });
+        const saleRef = sale.id;
+        const invoke = async (name: string, args: Record<string, unknown>, token = t) => {
+          const result = await call(name, args, token);
+          return {note: result[0].text, ...JSON.parse(result[1]?.text ?? "{}")};
+        };
+        const approval = async (ref: string, userId = id) => {
+          const record = await loadApproval(prisma, ref);
+          assert(record && await canReviewApproval(record, userId) && !await canReviewApproval(record, "unrelated"));
+          assert(await activatePersistentApproval((sql, params) => prisma.$queryRawUnsafe(sql, ...params), ref, userId));
+        };
+        const change = (handover: object, approvalRef?: string, token = t, ref = saleRef) =>
+          invoke("manage_task", {action: "handover", saleRef: ref, handover, approvalRef}, token);
+        const get = (token = t, ref = saleRef) => invoke("get_sale_tasks", {saleRef:ref, view:"handovers"}, token);
+        const requests = (token = t) => invoke("get_personal_settings", {section:"taskRequests"}, token);
+        const general = (handover: object, approvalRef?: string, token = t) => invoke(
+          approvalRef ? "change_personal_settings" : "preview_change_personal_settings",
+          { change: {operation:"taskRequest", handover}, approvalRef }, token);
+        const send = { type:"request", recipientRef:p1.id, title:"Check synthetic diary", notes:"Only the assigned person" };
+        const firstView = await get(first.access_token);
+        check("File choices come from the live assignment and never reveal contact details or another agency",
+          firstView.requestRecipients.length === 1 && firstView.requestRecipients[0].ref === p1.id &&
+          firstView.assignable.some((p: any) => p.ref === p2.id) && !JSON.stringify(firstView).includes("@") &&
+          !(await get(t, FIC.saleB1)).requestRecipients &&
+          !(await change({...send, recipientRef:p2.id})).approvalRef && !(await change(send, undefined, t, FIC.saleB1)).approvalRef);
+        const pass = await change(send);
+        const count = () => prisma.manualTask.count({where:{transactionId:saleRef}});
+        check("Preview and an unsigned request create nothing", !!pass.approvalRef &&
+          !(await change(send, pass.approvalRef)).executed && await count() === 0);
+        await approval(pass.approvalRef);
+        check("Payload or connection changes cannot create a request",
+          !(await change({...send, notes:"Changed"}, pass.approvalRef)).executed &&
+          !(await change(send, pass.approvalRef, first.access_token)).executed && await count() === 0);
+        const saved = await change(send, pass.approvalRef);
+        const row = () => prisma.manualTask.findUniqueOrThrow({where:{id:saved.taskRef}});
+        const alerts = (type:string, userId:string) => prisma.notification.count({where:{transactionId:saleRef,type,userId}});
+        check("One approval creates a file-following request and exactly one alert",
+          saved.executed && !(await change(send, pass.approvalRef)).executed && await count() === 1 &&
+          (await row()).isAgentRequest && (await row()).assignedToId === null && await alerts("task_assigned",p1.id) === 1);
+        const task = (await get()).handovers[0];
+        const nudge = { type:"nudge", taskRef:task.taskRef, version:task.version, recipientRef:p1.id };
+        check("Only the creator may nudge, only the current recipient may update progress",
+          task.canNudge && !(await change(nudge, undefined, t1)).approvalRef &&
+          !(await change({type:"update", taskRef:task.taskRef, version:task.version, progress:"Oops"})).approvalRef &&
+          !(await general(nudge)).approvalRef);
+        const plan = await change(nudge);
+        await approval(plan.approvalRef);
+        const unsent = await change(nudge);
+        await prisma.propertyTransaction.update({where:{id:saleRef},data:{assignedUserId:p2.id, agentUserId:p2.id, assignedAt:new Date()}});
+        const prior = await loadApproval(prisma, unsent.approvalRef);
+        check("A handover invalidates both the pending page and an approved reminder",
+          prior && !await canReviewApproval(prior,id) && !(await change(nudge,plan.approvalRef)).executed &&
+          await alerts("task_nudge",p1.id) === 0 && await alerts("task_nudge",p2.id) === 0 &&
+          !(await get(t1)).handovers?.length && (await get()).handovers[0].recipient.ref === p2.id);
+        const rerouted = {...nudge,recipientRef:p2.id};
+        const [a,b] = await Promise.all([change(rerouted),change(rerouted)]);
+        await approval(a.approvalRef);
+        await approval(b.approvalRef);
+        const race = await Promise.all([change(rerouted,a.approvalRef),change(rerouted,b.approvalRef)]);
+        check("Competing approvals nudge the new recipient once and start a 24 hour wait",
+          race.filter(r=>r.executed).length === 1 && await alerts("task_nudge",p2.id) === 1 &&
+          !(await change(rerouted)).approvalRef && !(await get()).handovers[0].canNudge);
+        const complete = {type:"update",taskRef:task.taskRef,version:task.version,progress:"Spoke to the team",status:"done"};
+        const finish = await change(complete, undefined, t2);
+        await approval(finish.approvalRef,p2.id);
+        check("The new progressor records the outcome and the creator sees the completion and progress",
+          (await change(complete, finish.approvalRef,t2)).executed && (await row()).assignedToId === p2.id &&
+          await alerts("task_progress",id) === 1 && await alerts("task_completed",id) === 1 &&
+          (await get()).handovers[0].progress === complete.progress && !(await change(rerouted)).approvalRef);
+        const generalRequest = {...send,title:"General diary task",recipientRef:p2.id};
+        check("General choices come from active coverage and exclude old assignees",
+          (await requests()).requestRecipients.some((x:any) => x.ref === p2.id) && !(await general(send)).approvalRef);
+        const review = await general(generalRequest);
+        await approval(review.approvalRef);
+        const result = await general(generalRequest,review.approvalRef);
+        const item = (await requests(t2)).handovers[0];
+        check("A named request has no sale and stays private to the author and current recipient",
+          result.executed && item.taskRef === result.personalTask.taskRef && item.title === generalRequest.title &&
+          !(await requests(t1)).handovers.length && !(await requests(t2)).handovers[0].canNudge &&
+          (await get()).handovers.length === 1 && !(await change({...rerouted,taskRef:item.taskRef,version:item.version})).approvalRef);
+        const prompt = {...rerouted, taskRef:item.taskRef, version:item.version};
+        const sendAgain = await general(prompt);
+        await approval(sendAgain.approvalRef);
+        check("A general nudge also has its own alert and cooldown",
+          (await general(prompt,sendAgain.approvalRef)).executed && !(await general(prompt)).approvalRef &&
+          !!(await requests()).handovers[0].nextNudge && await alerts("task_nudge",p2.id) === 1);
+        const note = {type:"update", taskRef:item.taskRef, version:item.version, progress:"Checked",status:"done"};
+        const generalFinish = await general(note,undefined,t2);
+        await approval(generalFinish.approvalRef,p2.id);
+        check("Completing a general request updates the creator’s list and blocks stale versions",
+          (await general(note,generalFinish.approvalRef,t2)).executed && (await requests()).handovers[0].status === "done" &&
+          !(await general(note,undefined,t2)).approvalRef);
+        console.log("TASK REQUEST CHECKS PASSED", passed);
+        return;
+      }
       if (process.argv.includes("--forecast-target")) {
         const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
         const { loadApproval } = await import("@/lib/mcp/http/confirm-page");

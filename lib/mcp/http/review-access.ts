@@ -48,6 +48,12 @@ export async function canReviewApproval(a: ApprovalRecord, uid: string): Promise
       const fresh = await currentChaseReview({ mcp, scope, actor: { ...actor, grantId: a.grant_id } }, a.display.chaseReview.request);
       return isDeepStrictEqual(fresh, a.display);
     }
+    if (a.display?.taskHandover) {
+      if (live.action !== "manage_task") return false;
+      const { currentTaskHandover } = await import("@/lib/services/mcp-task-requests");
+      const fresh = await currentTaskHandover({ mcp, scope, actor: { ...actor, grantId: a.grant_id } }, a.display.taskHandover.request);
+      return isDeepStrictEqual(fresh, a.display);
+    }
     if (a.display?.queueEdit) {
       if (live.action !== "manage_pending_email") return false;
       const { currentEditReview } = await import("@/lib/services/mcp-mail-preview");
@@ -67,6 +73,14 @@ export async function canReviewApproval(a: ApprovalRecord, uid: string): Promise
       const { reviewAccountChange } = await import("@/lib/services/mcp-account");
       const fresh = await reviewAccountChange({ identity, grantId: a.grant_id, permissions: grant.scopes },
         { action: "change_personal_settings", change: unfiledMail.parse(a.display.mailReview.change) });
+      return "display" in fresh && isDeepStrictEqual(fresh.display, a.display);
+    }
+    if (a.display?.requestReview) {
+      if (live.action !== "change_personal_settings") return false;
+      const { taskRequest } = await import("../actions/account-requests");
+      const { reviewAccountChange } = await import("@/lib/services/mcp-account");
+      const fresh = await reviewAccountChange({ identity, grantId: a.grant_id, permissions: grant.scopes },
+        { action: "change_personal_settings", change: taskRequest.parse(a.display.requestReview.change) });
       return "display" in fresh && isDeepStrictEqual(fresh.display, a.display);
     }
     if (a.display?.taskReview) {

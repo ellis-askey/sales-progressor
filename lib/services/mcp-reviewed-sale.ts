@@ -21,6 +21,7 @@ export type SaleReview = {
   bodyLabel?: string;
   state: unknown;
   personMatch?: import("./mcp-linked-people").PersonMatch;
+  taskHandover?: import("./mcp-task-requests").TaskReview;
   queueEdit?: import("./mcp-mail-preview").QueueEdit;
   chaseReview?: import("./mcp-chase-steps").ChaseReview;
   save: (approvalRef: string, auditCorrelationId: string) => Promise<{ note: string; result: Record<string, unknown> }>;
@@ -62,6 +63,7 @@ export function reviewedState(review: Omit<SaleReview, "save">) {
   const { heading, rows, body, bodyLabel = "What will change", state } = review;
   const display = { kind: "generic", heading, rows, bodyLabel, body,
     ...(review.chaseReview ? { chaseReview: { request: review.chaseReview, snapshot: hashPayload(state) } } : {}),
+    ...(review.taskHandover ? { taskHandover: { request: review.taskHandover, snapshot: hashPayload(state) } } : {}),
     ...(review.queueEdit ? { queueEdit: { request: review.queueEdit, snapshot: hashPayload(state) } } : {}),
     ...(review.personMatch ? { personMatch: { request: review.personMatch, snapshot: hashPayload(state) } } : {}) };
   return { display, stateVersion: hashPayload({ state, display }) };
