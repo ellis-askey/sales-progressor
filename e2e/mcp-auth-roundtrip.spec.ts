@@ -274,7 +274,7 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
   expect(complete.scope).toBe("sales:read sales:write" + options);
   const account = await mcpClient(complete.access_token);
   try {
-    expect((await account.listTools()).tools).toHaveLength(withImport ? 137 : 134);
+    expect((await account.listTools()).tools).toHaveLength(withImport ? 139 : 136);
     const totals = js<{ agencyBilling: { month: string; current: { beforeCreditPence: number; pendingCreditPence: number; afterCreditPence: number } } }>(
       await account.callTool({ name: "get_business_settings", arguments: { section: "agencyBilling" } }));
     expect(totals.agencyBilling.month).toMatch(/^\d{4}-\d{2}$/);
@@ -515,8 +515,8 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
   // ── Bearer MCP call via the SDK (genuine resource request) ──
   const client = await mcpClient(tok.access_token);
   try {
-    expect((await client.listTools()).tools).toHaveLength(withImport ? 123 : 120);
-    console.log("Write client listed", withImport ? 123 : 120, "tools");
+    expect((await client.listTools()).tools).toHaveLength(withImport ? 125 : 122);
+    console.log("Write client listed", withImport ? 125 : 122, "tools");
     type FilePage = { sales: Array<{ saleRef: string; address: string; status: string }>; nextCursor: string | null };
     const sales = js<FilePage>(await client.callTool({ name: "list_sales", arguments: {} }));
     const baseline = sales.sales.find(file => file.saleRef === env.saleRef);

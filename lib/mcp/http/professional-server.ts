@@ -22,7 +22,7 @@ export const salesApprovalTools = new Set([
   "preview_contact_change", "preview_create_sale", "preview_email", "preview_enquiry_chase",
   "preview_grow_chain", "preview_invite_chain_neighbour", "preview_invite_to_portal", "preview_manage_booking",
   "preview_manage_chain_structure", "preview_manage_client_care", "preview_manage_pending_email", "preview_manage_sticky_note", "preview_milestone_confirmation", "preview_read_document", "preview_record_handover", "preview_replace_buyer", "preview_retain_position", "preview_reverse_milestone",
-  "preview_set_not_required", "preview_undo_milestone",
+  "preview_reply_to_exchange_fee", "preview_set_not_required", "preview_undo_milestone",
 ]);
 
 export const salesActionTools = new Set([
@@ -34,7 +34,7 @@ export const salesActionTools = new Set([
   "invite_chain_neighbour", "invite_to_portal", "log_chain_update", "manage_booking",
   "manage_chain_structure", "manage_chase", "manage_checkpoint", "manage_client_care", "manage_contact",
   "manage_enquiry", "manage_pending_email", "manage_sticky_note", "manage_task", "mark_chain_chased", "mark_chain_complete",
-  "read_document", "record_handover", "replace_buyer", "reschedule_task", "reverse_milestone", "save_chain_intel", "send_email",
+  "read_document", "record_handover", "replace_buyer", "reply_to_exchange_fee", "reschedule_task", "reverse_milestone", "save_chain_intel", "send_email",
   "send_enquiry_chase", "set_chain_progress", "set_chain_solicitor", "set_not_required",
   "snooze_task", "undo_milestone",
 ]);

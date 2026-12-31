@@ -217,6 +217,23 @@ export function registerCanonicalExchangeTools(server: McpServer, scope: AccessS
     );
   }
 
+  const details = { ...saleRef, reviewRef: z.string().min(1).max(150),
+    response: z.string().trim().min(1).max(4000).describe("Only the reply requested by TSP. Never include payment details.") };
+  server.registerTool("preview_reply_to_exchange_fee", {
+    description: "Ask an agency user to check a reply about the exchange fee on one sale in TSP. Use the reviewRef in get_sale_milestones with view exchangeFees. No reply is sent until separately approved.",
+    inputSchema: details,
+  }, async request => {
+    const { replyToFeeRequest } = await import("@/lib/services/mcp-billing-adjustment");
+    return replyToFeeRequest({ scope, actor, mcp, baseUrl }, request);
+  });
+  server.registerTool("reply_to_exchange_fee", {
+    description: "Send only the approved reply about one exchange fee back to TSP for review. Use the exact details and approvalRef. Charges and decisions stay unchanged.",
+    inputSchema: { ...details, approvalRef: z.string().min(1) },
+  }, async ({ approvalRef, ...request }) => {
+    const { replyToFeeRequest } = await import("@/lib/services/mcp-billing-adjustment");
+    return replyToFeeRequest({ scope, actor, mcp, baseUrl }, request, approvalRef);
+  });
+
   registerPair("exchange", ["VM19", "PM26"]);
   registerPair("completion", ["VM20", "PM27"]);
 }

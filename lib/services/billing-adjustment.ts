@@ -182,25 +182,32 @@ export async function describeExchangeReversalBilling(
  * and can only move a request the agency owns. Records the response and re-enters the request into the
  * TSP queue (info_requested → pending). Idempotent via the status guard.
  */
+type AdjustmentReply = { requestId: string; agencyId: string; userId: string; response: string };
+
 export async function respondToInfoRequest(
   db: typeof prisma,
-  params: { requestId: string; agencyId: string; userId: string; response: string },
+  params: AdjustmentReply,
 ): Promise<{ ok: true } | { ok: false; reason: "not_found" | "not_open" }> {
+  if (!params.response.trim()) return { ok: false as const, reason: "not_open" };
+  return db.$transaction(tx => respondToInfoRequestOnTx(tx, params));
+}
+
+// The connector calls this inside its serializable approval transaction.
+// The original action keeps its own transaction and its existing status checks.
+export async function respondToInfoRequestOnTx(tx: Prisma.TransactionClient, params: AdjustmentReply) {
   const response = params.response.trim();
-  if (!response) return { ok: false, reason: "not_open" };
-  return db.$transaction(async (tx) => {
-    const req = await tx.billingAdjustmentRequest.findFirst({
-      where: { id: params.requestId, agencyId: params.agencyId },
-      select: { id: true, status: true },
-    });
-    if (!req) return { ok: false, reason: "not_found" as const };
-    if (req.status !== "info_requested") return { ok: false, reason: "not_open" as const };
-    await tx.billingAdjustmentRequest.update({
-      where: { id: req.id },
-      data: { requesterResponse: response, requesterRespondedAt: new Date(), status: "pending", statusChangedAt: new Date(), statusChangedById: params.userId },
-    });
-    return { ok: true as const };
+  if (!response) return { ok: false as const, reason: "not_open" as const };
+  const req = await tx.billingAdjustmentRequest.findFirst({
+    where: { id: params.requestId, agencyId: params.agencyId },
+    select: { id: true, status: true },
   });
+  if (!req) return { ok: false as const, reason: "not_found" as const };
+  if (req.status !== "info_requested") return { ok: false as const, reason: "not_open" as const };
+  await tx.billingAdjustmentRequest.update({
+    where: { id: req.id },
+    data: { requesterResponse: response, requesterRespondedAt: new Date(), status: "pending", statusChangedAt: new Date(), statusChangedById: params.userId },
+  });
+  return { ok: true as const };
 }
 
 /**
@@ -217,7 +224,7 @@ export function exchangeReversalBillingFingerprint(d: ExchangeReversalDisclosure
 
 /** Agency-scoped read: the billing-adjustment requests for an agency's own sales, newest first. */
 export async function getBillingAdjustmentsForAgency(
-  db: typeof prisma,
+  db: Db,
   agencyId: string,
   transactionId?: string,
 ) {

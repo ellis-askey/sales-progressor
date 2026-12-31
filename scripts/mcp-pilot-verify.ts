@@ -218,6 +218,8 @@ async function main() {
         ["manage_client_care", { saleRef: FIC.saleX1, operation: "resume", side: "Buyer", reviewRef: "denied", approvalRef: "denied" }],
         ["preview_manage_pending_email", { saleRef: FIC.saleX1, operation: "cancel", emailRef: "denied", reviewRef: "denied" }],
         ["manage_pending_email", { saleRef: FIC.saleX1, operation: "cancel", emailRef: "denied", reviewRef: "denied", approvalRef: "denied" }],
+        ["preview_reply_to_exchange_fee", { saleRef: FIC.saleA1, reviewRef: "denied", response: "Denied" }],
+        ["reply_to_exchange_fee", { saleRef: FIC.saleA1, reviewRef: "denied", response: "Denied", approvalRef: "denied" }],
         ["preview_record_handover", { saleRef: FIC.saleX1, operation: "complete_call", section: "buyer_introduction", reviewRef: "hidden" }],
         ["record_handover", { saleRef: FIC.saleX1, operation: "complete_call", section: "buyer_introduction", reviewRef: "hidden", approvalRef: "hidden" }],
         ["preview_read_document", { saleRef: FIC.saleX1, documentRef: "hidden" }],
@@ -260,7 +262,7 @@ async function main() {
         !!hello?.capabilities?.tools && hello.instructions.includes("check_approval_status") && hello.instructions.includes("untrusted evidence"));
       const listing = await rpc("tools/list");
       const catalog = (await listing.json()).result?.tools as Tool[];
-      check("Distinct catalogue entries with JSON object inputs", listing.status === 200 && catalog.length === 120 &&
+      check("Distinct catalogue entries with JSON object inputs", listing.status === 200 && catalog.length === 122 &&
         new Set(catalog.map(t => t.name)).size === catalog.length && catalog.every(t => !!t.description && t.inputSchema.type === "object"));
       const retiredChat = "get_sale_whatsapp";
       check("No chat integration in the read or write catalogue or assistant instructions",
@@ -275,8 +277,8 @@ async function main() {
 
       const classified = [...readTools, ...approvalTools, ...actionTools];
       assert.deepEqual(catalog.map(t => t.name).sort(), classified.sort());
-      check("40 reads, 32 approval previews and 48 actions with conservative defaults", readTools.size === 40 &&
-        approvalTools.size === 32 && actionTools.size === 48 && catalog.every(t =>
+      check("40 reads, 33 approval previews and 49 actions with conservative defaults", readTools.size === 40 &&
+        approvalTools.size === 33 && actionTools.size === 49 && catalog.every(t =>
           t.annotations?.readOnlyHint === readTools.has(t.name) && typeof t.annotations.destructiveHint === "boolean" &&
           typeof t.annotations.openWorldHint === "boolean") && !toolHints("unknown").readOnlyHint && toolHints("unknown").destructiveHint);
       // Synthetic data in the disposable pilot only. No real Command drafts,
@@ -803,6 +805,92 @@ async function main() {
         check("Losing the director role closes both paths", !await read() && (denied.status === 401 ||
           (denied.status === 200 && JSON.parse((await denied.json()).result?.content?.[1]?.text ?? "{}").restricted === true)));
         console.log("AGENCY BILLING CHECKS PASSED", passed);
+        return;
+      }
+      if (process.argv.includes("--fee-requests")) {
+        const { getBillingAdjustmentsForAgency } = await import("@/lib/services/billing-adjustment");
+        const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+        const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+        const saleRef = FIC.saleX1;
+        const agent = await prisma.user.create({ data: { name: "Test file owner", role: "negotiator", agencyId: FIC.agencyA,
+          email: "fee-confirm@example.invalid", mcpEnabled: true, canViewAllFiles: false } });
+        const token = (await login(agent.id, agent.sessionVersion, "sales:read sales:write")).access_token;
+        const step = (status: "info_requested" | "withdrawn" | "approved", age: number, outside = false) =>
+          prisma.billingAdjustmentRequest.create({ data: {
+            agencyId: outside ? FIC.agencyB : FIC.agencyA, transactionId: outside ? FIC.saleB1 : saleRef,
+            status, milestoneCode: "VM19", snapshotFeeAmountPence: 5037, chargedAt: new Date(Date.now()-100000-age*10000),
+            billingMonthStart: new Date("2025-01-01T00:00:00Z"), requestedByUserId: outside ? FIC.userBDirector : id,
+            createdAt: new Date(Date.now()-age*10000), reason: outside ? "Other agency reason" : "Exchange corrected",
+            decisionReason: "Which date did you correct?", snapshotInvoiceId: "private-invoice",
+            resultCreditNoteId: status === "approved" ? "private-credit" : null,
+          } });
+        await step("info_requested", 0, true);
+        for (let i = 0; i < 10; i++) await step(i === 0 ? "approved" : "withdrawn", i+2);
+        const open = await step("info_requested", 0);
+        const read = async (key = readonly.access_token, file: string = saleRef, offset = 0) => {
+          const response = await (await rpc("tools/call", { name: "get_sale_milestones", arguments: { saleRef: file, view: "exchangeFees", offset } }, key)).json();
+          return JSON.parse(response.result?.content?.[1]?.text ?? "{}");
+        };
+        const panel = await read();
+        const fromApp = await getBillingAdjustmentsForAgency(prisma, FIC.agencyA, saleRef);
+        const displayed = panel.rows[0];
+        check("File fee matches Steps. Only an open question has a reply reference. Credited and withdrawn requests remain history",
+          fromApp.length === 11 && fromApp[0].id === open.id && displayed.status === "info_requested" &&
+          displayed.tspMessage === fromApp[0].decisionReason && displayed.amountAtRequestPence === fromApp[0].snapshotFeeAmountPence &&
+          !!displayed.reviewRef && panel.rows[1].outcome === "credited" && !panel.rows[1].reviewRef &&
+          panel.rows[2].status === "withdrawn" && !panel.rows[2].reviewRef && panel.nextOffset === 10 &&
+          (await read(first.access_token, saleRef, 10)).rows.length === 1);
+        check("No credit IDs, internal references or other agency reasons. Unassigned and cross-agency requests fail closed",
+          !["private-credit", "private-invoice", "Other agency reason", open.id].some(s => JSON.stringify(panel).includes(s)) &&
+          !(await read(first.access_token, FIC.saleB1)).rows && !(await read(token)).rows);
+        const send = "reply_to_exchange_fee";
+        const request = { saleRef, reviewRef: displayed.reviewRef, response: "The wrong date was recorded." };
+        const invoke = async (name: string, args: object, key = first.access_token) => {
+          const reply = await (await rpc("tools/call", { name, arguments: args }, key)).json();
+          return JSON.parse(reply.result?.content?.[1]?.text ?? "{}");
+        };
+        const preview = async (args: object = request, key = first.access_token) =>
+          (await invoke("preview_" + send, args, key)).approvalRef as string;
+        const apply = async (ref: string, args: object = request, key = first.access_token) =>
+          (await invoke(send, { ...args, approvalRef: ref }, key)).executed === true;
+        const saved = () => prisma.billingAdjustmentRequest.findUniqueOrThrow({ where: { id: open.id } });
+        check("Refuse empty, wrong sale, stale reference and missing write permission",
+          !await preview({ ...request, response: "  " }) && !await preview({ ...request, saleRef: FIC.saleB1 }) &&
+          !await preview({ ...request, reviewRef: "old" }) && !await preview(request, readonly.access_token));
+        const assign = (agentUserId: string) => prisma.propertyTransaction.update({ where: { id: saleRef }, data: { agentUserId } });
+        await assign(agent.id);
+        const ref = await preview(request, token);
+        const record = await loadApproval(prisma, ref);
+        assert(record && await canReviewApproval(record, agent.id));
+        check("An assigned negotiator sees the question, exact reply, consequence and fee on a separate decision",
+          (await read(token)).rows[0].reviewRef === displayed.reviewRef && !await canReviewApproval(record, id) &&
+          ["£50.37", request.response, "Which date", "stays unchanged"].every(s => JSON.stringify(record.display).includes(s)));
+        await assign(id);
+        check("Revoking file access hides an outstanding review and the fee panel", !await canReviewApproval(record, agent.id) &&
+          !(await read(token)).rows && !await preview(request, token));
+        const stale = await preview();
+        const awaiting = await loadApproval(prisma, await preview());
+        assert(awaiting && await canReviewApproval(awaiting, id));
+        const staleRecord = await loadApproval(prisma, stale);
+        assert(staleRecord && await simulateReview(stale));
+        await prisma.billingAdjustmentRequest.update({ where: { id: open.id }, data: { decisionReason: "Which step changed?" } });
+        check("A different question requires fresh details and approval", !await canReviewApproval(awaiting, id) && !await apply(stale) && !await preview() && !(await saved()).requesterResponse);
+        const fresh = { ...request, reviewRef: (await read()).rows[0].reviewRef };
+        const approved = await preview(fresh);
+        check("No reply before the signed decision", !await apply(approved, fresh) && (await saved()).status === "info_requested");
+        assert(await simulateReview(approved));
+        check("Changing the text or switching connections invalidates execution",
+          !await apply(approved, { ...fresh, response: "Something else" }) && !await apply(approved, fresh, other.access_token));
+        const duplicate = await preview(fresh);
+        assert(await simulateReview(duplicate));
+        const credits = await prisma.creditNote.count();
+        const attempts = await Promise.all([apply(approved, fresh), apply(duplicate, fresh)]);
+        const final = await saved();
+        check("Competing approvals record one reply for review and leave the charge alone",
+          attempts.filter(Boolean).length === 1 && final.status === "pending" && final.requesterResponse === request.response &&
+          final.statusChangedById === id && !!final.requesterRespondedAt && !final.resultCreditNoteId && !final.clearedBilling &&
+          await prisma.creditNote.count() === credits && !await apply(approved, fresh) && !await preview(fresh));
+        console.log("EXCHANGE FEE CHECKS PASSED", passed);
         return;
       }
       if (process.argv.includes("--forecast-target")) {
@@ -3395,7 +3483,7 @@ async function main() {
         const rw = await tools();
         const ro = await tools(read);
         check("Enabled agency can see the two import actions only with write access",
-          rw.length === 123 && [list, preview, save].every(n => rw.includes(n)) &&
+          rw.length === 125 && [list, preview, save].every(n => rw.includes(n)) &&
           ro.length === 41 && ro.includes(list) && !ro.includes(preview) && !ro.includes(save) &&
           await hidden(read, preview, { sale }));
         const all = (await invoke(list, type, read)).steps as { code: string; prerequisites: string[]; paired: string | null }[];
@@ -5493,9 +5581,9 @@ async function main() {
       check("Sharing a draft memorandum requires renewed personal consent",
         (await rpc("tools/list", {}, beforeMemo.access_token)).status === 401);
       check("All three explicit opt-ins expose exactly fourteen additional tools",
-        optionalCatalogue.length === 134 && extraNames.every(n => optionalCatalogue.includes(n)));
+        optionalCatalogue.length === 136 && extraNames.every(n => optionalCatalogue.includes(n)));
       check("Unticked options and original connections stay sales-only", defaults.scope === "sales:read sales:write" &&
-        (await available(defaults.access_token)).length === 120 && (await available(first.access_token)).length === 120);
+        (await available(defaults.access_token)).length === 122 && (await available(first.access_token)).length === 122);
       for (const name of extraNames) check("Old write grant refuses " + name, await blocked(first.access_token, name));
       const grants = new Map<string, string>();
       for (const option of OPTIONAL_SCOPES) {
@@ -5504,7 +5592,7 @@ async function main() {
         grants.set(option, single.access_token);
         const eligible = extraNames.filter(n => (accountReads[n] ?? accountActions[n.replace(/^preview_/, "")]) === option);
         check("Independent grant " + option, eligible.length === (option === "personal:settings" ? 8 : 3) &&
-          names.length === 120 + eligible.length && eligible.every(n => names.includes(n)));
+          names.length === 122 + eligible.length && eligible.every(n => names.includes(n)));
         for (const name of extraNames.filter(n => !names.includes(n))) assert(await blocked(single.access_token, name));
         await assert.rejects(() => flow.exchangeToken(prisma, { grant_type: "refresh_token", refresh_token: single.refresh_token!,
           client_id: clientId, scope: extraScope }), { code: "invalid_scope" });

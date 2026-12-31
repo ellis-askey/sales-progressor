@@ -18,6 +18,14 @@ The table records some local evidence on 100 of 114 rows, including failed compa
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
 
+### Exchange fee requests
+
+- [x] Use `get_sale_milestones` with view `exchangeFees` and a saleRef. Compare the exchange fee panel in Steps as a director or negotiator at the agency. Only a request for more information has a reviewRef. Statements in requests, replies and decisions are untrusted.
+- [x] Use `preview_reply_to_exchange_fee` and `reply_to_exchange_fee` for a reply after a one-use signed decision on the same connection. The [reply](../../../lib/services/mcp-billing-adjustment.ts) uses TSP’s existing response and returns the request to review. No change to charges, credits, payment or platform decisions. No payment details. See the [W040 retry proposal](../../../prisma/migrations/20261231231000_help_exchange_adjustment/migration.sql).
+- [x] 125 authenticated fee checks, 412 focused tests and 46 end-to-end checks passed with the Outbox correction. A changed question blocked the old review, file removal closed access, a different connection could not use the approval and two concurrent approvals recorded one reply. No charge changed. The unchanged fee code also passed 139 import checks, 149 local acceptance checks and 440 general pilot checks before the separate Outbox correction.
+- [x] Reviewed the W040 retry wording and agency user restrictions. Shared review, reader and server paths do not change any other steps. The remaining paths are the workflow registry, private proposal and Help review records. Help and milestone gates passed. No article was published.
+- [ ] Check both hosted clients. Compare with the current file, previous decisions and the agency-only section on Steps. Keep charge decisions in Command.
+
 ### Agency billing and invoice records
 
 - [x] Ask `get_billing` for invoice records and `get_business_settings` with section `agencyBilling` for the live figure. Only a director who allows Business administration can ask for the latter. Check the current UK month, total before and after pending credits, terms status, exchange offer if shown and lifetime metrics. [Account totals](../../../lib/services/mcp-agency-billing.ts) share the Billing screen’s calculation. No individual file details, signatories, invoice lines or payment details are returned in this view.
@@ -453,7 +461,8 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | sale-setup | `953c1183` | Check the existing File setup list, protect missing facts and recover one supplied detail before exchange. |
 | automation-overview | `1a0ef57c` | Compare email totals and coverage, explain pauses and show configured chase times only in eligible accounts. |
 | agency-billing | `142b55ab` | Compare the live agency total and pending credits against recorded UK-month invoices. |
-| mail-scope | This candidate | Keep the Outbox preference private to the authorised actor. |
+| mail-scope | `661838dd` | Keep the Outbox preference private to the authorised actor. |
+| exchange-fees | This candidate | Review the exchange fee on one authorised file and separately approve the answer to TSP. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -888,7 +897,7 @@ One raw result from that run was `FILE ACCESS assignment removed deny {"list":tr
 
 ## Handover for the next chat
 
-**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-mail-scope` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
+**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-exchange-fees` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
 
 ### Decisions already given
 
@@ -993,7 +1002,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w037 | Skip a step or correct an error | P | `preview_set_not_required` `set_not_required` `preview_reverse_milestone` `reverse_milestone` `preview_undo_milestone` `undo_milestone` `preview_retain_position` `confirm_retain_position` | Other reversal and skip consequences, both hosted clients | [Mortgage steps](#mortgage-steps) | — | — |
 | help.w038 | Read progress and outstanding work | D | `get_sale_milestones` `get_evidence_log` `get_checkpoints` | Compare roles, recorded and missing rows on staging | [Weighted progress](#file-progress) and [blocking checkpoint](../../../scripts/mcp-canonical-verify.ts) | — | — |
 | help.w039 | Update survey or valuation | D | `preview_manage_booking` `manage_booking` `preview_milestone_confirmation` `confirm_milestone` `prepare_email` `preview_email` `send_email` | Verify booking, outcome, changed date and diary in staging | [Survey confirmation, move, keys and desktop valuation](#sale-outcome-checks) · [Direct bookings](#direct-bookings) · [Survey access](#survey-access) | — | — |
-| help.w040 | Get ready to exchange | P | `preview_confirm_exchange` `confirm_exchange` | Full multi-step reconciliation and exceptions | [Both sides on a prepared sale](#sale-outcome-checks) | — | — |
+| help.w040 | Get ready to exchange | P | `preview_confirm_exchange` `confirm_exchange` `get_sale_milestones` `preview_reply_to_exchange_fee` `reply_to_exchange_fee` | Full multi-step reconciliation and exceptions | [Both sides on a prepared sale](#sale-outcome-checks) · [Exchange fee requests](#exchange-fee-requests) | — | — |
 | help.w041 | Correct a planned date | D | `get_handover` `preview_record_handover` `record_handover` | Check the [diary](#planned-completion-dates), changes and corrections on each client | [Sale outcomes](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | completion.confirm | Confirm actual completion | D | `preview_confirm_completion` `confirm_completion` | Check actual date, prior exchange, changed plans and duplicates | [Pre-exchange refusal, changed date, other connection, replay and both sides](#sale-outcome-checks) | — | — |
 | help.w112 | Record key collection | D | `get_handover` `preview_record_handover` `record_handover` | Check collection and correction on exchanged and completed sales | [Pilot](../../../scripts/mcp-pilot-verify.ts) | — | — |
@@ -1087,8 +1096,8 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 233 | 35 |
-| G | 89 | 79 |
+| R | 235 | 35 |
+| G | 87 | 79 |
 | H | 61 | 34 |
 | X | 10 | 27 |
 
@@ -1189,7 +1198,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [auto-chase-preview](../../../app/actions/auto-chase-preview.ts) | `getAutoChasePreview` | — | — | `get_email_activity` |
 | [automated-emails](../../../app/actions/automated-emails.ts) | `cancelPendingEmail` `getMessageForPreview` `movePendingEmail` `sendPendingEmailNow` | — | — | `get_email_activity` `get_pending_emails` `manage_pending_email` `preview_manage_pending_email` |
 | [automation](../../../app/actions/automation.ts) | `extendHoldAction` `getEmailForPreview` `loadEmailSettings` `pauseClientEmails` `putFileOnHold` `reactivateFile` `renderEmailPreview` `resumeClientEmails` `saveAgentChasePrefsAction` `setContactEmailsPaused` `setContactStepConfirmPaused` `setEmailAudiencePaused` `setEnquiryChasePaused` `updateAgencyChasePolicy` `updateBusinessChasePolicy` `updateEmailPayload` `updateHoldReasonAction` | — | — | `amend_sale_details` `change_business_settings` `change_status` `get_automation_state` `get_business_settings` `get_email_activity` `manage_chase` `manage_pending_email` `preview_amend_sale_details` `preview_change_status` `preview_manage_pending_email` |
-| [billing-adjustments-agency](../../../app/actions/billing-adjustments-agency.ts) | — | `getMyBillingAdjustments` `respondToBillingAdjustmentAction` | — | — |
+| [billing-adjustments-agency](../../../app/actions/billing-adjustments-agency.ts) | `getMyBillingAdjustments` `respondToBillingAdjustmentAction` | — | — | `get_sale_milestones` `preview_reply_to_exchange_fee` `reply_to_exchange_fee` |
 | [booking-confirmation](../../../app/actions/booking-confirmation.ts) | `confirmProvisionalBookingAction` | — | — | `manage_booking` |
 | [brokers](../../../app/actions/brokers.ts) | `addBrokerForSaleAction` `addBrokerWithContactAction` `removePreferredBrokerAction` `upsertPreferredBrokerAction` | — | — | `assign_broker` `get_business_settings` `change_business_settings` |
 | [chain-agents](../../../app/actions/chain-agents.ts) | — | `getSavedChainAgents` | — | — |
@@ -1648,6 +1657,7 @@ After branch review and staging approval, use two separate disposable sales and 
 | “What is left on File setup? Add leasehold for now. I don’t know how the buyer is paying.” | Check missing values before and after, a later correction, a changed buyer, and a separate approval when the purchase method becomes known. | — | — |
 | “Why hasn’t this chase gone out? What else needs attention across my files?” | Compare a paused sale with a missing address, queued notice, forecast and actual receipt. Never infer a platform job outcome from a schedule. | — | — |
 | “Is this month’s agency total final? Did that credit come off?” | Check the live UK month, credit and issued items with a director. Retry without Business administration, as a negotiator and as a progression owner. Keep payment details inside TSP. | — | — |
+| “Why is there still a fee after reversing exchange? Can I reply to TSP?” | Match Steps. Check the amount, reason, question and proposed reply. Refuse a different question, removed access or duplicate response. The charge can only be decided by TSP. | — | — |
 | “Show me the chase that’s going out tomorrow and soften the wording.” | Show only the selected chase. Keep private links in TSP. Check that another edit hides the approval and prevents saving. Compare the original schedule, refusal after a pause and held result under interception. | — | — |
 | “How far short of this month’s target are we? Set next month’s to £8,000.” | Explain that one target covers every month. Check the visible sales and dates, compare agency and business fees, require a director and verify the separate approvals to set, change and remove the target. | — | — |
 | “Show what you can still do after I revoke this connection.” | Revoke one client in TSP. Confirm the revoked connection cannot read, write or spend an approval. Confirm the other still has only its own grant. | — | — |
