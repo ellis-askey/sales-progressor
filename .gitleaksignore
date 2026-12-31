@@ -82,3 +82,6 @@ ada00ea67d83f88ce395b9e5a072bd7df2ea3c81:lib/command/help/decisions.jsonl:generi
 
 # Verified the review-access.ts checksum for manual chase approvals.
 b154df3143f61e1cd5f1c61c28dccb7cca15c496:lib/command/help/decisions.jsonl:generic-api-key:220
+
+# Verified the review-access.ts checksum for task requests.
+51c004a5e7d0aac8ca26767243a6bc82e8d73600:lib/command/help/decisions.jsonl:generic-api-key:222
