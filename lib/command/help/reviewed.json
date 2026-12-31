@@ -930,7 +930,7 @@
   "components/analytics/ValueHeatTiles.tsx": "5e0a9b5f:a692f210:4dba337a",
   "components/appointments/Appointment.tsx": "6779fbd1:796a135d:3100ed8c",
   "components/appointments/AppointmentEmail.tsx": "500a7c86:9d56a9c5:6d9d79a8",
-  "components/appointments/ClientBooking.tsx": "9c12b19a:b0b8ca10:9389485d",
+  "components/appointments/ClientBooking.tsx": "d6e97e82:c4f287a7:8b5de8ee",
   "components/appointments/ClientPortal.tsx": "bd7c7fc7:e210d0a6:1b40b7a4",
   "components/appointments/Diary.tsx": "e92a8e99:21fac01b:4c4b1e34",
   "components/appointments/Settings.jsx": "a8fe7bfc:2ddf7fec:b59c68c6",

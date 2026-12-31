@@ -1,13 +1,14 @@
 "use client";
 import { extractFirstName } from "@/lib/contacts/displayName";
-import { CalendarBlank, Clock, VideoCamera, Check, CaretLeft, CaretRight, X } from "@phosphor-icons/react";
+import { CalendarBlank, Clock, VideoCamera, CaretLeft, CaretRight } from "@phosphor-icons/react";
+import { CalendarDateTile } from "@/app/dev/components/align/hub/CalendarDateTile";
 import { PortalGlassCard } from "@/components/portal/PortalGlassCard";
 import { PortalButton } from "@/components/portal/PortalButton";
 import { Button } from "@/components/arc/button/button";
 import { ContactAvatar } from "@/components/ui/Avatar";
 import { AgentTextarea } from "@/components/ui/AgentTextarea";
-import { Collapse } from "@/components/ui/Collapse";
-import { useState, type ReactNode } from "react";
+import { Accordion } from "@/components/ui/Accordion";
+import type { ReactNode } from "react";
 import type { Slot } from "./Appointment";
 import "./client.css";
 export type Host = { name: string; medium: string; duration: number; agency: string };
@@ -255,17 +256,15 @@ export function BookingReview({
   );
 }
 function Question({ name, note }: { name: string; note: string }) {
-  const [open, setOpen] = useState(false);
   return (
-    <div className="savedQuestion">
-      <button type="button" className="questionTrigger" aria-expanded={open} onClick={() => setOpen(!open)}>
+    <Accordion className="savedQuestion">
+      <Accordion.Header className="questionTrigger">
         Your question for {name}
-        <CaretRight />
-      </button>
-      <Collapse open={open}>
-        <p aria-hidden={!open}>{note}</p>
-      </Collapse>
-    </div>
+      </Accordion.Header>
+      <Accordion.Body>
+        <p>{note}</p>
+      </Accordion.Body>
+    </Accordion>
   );
 }
 export function BookingResult({
@@ -293,35 +292,38 @@ export function BookingResult({
   onRelease: () => void;
   onAgain: () => void;
 }) {
+  const title = {
+    confirmed: "You’re booked in",
+    cancel: "Cancel your call?",
+    cancelled: "Call cancelled",
+    moved: "Call rescheduled",
+  }[stage];
   return (
-    <div className="appointment-booking">
+    <div className="appointment-booking bookingResult">
       <Step key={stage} name="Your appointment">
-        {stage !== "cancel" && (
-          <div className={"success " + (stage === "cancelled" ? "neutral" : "")}>
-            {stage === "cancelled" ? <X /> : <Check />}
-          </div>
-        )}
-        <h1>
-          {
-            {
-              confirmed: "You’re booked in",
-              cancel: "Cancel your call?",
-              cancelled: "Call cancelled",
-              moved: "Call rescheduled",
-            }[stage]
-          }
-        </h1>
         {stage === "cancelled" ? (
           <>
+            <h1>{title}</h1>
             <p>Your time has been released.</p>
             <PortalButton onClick={onAgain}>Book again</PortalButton>
           </>
         ) : (
           <>
-            <Recap slot={slot} />
+            <div className="bookingSummary">
+              <div aria-hidden="true">
+                <CalendarDateTile dateISO={slot.id.slice(0, 10)} size="lg" />
+              </div>
+              <div>
+                <h1>{title}</h1>
+                <div className="bookingDay">{slot.day}</div>
+                <div className="bookingTime">
+                  {slot.time}–{slot.end} · UK&nbsp;time
+                </div>
+              </div>
+            </div>
             {stage === "cancel" ? (
               <>
-                <p>This will release your time slot and let {host.name} know.</p>
+                <p>We’ll let {host.name} know and make this time available again.</p>
                 <PortalButton onClick={onKeep}>Keep my booking</PortalButton>
                 <Button type="button" variant="ghost" className="textAction danger" onClick={onRelease}>
                   Yes, cancel my call
@@ -330,16 +332,18 @@ export function BookingResult({
             ) : (
               <>
                 <p>
-                  Your confirmation and {host.medium} link will be sent to <b>{email}</b>.
+                  We’ll send your confirmation and {host.medium} link to <b>{email}</b>.
                 </p>
-                {note && <Question name={extractFirstName(host.name)} note={note} />}
+                {note.trim() && <Question name={extractFirstName(host.name)} note={note} />}
                 <PortalButton onClick={onManage}>View in my portal</PortalButton>
-                <Button type="button" variant="ghost" className="textAction" onClick={onMove}>
-                  Reschedule
-                </Button>
-                <Button type="button" variant="ghost" className="textAction danger" onClick={onCancel}>
-                  Cancel booking
-                </Button>
+                <div className="bookingChanges">
+                  <Button type="button" variant="ghost" className="textAction" onClick={onMove}>
+                    Reschedule
+                  </Button>
+                  <Button type="button" variant="ghost" className="textAction danger" onClick={onCancel}>
+                    Cancel booking
+                  </Button>
+                </div>
               </>
             )}
           </>

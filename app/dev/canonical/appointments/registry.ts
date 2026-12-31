@@ -43,6 +43,7 @@ const dependencies: Record<string, string[]> = {
   AddressCard: ["shared-action-buttons"],
   BookingHost: ["contact-avatar"],
   BookingReview: ["shared-resizable-textarea"],
+  BookingResult: ["calendar-date-tile", "hub-operational-accordion", "shared-action-buttons"],
   WeeklyHours: [
     "shared-future-glass-switch",
     "shared-checkbox",

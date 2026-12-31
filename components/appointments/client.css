@@ -41,7 +41,7 @@
   & .textAction.danger {
     color: var(--portal-danger, #b22e2e);
   }
-  & :is(.questionTrigger, button.callRow) {
+  & button.callRow {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -52,13 +52,10 @@
     border-radius: 12px;
     transition: background-color 160ms ease;
   }
-  & :is(.questionTrigger, button.callRow) svg {
+  & button.callRow svg {
     transition: transform 180ms ease;
   }
-  & .questionTrigger[aria-expanded="true"] svg {
-    transform: rotate(90deg);
-  }
-  & :is(.questionTrigger, button.callRow):hover {
+  & button.callRow:hover {
     background: var(--tint);
   }
   & button.callRow:hover > svg {
@@ -223,8 +220,16 @@
   & .pbtn {
     margin-top: 22px;
   }
-  & .pbtn:disabled {
-    box-shadow: none !important;
+  & .pbtn-primary {
+    --portal-btn-shadow: none;
+  }
+  /* Portal actions follow the client surface even in a dark Canonical shell. */
+  & .textAction {
+    --fg-button-hover: var(--wash);
+    --fg-button-pressed: var(--tint);
+    --fg-button-ink: var(--accentInk);
+    --surface-muted: var(--wash);
+    --foreground: var(--accentInk);
   }
   & label {
     display: block;
@@ -262,10 +267,6 @@
     height: 48px;
     font-size: 24px;
   }
-  & .neutral {
-    background: var(--wash);
-    color: var(--sub);
-  }
   & .notice9 {
     font-size: 14px;
     background: var(--wash);
@@ -273,17 +274,6 @@
     padding: 12px;
     color: var(--ink);
     margin-top: 16px;
-  }
-  & .savedQuestion {
-    border-block: 1px solid var(--line);
-    margin-top: 12px;
-  }
-  & .questionTrigger {
-    font-weight: 600;
-  }
-  & .savedQuestion p {
-    margin: 0 0 14px;
-    white-space: pre-wrap;
   }
   @container (max-width:350px) {
     & .host {
@@ -299,6 +289,97 @@
     }
     & .slots {
       grid-template-columns: repeat(2, 1fr);
+    }
+  }
+}
+.appointment-booking.bookingResult {
+  & .bookingSummary {
+    display: flex;
+    align-items: center;
+    gap: clamp(10px, 4cqi, 18px);
+    margin-bottom: 18px;
+  }
+  & .hw-cal-month {
+    color: var(--accentInk);
+  }
+  [data-theme="dark"] & .hw-cal-month {
+    color: color-mix(in srgb, var(--brand) 40%, var(--cal-ink));
+  }
+  & .bookingDay {
+    margin-top: 6px;
+    font-weight: 600;
+  }
+  & .bookingTime {
+    color: var(--sub);
+  }
+  & p b {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  & .savedQuestion {
+    margin-top: 18px;
+    border-radius: 14px;
+    background: var(--wash);
+  }
+  & .questionTrigger {
+    --agent-hover-shade: var(--tint);
+    --agent-text-muted: var(--sub);
+    min-height: 48px;
+    gap: 10px;
+    padding: 10px 16px;
+    border: 0;
+    border-radius: inherit;
+    font-weight: 600;
+  }
+  & .questionTrigger:focus-visible {
+    box-shadow: none;
+  }
+  & .savedQuestion p {
+    margin: 0;
+    padding: 6px 16px 16px;
+    white-space: pre-wrap;
+  }
+  & .bookingChanges {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px 10px;
+    margin-top: 18px;
+  }
+  & .textAction {
+    min-height: 44px;
+    margin-top: 18px;
+  }
+  & .bookingChanges .textAction {
+    width: auto;
+    padding-inline: 10px;
+    margin: 0;
+  }
+  @container (max-width: 350px) {
+    & .bookingSummary h1 {
+      font-size: 20px;
+    }
+    & .bookingDay,
+    & .bookingTime {
+      font-size: 14px;
+    }
+    & .bookingChanges .textAction {
+      padding-inline: 6px;
+    }
+  }
+  @container (max-width: 285px) {
+    & .bookingSummary h1 {
+      font-size: 18px;
+    }
+    & .bookingDay,
+    & .bookingTime {
+      font-size: 13px;
+    }
+  }
+  @container (max-width: 245px) {
+    & .bookingSummary {
+      flex-direction: column;
+      text-align: center;
     }
   }
 }

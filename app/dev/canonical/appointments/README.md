@@ -44,6 +44,12 @@ In [Contact rows, No-show](/dev/canonical?view=appointments&immersive=1&area=sal
 
 Checked both sample contacts in light mode. At 1279 × 800 the Call and WhatsApp lenses expanded clear of their neighbours. At 320, 360 and 390 CSS pixels wide, the dot and chevron sat beside the identity and all five actions fitted together below. Verified in a resized desktop browser. Physical touch and dark mode for this revision remain open.
 
+### Booking confirmation review, 31 December 2026
+
+[Confirmation and cancellation](/dev/canonical?view=appointments&immersive=1&area=booking&example=booking-confirmation-cancellation&state=0) shows the appointment date using `calendar-date-tile`. The saved question uses `hub-operational-accordion`. The full date and UK time remain readable beside the decorative tile. The portal primary keeps its gradient and press treatment without a glow in client booking. Reschedule and Cancel booking use the shared ghost actions and wrap when space is limited.
+
+Checked the grouped example in light and dark Canonical, including a keyboard toggle, a booking without a question, cancellation, rebooking and the rescheduled date. At 320 and 360 CSS pixels the time range and UK time fit together. Verified the primary shadow was absent through picking a time, review, confirmation and cancellation. The preview colours remain fixed examples for each party. The portal saves an individual accent in Contact.portalSettings. This preview reads no customer settings and sends nothing.
+
 ## What to review
 
 Open [Contact rows](/dev/canonical?view=appointments#appointment-sale-contact-rows) or [the grouped sale layout](/dev/canonical?view=appointments&immersive=1&area=sale&example=sale-contact-rows&state=0). The arrow on an example opens its grouped layout. Related examples share sample data there. Reset restores the starting example. Changing examples starts a new scenario. These layouts show the relevant parts of each page.
