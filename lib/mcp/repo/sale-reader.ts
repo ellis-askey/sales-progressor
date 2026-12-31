@@ -7,6 +7,8 @@
 // that is unavailable, it FAILS — it never falls back to synthetic data or a
 // privileged connection.
 
+import { createHash } from "node:crypto";
+import type { Prisma } from "@prisma/client";
 import type { AccessScope } from "@/lib/security/access-scope";
 import { scopeTransactionWhere, scopeOwnershipWhere } from "@/lib/security/access-scope";
 import type { SyntheticSale } from "@/lib/mcp/synthetic/fixtures";
@@ -17,10 +19,37 @@ import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
 import { canonicalMilestones, canonicalActivity, canonicalTasks, canonicalContacts, canonicalChain, canonicalOverview, canonicalAutomationState, type MilestoneReadOpts } from "@/lib/mcp/repo/canonical-detail";
 
 export interface SaleListPage { sales: unknown[]; hasMore: boolean; nextCursor: string | null }
+export type SaleFilters = { status?: "active" | "on_hold" | "completed" | "withdrawn"; mineOnly?: boolean };
+
+// A continuation is a position, never a permission. Repeat the current access
+// check on every request. Bind the position to the same list and filters.
+function pageKey(query: string | null, f: SaleFilters, actor?: string) {
+  return createHash("sha256").update(JSON.stringify([query?.trim().toLowerCase() ?? null,
+    f.status ?? null, !!f.mineOnly, actor ?? null])).digest("base64url");
+}
+const invalidPage = () => new Error("Use the nextCursor from this same list and filters, or start again without a cursor.");
+function encodePosition(key: string, at: Date, id: string) {
+  return Buffer.from(JSON.stringify([key, at.toISOString(), id])).toString("base64url");
+}
+function position(cursor: string | null, key: string, legacy: boolean) {
+  if (!cursor) return null;
+  // Accept the original ISO cursor for unfiltered sales lists.
+  if (legacy && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(cursor) && Number.isFinite(Date.parse(cursor))) {
+    return { at: new Date(cursor), id: null };
+  }
+  try {
+    const [list, stamp, id] = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
+    const at = new Date(stamp);
+    if (list === key && typeof id === "string" && id && id.length <= 256 && !id.includes("\0") &&
+        encodePosition(key, at, id) === cursor) return { at, id };
+  } catch { /* Report only the recovery path. */ }
+  throw invalidPage();
+}
+
 export interface SaleReader {
   readonly backing: "synthetic" | "canonical";
-  listSales(limit?: number, cursor?: string | null): Promise<SaleListPage>;
-  searchSales(query: string, limit?: number): Promise<SaleListPage>;
+  listSales(limit?: number, cursor?: string | null, filters?: SaleFilters): Promise<SaleListPage>;
+  searchSales(query: string, limit?: number, cursor?: string | null, filters?: SaleFilters): Promise<SaleListPage>;
   getSale(ref: string): Promise<unknown | null>;
   // Detail reads (I-3). Each returns null when the sale is not found / out of scope.
   getMilestones(ref: string, opts?: MilestoneReadOpts): Promise<unknown | null>;
@@ -63,16 +92,23 @@ function detailOf(s: SyntheticSale) {
 export class SyntheticSaleReader implements SaleReader {
   readonly backing = "synthetic" as const;
   constructor(private scope: AccessScope, private sales: SyntheticSale[]) {}
-  async listSales(limit = 100, _cursor: string | null = null) {
-    const all = visibleSales(this.scope, this.sales).map(summaryOf);
-    const take = Math.min(Math.max(Math.trunc(limit) || 100, 1), 200);
-    return { sales: all.slice(0, take), hasMore: all.length > take, nextCursor: null };
+  private page(query: string | null, limit: number, cursor: string | null, filters: SaleFilters) {
+    const key = pageKey(query, filters, "synthetic");
+    const marker = position(cursor, key, false);
+    const all = visibleSales(this.scope, this.sales).filter(s => (!filters.status || filters.status === s.status) &&
+      (query == null || s.address.toLowerCase().includes(query.trim().toLowerCase()))).map(summaryOf);
+    const start = marker ? all.findIndex(s => s.saleRef === marker.id) + 1 : 0;
+    if (filters.mineOnly || (marker && start === 0)) throw invalidPage();
+    const take = Math.min(Math.max(Math.trunc(limit) || 1, 1), query == null ? 200 : 100);
+    const sales = all.slice(start, start + take);
+    const hasMore = start + take < all.length;
+    return { sales, hasMore, nextCursor: hasMore ? encodePosition(key, new Date(0), sales[sales.length - 1].saleRef) : null };
   }
-  async searchSales(query: string, limit = 50) {
-    const q = query.trim().toLowerCase();
-    const all = visibleSales(this.scope, this.sales).filter((s) => s.address.toLowerCase().includes(q)).map(summaryOf);
-    const take = Math.min(Math.max(Math.trunc(limit) || 50, 1), 100);
-    return { sales: all.slice(0, take), hasMore: all.length > take, nextCursor: null };
+  async listSales(limit = 100, cursor: string | null = null, filters: SaleFilters = {}) {
+    return this.page(null, limit, cursor, filters);
+  }
+  async searchSales(query: string, limit = 50, cursor: string | null = null, filters: SaleFilters = {}) {
+    return this.page(query, limit, cursor, filters);
   }
   async getSale(ref: string) {
     const s = readableSaleByRef(this.scope, this.sales, ref);
@@ -136,35 +172,45 @@ export class SyntheticSaleReader implements SaleReader {
 export class CanonicalSaleReader implements SaleReader {
   readonly backing = "canonical" as const;
   constructor(private db: McpPrisma, private scope: AccessScope, private actor?: string) {}
-  async listSales(limit = 100, cursor: string | null = null) {
-    return this.db.withScope(this.scope, async (tx) => {
-      const take = Math.min(Math.max(Math.trunc(limit) || 100, 1), 200);
-      const before = cursor ? new Date(cursor) : null;
-      const olderThan = before && !isNaN(before.getTime()) ? { createdAt: { lt: before } } : {};
-      const rows = await tx.propertyTransaction.findMany({
-        where: { ...scopeTransactionWhere(this.scope), ...olderThan },
-        select: { id: true, propertyAddress: true, status: true, updatedAt: true, createdAt: true },
-        orderBy: { createdAt: "desc" },
-        take: take + 1,
-      });
-      const hasMore = rows.length > take;
-      const page = rows.slice(0, take);
-      const nextCursor = hasMore && page.length > 0 ? page[page.length - 1].createdAt.toISOString() : null;
-      return { sales: page.map((r) => ({ saleRef: r.id, address: r.propertyAddress, status: r.status, asOf: r.updatedAt.toISOString() })), hasMore, nextCursor };
-    });
+  listSales(limit = 100, cursor: string | null = null, filters: SaleFilters = {}) {
+    return this.page(null, limit, cursor, filters);
   }
-  async searchSales(query: string, limit = 50) {
-    return this.db.withScope(this.scope, async (tx) => {
-      const take = Math.min(Math.max(Math.trunc(limit) || 50, 1), 100);
+  searchSales(query: string, limit = 50, cursor: string | null = null, filters: SaleFilters = {}) {
+    return this.page(query, limit, cursor, filters);
+  }
+  private async page(query: string | null, limit: number, cursor: string | null, filters: SaleFilters) {
+    const listing = query === null;
+    const key = pageKey(query, filters, this.actor);
+    const before = position(cursor, key, listing && !filters.mineOnly && !filters.status);
+    const field = listing ? "createdAt" : "updatedAt";
+    const take = Math.min(Math.max(Math.trunc(limit) || 1, 1), listing ? 200 : 100);
+    const and: Prisma.PropertyTransactionWhereInput[] = [scopeTransactionWhere(this.scope)];
+    if (filters.status) and.push({ status: filters.status });
+    if (filters.mineOnly) {
+      if (!this.actor) throw new Error("Reconnect to see your own sales.");
+      and.push({ OR: [{ agentUserId: this.actor }, { assignedUserId: this.actor }] });
+    }
+    if (query !== null) {
+      if (!query.trim()) throw new Error("Enter an address or postcode.");
+      and.push({ propertyAddress: { contains: query.trim(), mode: "insensitive" } });
+    }
+    if (before) {
+      const older = { [field]: { lt: before.at } };
+      and.push(before.id ? { OR: [older, { [field]: before.at, id: { gt: before.id } }] } : older);
+    }
+    return this.db.withScope(this.scope, async tx => {
       const rows = await tx.propertyTransaction.findMany({
-        where: { ...scopeTransactionWhere(this.scope), propertyAddress: { contains: query.trim(), mode: "insensitive" } },
-        select: { id: true, propertyAddress: true, status: true, updatedAt: true },
-        orderBy: { updatedAt: "desc" },
+        where: { AND: and },
+        select: { id: true, propertyAddress: true, status: true, updatedAt: true, createdAt: true },
+        orderBy: [{ [field]: "desc" }, { id: "asc" }],
         take: take + 1,
       });
       const hasMore = rows.length > take;
       const page = rows.slice(0, take);
-      return { sales: page.map((r) => ({ saleRef: r.id, address: r.propertyAddress, status: r.status, asOf: r.updatedAt.toISOString() })), hasMore, nextCursor: null };
+      const last = page[page.length - 1];
+      const nextCursor = hasMore ? encodePosition(key, last[field], last.id) : null;
+      return { sales: page.map(r => ({ saleRef: r.id, address: r.propertyAddress, status: r.status, asOf: r.updatedAt.toISOString() })),
+        hasMore, nextCursor };
     });
   }
   getSale(ref: string) { return canonicalOverview(this.db, this.scope, ref, this.actor); }

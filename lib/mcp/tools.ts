@@ -21,7 +21,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { AccessScope } from "@/lib/security/access-scope";
 import type { SyntheticSale } from "@/lib/mcp/synthetic/fixtures";
 import { recordAudit, type AuditOutcome, type McpActor } from "@/lib/mcp/audit";
-import { type SaleReader, SyntheticSaleReader } from "@/lib/mcp/repo/sale-reader";
+import { type SaleReader, type SaleFilters, SyntheticSaleReader } from "@/lib/mcp/repo/sale-reader";
 
 type ToolOutput = { content: Array<{ type: "text"; text: string }> };
 
@@ -88,18 +88,26 @@ export function registerReadTools(
   reader: SaleReader = new SyntheticSaleReader(scope, sales),
 ): void {
   const saleRefSchema = { saleRef: z.string().min(1).describe("The sale reference, e.g. SALE-A1") };
+  const fileFilters = {
+    status: z.enum(["active", "on_hold", "completed", "withdrawn"]).optional(),
+    ...(reader.backing === "canonical" ? { mineOnly: z.boolean().optional().describe("Only files I own or am assigned to progress") } : {}),
+    cursor: z.string().min(1).max(1024).optional().describe("Use nextCursor with unchanged filters to continue."),
+  };
+  const filters = (a: Record<string, unknown>): SaleFilters => ({
+    status: a.status as SaleFilters["status"], mineOnly: a.mineOnly === true,
+  });
 
   server.registerTool(
     "list_sales",
     {
       title: "List sales in view",
       description: "List the property sales the authenticated user may see. Scope is server-derived; never includes another agency's files. Bounded + cursor-paginated. For a prioritised whole-pipeline triage (stages, risks, what needs attention) prefer get_pipeline_overview — it returns the whole book in one call.",
-      inputSchema: { limit: z.number().int().min(1).max(200).optional().describe("Max per page (default 100, max 200)"), cursor: z.string().optional().describe("Page older items: pass the nextCursor from a previous call") },
+      inputSchema: { ...fileFilters, limit: z.number().int().min(1).max(200).optional().describe("Max per page (default 100, max 200)") },
     },
     auditHandler(actor, "list_sales", async (a) => {
       const limit = typeof a.limit === "number" ? a.limit : 100;
       const cursor = typeof a.cursor === "string" ? a.cursor : null;
-      const res = await reader.listSales(limit, cursor);
+      const res = await reader.listSales(limit, cursor, filters(a));
       const more = res.hasMore ? ` More available — call again with cursor="${res.nextCursor}".` : "";
       return {
         output: out(res.sales.length ? `${res.sales.length} sale(s) in view (${reader.backing}).${more} For a prioritised whole-pipeline triage, use get_pipeline_overview. ${provenance(reader.backing)}` : "No sales in view for this identity.", { count: res.sales.length, hasMore: res.hasMore, nextCursor: res.nextCursor, backing: reader.backing, sales: res.sales }),
@@ -114,14 +122,14 @@ export function registerReadTools(
     {
       title: "Find a sale by property address",
       description: "Find the sales you may see whose property address matches a search term (street, town or postcode fragment), newest first. Use this to locate a specific file by address instead of paging the whole list. Scope is server-derived; never another agency's files. Returns the matching sales with their address, status and a saleRef to pass to the detail tools.",
-      inputSchema: { query: z.string().min(1).describe("A property-address fragment, e.g. 'Apsley Road' or 'BS8'"), limit: z.number().int().min(1).max(100).optional().describe("Max results (default 50, max 100)") },
+      inputSchema: { ...fileFilters, query: z.string().trim().min(1).max(200).describe("A property-address fragment, e.g. 'Apsley Road' or 'BS8'"), limit: z.number().int().min(1).max(100).optional().describe("Max results (default 50, max 100)") },
     },
     auditHandler(actor, "search_sales", async (a) => {
       const limit = typeof a.limit === "number" ? a.limit : 50;
-      const res = await reader.searchSales(String(a.query), limit);
-      const more = res.hasMore ? ` More match — narrow the term or raise limit.` : "";
+      const res = await reader.searchSales(String(a.query), limit, typeof a.cursor === "string" ? a.cursor : null, filters(a));
+      const more = res.hasMore ? " More matches available. Continue with nextCursor and the same filters." : "";
       return {
-        output: out(res.sales.length ? `${res.sales.length} sale(s) matching "${String(a.query)}" (${reader.backing}).${more} ${provenance(reader.backing)}` : `No sales in your view match "${String(a.query)}".`, { count: res.sales.length, hasMore: res.hasMore, query: String(a.query), backing: reader.backing, sales: res.sales }),
+        output: out(res.sales.length ? `${res.sales.length} sale(s) matching "${String(a.query)}" (${reader.backing}).${more} ${provenance(reader.backing)}` : `No sales in your view match "${String(a.query)}".`, { count: res.sales.length, hasMore: res.hasMore, nextCursor: res.nextCursor, query: String(a.query), backing: reader.backing, sales: res.sales }),
         outcome: "ok",
         summary: `${res.sales.length} match${res.hasMore ? "+more" : ""} (${reader.backing})`,
       };

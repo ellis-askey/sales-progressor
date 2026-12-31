@@ -482,8 +482,30 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
   try {
     expect((await client.listTools()).tools).toHaveLength(withImport ? 124 : 121);
     console.log("Write client listed", withImport ? 124 : 121, "tools");
-    const sales = js<{ sales: Array<{ ref: string }> }>(await client.callTool({ name: "list_sales", arguments: {} }));
-    expect(Array.isArray(sales.sales)).toBeTruthy();
+    type FilePage = { sales: Array<{ saleRef: string; address: string; status: string }>; nextCursor: string | null };
+    const sales = js<FilePage>(await client.callTool({ name: "list_sales", arguments: {} }));
+    const baseline = sales.sales.find(file => file.saleRef === env.saleRef);
+    expect(baseline).toBeDefined();
+    const firstPage = js<FilePage>(await client.callTool({ name: "list_sales", arguments: { limit: 1 } }));
+    expect(firstPage.nextCursor).toBeTruthy();
+    const nextPage = js<FilePage>(await client.callTool({ name: "list_sales", arguments: { limit: 1, cursor: firstPage.nextCursor } }));
+    expect(nextPage.sales[0].saleRef).toBe(sales.sales[1].saleRef);
+    const byStatus = js<FilePage>(await client.callTool({ name: "search_sales", arguments: { query: baseline!.address, status: baseline!.status } }));
+    expect(byStatus.sales.some(file => file.saleRef === env.saleRef)).toBe(true);
+    const queue = js<{ available: boolean; totalOpen?: number }>(await client.callTool({ name: "get_enquiries", arguments: { view: "queue" } }));
+    expect(typeof queue.available).toBe("boolean");
+    if (queue.available) expect(queue.totalOpen).toBeGreaterThanOrEqual(0);
+    for (const view of ["completionDiary", "completedSales"]) {
+      const report = js<{ view: string; total: number }>(await client.callTool({ name: "get_reporting", arguments: { view } }));
+      expect(report.view).toBe(view);
+      expect(report.total).toBeGreaterThanOrEqual(0);
+    }
+    for (const view of ["history", "problems"]) {
+      const activity = js<{ view: string; items: unknown[] }>(await client.callTool({ name: "get_email_activity", arguments: { view } }));
+      expect(activity.view).toBe(view);
+      expect(Array.isArray(activity.items)).toBeTruthy();
+    }
+    console.log("Signed-in SDK checked paged search, Enquiries, Completions, Auto emails History and Problems.");
     const contacts = js<{ contacts: Array<{ ref: string; kind: string }> }>(await client.callTool({ name: "get_sale_contacts", arguments: { saleRef: env.saleRef } }));
     const buyer = contacts.contacts.find((c) => c.kind === "purchaser");
     if (!buyer?.ref) throw new Error("The current test buyer is missing");

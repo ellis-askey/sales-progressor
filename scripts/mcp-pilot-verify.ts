@@ -474,6 +474,78 @@ async function main() {
         console.log("SALE IMPORT CHECKS PASSED", passed);
         return;
       }
+      if (process.argv.includes("--sale-search")) {
+        const agency = await prisma.agency.create({ data: { name: "Search office", mcpEnabled: true } });
+        const staff = (role: "director" | "negotiator") => prisma.user.create({ data: { role, agencyId: agency.id,
+          name: role, email: role + "@search.example.invalid", canViewAllFiles: false, mcpEnabled: true } });
+        const director = await staff("director");
+        const worker = await staff("negotiator");
+        const grant = async (user: typeof director) => (await login(user.id, user.sessionVersion, "sales:read")).access_token;
+        const all = await grant(director);
+        const own = await grant(worker);
+        const at = new Date("2026-12-22T11:11:11.111Z");
+        const entries = Array.from({ length: 217 }, (_, i) => ({
+          id: "page-" + String(i).padStart(3, "0"), propertyAddress: (i + 1) + " Sample Lane AB12",
+          agencyId: agency.id, agentUserId: i % 2 ? director.id : worker.id,
+          assignedUserId: i === 15 ? worker.id : i === 10 ? director.id : null, createdAt: at, updatedAt: at,
+          status: (["active", "on_hold", "withdrawn", "completed"] as const)[i % 4],
+          serviceType: "self_managed" as const, tenure: "freehold" as const, purchaseType: "mortgage" as const,
+        }));
+        await prisma.propertyTransaction.createMany({ data: entries });
+        await prisma.propertyTransaction.create({ data: { ...entries[0], id: "page-draft", status: "draft" } });
+        await prisma.propertyTransaction.create({ data: { ...entries[1], id: "page-other", agencyId: FIC.agencyB, agentUserId: FIC.userADirector } });
+        type Page = { sales: { saleRef: string; status: string }[]; hasMore: boolean; nextCursor: string | null };
+        const readPage = async (tool: string, args: Record<string, unknown>, access = all): Promise<Page> =>
+          JSON.parse((await call(tool, args, access))[1].text);
+        const readAll = async (tool: string, args: Record<string, unknown>, access = all) => {
+          const result: string[] = [];
+          let cursor: string | null = null;
+          for (let i = 0; i < 12; i++) {
+            const page = await readPage(tool, { ...args, ...(cursor ? { cursor } : {}) }, access);
+            result.push(...page.sales.map(r => r.saleRef));
+            if (!page.hasMore) { assert.equal(page.nextCursor, null); return result; }
+            assert(page.nextCursor && page.nextCursor !== cursor);
+            cursor = page.nextCursor;
+          }
+          throw new Error("Could not exhaust search");
+        };
+        const expected = entries.map(row => row.id);
+        const search = { query: "sample lANE", limit: 100 };
+        const listed = await readAll("list_sales", { limit: 200 });
+        const found = await readAll("search_sales", search);
+        check("All 217 sales with equal timestamps appear once, across the maximum list and search page sizes",
+          listed.join() === expected.join() && found.join() === expected.join());
+        const mine = entries.filter(row => row.agentUserId === director.id || row.assignedUserId === director.id);
+        check("Just mine narrows the director list to owned and assigned sales, including later pages",
+          (await readAll("list_sales", { mineOnly: true, limit: 31 })).join() === mine.map(r => r.id).join());
+        const visible = entries.filter(row => row.agentUserId === worker.id || row.assignedUserId === worker.id);
+        check("An ordinary negotiator can search owned and assigned sales only",
+          (await readAll("search_sales", { query: "AB12", limit: 25 }, own)).join() === visible.map(r => r.id).join());
+        for (const status of ["active", "on_hold", "completed", "withdrawn"]) {
+          const matches = entries.filter(r => r.status === status).map(r => r.id);
+          check("Search and list match the selected status " + status,
+            (await readAll("list_sales", { status, limit: 21 })).join() === matches.join() &&
+            (await readAll("search_sales", { ...search, status, limit: 20 })).join() === matches.join());
+        }
+        const page = await readPage("search_sales", { ...search, limit: 1 }, own);
+        const invalid = async (tool: string, args: object, access = own) => {
+          const response = await (await rpc("tools/call", { name: tool, arguments: args }, access)).json();
+          return !!(response.error || response.result?.isError) && !JSON.stringify(response).includes("Sample Lane");
+        };
+        check("Wrong search, filter, user, tool and malformed page references are rejected without data",
+          await invalid("search_sales", { query: "Another", cursor: page.nextCursor }) &&
+          await invalid("search_sales", { ...search, status: "completed", cursor: page.nextCursor }) &&
+          await invalid("search_sales", { ...search, cursor: page.nextCursor }, all) &&
+          await invalid("list_sales", { cursor: page.nextCursor }) && await invalid("list_sales", { cursor: "wrong" }));
+        await prisma.propertyTransaction.update({ where: { id: "page-015" }, data: { assignedUserId: null, updatedAt: at } });
+        const next = await readPage("search_sales", { ...search, cursor: page.nextCursor }, own);
+        check("The next page loses a colleague file immediately after reassignment",
+          next.sales.length === 100 && !next.sales.some(r => r.saleRef === "page-015"));
+        const old = await readPage("list_sales", { cursor: new Date(+at + 1).toISOString(), limit: 10 });
+        check("An older timestamp cursor still loads older sales", old.sales.length === 10 && old.sales[0].saleRef === expected[0]);
+        console.log("SALE SEARCH CHECKS PASSED", passed);
+        return;
+      }
       if (process.argv.includes("--completion-diary")) {
         const { toUKDateStr } = await import("@/lib/utils");
         const { getAgentCompletions, getCompletionsMomentum, resolveAgentVisibility } = await import("@/lib/services/agent");

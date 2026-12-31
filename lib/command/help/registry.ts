@@ -22,7 +22,7 @@ const pilot: Guide[] = [
   {
     id:"files.find", area:"Files", path:"/agent/transactions",
     aliases:["missing", "property","my files","colleague","assignment","all sales"],
-    evidence:["lib/services/file-page-context.ts","lib/security/access-scope.ts","app/agent/transactions/(list)/page.tsx","lib/security/agent-file-access.ts"],
+    evidence:["lib/services/file-page-context.ts","lib/security/access-scope.ts","app/agent/transactions/(list)/page.tsx","lib/security/agent-file-access.ts","lib/mcp/repo/sale-reader.ts","lib/mcp/tools.ts","lib/mcp/server-instructions.ts"],
     reason:"Seeing all sales and being able to open a particular file are different decisions.",
     access:"A negotiator’s wider access may be limited to a firm. A business member may have assigned or wider access.",
     parts:[...steps,{key:"filter",label:"Check the list"},
