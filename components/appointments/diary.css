@@ -1,0 +1,6 @@
+.appointment-calendar.fgc .fgc-board-head {
+  flex-wrap: wrap;
+}
+.appointment-calendar.fgc .fgc-schedule {
+  min-width: 0;
+}

@@ -34,6 +34,7 @@ type ComposerSolicitor = { id: string; name: string; role: string; phone?: strin
 type Props = {
   transactionId: string;
   entries: ActivityEntry[];
+  readOnly?: boolean;
   // The signed-in user's id — gates the inline edit affordance to your OWN
   // notes, mirroring the Activity tab's isOwnNote rule.
   currentUserId: string;
@@ -153,6 +154,7 @@ export function ActivityNotesCard({
   solicitors = [],
   canPasteChat = false,
   emailConnected = false,
+  readOnly = false,
 }: Props) {
   const { setActiveTab } = useTabContext();
   const { toast } = useAgentToast();
@@ -261,7 +263,7 @@ export function ActivityNotesCard({
   function canEditEntry(e: ActivityEntry): boolean {
     return (
       e.kind === "comm"
-      && e.editableByAuthor
+      && !readOnly && e.editableByAuthor
       && (!currentUserId || e.createdById === currentUserId)
       && !isOptimistic(e.id)
     );
@@ -352,7 +354,7 @@ export function ActivityNotesCard({
             editedAt={re.editedAt}
             tag="Setup note"
             onOpen={() => setActiveTab("activity")}
-            onDelete={deletingIds.has(e.id) ? undefined : () => handleDelete(e.id)}
+            onDelete={readOnly || deletingIds.has(e.id) ? undefined : () => handleDelete(e.id)}
             deleting={deletingIds.has(e.id)}
             onEdit={re.onEdit}
             editing={re.editing}
@@ -367,9 +369,9 @@ export function ActivityNotesCard({
       })}
 
       {filter === "notes" ? (
-        <NotesView entries={merged.filter((e) => !isSetupNote(e))} removedIds={removedIds} deletingIds={deletingIds} onDelete={handleDelete} onOpen={() => setActiveTab("activity")} edit={editController} />
+        <NotesView entries={merged.filter((e) => !isSetupNote(e))} removedIds={removedIds} deletingIds={deletingIds} onDelete={readOnly ? undefined : handleDelete} onOpen={() => setActiveTab("activity")} edit={editController} />
       ) : (
-        <FeedView entries={merged.filter((e) => !isSetupNote(e))} removedIds={removedIds} deletingIds={deletingIds} onDelete={handleDelete} onOpen={() => setActiveTab("activity")} edit={editController} />
+        <FeedView entries={merged.filter((e) => !isSetupNote(e))} removedIds={removedIds} deletingIds={deletingIds} onDelete={readOnly ? undefined : handleDelete} onOpen={() => setActiveTab("activity")} edit={editController} />
       )}
     </GlassCard>
   );
@@ -377,7 +379,7 @@ export function ActivityNotesCard({
 
 // ── All: banded activity feed, with optimistic rows already merged in on top ──
 function FeedView({ entries, removedIds, deletingIds, onDelete, onOpen, edit }: {
-  entries: ActivityEntry[]; removedIds: Set<string>; deletingIds: Set<string>; onDelete: (id: string) => void; onOpen: () => void; edit: EditController;
+  entries: ActivityEntry[]; removedIds: Set<string>; deletingIds: Set<string>; onDelete?: (id: string) => void; onOpen: () => void; edit: EditController;
 }) {
   const visible = entries.filter((e) => !removedIds.has(e.id)).slice(0, FEED_PREVIEW);
   if (visible.length === 0) {
@@ -400,7 +402,7 @@ function FeedView({ entries, removedIds, deletingIds, onDelete, onOpen, edit }: 
             const opt = isOptimistic(entry.id);
             if (!isNote(entry)) return <ActivityRow key={entry.id} entry={entry} optimistic={opt} onOpen={onOpen} edit={edit} />;
             const re = noteRowEdit(entry, edit);
-            return <NoteRow key={entry.id} content={re.content} author={entry.kind === "comm" ? entry.createdByName : null} authorImage={entry.kind === "comm" ? entry.createdByImage : null} actorRole={entry.actorRole} actorName={entry.actorName} actorImage={entry.actorImage} time={opt ? "just now" : fmtTime(entry)} editedAt={re.editedAt} optimistic={opt} onOpen={onOpen} onDelete={opt || deletingIds.has(entry.id) ? undefined : () => onDelete(entry.id)} deleting={deletingIds.has(entry.id)} onEdit={re.onEdit} editing={re.editing} editDraft={re.editDraft} onEditChange={re.onEditChange} onEditSave={re.onEditSave} onEditCancel={re.onEditCancel} saving={re.saving} replyCount={entry.kind === "comm" ? entry.replies.length : 0} />;
+            return <NoteRow key={entry.id} content={re.content} author={entry.kind === "comm" ? entry.createdByName : null} authorImage={entry.kind === "comm" ? entry.createdByImage : null} actorRole={entry.actorRole} actorName={entry.actorName} actorImage={entry.actorImage} time={opt ? "just now" : fmtTime(entry)} editedAt={re.editedAt} optimistic={opt} onOpen={onOpen} onDelete={!onDelete || opt || deletingIds.has(entry.id) ? undefined : () => onDelete(entry.id)} deleting={deletingIds.has(entry.id)} onEdit={re.onEdit} editing={re.editing} editDraft={re.editDraft} onEditChange={re.onEditChange} onEditSave={re.onEditSave} onEditCancel={re.onEditCancel} saving={re.saving} replyCount={entry.kind === "comm" ? entry.replies.length : 0} />;
           })}
         </div>
       ))}
@@ -410,7 +412,7 @@ function FeedView({ entries, removedIds, deletingIds, onDelete, onOpen, edit }: 
 
 // ── Notes: flat notes list, paginated ──
 function NotesView({ entries, removedIds, deletingIds, onDelete, onOpen, edit }: {
-  entries: ActivityEntry[]; removedIds: Set<string>; deletingIds: Set<string>; onDelete: (id: string) => void; onOpen: () => void; edit: EditController;
+  entries: ActivityEntry[]; removedIds: Set<string>; deletingIds: Set<string>; onDelete?: (id: string) => void; onOpen: () => void; edit: EditController;
 }) {
   const [expanded, setExpanded] = useState(false);
   const notes = entries.filter((e) => isNote(e) && !removedIds.has(e.id));
@@ -436,7 +438,7 @@ function NotesView({ entries, removedIds, deletingIds, onDelete, onOpen, edit }:
         const re = noteRowEdit(r.entry, edit);
         return (
         <NoteRow key={r.id} content={re.content} author={r.author} authorImage={r.authorImage} actorRole={r.actorRole} actorName={r.actorName} actorImage={r.actorImage} time={r.time} editedAt={re.editedAt} optimistic={r.optimistic} onOpen={onOpen}
-          onDelete={r.optimistic || deletingIds.has(r.id) ? undefined : () => onDelete(r.id)} deleting={deletingIds.has(r.id)}
+          onDelete={!onDelete || r.optimistic || deletingIds.has(r.id) ? undefined : () => onDelete(r.id)} deleting={deletingIds.has(r.id)}
           onEdit={re.onEdit} editing={re.editing} editDraft={re.editDraft} onEditChange={re.onEditChange} onEditSave={re.onEditSave} onEditCancel={re.onEditCancel} saving={re.saving} replyCount={r.entry.kind === "comm" ? r.entry.replies.length : 0} />
         );
       })}

@@ -33,6 +33,8 @@ import { SearchesExpectedBack } from "./SearchesExpectedBack";
 import { personaliseStepName, type PartyNameContext } from "@/lib/milestones/step-name";
 
 type Props = {
+  /** Optional actions for a completed, independently managed step. */
+  completedActions?: { detail: React.ReactNode; primary: React.ReactNode };
   def: Omit<MilestoneDefinition, "weight"> & {
     weight: number;
     completion: MilestoneCompletion | null;
@@ -149,7 +151,7 @@ function fmtDateTime(d: Date | string | null): string {
   return `${formatDate(d)} at ${time}`;
 }
 
-export function MilestoneRow({ def, transactionId, onConfirmStart, onConfirmFailed, onNRStart, onUndoStart, onOptimisticComplete, optimisticallyAvailable, optimisticallyRelocked, optimisticallyComplete, counterpartNotice, slownessSignal, stalenessSignal, clientChase, purchaseType, partyNames, currentUserImage }: Props) {
+export function MilestoneRow({ def, completedActions, transactionId, onConfirmStart, onConfirmFailed, onNRStart, onUndoStart, onOptimisticComplete, optimisticallyAvailable, optimisticallyRelocked, optimisticallyComplete, counterpartNotice, slownessSignal, stalenessSignal, clientChase, purchaseType, partyNames, currentUserImage }: Props) {
   const { toast } = useAgentToast();
   // Steps-tab label with the real names filled in (firm + seller/buyer), falling
   // back per slot to the stored generic wording. Used for the row label + toasts.
@@ -816,7 +818,7 @@ export function MilestoneRow({ def, transactionId, onConfirmStart, onConfirmFail
                         {(isPM6 || isPM9) && comp?.eventDate && (
                           <button onClick={(e) => { e.stopPropagation(); setError(null); setShowChangeDate(true); }} disabled={loading} className="agent-link agent-link-muted" style={{ fontSize: 11 }}>Change date</button>
                         )}
-                        <button onClick={handleUndoClick} disabled={loading} className="agent-link agent-link-muted" style={{ fontSize: 11 }}>{loading ? "…" : "Undo"}</button>
+                        {completedActions?.detail ?? <button onClick={handleUndoClick} disabled={loading} className="agent-link agent-link-muted" style={{ fontSize: 11 }}>{loading ? "…" : "Undo"}</button>}
                       </span>
                     </div>
                   </div>
@@ -1102,6 +1104,7 @@ export function MilestoneRow({ def, transactionId, onConfirmStart, onConfirmFail
             Cancel. Completed rows show only the disclosure chevron — Undo lives
             inside the drop-down. */}
         <div className={`flex flex-col items-end gap-1.5 flex-shrink-0 ${showEventDate ? "max-sm:w-full max-sm:items-stretch" : "max-[425px]:w-full max-[425px]:items-stretch"}`}>
+          {isDone && completedActions?.primary}
           {!isDone && (
             <div className={`flex items-center gap-2 ${showEventDate ? "max-sm:w-full" : "max-[425px]:w-full max-[425px]:flex-col-reverse max-[425px]:items-stretch"}`}>
               {/* Cancel sits to the LEFT of Confirm on the same line (mock),

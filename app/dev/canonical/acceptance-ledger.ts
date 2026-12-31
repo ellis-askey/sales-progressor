@@ -84,6 +84,17 @@ function remindersEvidence(
 }
 
 export const PAGE_REVIEWS: Readonly<Record<string, Review>> = {
+  appointments: {
+    revision: "Appointments · direct booking during introductions · 2026-12-31",
+    requirements: [{
+      state: "not_verified", component: "appointments", requirement: "page.manual-evidence",
+      revision: "Appointments · direct booking during introductions · 2026-12-31", variant: "Gallery and grouped layouts",
+      theme: "both", viewport: { width: 1280, height: 720 }, accountRole: "Canonical reviewer with sample data",
+      evidence: ["browser", "responsive", "static"], artifacts: ["app/dev/canonical/appointments/README.md"],
+      note: "Reviewed direct booking in both drawers, preserving introduction notes, both parties, pending link, separate completion and mobile layout. Physical touch, reduced motion, accessibility and destination layouts still need review.",
+    }],
+    blockers: [{ description: "UI review and destination checks outstanding", artifact: "app/dev/canonical/appointments/README.md", resolved: false }],
+  },
   // Existing revision entries below retain their recorded evidence and outstanding blockers.
   ...Object.fromEntries(clientExamples.map(({id:component,title})=>[component,{
     revision:"Independent Clients specimens",

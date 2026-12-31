@@ -241,7 +241,8 @@ function relWhen(iso: string): string {
 // The progressor's call scratchpad. "Notes" label left, "Last edited" right,
 // a drag-to-resize textarea beneath. Debounced autosave onto the intro call
 // (per side); flushes any pending edit when the drawer closes so nothing's lost.
-function CallNotes({ transactionId, side, initialText, initialUpdatedAt }: {
+function CallNotes({ transactionId, side, initialText, initialUpdatedAt, saveNotes }: {
+  saveNotes: typeof saveIntroCallNotesAction;
   transactionId: string; side: "vendor" | "purchaser"; initialText: string; initialUpdatedAt: string | null;
 }) {
   const [text, setText] = useState(initialText);
@@ -259,11 +260,11 @@ function CallNotes({ transactionId, side, initialText, initialUpdatedAt }: {
     if (value === saved.current) return;
     saved.current = value;
     setSaving(true);
-    saveIntroCallNotesAction(transactionId, side, value)
+    saveNotes(transactionId, side, value)
       .then((r) => setUpdatedAt(r.updatedAt))
       .catch(() => {})
       .finally(() => setSaving(false));
-  }, [transactionId, side]);
+  }, [transactionId, side, saveNotes]);
 
   const schedule = useCallback((value: string) => {
     if (timer.current) clearTimeout(timer.current);
@@ -331,7 +332,23 @@ const TENURE_OPTS = [{ value: "freehold", label: "Freehold" }, { value: "leaseho
 const STANCE_OPTS = [{ value: "PREPARED", label: "Prepared to break the chain" }, { value: "IF_REQUIRED", label: "Would break if required" }, { value: "UNWILLING", label: "Not willing to break the chain" }];
 
 // ── the drawer ───────────────────────────────────────────────────────────────
-export function IntroCallDrawer({ data: initialData, onClose, onCompleted, focusSide = null, glass = false }: { data: IntroCallData; onClose: () => void; onCompleted: () => void; focusSide?: "vendor" | "purchaser" | null; glass?: boolean }) {
+const liveActions = { saveClientCostsAgentAction, saveMoveInfoAgentAction, saveIntroCallNotesAction, completeIntroCallAction, getWelcomeCallScriptAction, updatePersonalWelcomeCallScript, savePurchaseTypeAction, updateContactAction, setOnwardTypeFactsAction, saveChainIntelAction };
+export type IntroDrawerActions = typeof liveActions;
+
+export function IntroCallDrawer({
+  data: initialData, onClose, onCompleted, focusSide = null, glass = false, actions = liveActions, appointment,
+}: {
+  data: IntroCallData;
+  onClose: () => void;
+  onCompleted: () => void;
+  focusSide?: "vendor" | "purchaser" | null;
+  glass?: boolean;
+  actions?: IntroDrawerActions;
+  /** Optional side-specific offer. The introduction keeps its own completion and draft state. */
+  appointment?: ReactNode;
+}) {
+  const { saveClientCostsAgentAction, saveMoveInfoAgentAction, saveIntroCallNotesAction, completeIntroCallAction, getWelcomeCallScriptAction, updatePersonalWelcomeCallScript, savePurchaseTypeAction, updateContactAction, setOnwardTypeFactsAction, saveChainIntelAction } = actions;
+  const isolated = actions !== liveActions;
   // Local copy of the intro record so field saves can optimistically update the
   // completeness gauge (the ring + "N of M" count) live as answers are captured.
   // The server actions still persist; this keeps the in-drawer view in sync
@@ -460,6 +477,7 @@ export function IntroCallDrawer({ data: initialData, onClose, onCompleted, focus
   const [addNode, setAddNode] = useState<{ chainId: string; direction: "above" | "below" } | null>(null);
   const [preparingChain, setPreparingChain] = useState(false);
   async function openAddSale(direction: "above" | "below") {
+    if (isolated) return;
     setPreparingChain(true);
     setErr(null);
     try {
@@ -536,6 +554,7 @@ export function IntroCallDrawer({ data: initialData, onClose, onCompleted, focus
           </button>
 
           <CallNotes
+            saveNotes={saveIntroCallNotesAction}
             transactionId={tx}
             side={side}
             initialText={side === "vendor" ? data.notesVendor.text : data.notesPurchaser.text}
@@ -611,7 +630,7 @@ export function IntroCallDrawer({ data: initialData, onClose, onCompleted, focus
                       <ToggleField label="Are they also selling?" initial={data.movePurchaser.sellingRelated} onSave={(v) => saveMove("purchaser", { sellingRelated: v })} />
                     </div>
                     {!isCashBuyer && (
-                      <button type="button" onClick={() => void openAddSale("below")} disabled={preparingChain} style={addSaleBtnStyle}>
+                      <button type="button" onClick={() => void openAddSale("below")} disabled={isolated || preparingChain} style={addSaleBtnStyle}>
                         <Plus size={13} weight="bold" /> Add their related sale to the chain
                       </button>
                     )}
@@ -637,9 +656,9 @@ export function IntroCallDrawer({ data: initialData, onClose, onCompleted, focus
                   <AreaField label="Anything else about the buyer?" initial={data.movePurchaser.progressorNote ?? ""} placeholder="Notes only your team sees…" onSave={(v) => saveMove("purchaser", { progressorNote: v || null })} />
                 </QSection>
 
-                <QSection n={6} last title="Solicitor" desc="Their solicitor acting on this transaction.">
+                {!isolated && <QSection n={6} last title="Solicitor" desc="Their solicitor acting on this transaction.">
                   <SolicitorSection transactionId={tx} vendor={data.solVendor} purchaser={data.solPurchaser} referredFirmId={data.referredFirmId} referralFee={data.referralFee} address={data.address} contacts={data.contactRoles} onlySide="purchaser" hideHeader briefcaseIcon embedded />
-                </QSection>
+                </QSection>}
               </>
             ) : (
               <>
@@ -676,7 +695,7 @@ export function IntroCallDrawer({ data: initialData, onClose, onCompleted, focus
                   <Cols n={2}>
                     <TextField label="Onward mortgage offer expiry" initial={data.moveVendor.onwardMortgageOfferExpiry ?? ""} type="date" onSave={(v) => saveMove("vendor", { onwardMortgageOfferExpiry: v || null })} />
                     <div style={{ display: "flex", alignItems: "flex-end" }}>
-                      <button type="button" onClick={() => void openAddSale("above")} disabled={preparingChain} style={addSaleBtnStyle}>
+                      <button type="button" onClick={() => void openAddSale("above")} disabled={isolated || preparingChain} style={addSaleBtnStyle}>
                         <Plus size={13} weight="bold" /> Add the onward property to the chain
                       </button>
                     </div>
@@ -714,9 +733,9 @@ export function IntroCallDrawer({ data: initialData, onClose, onCompleted, focus
                   </QSection>
                 )}
 
-                <QSection n={data.chainLinkId && intel ? 5 : 4} last title="Solicitor" desc="Their solicitor acting on this transaction.">
+                {!isolated && <QSection n={data.chainLinkId && intel ? 5 : 4} last title="Solicitor" desc="Their solicitor acting on this transaction.">
                   <SolicitorSection transactionId={tx} vendor={data.solVendor} purchaser={data.solPurchaser} referredFirmId={data.referredFirmId} referralFee={data.referralFee} address={data.address} contacts={data.contactRoles} onlySide="vendor" hideHeader briefcaseIcon embedded />
-                </QSection>
+                </QSection>}
               </>
             )}
           </div>
@@ -808,6 +827,7 @@ export function IntroCallDrawer({ data: initialData, onClose, onCompleted, focus
           onClose={doClose}
         >
           <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
+            {appointment}
             <div style={{ flexShrink: 0, display: "flex", justifyContent: "flex-end", padding: "12px 24px 0" }}>{pageToggle}</div>
             {slidingTrack}
           </div>

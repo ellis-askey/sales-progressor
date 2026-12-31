@@ -1,0 +1,58 @@
+.mail {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  border-radius: 20px;
+  padding: 16px;
+}
+.mail h3 {
+  font-size: 16px;
+  line-height: 1.35;
+  letter-spacing: -0.02em;
+  font-weight: 600;
+  text-wrap: pretty;
+}
+.sender {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--agent-text-secondary);
+  font-size: 14px;
+  cursor: pointer;
+  min-height: 40px;
+}
+.sender:hover {
+  color: var(--agent-text-primary);
+}
+.sender:focus-visible {
+  outline: 2px solid currentColor;
+  border-radius: 6px;
+}
+.sender svg {
+  transition: transform 180ms ease;
+}
+.sender[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.address {
+  font-size: 13px;
+  margin-bottom: 10px;
+  color: var(--agent-text-secondary);
+}
+.letter {
+  overflow: hidden;
+  border-radius: 14px;
+  background: white;
+  color: #1a1d29;
+  container-type: inline-size;
+}
+.letter table {
+  max-width: 100%;
+}
+.letter a {
+  cursor: pointer;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sender svg {
+    transition: none;
+  }
+}

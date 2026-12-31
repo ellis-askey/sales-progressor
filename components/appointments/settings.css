@@ -1,0 +1,381 @@
+:root[data-theme="dark"] .appointment-settings input[type="time"],
+.gdw-root[data-gd-theme="dark"] .appointment-settings input[type="time"] {
+  color-scheme: dark;
+}
+.appointment-settings {
+  container-type: inline-size;
+  color: var(--agent-text-primary);
+  font-size: 14px;
+  line-height: 1.45;
+  --muted: var(--agent-text-secondary);
+  --stroke: var(--agent-border-subtle);
+  --tint: var(--agent-surface-nested);
+  --accent: var(--agent-coral-deep, var(--agent-coral));
+  & .tz,
+  & .sample {
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 550;
+  }
+  & .inside {
+    display: grid;
+    gap: 14px;
+    color: var(--gd-text, var(--agent-text-primary));
+    padding: 0 0 14px;
+    font-size: 15px;
+  }
+  & .choice5,
+  & .dayA,
+  & .rowA,
+  & .actionsA,
+  & .dateNav,
+  & .service6,
+  & .summary6,
+  & .private > div {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    justify-content: space-between;
+  }
+  & .dayA,
+  & .choice5,
+  & .rowA,
+  & .service6 {
+    min-height: 54px;
+    padding: 9px 0;
+    font-weight: 550;
+  }
+  & :is(.workDay, .choice5, .service6, .rowA) + :is(.workDay, .choice5, .service6, .rowA) {
+    border-top: 1px solid var(--stroke);
+  }
+  & .dayA > button {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    text-align: left;
+    min-height: 44px;
+    cursor: pointer;
+    border-radius: 12px;
+    padding: 3px 6px;
+    transition: background 160ms ease;
+  }
+  & .dayA > button:disabled {
+    color: var(--muted);
+    cursor: default;
+  }
+  & .dayA > button:is(:hover, [aria-expanded="true"]):enabled {
+    background: var(--agent-hover-tint);
+  }
+  & .dayA > button > span {
+    margin-left: auto;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  & .dayA small,
+  & .service6 small {
+    display: block;
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 450;
+  }
+  & .dayA svg {
+    color: var(--muted);
+    transition: transform 200ms ease;
+  }
+  & .dayA [aria-expanded="true"] svg {
+    transform: rotate(90deg);
+  }
+  & .dayEdit {
+    padding: 14px;
+    display: grid;
+    gap: 9px;
+    background: var(--tint);
+    border-radius: 16px;
+    margin: 0 0 12px;
+  }
+  & .dayEdit .choice5 {
+    min-height: 32px;
+    padding: 0;
+  }
+  & .pair,
+  & .datePair {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  & .pair > div,
+  & .datePair label {
+    flex: 1 1 99px;
+    min-width: 0;
+  }
+  & .datePair label {
+    display: grid;
+    gap: 5px;
+    flex-basis: 134px;
+  }
+  & .pair input {
+    min-width: 0;
+    padding-inline: 9px;
+    color: inherit;
+  }
+  & .pair label {
+    color: var(--muted);
+    font-size: 13px;
+    margin-bottom: 5px;
+  }
+  & .dateNav {
+    margin: 12px 0;
+  }
+  & .dateNav .datefield {
+    max-width: 170px;
+  }
+  & .dateNav .agent-icon-btn:not(:hover) {
+    background: var(--agent-hover-shade);
+  }
+  & .dateNav .agent-icon-btn {
+    height: 36px;
+    width: 36px;
+  }
+  & .actionsA {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+  & > .actionsA {
+    background: var(--agent-surface-elevated);
+    box-shadow: var(--agent-shadow-sm);
+    border-radius: 17px;
+    padding: 12px;
+  }
+  & .dayEdit .actionsA {
+    margin-top: 6px;
+  }
+  & .bookingChoice {
+    display: grid;
+    align-items: center;
+    grid-template-columns: minmax(0, 1fr) minmax(128px, 54%);
+    gap: 10px;
+    padding: 10px 0;
+  }
+  & .bookingChoice + .bookingChoice,
+  & .service6 + .bookingChoice {
+    border-top: 1px solid var(--stroke);
+  }
+  & .bookingChoice > label {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 550;
+    color: inherit;
+  }
+  & .bookingChoice > button {
+    min-width: 0;
+    font-size: 14px;
+    gap: 6px;
+    padding-inline: 12px !important;
+  }
+  & .bookingChoice > button svg {
+    flex: none;
+  }
+  & .recipientTabs {
+    width: 100%;
+  }
+  & .recipientTabs [data-glass-highlight] {
+    pointer-events: none;
+  }
+  & .recipientTabs button {
+    flex: 1;
+    padding-inline: 5px;
+  }
+  & .who5 {
+    font-weight: 600;
+    margin: 20px 0 8px;
+  }
+  & .hint5,
+  & .muted,
+  & .summary6 span,
+  & .private,
+  & .access6 p,
+  & .person5 p {
+    color: var(--muted);
+    font-size: 14px;
+    font-weight: 400;
+    text-wrap: pretty;
+  }
+  & .hint5 {
+    margin-top: 9px;
+  }
+  & .track5 {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 16px 0 12px;
+    gap: 4px;
+    font-size: 12px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  & .track5 span {
+    display: grid;
+    gap: 6px;
+    text-align: center;
+    position: relative;
+    flex: 1;
+  }
+  & .track5 span:before {
+    content: "";
+    height: 9px;
+    width: 9px;
+    border-radius: 50%;
+    justify-self: center;
+    background: var(--agent-coral);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--agent-coral) 12%, transparent);
+  }
+  & .track5 span:not(:last-child):after {
+    content: "";
+    position: absolute;
+    height: 1px;
+    background: var(--stroke);
+    top: 4px;
+    left: calc(50% + 10px);
+    width: calc(100% - 16px);
+  }
+  & .link6 {
+    margin-top: 10px;
+  }
+  & .times {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(62px, 1fr));
+    gap: 7px;
+    margin: 14px 0;
+    font-variant-numeric: tabular-nums;
+  }
+  & .times span {
+    background: var(--tint);
+    text-align: center;
+    border-radius: 11px;
+    font-weight: 550;
+    padding: 9px 0;
+  }
+  & .none,
+  & .access6,
+  & .person5 {
+    background: var(--tint);
+    border-radius: 14px;
+    padding: 14px;
+  }
+  & .centre {
+    text-align: center;
+    font-size: 13px;
+  }
+  & .private {
+    margin-top: 16px;
+    border-top: 1px solid var(--stroke);
+    padding-top: 12px;
+  }
+  & .private b,
+  & .summary6 b {
+    color: var(--agent-text-primary);
+    font-weight: 600;
+  }
+  & .private > div {
+    margin: 6px 0;
+    flex-wrap: wrap;
+    gap: 4px;
+    font-variant-numeric: tabular-nums;
+  }
+  & .service6 {
+    gap: 10px;
+    padding: 13px 0;
+  }
+  & .service6 > div {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  & .mark6 {
+    font-size: 22px;
+    display: grid;
+    place-items: center;
+    width: 38px;
+    aspect-ratio: 1;
+    border-radius: 12px;
+    background: var(--tint);
+  }
+  & .mark6 svg {
+    max-width: 26px;
+  }
+  & .amber6,
+  & [role="alert"] {
+    color: var(--agent-danger, #bd3830);
+  }
+  & .green6 {
+    color: var(--agent-success, #167054);
+  }
+  & .person5 .rowA {
+    min-height: 0;
+    padding: 0 0 6px;
+  }
+  & .person5 button {
+    margin-top: 10px;
+  }
+  & .summary6 {
+    margin-top: 10px;
+    flex-wrap: wrap;
+  }
+  @container (max-width:380px) {
+    & .bookingChoice {
+      grid-template-columns: 1fr;
+      gap: 6px;
+    }
+    & .dayA {
+      gap: 6px;
+      font-size: 13px;
+    }
+    & .dayA small {
+      font-size: 12px;
+    }
+    & .dayA > button {
+      padding-inline: 2px;
+      gap: 4px;
+    }
+    & .service6 {
+      gap: 7px;
+    }
+    & .service6 .mark6 {
+      width: 29px;
+    }
+    & .dayEdit {
+      padding: 10px;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    & * {
+      transition: none !important;
+      animation: none !important;
+    }
+  }
+}
+.appointment-settings .dayA > button {
+  min-width: 0;
+}
+.appointment-settings .dayA > button > span {
+  flex-shrink: 0;
+}
+@container (max-width:320px) {
+  .appointment-settings .dayA > button {
+    flex-wrap: wrap;
+    gap: 2px 6px;
+  }
+  .appointment-settings .dayA > button b {
+    width: 100%;
+  }
+  .appointment-settings .dayA > button > span {
+    margin: 0;
+    text-align: left;
+  }
+  .appointment-settings .dayA > button svg {
+    margin-left: auto;
+  }
+}

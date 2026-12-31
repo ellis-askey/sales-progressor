@@ -23,7 +23,18 @@ function EventSlot({ id, reduced, children }: { id: string; reduced: boolean; ch
     transition={{ duration: reduced ? 0 : .22, ease: "easeOut" }}>{children}</motion.div>;
 }
 
-export function TodaysDiaryCard({ events, cb, loading, error, reducedMotion, persistDismissals = false, onRetry }: { events: DiaryEvent[]; cb: WorkspaceCallbacks; loading?: boolean; error?: boolean; dateISO?: string; reducedMotion?: boolean; persistDismissals?: boolean; onRetry?: () => void }) {
+type AppointmentRows = { title?: string; rows: { id: string; content: ReactNode }[] };
+type DiaryProps = {
+  loading?: boolean; error?: boolean; dateISO?: string; reducedMotion?: boolean;
+  persistDismissals?: boolean; onRetry?: () => void;
+} & (
+  | { events: DiaryEvent[]; cb: WorkspaceCallbacks; appointments?: AppointmentRows }
+  | { events?: never; cb?: never; appointments: AppointmentRows }
+);
+
+export function TodaysDiaryCard({ events = [], cb, appointments, loading, error, reducedMotion, persistDismissals = false, onRetry }: DiaryProps) {
+  const calls = appointments?.rows ?? [];
+  const title = appointments?.title ?? "Today’s diary";
   const systemReduced = useReducedMotion();
   const reduced = !!(systemReduced || reducedMotion);
   const [confirmed, setConfirmed] = useState<Set<string>>(new Set());
@@ -70,19 +81,24 @@ export function TodaysDiaryCard({ events, cb, loading, error, reducedMotion, per
 
   return (
     <section ref={region} onFocusCapture={event => rememberFocus(event.target)} className="hw-card fg-surface hw-diary"
-      data-reduced={reduced || undefined} aria-label="Today's diary" aria-busy={loading || undefined}>
+      data-reduced={reduced || undefined} aria-label={appointments?.title ?? "Today's diary"} aria-busy={loading || undefined}>
       <div className="hw-diary-head">
-        <h3 className="hw-card-title" data-hub-focus-fallback tabIndex={-1}>Today&rsquo;s diary</h3>
-        {!error && !loading && ordered.length > 0 && <span className="hw-diary-summary" aria-live="polite">{summary(ordered)}</span>}
+        <h3 className="hw-card-title" data-hub-focus-fallback tabIndex={-1}>{title}</h3>
+        {!error && !loading && ordered.length + calls.length > 0 && <span className="hw-diary-summary" aria-live="polite">
+          {[ordered.length ? summary(ordered) : "", calls.length ? calls.length + (calls.length === 1 ? " call" : " calls") : ""].filter(Boolean).join(" · ")}
+        </span>}
       </div>
       <div className="hw-card-body">
         {error ? <ErrorState onRetry={onRetry} /> : loading ? <DiaryRowSkeleton rows={2} /> :
-          !ordered.length && !hidden.length ? <PositiveEmpty heading="Nothing in the diary today" text="No exchanges or completions scheduled." /> :
+          !ordered.length && !hidden.length && !calls.length ? <PositiveEmpty
+            heading={appointments ? "No calls scheduled" : "Nothing in the diary today"}
+            text={appointments ? "There are no appointments for this date." : "No exchanges or completions scheduled."} /> :
           <>
-            <div className="hw-rows" data-has-events={ordered.length > 0 || undefined}>
+            <div className="hw-rows" data-has-events={ordered.length + calls.length > 0 || undefined}>
               <AnimatePresence initial={false}>
-                {ordered.map((e, i) => <EventSlot key={e.type + e.transactionId} id={e.transactionId} reduced={reduced}>
-                  <DiaryRowView ev={e} cb={cb} first={i === 0} reduced={reduced}
+                {calls.map(call => <EventSlot key={call.id} id={call.id} reduced={reduced}>{call.content}</EventSlot>)}
+                {cb && ordered.map((e, i) => <EventSlot key={e.type + e.transactionId} id={e.transactionId} reduced={reduced}>
+                  <DiaryRowView ev={e} cb={cb} first={i === 0 && !calls.length} reduced={reduced}
                     onConfirmed={() => setConfirmed(prev => new Set(prev).add(e.type + e.transactionId))}
                     onSnooze={dismissed.has(e.transactionId) ? undefined : async () => {
                       await cb.onSnoozeDiary(e);

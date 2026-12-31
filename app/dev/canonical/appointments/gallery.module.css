@@ -1,0 +1,242 @@
+/* The developer feedback launcher floats over the lower left of the viewport.
+   Reserve space for it only while reviewing a phone sheet in this gallery. */
+body:has(.gallery):has(button[aria-label="Fire a critique note"]) :global(.gdw-panel--sheet) {
+  padding-bottom: max(56px, env(safe-area-inset-bottom));
+}
+@media (max-width: 1024px) {
+  body:has(.gallery):has(button[aria-label="Fire a critique note"]) :global(.gdw-panel--side):has([data-intro-appointment]) {
+    bottom: 64px;
+  }
+}
+.gallery {
+  container-type: inline-size;
+  padding-bottom: 100px;
+  min-width: 0;
+}
+.gallery > nav,
+.picker,
+.card > h3,
+.card > h3 :global(.agent-checkbox),
+.picker > button,
+.card > h3 a {
+  display: flex;
+  align-items: center;
+}
+.gallery > nav {
+  gap: 6px 16px;
+  flex-wrap: wrap;
+  margin: 12px 0;
+  color: var(--agent-text-secondary);
+  font-size: 13px;
+}
+.gallery > nav a {
+  min-height: 30px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.group,
+.card {
+  scroll-margin-top: 96px;
+  min-width: 0;
+}
+.group {
+  margin: 30px 0;
+}
+.grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 22px 14px;
+  margin-top: 12px;
+}
+@container (min-width:760px) {
+  .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.card > h3,
+.picker {
+  justify-content: space-between;
+  margin: 0 8px;
+}
+.card > h3 {
+  border-top: 1px solid var(--agent-border-subtle);
+  padding-top: 6px;
+}
+.card > h3 :global(.agent-checkbox) {
+  gap: 9px;
+  cursor: pointer;
+}
+.card > h3 a {
+  justify-content: center;
+  height: 34px;
+  width: 34px;
+  border-radius: 50%;
+}
+.card > h3 a:hover {
+  background: var(--agent-surface-elevated);
+}
+.picker {
+  justify-content: flex-start;
+  gap: 6px;
+  min-height: 40px;
+  color: var(--agent-text-secondary);
+  font-size: 13px;
+}
+.select {
+  max-width: 235px;
+  min-width: 0;
+}
+.select > label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.picker .select > button {
+  background: transparent;
+  border-color: transparent;
+  font-size: 13px;
+  gap: 5px;
+  padding-inline: 8px !important;
+  box-shadow: none;
+}
+.picker > button:last-child {
+  margin-left: auto;
+}
+.card > button {
+  margin: 8px;
+  max-width: calc(100% - 16px);
+}
+.note {
+  padding: 14px 8px;
+  font-size: 14px;
+  color: var(--agent-text-secondary);
+}
+.note a {
+  display: inline;
+  width: auto;
+  text-decoration: underline;
+}
+.sample {
+  padding: 8px;
+  min-width: 0;
+}
+.sample :global(.appointmentContacts) {
+  border-radius: 12px;
+  min-width: 0;
+}
+.card[id="appointment-connections-email-whatsapp"] {
+  grid-column: 1 / -1;
+}
+.card[id="appointment-connections-email-whatsapp"] .sample {
+  overflow-x: auto;
+}
+.card[id="appointment-connections-email-whatsapp"] .sample > div {
+  min-width: 475px;
+}
+@media (min-width: 640px) {
+  .card[id="appointment-connections-email-whatsapp"] .sample > div {
+    min-width: 620px;
+  }
+}
+.sample > p[role="status"] {
+  font-size: 13px;
+  margin-top: 10px;
+}
+.sample > button {
+  max-width: 100%;
+}
+.heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.heading > a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  min-height: 36px;
+}
+.gallery nav > a[aria-current],
+.heading > a:hover {
+  color: var(--agent-coral-deep);
+}
+.gallery[data-context="true"] .grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+.gallery[data-context="true"] .sample {
+  max-width: 1120px;
+  margin-inline: auto;
+}
+.gallery[data-context="true"] .picker {
+  justify-content: center;
+  margin-bottom: 12px;
+}
+.gallery[data-context="true"] .picker > button:last-child {
+  margin-left: 4px;
+}
+.gallery[data-context="true"] [id^="appointment-emails"] .sample,
+.gallery[data-context="true"] [id^="appointment-hub"] .sample:not(:has(:global(.appointmentContext))) {
+  max-width: 665px;
+}
+.sample :global(.appointmentContext) {
+  display: grid;
+  gap: 18px;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
+.sample :global(.appointmentContext) > div,
+.sample :global(.appointmentCalendarPair) {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+@container (min-width:760px) {
+  .sample :global(.appointmentContext) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .sample :global(.appointmentContext.clientLayout) {
+    grid-template-columns: minmax(0, 0.84fr) minmax(0, 1.16fr);
+  }
+}
+.sample :global(.appointmentContext) > div > h3 {
+  font-weight: 650;
+  font-size: 17px;
+}
+.sample :global(.appointmentMatrix) {
+  overflow-x: auto;
+}
+.sample :global(.appointmentMatrix) > div {
+  min-width: 620px;
+}
+.sample :global(.appointmentContext) :global(.appointmentMatrix) {
+  grid-column: 1/-1;
+}
+.gallery[data-context="true"] .group {
+  margin-top: 18px;
+}
+@container (max-width:660px) {
+  .gallery[data-context="true"] .group > .heading h2 {
+    font-size: 16px;
+  }
+  .gallery[data-context="true"] .group > .heading .select {
+    flex: 1;
+    min-width: 150px;
+  }
+  .gallery[data-context="true"] .group > .heading .select > button {
+    font-size: 14px;
+  }
+  .gallery[data-context="true"] .picker {
+    margin-bottom: 4px;
+  }
+  .gallery[data-context="true"] .grid {
+    margin-top: 6px;
+  }
+  .gallery[data-context="true"] .sample {
+    padding: 0;
+  }
+}

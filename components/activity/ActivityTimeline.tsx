@@ -23,6 +23,8 @@ import { SentEmailModal, type OpenEmail } from "@/components/transaction/SentEma
 
 type Props = {
   entries: ActivityEntry[];
+  /** Read-only specimens keep search and filters without exposing transaction mutations. */
+  readOnly?: boolean;
   transactionId: string;
   mosDocUrl?: string | null;
   beforeEntries?: React.ReactNode;
@@ -952,7 +954,7 @@ function NoteThread({
 
 // ─── Timeline ─────────────────────────────────────────────────────────────────
 
-export function ActivityTimeline({ entries, transactionId, mosDocUrl, beforeEntries, currentUserId, currentUserName, currentUserImage, currentUserRole, contacts, solicitors, teamMembers, hideChrome = false, initialShowPortalVisits = false, initialLimit }: Props) {
+export function ActivityTimeline({ entries, readOnly = false, transactionId, mosDocUrl, beforeEntries, currentUserId, currentUserName, currentUserImage, currentUserRole, contacts, solicitors, teamMembers, hideChrome = false, initialShowPortalVisits = false, initialLimit }: Props) {
   const searchTag = useGlassTag("activity-searchbar", "Activity · search bar", { light: "cs-b7c9ec28", dark: "cs-053799eb" });
   const [isPending, startTransition] = useTransition();
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -1281,7 +1283,7 @@ export function ActivityTimeline({ entries, transactionId, mosDocUrl, beforeEntr
               {/* Reactions + comments on the milestone (same thread as a comm
                   row). Milestones are never something a person wrote, so the
                   action word is always "Comment". */}
-              <NoteThread
+              {!readOnly && <NoteThread
                 note={entry}
                 label="Comment"
                 targetKind="milestone"
@@ -1291,7 +1293,7 @@ export function ActivityTimeline({ entries, transactionId, mosDocUrl, beforeEntr
                 currentUserImage={currentUserImage}
                 currentUserRole={currentUserRole}
                 teamMembers={teamMembers}
-              />
+              />}
             </div>
           ) : (
             // ── Comm card ───────────────────────────────────────────
@@ -1314,7 +1316,7 @@ export function ActivityTimeline({ entries, transactionId, mosDocUrl, beforeEntr
               // Removing stays NOTE-only — a note you typed yourself (and only
               // once its replies are gone). Everything sent/received, automated,
               // or another user's row stays un-removable. (Ellis, 2026-09-26.)
-              const isOwnNote = entry.type === "internal_note"
+              const isOwnNote = !readOnly && entry.type === "internal_note"
                 && !entry.isAutomated
                 && (!currentUserId || entry.createdById === currentUserId);
               // Editing the TEXT is broader: any update you LOGGED yourself — a
@@ -1324,7 +1326,7 @@ export function ActivityTimeline({ entries, transactionId, mosDocUrl, beforeEntr
               // not-optimistic + has-contacts. A note opens the full edit form
               // (contact picker + client-visible toggle); any other logged comm
               // edits its text only. (Author-edit broadening, 2026-11.)
-              const canEdit = entry.editableByAuthor
+              const canEdit = !readOnly && entry.editableByAuthor
                 && (!currentUserId || entry.createdById === currentUserId)
                 && !entry.id.startsWith("optimistic-")
                 && contacts !== undefined;
@@ -1632,7 +1634,7 @@ export function ActivityTimeline({ entries, transactionId, mosDocUrl, beforeEntr
                       calls — editableByAuthor), "Comment" on everything else
                       (automated or real emails). Portal (pm_*) and optimistic
                       rows aren't real OutboundMessage rows, so they're excluded. */}
-                  {!entry.id.startsWith("pm_") && !entry.id.startsWith("optimistic") && (
+                  {!readOnly && !entry.id.startsWith("pm_") && !entry.id.startsWith("optimistic") && (
                     <NoteThread
                       note={entry}
                       label={entry.editableByAuthor ? "Reply" : "Comment"}

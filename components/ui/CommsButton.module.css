@@ -1,0 +1,32 @@
+/* The Hub circle supplies the resting surface, focus and non-WebGL bevel. */
+.action:global(.hw-icbtn.hw-action-circle) {
+  width: 36px;
+  height: 36px;
+  vertical-align: middle;
+}
+.lens {
+  /* The resting circle is translucent. Sample the account surface instead
+     of letting its low-alpha foreground tint turn the glass black. */
+  --glass-tint: var(--agent-surface-elevated);
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--agent-transition-fast);
+}
+.action:is(:hover, :focus-visible, :active, [aria-expanded="true"]) .lens[data-glass-ready] {
+  opacity: 1;
+}
+.action:global(.hw-action-circle):has(.lens[data-glass-ready])::before {
+  opacity: 0;
+}
+@media (pointer: coarse) {
+  @container (min-width: 328px) {
+    .action:global(.hw-icbtn.hw-action-circle) {
+      width: 44px;
+      height: 44px;
+    }
+  }
+}

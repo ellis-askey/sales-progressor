@@ -94,7 +94,10 @@ type Props = {
   previewRecipients?: TaskAssignee[];
   failPreview?: boolean; nudgePreview?:"failure"|"changed";
   previewInitialView?: View;
+  previewToday?: string;
   previewCollectionOnly?: boolean;
+  /** A linked sample task may require a separate outcome before it can close. */
+  previewOpenRelated?: (task: Task) => boolean;
 };
 
 export function TaskViewTabs({ view, selectView, wide }: { view: View; selectView: (value: View) => void; wide: boolean }) {
@@ -130,7 +133,7 @@ export function TaskFilterMenu({ filter, internal, onFilter }: {
   </CollectionFilterMenu>;
 }
 
-export function FutureGlassTodo({ readOnly=false, hub=false, firstUse, tasks, files, viewerId, viewer, previewRecipients, internal, canRequest, reviews, reviewCount, preview, previewAssignees, failPreview, nudgePreview, previewInitialView, previewCollectionOnly }: Props) {
+export function FutureGlassTodo({ readOnly=false, hub=false, firstUse, tasks, files, viewerId, viewer, previewRecipients, internal, canRequest, reviews, reviewCount, preview, previewAssignees, failPreview, nudgePreview, previewToday, previewInitialView, previewCollectionOnly, previewOpenRelated }: Props) {
   const feedback = useShellFeedback();
   const router = useRouter();
   const [local, setLocal] = useState(() => tasks.filter(task => !task.isReview && !task.isPossible));
@@ -189,7 +192,7 @@ export function FutureGlassTodo({ readOnly=false, hub=false, firstUse, tasks, fi
   const [reviewOpen, setReviewOpen] = useState(false);
   const [actionSlot, setActionSlot] = useState<HTMLElement | null>(null);
   useEffect(() => { if (!preview) setActionSlot(document.getElementById("fg-todo-primary-action")); }, [preview]);
-  const today = toUKDateStr(new Date());
+  const today = preview && previewToday ? previewToday : toUKDateStr(new Date());
   useEffect(()=>{
     if(hub || preview)return;
     const openReviews=()=>{if(window.location.hash==="#section-reviews")setView("reviews")};
@@ -247,6 +250,7 @@ export function FutureGlassTodo({ readOnly=false, hub=false, firstUse, tasks, fi
 
   function openEditor(task: Task | "new") {
     if (editorSaving.current || (task==="new" && readOnly)) return;
+    if (preview && task !== "new" && previewOpenRelated?.(task)) return;
     if(task!=="new" && operations.current.has(task.id)){feedback.notify("Wait for this task to finish saving.");return;}
     if(edit && task!=="new" && edit!=="new" && edit.id===task.id){detailRef.current?.focus();return;}
     leaveEditor(()=>beginEdit(task));
@@ -314,6 +318,7 @@ export function FutureGlassTodo({ readOnly=false, hub=false, firstUse, tasks, fi
   }
 
   function changeStatus(task: Task, checked: boolean) {
+    if (preview && previewOpenRelated?.(task)) return;
     const status = checked ? "done" : "open";
     void save(task.id, checked ? "Task completed" : "Task reopened", () => patch(task, { status }), () => {
       requestAnimationFrame(() => {
@@ -483,7 +488,7 @@ export function FutureGlassTodo({ readOnly=false, hub=false, firstUse, tasks, fi
               </fieldset>}
             </div>
           </div>}
-          {!isNew && !(preview && hub) && edit.transactionId && edit.transaction && <Link className="hw-quiet" href={`/agent/transactions/${edit.transactionId}`}>Open {edit.transaction.propertyAddress}</Link>}
+          {!isNew && !(preview && (hub || previewOpenRelated)) && edit.transactionId && edit.transaction && <Link className="hw-quiet" href={`/agent/transactions/${edit.transactionId}`}>Open {edit.transaction.propertyAddress}</Link>}
           {isNew && !firstLook && canRequest && <Checkbox checked={draft.request} onChange={request=>{
             setSelectedAssignee(null);setShowAssignees(false);setDraft({...draft,request});
           }} label="Send to your progressor"/>}
@@ -598,7 +603,7 @@ export function FutureGlassTodo({ readOnly=false, hub=false, firstUse, tasks, fi
   if(hub) return <HubAgenda viewerId={viewerId} groups={agenda} today={today} first={firstUse!==false && !local.length} editor={editorOpen?editor:null}
     onEdit={openEditor} onClose={closeEditor} preview={preview} pending={pending} completing={completing} finishing={finishing}
     onDate={(task,date)=>changeAgendaTask(task,{dueDate:date})}
-    onComplete={task=>changeAgendaTask(task,{status:"done"})}/>;
+    onComplete={task=>{ if (!(preview && previewOpenRelated?.(task))) changeAgendaTask(task,{status:"done"}); }}/>;
 
   function withRowChange(task:Task,run:()=>void){
     if(edit && edit!=="new" && edit.id===task.id)leaveEditor(()=>{closeEditor();run()});

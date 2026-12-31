@@ -35,6 +35,7 @@ import { FeedbackWidget } from "@/components/feedback/FeedbackWidget";
 import { stripCommsLinksSilent } from "@/lib/utils/strip-comms-links";
 import { PortalOverviewHero, type OverviewTile } from "@/components/portal/PortalOverviewHero";
 import { PortalGlassCard } from "@/components/portal/PortalGlassCard";
+import { PortalLatestUpdates, PortalUpdateMessage, PortalUpdateRow } from "@/components/portal/PortalLatestUpdates";
 import { PortalCostsCard } from "@/components/portal/PortalCostsCard";
 import { PortalCustomizeOverview } from "@/components/portal/PortalCustomizeOverview";
 import { recordPortalEvent } from "@/lib/services/portal-events";
@@ -1213,28 +1214,10 @@ const side      = contact.roleType === "vendor" ? "vendor" : "purchaser";
       {/* ── Latest updates (hidden entirely when there are none) ───── */}
       {recentActivity.length > 0 && (
       <div style={slot("latest-updates")}>
-      <PortalGlassCard glassId="latest-updates" label="Latest updates" className="overflow-hidden">
-        <div className="flex items-center justify-between px-5 py-4" style={{ borderBottom: `1px solid ${P.border}` }}>
-          <div className="flex items-center gap-2">
-            <p className="text-[13px] font-bold" style={{ color: P.textPrimary }}>Latest updates</p>
-            {newCount > 0 && (
-              <PortalPill tone="coral">{newCount} new</PortalPill>
-            )}
-          </div>
-          <Link href={`/portal/${token}/updates`} className="text-[13px] font-semibold" style={{ color: P.accent }}>
-            See all
-          </Link>
-        </div>
+      <PortalLatestUpdates newCount={newCount} href={`/portal/${token}/updates`}>
         {
           recentActivity.map((entry: TimelineEntry, i) => (
-            <div
-              key={entry.id}
-              className="px-5 py-4 flex items-start gap-3"
-              style={{ borderBottom: i < recentActivity.length - 1 ? `1px solid ${P.border}` : undefined }}
-            >
-              {isNew(entry) && (
-                <span className="w-2 h-2 rounded-full flex-shrink-0 mt-2" style={{ background: P.primary }} aria-label="New" title="New" />
-              )}
+            <PortalUpdateRow key={entry.id} last={i === recentActivity.length - 1} unread={isNew(entry)}>
               {entry.type === "milestone" ? (
                 <>
                   {/* Branded tsp-avatar, coloured by role (seller blue / buyer
@@ -1297,20 +1280,12 @@ const side      = contact.roleType === "vendor" ? "vendor" : "purchaser";
                   <p className="text-[12px] mt-1.5" style={{ color: P.textMuted }}>{fmtDateShort(entry.createdAt ?? new Date())}</p>
                 </div>
               ) : (
-                <div className="flex-1 min-w-0">
-                  {/* Strip portal deep-links + unsubscribe URLs from the
-                      preview — same treatment as the Updates tab (see
-                      app/portal/[token]/updates/page.tsx:174). Without this
-                      the "Latest updates" card leaked long URLs to the
-                      client, per Ellis's 2026-08-09 flag. */}
-                  <p className="text-[14px] leading-relaxed whitespace-pre-line" style={{ color: P.textPrimary }}>{stripCommsLinksSilent(entry.content)}</p>
-                  <p className="text-[12px] mt-1.5" style={{ color: P.textMuted }}>{fmtDateShort(entry.createdAt ?? new Date())}</p>
-                </div>
+                <PortalUpdateMessage content={entry.content} createdAt={entry.createdAt ?? new Date()} />
               )}
-            </div>
+            </PortalUpdateRow>
           ))
         }
-      </PortalGlassCard>
+      </PortalLatestUpdates>
       </div>
       )}
 
