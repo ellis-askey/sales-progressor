@@ -1,6 +1,6 @@
 import type { AppointmentPlatform, AppointmentStatus } from "@prisma/client";
 import { check, recipient, type Access, type DB } from "./access";
-import { issue, record, revoke, type Audit, type Request } from "./records";
+import { issue, record, revoke, seal, type Audit, type Request } from "./records";
 import { attendance, meeting, reserve, type Rules } from "./slots";
 
 type Current = { appointmentId: string };
@@ -19,8 +19,8 @@ export type BookingChange =
       (
         | { action: "reissue"; digest: string }
         | { action: "delivery"; grantId: string; accepted: boolean }
-        | { action: "confirm"; slot: string; link: string }
-        | { action: "expire_hold" | "fail_hold" | "unknown"; slot: string }
+        | { action: "confirm"; slot: string; link: string; question?: string; reconciled?: boolean }
+        | { action: "expire_hold" | "fail_hold" | "unknown"; slot: string; question?: string }
         | { action: "cancel" | "withdraw" | "expire_offer" | "restore" }
         | { action: "outcome"; day: string | null; actualStartAt?: Date }
       ));
@@ -99,7 +99,12 @@ export async function booking(
       where: { appointmentId_revision: { appointmentId: id, revision: row.version } },
       select: { reasonCode: true },
     });
-    check(cmd.action === "fail_hold" && reason?.reasonCode === "provider_unknown", "review");
+    check(
+      (cmd.action === "fail_hold" ||
+        (cmd.action === "confirm" && cmd.reconciled && audit.actor === "system")) &&
+        reason?.reasonCode === "provider_unknown",
+      "review",
+    );
   }
   const live = row.occurrences.find((x) => x.state === "confirmed");
   const held = row.occurrences.find((x) => x.state === "held");
@@ -109,7 +114,14 @@ export async function booking(
   const save = (status: AppointmentStatus, reviewRequiredAt: Date | null = null) =>
     db.appointment.update({
       where: { id, version: row.version, ...b },
-      data: { status, reviewRequiredAt, version: { increment: 1 } },
+      data: {
+        status,
+        reviewRequiredAt,
+        version: { increment: 1 },
+        ...((cmd.action === "confirm" || (cmd.action === "unknown" && !live)) && cmd.question !== undefined
+          ? { questionCiphertext: cmd.question ? seal("question:" + id, cmd.question) : null }
+          : {}),
+      },
     });
   if (cmd.action === "restore") {
     check(row.status === "not_required", "invalid");
@@ -184,7 +196,10 @@ export async function booking(
   if (cmd.action === "delivery") {
     check(row.status === "invited" && eligible && grant.id === cmd.grantId && !grant.firstSentAt, "stale");
     if (cmd.accepted)
-      await db.appointmentGrant.update({ where: { id: grant.id, appointmentId: id }, data: { firstSentAt: now } });
+      await db.appointmentGrant.update({
+        where: { id: grant.id, appointmentId: id },
+        data: { firstSentAt: now },
+      });
     return record(db, audit, await save("invited"), cmd.accepted ? "delivery_accepted" : "delivery_failed", {
       grantId: grant.id,
     });
@@ -202,7 +217,12 @@ export async function booking(
     });
   }
   check(cmd.action === "confirm" && held && held.id === cmd.slot, "stale");
-  check(now < held.holdExpiresAt && (!live || now < live.startsAt), "expired");
+  check(
+    (now < held.holdExpiresAt ||
+      (cmd.reconciled && audit.actor === "system" && row.reviewRequiredAt && now < held.startsAt)) &&
+      (!live || now < live.startsAt),
+    "expired",
+  );
   const link = meeting(held.id, cmd.link);
   if (live)
     await db.appointmentOccurrence.update({
@@ -214,7 +234,10 @@ export async function booking(
     data: { state: "confirmed", confirmedAt: now, joinLinkCiphertext: link },
   });
   if (grant)
-    await db.appointmentGrant.update({ where: { id: grant.id, appointmentId: id }, data: { consumedAt: now } });
+    await db.appointmentGrant.update({
+      where: { id: grant.id, appointmentId: id },
+      data: { consumedAt: now },
+    });
   await revoke(db, id, now);
   return record(db, audit, await save("booked"), live ? "rescheduled" : "booked", { occurrenceId: held.id });
 }

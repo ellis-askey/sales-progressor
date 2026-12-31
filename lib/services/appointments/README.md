@@ -1,5 +1,42 @@
 # Appointment data, access and availability
 
+## Phases 5–9 · Isolated rehearsal, 31 December 2026
+
+The approved scope is disposable PostgreSQL, simulated providers and captured messages only. The earlier phase notes below describe the boundary at that revision. **Keep shared rollout off.** Canonical still uses the approved fixtures. Nothing here enrols a host, provisions a real meeting, registers a worker schedule, delivers mail or changes an existing sale.
+
+### How to reproduce
+
+Run `node --test --test-force-exit --import tsx e2e/appointments-db.mts` on the feature checkout with the Prisma client generated. Set `APPOINTMENT_BROWSER=true` in that process to include Chromium. The harness creates an isolated cluster with a random port, password and in-process key. It applies the [operations migration](../../../prisma/migrations/20261231133000_appointment_operations/migration.sql) after the earlier migrations. It closes both Prisma clients and the SQL connection, then stops the cluster. No hosted provider or test tenant is needed. Never set the switches on a shared database, tunnel or public preview.
+
+The simulation requires both existing local flags, a loopback database and `APPOINTMENT_SIMULATION=true`. Production and Vercel fail closed. Automatic triggers additionally require `APPOINTMENT_AUTOMATION_TEST=true`. The public-facing route is local-only at `/portal/appointments`. The test never navigates to a provider. Captured email and meeting URLs use reserved invalid hosts. The mobile test passes the simulated invitation straight to the service through a Playwright binding. Never paste a booking link or bearer in a ticket, URL query string, screenshot or audit event.
+
+### Provider and booking behaviour
+
+* **5 and 8.** [Connections](calendar.ts) recheck the host's present membership and revision. Selection data is separate from encrypted simulation credentials. Outlook and Google check selected calendars, including the writable primary destination. Teams requires Outlook, Meet requires Google and Zoom has an independent duration limit. Expired consent, unavailable calendars and incompatible pairings cannot offer a time. The preview and final booking use the same busy windows. Disconnect clears credentials without touching mail. A booking holds its stored platform. A pairing change cannot silently move it.
+* **Provider recovery.** AppointmentSync records the operation and the simulated event and meeting identities for each occurrence. Moves retain the event ID. A pending or ambiguous result protects capacity, withholds confirmation and preserves any earlier confirmed time. Only a definitive result for that occurrence can resolve it via [reconcile](automation.ts). An unresolved cancellation still blocks the former interval. A confirmed booking date and an attended date remain separate.
+* **6.** The sale and introduction reuse the approved actions. Invite both resolves each principal separately and skips ambiguous sides. [Client access](client.ts) rechecks the digest, purpose, expiry, current recipient, side, operator, host, active round and file under lock. The link fragment is cleared before the first request. The [local action](../../../app/actions/appointment-client.ts) stores a short-lived HttpOnly SameSite cookie. It never grants a portal login. Management links rotate on a move. An explicit Book again uses a 15-minute cancellation receipt bound to the previous form revision. The portal uses its own token and policy. Opposite-party projections contain only a role, public status and optionally a UK date. Questions, joining links and captured messages are encrypted. No question goes into audit copy or email.
+* **7.** [Triggers](automation.ts) run on unsuppressed sale creation, handover and per-side introductions only. No historical scan. [Jobs](jobs.ts) are created with the business change. Capture uses the same locked scope for late eligibility checks and duplicate suppression. Existing Studio email rendering supplies HTML, with a separate text alternative. The agency sender uses the existing resolver. Independent captures use synthetic addresses and the agency or business theme. Calendar samples share a stable opaque UID and increasing sequence. Chasers follow configured London calendar days. New starts replace outstanding 24-hour and 1-hour reminders. Past thresholds and reminders within 15 minutes of booking are skipped.
+* **Work.** In the local simulation, an explicit drain processes up to 100 due rows. The test advances a controlled clock. Personal reminders and snoozes are read separately from delivery. The existing Hub diary, schedule board, reminder rows and To-Do components open the appointment. After the end there is one linked task. Recording an outcome closes it. A checked task cannot set attendance. An explicit request for contact creates a distinct callback.
+
+### Evidence and release boundary
+
+[Database scenarios](../../../e2e/appointment-operations.mts) use synthetic self-managed and independent hosts. The combined runner passed 51 tests including its parent, two browser scenarios, rollback, access, replay, conflict, recovery, lost consent, suppression, Sunday capture, snooze and outcome handling. The three new relations gave these effective test-role results.
+
+```text
+relation               relrowsecurity  anon_read  browser_write
+AppointmentConnection  true            false      false
+AppointmentJob         true            false      false
+AppointmentSync        true            false      false
+```
+
+**9. Local pilot rehearsal only.** In a local incident, disable automatic triggers first. Stop draining before examining counts by state, overdue work, review rows and protected slots. Never retry an ambiguous result until its operation ID has been reconciled. Disable the simulation and direct switches to hide entry points. Preserve the tables and old grants for scoped reconciliation. Do not drop history, bulk release holds, or send queued work on restart. Turning a flag off never proves an external cancellation.
+
+Outstanding before shared use
+
+1. Supply separately approved calendar accounts and isolated redirect registrations. Replace the local provider adapter with delegated consent, actual free/busy pagination, provider event readback, cancellation and meeting recovery. Verify revocation, unsupported plans, calendar selection and permissions per account. No production provider transport exists here.
+2. Exercise the actual signed-in agency and independent destinations and the unauthenticated Next cookie flow. Replace the process-only limiter and simulated links. Verify branding, image access, accessibility, task visibility, real sender routing, consent, delivery callbacks, retained-message lifetime and calendar imports before an external test.
+3. Implement and supervise the network claim/acknowledgement boundary, reconcile ambiguous sends, schedule and monitor the worker, and integrate existing sale lifecycle retirement at every production mutation boundary. Test shutdown and rollback before shared migration. The local transaction models a capture, not a network send.
+4. Verify restricted and eligible signed-in Help readers. Private proposals W115 `appointments.connections` (title, answer, video, retry) and W116 `appointments.invitations` (title, answer, client, reminders, retry) have no previously published copy. The W114 `appointments.direct` book key now distinguishes manual links. [Proposed wording](../../command/help/appointment-drafts.ts) and [evidence, roles and reasons](../../command/help/registry.ts) stay private pending owner approval and separate publication. Check the [manual list](../../../docs/active/ELLIS_MANUAL_TODO.md) before any pilot.
 ## Phase 4 · Direct booking in isolated tests
 
 Only the disposable database harness opts into `APPOINTMENT_DIRECT_TEST=true` alongside the Phase 3 switch. The adapter refuses production, Vercel and non-loopback URLs. This is a test harness boundary, never a rollout mechanism. Do not set it on a shared server or point it at a tunnel. No new tables, provider requests, external sends, scheduled jobs, portal changes or invitation generation. Canonical remains on fixtures.

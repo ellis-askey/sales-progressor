@@ -401,6 +401,11 @@ export async function saveIntroCallNotesAction(
 // Stamp ONE side's introduction as complete + timeline note. Buyer and seller
 // intros are separate conversations, so completing one never marks the other.
 // The legacy introCallCompletedAt is kept as the "either side done" aggregate.
+async function inviteAfterIntro(id:string,side:Side){
+  if (process.env.APPOINTMENT_AUTOMATION_TEST!=="true")return;
+  const {trigger}=await import("@/lib/services/appointments/automation");
+  await trigger(prisma,id,"introduction",side).catch(()=>console.warn("Appointment invitation needs review"));
+}
 export async function completeIntroCallAction(transactionId: string, side: Side, buyer?: IntroCallData["buyerBinding"]): Promise<void> {
   const session = await requireSession();
   if (side === "purchaser" && (buyer || directEnabled())) {
@@ -414,6 +419,7 @@ export async function completeIntroCallAction(transactionId: string, side: Side,
         await db.propertyTransaction.updateMany({ where: { ...where, introCallCompletedAt: null }, data: { introCallCompletedAt: now, introCallCompletedById: access.staffId } });
         await appendAudit(db, transactionId, "Buyer introduction call completed.", access.staffId);
       });
+    await inviteAfterIntro(transactionId,side);
     revalidatePath(`/agent/transactions/${transactionId}`);
     return;
   }
@@ -436,5 +442,6 @@ export async function completeIntroCallAction(transactionId: string, side: Side,
   await prisma.propertyTransaction.update({ where: { id: transactionId }, data });
   const sideLabel = side === "vendor" ? "seller" : "buyer";
   await logActivity(transactionId, `${side === "vendor" ? "Seller" : "Buyer"} introduction call completed.`, session.user.id);
+  await inviteAfterIntro(transactionId,side);
   revalidatePath(`/agent/transactions/${transactionId}`);
 }

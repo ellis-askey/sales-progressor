@@ -11,27 +11,9 @@ import { media, participantPlatform } from "./meeting-link";
 import { forSale } from "./sale-availability";
 import { unseal } from "./records";
 
-// Phase 4 is confined to an explicitly enabled, disposable local database.
-// No shared preview, production runtime or Canonical fixture can opt in.
-export function directEnabled() {
-  if (
-    !settingsEnabled() ||
-    process.env.APPOINTMENT_DIRECT_TEST !== "true" ||
-    process.env.NODE_ENV === "production" ||
-    process.env.VERCEL
-  )
-    return false;
-  try {
-    const db = new URL(process.env.DATABASE_URL ?? "");
-    return (
-      ["postgres:", "postgresql:"].includes(db.protocol) &&
-      ["127.0.0.1", "[::1]", "localhost"].includes(db.hostname) &&
-      !db.searchParams.has("host")
-    );
-  } catch {
-    return false;
-  }
-}
+import { directEnabled, simulations } from "./test-boundary";
+import { calendarFor } from "./calendar";
+export { directEnabled };
 
 const id = z.string().min(1).max(128);
 export const targetSchema = z.strictObject({
@@ -111,6 +93,8 @@ const statuses: Partial<Record<string, Status>> = {
   not_required: "Not required",
 };
 export const eventLabels: Partial<Record<AppointmentAction, string>> = {
+  invitation_created: "Booking invitation created",
+  invitation_reissued: "Booking invitation replaced",
   booked: "Video appointment booked",
   rescheduled: "Video appointment rescheduled",
   cancelled: "Video appointment cancelled",
@@ -133,6 +117,7 @@ export async function snapshot(db: DB, access: Access, target: DirectTarget, now
       version: true,
       status: true,
       reviewRequiredAt: true,
+      questionCiphertext: true,
       occurrences: {
         orderBy: { sequence: "desc" },
         where: { state: { in: ["confirmed", "closed", "cancelled", "held", "releasing"] } },
@@ -158,7 +143,12 @@ export async function snapshot(db: DB, access: Access, target: DirectTarget, now
     policy.settings.platform === "manual" &&
     (!policy.settings.hostUserId || policy.settings.hostUserId === b.hostUserId);
   // Existing bookings retain their stored host and duration even after a policy change.
-  check(manual || row?.status === "booked", "disabled");
+  const connected =
+    simulations() &&
+    policy.settings.enabled &&
+    !manual &&
+    (!policy.settings.hostUserId || policy.settings.hostUserId === b.hostUserId);
+  check(manual || connected || row?.status === "booked", "disabled");
   const schedule = await loadPersonal(db, b.hostUserId);
   const stamp = {
     appointmentId: row?.id ?? null,
@@ -171,21 +161,35 @@ export async function snapshot(db: DB, access: Access, target: DirectTarget, now
     row?.status === "booked" && occurrence && occurrence.endsAt <= now
       ? "Outcome required"
       : (statuses[row?.status ?? ""] ?? "Not invited");
-  return { stamp, row, occurrence, status, schedule: schedule.settings, manual };
+  return {
+    stamp,
+    row,
+    occurrence,
+    status,
+    schedule: schedule.settings,
+    manual,
+    connected,
+    policy: policy.settings,
+  };
 }
 type Snapshot = Awaited<ReturnType<typeof snapshot>>;
 
 export async function options(db: DB, access: Access, state: Snapshot, now: Date) {
-  check(state.manual, "disabled");
+  check(state.manual || state.connected, "disabled");
   const moving = state.row?.status === "booked" ? state.row.id : undefined;
   if (moving) check(state.occurrence && state.occurrence.startsAt > now, "stale");
+  const account = simulations()
+    ? await calendarFor(db, access.binding.hostUserId, state.policy.platform)
+    : null;
+  if (account?.broken || (moving && !state.manual && state.occurrence?.platform !== state.policy.platform))
+    return { slots: [], duration: state.policy.durationMin };
   const times = await forSale(
     db,
     access,
     {
       hostUserId: access.binding.hostUserId,
-      lengths: { manual: durations },
-      calendar: { status: "internal" },
+      lengths: account?.provider.lengths ?? { manual: durations },
+      calendar: account?.provider.calendar ?? { status: "internal" },
     },
     { mode: "direct" },
     now,
@@ -207,7 +211,7 @@ export async function readDirect(client: PrismaClient, session: Session, input: 
     });
     const host = await db.user.findUniqueOrThrow({ where: { id: stamp.hostUserId }, select: { name: true } });
     const canPick =
-      state.manual &&
+      (state.manual || state.connected) &&
       !["Not required", "Completed", "Outcome required"].includes(status) &&
       (status !== "Appointment booked" || (!!occurrence && occurrence.startsAt > now));
     const offer = picker && canPick ? await options(db, access, state, now) : null;
@@ -239,8 +243,10 @@ export async function readDirect(client: PrismaClient, session: Session, input: 
       name: contact.name,
       email: contact.email ?? "",
       host: host.name,
-      medium: media[occurrence?.platform ?? "manual"],
-      manualLink: true,
+      medium: media[occurrence?.platform ?? state.policy.platform],
+      manualLink: !state.connected,
+      question:
+        picker && row?.questionCiphertext ? unseal("question:" + row.id, row.questionCiphertext) : undefined,
       status,
       scheduled,
       duration: occurrence ? (+occurrence.endsAt - +occurrence.startsAt) / 60000 : (offer?.duration ?? 0),
@@ -258,6 +264,7 @@ export async function readDirect(client: PrismaClient, session: Session, input: 
       canPick,
       nextDuration: offer?.duration,
       replacement: access.replacement,
+      reminders: simulations() && access.binding.hostUserId === access.staffId,
     };
   });
 }
@@ -381,7 +388,11 @@ export async function joinDirect(client: PrismaClient, session: Session, input: 
     });
     check(data?.joinLinkCiphertext, "review");
     const link = unseal("join:" + occurrence.id, data.joinLinkCiphertext);
-    check(participantPlatform(link) === occurrence.platform, "invalid");
+    check(
+      participantPlatform(link) === occurrence.platform ||
+        (simulations() && link.startsWith("https://meeting.invalid/" + occurrence.platform + "/")),
+      "invalid",
+    );
     return link;
   });
 }

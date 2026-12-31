@@ -1,5 +1,16 @@
 # Appointments in Canonical
 
+## Wiring Phases 5–9 · Local review · 31 December 2026
+
+[All appointment examples](/dev/canonical?view=appointments) retain their original review IDs and sample controls. No component has a real provider, database or email action in Canonical. Reused the previously reviewed provider editors, invitation actions, date picker, review, pending, cancellation and recovery screens, portal cards, calendar, reminder groups and outcome drawer. No new visual states. The shared date tile now receives the whole timestamp so a late summer UTC slot shows the correct UK day. Its existing Hub stylesheet also loads in the booking route.
+
+| Task | Observed result | Evidence |
+| --- | --- | --- |
+| Book during a call and return to the draft | The agent can abandon or confirm a time without losing their typed note. Changing the time at mobile width and cancelling update the same record. | [Drawer exercise](../../../../e2e/appointment-drawer.mts), 1280 × 820 and 390 × 844 |
+| Follow an invitation on a small screen | The client can select a slot, submit a question, confirm, move with the question preserved, cancel and choose to book again. The date tile uses the shared vertical layout and the actions fit the viewport. | Same Chromium exercise, reduced motion, light theme, 390 × 844 |
+| Check a delayed meeting | The client can check progress using the same authenticated browser. There is no second confirmation before a definitive result. | [Local scenarios](../../../../e2e/appointment-operations.mts) and [Canonical cases](../../../../__tests__/canonical-appointment-booking.test.cjs) |
+
+The local test substitutes Playwright functions for Next transport. It checks behaviour and computed styling, including the CalendarDateTile and action stack. It cannot certify authenticated routing, real OAuth redirects, physical touch, dark appearance, keyboard and assistive technology or final signed-in visual parity. Keep the page evidence open for these checks. See [operations and release checks](../../../../lib/services/appointments/README.md).
 ## Wiring Phase 4 · 31 December 2026
 
 The existing UI was confirmed before wiring. The gallery retains sample actions. See [manual appointment](/dev/canonical?view=appointments&immersive=1&area=sale&example=sale-video-appointment-drawer&state=22) or [book during the introduction](/dev/canonical?view=appointments&immersive=1&area=sale&example=sale-introduction-notes&state=5). The manual field accepts a Zoom, Teams or Google Meet participant link. The service used in the local harness is documented [here](../../../../lib/services/appointments/README.md).

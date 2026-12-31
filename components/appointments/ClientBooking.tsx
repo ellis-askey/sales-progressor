@@ -11,6 +11,7 @@ import {
   CaretRight,
 } from "@phosphor-icons/react";
 import { CalendarDateTile } from "@/app/dev/components/align/hub/CalendarDateTile";
+import "@/components/futureglass/hub.css";
 import { PortalGlassCard } from "@/components/portal/PortalGlassCard";
 import { PortalButton } from "@/components/portal/PortalButton";
 import { Button } from "@/components/arc/button/button";
@@ -69,7 +70,7 @@ export function BookingHost({
     <div className="appointment-booking">
       <PortalGlassCard glassId="call-host" radius={20} label="Property and host" className="bookingHero">
         <section
-          style={{ backgroundImage: 'linear-gradient(45deg,#102833ed,#081e292b),url("' + photo + '")' }}
+          style={{ backgroundImage: 'linear-gradient(45deg,#102833ed,#081e292b)' + (photo?',url("' + photo + '")':'') }}
         >
           <small>Your {side}</small>
           <h2>{address}</h2>
@@ -322,7 +323,7 @@ function BookingSummary({ title, slot }: { title: string; slot: Slot }) {
   return (
     <div className="bookingSummary">
       <div aria-hidden="true">
-        <CalendarDateTile dateISO={slot.id.slice(0, 10)} size="lg" />
+        <CalendarDateTile dateISO={slot.id} size="lg" />
       </div>
       <div>
         <h1>{title}</h1>

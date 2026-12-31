@@ -48,7 +48,7 @@ export function settingsAccess(session: Session) {
   return null;
 }
 
-async function authorizeSettings(db: DB, session: Session, section: Section) {
+export async function authorizeSettings(db: DB, session: Session, section: Section) {
   const access = settingsAccess(session);
   check(
     access && (section === "appointments" ? access.manages : section === "availability" && access.personal),
@@ -259,7 +259,11 @@ export async function previewSettings(
     const durationMin = callLength(p.durationMin, schedule.personalDuration, p.allowPersonalDuration);
     const now = new Date();
     const occupied = await occupancy(db, session.user.id, now, schedule.aheadDays);
-    const offers = availability({ schedule, durationMin, now, occupied, calendar });
+    if ((await import("./test-boundary")).simulations()) {
+ const provider=await (await import("./calendar")).calendarFor(db,session.user.id,p.platform);
+ calendar=provider.lengths.includes(durationMin as typeof provider.lengths[number]) ? provider.provider.calendar : {status:"unavailable"};
+ }
+ const offers = availability({ schedule, durationMin, now, occupied, calendar });
     return {
       duration: durationMin,
       today: todayInLondon(now),

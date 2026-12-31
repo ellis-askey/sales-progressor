@@ -824,6 +824,19 @@ await suite("Isolated appointments database", async (t) => {
       await assert.rejects(run(file, invite("transfer-v"), operator), { code: "denied" });
       assert.equal(await current(client, as("competitor") as any, file), null);
     });
+    await test("operations install is atomic, private and empty", async () => {
+      const sql = readFileSync("prisma/migrations/20261231133000_appointment_operations/migration.sql", "utf8");
+      await denied(sql.replace(/COMMIT;\s*$/, "SELECT 1/0; COMMIT;"), "22012");
+      await query("ROLLBACK");
+      assert.equal((await signature()).length, 7);
+      await query(sql);
+      const rows = (await signature()).filter(row => ["AppointmentConnection","AppointmentSync","AppointmentJob"].includes(row.relname));
+      console.table(rows);
+      assert.equal(rows.length, 3);
+      assert.ok(rows.every(row => row.relrowsecurity && !row.anon_read && !row.browser_write));
+      assert.equal(await client.appointmentConnection.count() + await client.appointmentSync.count() + await client.appointmentJob.count(), 0);
+      assert.deepEqual(await history(), before);
+    });
     const { readDirect, joinDirect, contactCalls, directDiary, directEnabled } = await import("../lib/services/appointments/direct.ts");
     const { changeDirect } = await import("../lib/services/appointments/direct-change.ts");
     const active = staff.session as any;
@@ -995,6 +1008,8 @@ await suite("Isolated appointments database", async (t) => {
       const {exerciseDrawers}=await import("./appointment-drawer.mts");
       await exerciseDrawers(client,active,{...await makeSale("browser"),contactId:"browser-v"});
     });
+    const { exerciseBooking }=await import("./appointment-operations.mts");
+    await exerciseBooking({test,client,makeSale,auth,team,req});
     delete process.env.APPOINTMENT_DIRECT_TEST;
     delete process.env.APPOINTMENT_SETTINGS_ENABLED;
     await test("sale offboarding cascades only its own records and leaves previous sales untouched", async () => {
@@ -1004,6 +1019,9 @@ await suite("Isolated appointments database", async (t) => {
       assert.deepEqual(await history(), before);
     });
   } finally {
+    // The agency sender's existing mailbox lookup uses the app client too.
+    const {prisma}=await import("../lib/prisma.ts");
+    await prisma.$disconnect();
     await client.$disconnect();
     await admin.end();
     await pg.stop();

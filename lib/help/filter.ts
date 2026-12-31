@@ -5,6 +5,8 @@ import type { Article } from "./reader";
 export type Access={
   appointmentSettings?:boolean;
   directBooking?:boolean;
+  appointmentConnections?:boolean;
+  invitations?:boolean;
   person:Person; queue:boolean; migration:boolean; messages:boolean; news:boolean; mailbox:boolean;
   first:boolean; hasClients:boolean; file?:string; path:string;
 };
@@ -19,6 +21,8 @@ export function forReader(rows:Released[],hashes:Record<string,string>,a:Access)
     if(!parts.length)return [];
     if(g.id.startsWith("appointments.")&&!a.appointmentSettings)return [];
     if(g.id==="appointments.direct"&&!a.directBooking)return [];
+    if(g.id==="appointments.connections"&&!a.appointmentConnections)return [];
+    if(g.id==="appointments.invitations"&&(!a.invitations||!a.directBooking||!a.file))return [];
     const n=Number(g.id.slice(6));
     // Invitation and enrolment guidance needs the invitation context, never infer it from the URL.
     if(isEntry(g.id))return [];

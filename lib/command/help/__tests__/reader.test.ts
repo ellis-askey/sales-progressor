@@ -16,9 +16,13 @@ test("appointment drafts respect the settings flag, role and destination", () =>
     expect(forReader(inputs, hashes, a)).toHaveLength(0);
     for (const person of ["director", "negotiator", "owner", "member"] as const) {
       const rows = forReader(inputs, hashes, { ...a, person, appointmentSettings: true });
-      if (guide === "appointments.direct") {
+      if(guide==="appointments.connections"){
         expect(rows).toHaveLength(0);
-        const [article] = forReader(inputs, hashes, { ...a, person, appointmentSettings: true, directBooking: true, file:"sale" });
+        const [entry]=forReader(inputs,hashes,{...a,person,appointmentSettings:true,appointmentConnections:true});
+        expect(entry.href).toBe(person==="owner"||person==="member"?"/agent/settings/connections":"/agent/account/connections");
+      }else if (guide === "appointments.direct"||guide==="appointments.invitations") {
+        expect(rows).toHaveLength(0);
+        const [article] = forReader(inputs, hashes, { ...a, person, appointmentSettings: true, directBooking: true, invitations:true,file:"sale" });
         expect(article.href).toBe("/agent/transactions/sale");
       } else if (guide === "appointments.policy" && (person === "member" || person === "negotiator")) {
         expect(rows).toHaveLength(0);

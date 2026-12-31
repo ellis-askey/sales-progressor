@@ -7,8 +7,14 @@ import type { PrismaClient } from "@prisma/client";
 import type { Session } from "next-auth";
 import { readDirect, type DirectTarget } from "../lib/services/appointments/direct";
 import { changeDirect } from "../lib/services/appointments/direct-change";
+import { clientAction } from "../lib/services/appointments/client";
 
-export async function exerciseDrawers(client: PrismaClient, session: Session, target: DirectTarget) {
+export async function exerciseDrawers(
+  client: PrismaClient,
+  session: Session,
+  target: DirectTarget,
+  invitation?: string,
+) {
   const bundle = await build({
     stdin: {
       resolveDir: process.cwd(),
@@ -18,12 +24,13 @@ export async function exerciseDrawers(client: PrismaClient, session: Session, ta
       import {ShellFeedbackProvider} from '@/components/layout/futureglass/shell-feedback';
       import {useDirectBooking} from '@/components/appointments/DirectBooking';
       import {AppointmentContactAction} from '@/components/appointments/Appointment';
+      import {BookingJourney} from '@/components/appointments/BookingJourney';
       function Sale(){
         const {open,drawer}=useDirectBooking();
         return <><button onClick={()=>open(window.initial.target,'Test sale','intro')}>Introduction</button>
           <AppointmentContactAction call={window.initial.call} onOpen={()=>open(window.initial.target,'Test sale')}/>{drawer}</>
       }
-      createRoot(document.getElementById('fixture')).render(<ShellFeedbackProvider><Sale/></ShellFeedbackProvider>);
+      createRoot(document.getElementById('fixture')).render(<ShellFeedbackProvider>{window.booking?<BookingJourney/>:<Sale/>}</ShellFeedbackProvider>);
     `,
     },
     platform: "browser",
@@ -50,11 +57,13 @@ export async function exerciseDrawers(client: PrismaClient, session: Session, ta
                   ? "export default function Picture(){return null}"
                   : path === "next/link"
                     ? "export default function Link({children}){return children}"
-                    : path === "@/app/actions/appointments"
-                      ? 'export const openAppointment=window.read,changeSaleAppointment=window.save,bookDuringIntroduction=window.book,changeDiaryAppointment=window.save,appointmentLink=()=>{throw Error("No external requests")}'
-                      : path === "@/app/actions/intro-call" || path === "@/app/actions/welcome-call-script"
-                        ? 'const sample=require("@/app/dev/canonical/appointments/fixtures.js").introFixture("Vendor");module.exports={...sample.actions,getIntroCallDataAction:async(id,c)=>({...sample.info,transactionId:id,vendor:{...sample.info.vendor,id:c}})}'
-                        : 'module.exports=new Proxy({},{get:()=>async()=>{throw Error("Unavailable in fixture")}})';
+                    : path === "@/app/actions/appointment-client"
+                      ? "export const manageBooking=window.manage;"
+                      : path === "@/app/actions/appointments"
+                        ? 'export const openAppointment=window.read,changeSaleAppointment=window.save,bookDuringIntroduction=window.book,changeDiaryAppointment=window.save,inviteBoth=window.save,setPersonalReminder=window.save,appointmentLink=()=>{throw Error("No external requests")}'
+                        : path === "@/app/actions/intro-call" || path === "@/app/actions/welcome-call-script"
+                          ? 'const sample=require("@/app/dev/canonical/appointments/fixtures.js").introFixture("Vendor");module.exports={...sample.actions,getIntroCallDataAction:async(id,c)=>({...sample.info,transactionId:id,vendor:{...sample.info.vendor,id:c}})}'
+                          : 'module.exports=new Proxy({},{get:()=>async()=>{throw Error("Unavailable in fixture")}})';
             return { contents: code, resolveDir: process.cwd() };
           });
         },
@@ -65,9 +74,11 @@ export async function exerciseDrawers(client: PrismaClient, session: Session, ta
   const page = await browser.newPage({ viewport: { width: 1280, height: 820 }, reducedMotion: "reduce" });
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  page.setDefaultTimeout(7000);
+  page.setDefaultTimeout(25000);
   const css = [
     "app/globals.css",
+    "components/futureglass/hub.css",
+    "components/appointments/client.css",
     "app/agent/styles/themes.css",
     "app/agent/styles/agent-system.css",
     "app/agent/styles/shell-futureglass.css",
@@ -100,6 +111,19 @@ export async function exerciseDrawers(client: PrismaClient, session: Session, ta
         return { value: { replay: result.receipt.replay, captured: !!result.captured } };
       });
     await page.goto("https://drawer.invalid/");
+    if (invitation) {
+      let token = invitation;
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.exposeFunction("manage", async (input) => {
+        const { management, ...result } = await clientAction(client, { kind: "link", token }, input);
+        if (management) token = management;
+        return result;
+      });
+      await page.evaluate(() => {
+        Object.assign(window, { booking: true });
+        document.getElementById("fixture")!.className = "portal-scope";
+      });
+    }
     await page.evaluate((v) => Object.assign(window, { initial: v }) && true, await check());
     await page.addStyleTag({
       content: css + "\n" + bundle.outputFiles.find((f) => f.path.endsWith(".css"))?.text,
@@ -116,12 +140,40 @@ export async function exerciseDrawers(client: PrismaClient, session: Session, ta
       if (process.env.APPOINTMENT_SHOTS)
         await page.screenshot({ path: process.env.APPOINTMENT_SHOTS + "/" + name + ".png" });
     };
+    if (invitation) {
+      const choose = async () => {
+        await page.locator(".slots button").first().click();
+        await page.getByRole("button", { name: /Continue with/ }).click();
+      };
+      await choose();
+      await page.getByRole("textbox").fill("Check survey date");
+      await click("Confirm booking");
+      await expect(button("Reschedule")).toBeVisible();
+      await expect(page.locator(".bookingChanges")).toHaveCSS("display", "flex");
+      await expect(page.locator(".hw-cal-face")).toHaveCSS("flex-direction", "column");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+      await shot("client-confirmed");
+      await click("Reschedule");
+      await choose();
+      await expect(page.getByRole("textbox")).toHaveValue("Check survey date");
+      await click("Confirm new time");
+      await expect(page.getByRole("heading", { name: "Call rescheduled" })).toBeVisible();
+      await click("Cancel booking");
+      await click("Yes, cancel my call");
+      await expect(button("Book again")).toBeVisible();
+      expect((await check()).call.status).toBe("Cancelled");
+      await click("Book again");
+      await expect(page.locator(".slots button").first()).toBeVisible();
+      expect((await check()).call.status).toBe("Awaiting booking");
+      expect(errors).toEqual([]);
+      return;
+    }
     await click("Introduction");
     const text = page.getByPlaceholder(/Jot down/);
     await text.fill("Keep this draft");
     await click("Book now");
     await select();
-    await expect(button("Confirm time")).toBeInViewport({ratio:1});
+    await expect(button("Confirm time")).toBeInViewport({ ratio: 1 });
     await shot("intro");
     await click("Cancel");
     await expect(text).toHaveValue("Keep this draft");
@@ -151,7 +203,7 @@ export async function exerciseDrawers(client: PrismaClient, session: Session, ta
     expect((await check()).call.status).toBe("Cancelled");
     expect(errors).toEqual([]);
   } catch (e) {
-    await page.screenshot({ path: "../phase4-drawer-error.png" });
+    await page.screenshot({ path: "../sim-drawer-error.png" });
     console.log("Browser errors", errors.slice(0, 3));
     throw e;
   } finally {

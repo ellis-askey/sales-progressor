@@ -416,7 +416,7 @@ export function AppointmentDrawer({
   recovery?: Recovery;
   changeRecipient?: () => void;
   freshContact?: boolean;
-  direct?: { saving: boolean; canPick: boolean; nextDuration?: number };
+  direct?: { saving: boolean; canPick: boolean; nextDuration?: number;reminders?:boolean };
 }) {
   const link = useJoiningLink(call);
   const [mobile, setMobile] = useState(false);
@@ -482,7 +482,7 @@ export function AppointmentDrawer({
               {eligible && !call.manualLink && !delivery && (
                 <Button variant="secondary" onClick={() => go("invite")}>Send booking link</Button>
               )}
-              {waiting && !direct && <Button variant="secondary" onClick={() => go("resend")}>Resend invitation</Button>}
+              {waiting && (!direct || !call.manualLink) && <Button variant="secondary" onClick={() => go("resend")}>Resend invitation</Button>}
               {(eligible || waiting) && direct?.canPick !== false && <Button onClick={() => show("move")}>Book now</Button>}
               {booked && direct?.canPick !== false && <Button variant="secondary" onClick={() => show("move")}>Reschedule</Button>}
               {due && !diary && <Button variant="secondary" onClick={() => show("missed")}>Record no-show</Button>}
@@ -620,7 +620,7 @@ export function AppointmentDrawer({
                 </dl>
               )}
             </section>
-            {booked && diary && !direct && (
+            {booked && diary && (!direct||direct.reminders) && (
               <Button variant="secondary" onClick={() => show("reminder")}>
                 <Clock aria-hidden />
                 {reminder ? "Reminder · " + reminder + " min before" : "Set reminder"}

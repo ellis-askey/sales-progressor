@@ -6,7 +6,7 @@ import { check, type Access, type DB, type Target } from "./access";
 export type Request = Target & {
   requestId: string;
   version: number;
-  source: "introduction" | "sale" | "hub" | "lifecycle";
+  source: "introduction" | "sale" | "hub" | "lifecycle" | "portal" | "booking_link" | "worker";
 };
 
 export function seal(scope: string, value: string) {
@@ -58,8 +58,13 @@ export function identity(access: Access, request: Request) {
     requestKey,
     requestDigest,
     source: request.source,
-    actorUserId: access.staffId,
-    actor: "staff" as const,
+    actorUserId: ["booking_link", "portal", "worker"].includes(request.source) ? null : access.staffId,
+    actor:
+      request.source === "worker"
+        ? ("system" as const)
+        : request.source === "booking_link" || request.source === "portal"
+          ? ("client" as const)
+          : ("staff" as const),
   };
 }
 export type Audit = ReturnType<typeof identity>;
@@ -69,7 +74,8 @@ export async function replay(db: DB, access: Access, audit: Audit): Promise<Rece
   const event = await db.appointmentEvent.findFirst({
     where: {
       requestKey: audit.requestKey,
-      actorUserId: access.staffId,
+      actorUserId: audit.actorUserId,
+      actor: audit.actor,
       OR: [{ appointment: access.binding }, { introState: { transactionId, side, buyerRoundId } }],
     },
     select: {
@@ -135,17 +141,27 @@ export function newGrant() {
 export function grantDigest(token: string) {
   return createHash("sha256").update(token).digest("hex");
 }
-export async function issue(db: DB, appointmentId: string, digest: string, now: Date, lifetimeMinutes: number) {
-  check(/^[a-f0-9]{64}$/.test(digest) && Number.isSafeInteger(lifetimeMinutes) && lifetimeMinutes > 0, "invalid");
+export async function issue(
+  db: DB,
+  appointmentId: string,
+  digest: string,
+  now: Date,
+  lifetimeMinutes: number,
+  purpose: "book" | "manage" = "book",
+) {
+  check(
+    /^[a-f0-9]{64}$/.test(digest) && Number.isSafeInteger(lifetimeMinutes) && lifetimeMinutes > 0,
+    "invalid",
+  );
   const latest = await db.appointmentGrant.findFirst({
-    where: { appointmentId, purpose: "book" },
+    where: { appointmentId, purpose },
     orderBy: { generation: "desc" },
     select: { generation: true },
   });
   return db.appointmentGrant.create({
     data: {
       appointmentId,
-      purpose: "book",
+      purpose,
       generation: (latest?.generation ?? 0) + 1,
       tokenDigest: Buffer.from(digest, "hex"),
       issuedAt: now,

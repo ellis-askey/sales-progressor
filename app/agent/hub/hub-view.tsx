@@ -40,6 +40,9 @@ import { EmailSetupPrompt } from "@/components/agent/EmailSetupPrompt";
 import { HubWelcome } from "./HubWelcome";
 import { prisma as welcomeDb } from "@/lib/prisma";
 import { directDiary } from "@/lib/services/appointments/direct";
+import { work as appointmentWork } from "@/lib/services/appointments/work";
+import { AppointmentWork } from "@/components/appointments/AppointmentWork";
+import { todayInLondon as appointmentDay } from "@/lib/todo/recurrence";
 import { scopeTransactionWhere } from "@/lib/security/access-scope";
 import { HubEmptyState } from "@/components/agent/HubEmptyState";
 import { ProgressionOwnerEmptyState } from "@/components/agent/ProgressionOwnerEmptyState";
@@ -679,6 +682,7 @@ async function OperationalWorkspaceSlot({ ctx }: { ctx: Ctx }) {
         weatherPostcode={weatherPostcode}
         dateISO={new Date().toISOString()}
       />
+      <AppointmentWork entries={await readHubCard(appointmentWork(welcomeDb,ctx.session))??[]} today={appointmentDay(new Date())}/>
     </SectionReveal>
   );
 }

@@ -85,13 +85,13 @@ function remindersEvidence(
 
 export const PAGE_REVIEWS: Readonly<Record<string, Review>> = {
   appointments: {
-    revision: "Appointments · Phase 4 direct booking · 2026-12-31",
+    revision: "Appointments · Local simulation · 2026-12-31",
     requirements: [{
       state: "not_verified", component: "appointments", requirement: "page.manual-evidence",
-      revision: "Appointments · Phase 4 direct booking · 2026-12-31", variant: "Manual call during introduction and mobile reschedule",
+      revision: "Appointments · Local simulation · 2026-12-31", variant: "Introduction booking and client self-service",
       theme: "light", viewport: { width: 390, height: 844 }, accountRole: "Synthetic director with a local test sale",
-      evidence: ["browser", "responsive", "static"], artifacts: ["app/dev/canonical/appointments/README.md","e2e/appointment-drawer.mts"],
-      note: "Checked 1280 × 820 booking and draft retention, 390 × 844 move and cancellation against local PostgreSQL. Fixture transport and introduction actions. Signed-in destinations, dark mode, physical touch and assistive technology remain open.",
+      evidence: ["browser", "responsive", "static"], artifacts: ["app/dev/canonical/appointments/README.md","e2e/appointment-drawer.mts","e2e/appointment-operations.mts"],
+      note: "Local PostgreSQL and Chromium with synthetic principals and fixture transport. Staff booking and draft retention at 1280 × 820, mobile move, client question, confirmation, cancellation and rebooking at 390 × 844. Signed-in destinations, dark mode, physical touch and assistive technology remain open.",
     }],
     blockers: [{ description: "Existing UI confirmed. Signed-in destinations and release checks outstanding", artifact: "app/dev/canonical/appointments/README.md", resolved: false }],
   },

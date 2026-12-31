@@ -4,10 +4,23 @@ import type { Copy } from "./registry";
 // No prior reader copy. Registry keys, audience, routes and evidence are the
 // review contract. Never insert a revision or publish instructions at build time.
 export const appointmentDrafts: Record<string, Copy> = {
+  "appointments.connections":{
+    title:"How do I check calendars for video calls?",
+    answer:"In Connections, select the calendars to check and one destination for new bookings. During local testing all accounts and calendar entries are simulated.",
+    video:"Use Outlook for Teams or Google Calendar for Meet. Zoom has its own connection. Automatic links must match the video service selected for the team.",
+    retry:"If a connection expires, reconnect it and check the destination. Disconnecting a calendar leaves email connected.",
+  },
+  "appointments.invitations":{
+    title:"How do I invite a client to book?",
+    answer:"Choose Send booking link during the introduction or open the video icon on the client row. Invite both creates a separate invitation for each eligible client. Test messages stay local.",
+    client:"Clients choose a UK time and can add a question, move or cancel their call. Resending replaces the previous invitation. A change of recipient requires a fresh link.",
+    reminders:"Follow-ups stop once booked. Your own reminder is separate from the client’s reminders. Open the outcome task after the call to record attendance or a no-show.",
+    retry:"If a time disappears, pick another. If confirmation is pending, check the booking status before trying again.",
+  },
   "appointments.direct": {
     title: "How do I book a video call for a client?",
     answer: "Open the video icon beside the client or choose Book now during their introduction. You can carry on taking notes. Booking leaves the introduction open.",
-    book: "Check the host’s calendar separately. Choose a UK time, paste a new Zoom, Teams or Google Meet participant link and confirm. In local testing, confirmations stay in the test environment.",
+    book: "Choose a UK time and confirm. For manual links, check the host’s calendar and paste a Zoom, Teams or Google Meet participant link. In local testing, confirmations stay in the test environment.",
     change: "Open the video appointment to reschedule or cancel. Your original time stays booked until the change succeeds.",
     result: "After the call, record the date attended or choose Record no-show. You can book a fresh time after a missed call.",
     retry: "If another booking took the time, choose another. If the sale or host changed, reopen the sale and check the client before continuing.",

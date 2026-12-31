@@ -8,6 +8,8 @@ import { getIntroCallDataAction, type IntroCallData } from "@/app/actions/intro-
 import {
   openAppointment,
   changeSaleAppointment,
+  inviteBoth,
+  setPersonalReminder,
   bookDuringIntroduction,
   changeDiaryAppointment,
   appointmentLink,
@@ -17,6 +19,8 @@ import type { DirectRequest } from "@/lib/services/appointments/direct-change";
 import { AppointmentDrawer, IntroAppointment, type Panel, type Change } from "./Appointment";
 
 type Open = {
+  reminder?: number;
+  pendingSlot?: Change["slot"];
   view: DirectView;
   address: string;
   panel: Panel;
@@ -25,6 +29,8 @@ type Open = {
   data: IntroCallData;
 };
 const success = {
+  invite: "Invitation queued",
+  resend: "Replacement invitation queued",
   book: "Appointment booked",
   move: "Appointment rescheduled",
   cancel: "Appointment cancelled",
@@ -40,8 +46,8 @@ function command(change: Change): DirectRequest["change"] {
   switch (action) {
     case "book":
     case "move":
-      if (!change.slot || !change.joiningLink) throw new Error();
-      return { action, start: change.slot.id, link: change.joiningLink };
+      if (!change.slot) throw new Error();
+      return { action, start: change.slot.id, link: change.joiningLink ?? "" };
     case "complete":
       if (!change.occurred) throw new Error();
       return { action, occurred: change.occurred, notes: change.notes, task: change.task };
@@ -50,6 +56,8 @@ function command(change: Change): DirectRequest["change"] {
     case "cancel":
     case "skip":
     case "restore":
+    case "invite":
+    case "resend":
     case "withdraw":
       return { action };
     default:
@@ -68,7 +76,12 @@ export function useDirectBooking(diary = false, onIntroduced?: () => void) {
   const last = useRef<DirectRequest | null>(null);
   const generation = useRef(0);
 
-  async function open(target: DirectTarget, address: string, start: Panel | "intro" = "details") {
+  async function open(
+    target: DirectTarget,
+    address: string,
+    start: Panel | "intro" = "details",
+    reminder?: number,
+  ) {
     if (pending.current) return;
     const seq = ++generation.current;
     const handle = feedback.publish({ kind: "pending", title: "Checking appointment" });
@@ -81,16 +94,20 @@ export function useDirectBooking(diary = false, onIntroduced?: () => void) {
         handle.remove();
         return;
       }
-      if (data[target.side]?.id !== target.contactId ||
-        (target.side === "purchaser" && data.buyerBinding?.round !== target.buyerRoundId)) throw new Error();
+      if (
+        data[target.side]?.id !== target.contactId ||
+        (target.side === "purchaser" && data.buyerBinding?.round !== target.buyerRoundId)
+      )
+        throw new Error();
       const intro = start === "intro";
       const panel =
         (start === "join" && view.call.status === "Appointment booked") ||
+        (start === "reminder" && view.call.status === "Appointment booked") ||
         (start === "outcome" && view.call.status === "Outcome required")
           ? start
           : "details";
       last.current = null;
-      set({ view, address, panel, data, intro, inline: intro });
+      set({ view, address, panel, data, intro, inline: intro, reminder });
       handle.remove();
     } catch {
       handle.fail("Couldn’t open this appointment", "Reopen the sale and check the client.");
@@ -118,6 +135,29 @@ export function useDirectBooking(diary = false, onIntroduced?: () => void) {
         window.location.assign(result.value);
         return true;
       }
+      if (input.action === "reminder" || input.action === "snooze") {
+        const result = await setPersonalReminder(
+          target,
+          stamp,
+          input.action === "snooze" ? "snooze" : input.minutes,
+        );
+        if (!result.value) throw new Error();
+        handle.succeed("Reminder updated");
+        set(null);
+        router.refresh();
+        return true;
+      }
+      if (input.action === "both") {
+        const result = await inviteBoth(target, crypto.randomUUID());
+        if (!result.value) throw new Error();
+        handle.succeed(
+          "Booking invitations",
+          result.value.map((r) => (r.side === "vendor" ? "Seller" : "Buyer") + " · " + r.status).join("   "),
+        );
+        set(null);
+        router.refresh();
+        return true;
+      }
       const next = command(input);
       if (!last.current || JSON.stringify(last.current.change) !== JSON.stringify(next)) {
         last.current = { requestId: crypto.randomUUID(), target, stamp, change: next };
@@ -140,6 +180,11 @@ export function useDirectBooking(diary = false, onIntroduced?: () => void) {
         return false;
       }
       last.current = null;
+      if (result.value.pending) {
+        handle.remove();
+        if (input.slot) set({ ...active, intro: false, pendingSlot: input.slot });
+        return false;
+      }
       handle.succeed(
         success[next.action],
         result.value.captured ? "Test message captured. No email sent." : undefined,
@@ -151,7 +196,14 @@ export function useDirectBooking(diary = false, onIntroduced?: () => void) {
         else {
           set({
             ...active,
-            view: { ...view, call: { ...view.call, status: "Appointment booked", scheduled: input.slot } },
+            view: {
+              ...view,
+              call: {
+                ...view.call,
+                status: input.action === "invite" ? "Awaiting booking" : "Appointment booked",
+                scheduled: input.slot,
+              },
+            },
           });
           feedback.error("Booking saved", "Reopen the sale to check the latest details.");
         }
@@ -204,7 +256,15 @@ export function useDirectBooking(diary = false, onIntroduced?: () => void) {
       onClose={close}
       onChange={change}
       diary={diary}
-      direct={{ saving, canPick: view.canPick, nextDuration: view.nextDuration }}
+      recovery={
+        active.pendingSlot
+          ? { kind: "meeting", slot: active.pendingSlot, check: () => void open(target, address) }
+          : undefined
+      }
+      allowBoth={!call.manualLink}
+      reminder={active.reminder}
+      canSnooze={!!active.reminder}
+      direct={{ saving, canPick: view.canPick, nextDuration: view.nextDuration, reminders: view.reminders }}
       freshContact={view.replacement}
       introduction={{
         notes: (vendor ? data.notesVendor : data.notesPurchaser).text,

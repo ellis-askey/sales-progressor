@@ -156,6 +156,9 @@ const { ClientAppointment, BookingNotice, ClientExamples, validJoiningLink, Appo
 test("a late UTC start displays the next London date on a summer booking", () => {
   const call = {status:"Appointment booked", scheduled:{id:"2027-07-01T23:30:00.000Z", time:"00:30"}};
   assert.match(renderCard(AppointmentContactDate, {call}), /Fri 2 Jul · 00:30/);
+  const { BookingResult } = require("../components/appointments/ClientBooking.tsx");
+  const html=renderCard(BookingResult,{stage:"confirmed",note:"",email:"client@example.invalid",slot:{...call.scheduled,day:"Friday 2 July",end:"01:00"}});
+  assert.match(html,/aria-label="Fri 2 Jul"/);
 });
 
 test("manual link mode identifies only supported participant URLs", () => {

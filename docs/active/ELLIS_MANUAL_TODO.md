@@ -4,6 +4,11 @@
 
 **Maintenance rule:** When CC ships a PR that requires founder action, CC must add the action to this file. When Ellis completes a task, strike it through with `~~` markdown but leave it visible.
 
+## Appointments · before any supervised external checks
+
+- [ ] Approve dedicated test hosts, consent and a test-only redirect for each provider separately. Start with Outlook calendar access and Teams, then Google Calendar and Meet, then Zoom. Keep mailbox consent independent. No credentials in chat or in the repository.
+- [ ] Name approved test recipients, sender identities and test files for the agency and independent progression team. Agree which external messages, replies, bounces, calendar updates and cancellations can be exercised.
+- [ ] After supervised checks, review the migration, rollback evidence and Help drafts separately from the pilot decision. No shared database change, publication or rollout is authorised by the local exercise.
 Last updated: 2026-12-14
 
 ---

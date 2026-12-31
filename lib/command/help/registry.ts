@@ -99,6 +99,27 @@ const pilot: Guide[] = [
     reason:"A direct booking is separate from the introduction and requires explicit attendance.",
     access:"Eligible operators on an active sale with local direct booking enabled.",
     parts:[...steps,{key:"book",label:"Choose a time"},{key:"change",label:"Change a booking"},{key:"result",label:"After the call"},recovery],
+  },{
+    id:"appointments.connections",workflow:"W115",area:"Appointments",path:"/agent/account/connections",
+    aliases:["busy calendars","Teams","Google Meet","Zoom","Outlook"],
+    evidence:[...appointmentEvidence,"app/(account)/agent/account/connections/page.tsx","app/(business-settings)/agent/settings/connections/page.tsx",
+      "components/appointments/ConnectionsSection.tsx","components/appointments/Connections.tsx","app/actions/appointments.ts",
+      "lib/services/appointments/calendar.ts","lib/services/appointments/test-boundary.ts"],
+    reason:"Calendar choices affect client availability. Calendar access is separate from email.",
+    access:"Hosts with local simulation access only.",
+    parts:[...steps,{key:"video",label:"Joining links"},recovery],
+  },{
+    id:"appointments.invitations",workflow:"W116",area:"Appointments",path:"/agent/transactions/[id]",
+    aliases:["send booking link","video call","invitation follow-up","appointment reminders","reschedule"],
+    evidence:["app/actions/appointments.ts","app/actions/appointment-client.ts","app/actions/transactions.ts","app/actions/intro-call.ts",
+      "app/portal/appointments/page.tsx","app/portal/[token]/page.tsx","app/agent/work-queue/page.tsx","app/agent/hub/hub-view.tsx",
+      "components/appointments/Appointment.tsx","components/appointments/DirectBooking.tsx","components/appointments/BookingJourney.tsx",
+      "components/appointments/ClientBooking.tsx","components/appointments/ClientPortal.tsx","components/appointments/AppointmentEmail.tsx",
+      "components/appointments/AppointmentWork.tsx","components/todos/FutureGlassTodo.tsx","lib/email/appointment.ts",
+      ...["direct","direct-change","client","scoped","booking","records","jobs","work","automation","calendar","test-boundary"].map(name=>"lib/services/appointments/"+name+".ts")],
+    reason:"Each client has independent access and reminders. Attendance is recorded separately.",
+    access:"Eligible operators on an active file with automatic links in local simulation.",
+    parts:[...steps,{key:"client",label:"After inviting"},{key:"reminders",label:"Reminders"},recovery],
   }
 ];
 // Command preview only. Never changes application permissions.

@@ -1,6 +1,7 @@
 import { readerSource } from "@/lib/help/reader-source";
 import { settingsAccess, settingsEnabled } from "@/lib/services/appointments/settings";
 import { contactCalls } from "@/lib/services/appointments/direct";
+import { simulations } from "@/lib/services/appointments/test-boundary";
 import "server-only";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/session";
@@ -36,10 +37,12 @@ export async function readLibrary(path:string){
     id?prisma.propertyTransaction.findFirst({where:{AND:[scopeTransactionWhere(scope),{id}]},select:{id:true}}):null,
     prisma.pendingInboundEmail.findFirst({where:{userId:u.id,status:"open"},select:{id:true}})
   ]);
+  const calls=file && rows.some(r=>r.guide==="appointments.direct"||r.guide==="appointments.invitations")?
+    await contactCalls(prisma,session,file.id).catch(()=>[]):[];
   return forReader(rows,proof.fingerprints,{person,queue,news:news.visible,first:!!appearance?.enabled&&!client,
     appointmentSettings:settingsEnabled() && !!settingsAccess(session),
-    directBooking:!!file && rows.some(r=>r.guide==="appointments.direct") &&
-      (await contactCalls(prisma,session,file.id).catch(()=>[])).length>0,
+    directBooking:calls.length>0,appointmentConnections:simulations()&&!!settingsAccess(session)?.personal,
+    invitations:simulations()&&calls.some(c=>!c.call.manualLink),
     hasClients:clients,mailbox:!!mailbox,migration:canMigrateSale(session),
     messages:!!file&&canUseMessages(session)&&fileInMessagesPilot(file.id),file:file?.id,path});
 }

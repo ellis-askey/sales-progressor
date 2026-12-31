@@ -13,6 +13,8 @@ import { getExperimentalAppearanceState } from "@/lib/agent/experimental-appeara
 import { ExperimentalAppearanceSwitch } from "@/components/agent/ExperimentalAppearanceSwitch";
 import { FloatingDock } from "@/components/agent/FloatingDock";
 import { prisma } from "@/lib/prisma";
+import { work } from "@/lib/services/appointments/work";
+import { AppointmentWork } from "@/components/appointments/AppointmentWork";
 import { getSignedUrlMap } from "@/lib/supabase-storage";
 import { getMilestoneContext, getMilestoneResponsible } from "@/lib/chase/milestone-glossary";
 import { resolveAutopilot, type AutopilotFlags } from "@/lib/services/reminder-autopilot";
@@ -167,6 +169,7 @@ export default async function WorkQueuePage() {
       )}
 
       <div className={fg ? "fgsh-clear-dock" : "px-4 md:px-8 pb-4 space-y-6"}>
+        {fg&&<AppointmentWork entries={await work(prisma,session)}/>}
         {remindersResult.status === "fulfilled" && enquiriesResult.status === "fulfilled" && reminderLogs.length === 0 && enquiryEscalations.length === 0 && activeFileCount === 0 ? (
           isExternalProgressor ? (
             // Polished hero empty state — the only audience that reaches this fresh.
