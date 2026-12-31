@@ -79,3 +79,6 @@ b787be22265348578f2f9860519501c60accb4bb:lib/command/help/decisions.jsonl:generi
 
 # All six W114 Help review values were verified against the corresponding file SHA-256 checksums.
 ada00ea67d83f88ce395b9e5a072bd7df2ea3c81:lib/command/help/decisions.jsonl:generic-api-key:90
+
+# Verified the review-access.ts checksum for manual chase approvals.
+b154df3143f61e1cd5f1c61c28dccb7cca15c496:lib/command/help/decisions.jsonl:generic-api-key:220
