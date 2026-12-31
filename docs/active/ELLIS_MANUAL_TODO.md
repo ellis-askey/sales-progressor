@@ -251,6 +251,7 @@ The [live workflow checklist](connected-intelligence/62-professional-workflows.m
 
 - [x] ~~Decide whether to apply the professional file page’s ownership, assignment, firm and draft restrictions to every MCP operation and enforce business membership on assignments.~~ See the approved rule under 30 December above.
 - [x] ~~Decide whether a replacement buyer should remain in TSP or use a separate, single-use approval after the previous buyer’s records have been isolated.~~ See the approved rule under 30 December above.
+- [ ] Before staging, review the [current access and timing findings](connected-intelligence/62-professional-workflows.md#local-evidence-and-outstanding-decisions). Keep linked alerts private after reassignment, keep the 6 am reminder schedule and describe the true due time. Check the ordering of a saved prospect and a marked-read support message against the database clock. These are recommendations pending review. Repeated cards for the seven settled decisions need no action.
 - [ ] Review the stacked feature branches independently. Require a passing file comparison and an integrated permissions review before approving staging. Verify private Help evidence against the exact build. Only the owner publishes.
 - [ ] After deployment approval and staged checks, use synthetic professional accounts and intercepted delivery. Record the outcome for each native client in the checklist before considering a separate production decision.
 

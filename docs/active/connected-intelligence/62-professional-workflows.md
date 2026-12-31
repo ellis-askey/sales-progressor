@@ -38,6 +38,8 @@ Guide counts cannot establish a percentage of professional functionality. Use th
 
 **W051 reminder timing needs review.** The [application service](../../../lib/services/reminders.ts) removes the snooze immediately but sets the due time to 6 am UK. The [assistant](../../../lib/mcp/repo/canonical-chase.ts) says the chase is live again now. Two [canonical checks](../../../scripts/mcp-canonical-verify.ts) assume a woken reminder counts as due and awaiting regeneration immediately. On the 31 December run at about 1 am neither condition held. Separate disposable checks one second before, at and one second after 6 am in December and July reproduced both sides of the boundary. Recommendation for review is to keep the schedule, state when it actually becomes due and test both times. No disputed behaviour or assertions were changed.
 
+Reproduce both results with `node --import tsx --import ./scripts/e2e-server-only-loader.mjs scripts/mcp-timing-verify.ts`. This [diagnostic](../../../scripts/mcp-timing-verify.ts) uses a disposable database. It reports local timestamp differences, checks the 6 am boundary and includes a later control. It does not replace the failing assertions. The repeat observed 13 skipped prospects and one unread message out of 24. Every occurrence coincided with a timestamp inversion. Both later controls passed. Help impact is evidence only. The timing diagnostic does not change the app or product guidance.
+
 Run the [original local checks](61-january-pilot.md) plus the file comparison, sale outcomes, bell checks and existing sale import. Suites overlap. Recheck the integrated candidate. The browser left stale generated route types in the disposable Next cache. Regenerate the route types before checking TypeScript if this recurs.
 
 ### Consent screen review
@@ -90,7 +92,8 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | file-updates | `fbcdcb11` | Read recent Updates across permitted files and filter by day, type, side and stage. |
 | mail-history | `692d3935` | Search Auto emails history and check problems across permitted files. |
 | enquiry-queue | `5ee3101d` | Use the Enquiries page filters and order in chat, including Just mine. |
-| enquiry-actions | This candidate | Review enquiry notes and reminder dates. Limit the history to the current round and distinguish failed chases. |
+| enquiry-actions | `45183d79` | Review enquiry notes and reminder dates. Limit the history to the current round and distinguish failed chases. |
+| timing-checks | This candidate | Reproduce early reminder and storage time differences in a disposable database. No app behaviour changes. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -421,7 +424,7 @@ One raw result from that run was `FILE ACCESS assignment removed deny {"list":tr
 
 ## Handover for the next chat
 
-**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-enquiry-actions` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
+**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-timing-checks` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
 
 ### Decisions already given
 
