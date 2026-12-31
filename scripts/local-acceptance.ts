@@ -582,7 +582,15 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       AND source='jan04-linked-people' AND ((guide='help.w025' AND version=7) OR (guide='help.w045' AND version=3))`)).rows.length === 2 &&
       (await count()) === original + ids.length + 126 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
 
+    const onwardMailDraft = migration("20261231134700_help_onward_mail");
+    await admin.query(onwardMailDraft);
+    await admin.query(onwardMailDraft);
+    check("Help: reminders for linked moves stay private", (await admin.query(`SELECT guide FROM "HelpRevision" WHERE decision='draft' AND actor IS NULL
+      AND source='jan04-onward-mail' AND ((guide='help.w022' AND version=3) OR (guide='help.w067' AND version=3))`)).rows.length === 2 &&
+      (await count()) === original + ids.length + 128 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
+
     await admin.query("ROLLBACK TO SAVEPOINT seeded");
+    newGuides.push("help.w022", "help.w067");
     newGuides.push("help.w025", "help.w045");
     newGuides.push("help.w022", "help.w048");
     newGuides.push("help.w028");
@@ -666,6 +674,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     await admin.query(holdDetailsDraft);
     await admin.query(linkedSalesDraft);
     await admin.query(linkedPeopleDraft);
+    await admin.query(onwardMailDraft);
     check("Help: edited or released assistant guidance is protected", (await count()) === protectedCount);
     check("Help: no changes to edited, released, rejected, stale or superseded guides",
       JSON.stringify(before) === JSON.stringify(await history()));

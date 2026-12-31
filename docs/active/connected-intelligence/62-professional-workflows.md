@@ -17,6 +17,13 @@ The table records some local evidence on 92 of 114 rows, including failed compar
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
 
+### Linked move reminders
+
+- [x] Use `prepare_email` with one current contact and `reminder` set to `onward` for the seller or `related` for the buyer. [Preparation and delivery checks](../../../lib/services/mcp-onward-mail.ts) follow the file card’s setup and update choices. Use `preview_email` with the subject, body and `nudge` including any lead edit. Check the named recipient, sender and wording in TSP. Use `send_email` only after a fresh signed-in approval. Pending reminders can be cancelled from the sender’s scheduled list. A held message has no sent entry.
+- [x] The `--onward-mail` run passed 130 checks including common controls. Tested stale templates, recipients, audience switches, missing and renewed portal access, former buyers, incomplete and abandoned moves, opt-out, bounce and replay. Compared the text with TSP’s builder using a synthetic link. Only the final send gets the live link. The queue and file history have a placeholder. [Mock delivery checks](../../../__tests__/mcp/composed-delivery.test.ts) cover suppression, failure, interception and success. The separate compose run passed 128 checks. No external delivery.
+- [ ] Review on staging in both clients. The [email catalogue](../../../lib/command/email-catalogue/registry.ts) groups file messages by the responsible business. The [native reminder](../../../app/actions/onward.ts) currently omits the audience switch when sending. The assistant checks it at preparation, approval execution and dispatch. Leave the native button unchanged pending founder review. Confirm staging interception and inspect only synthetic correspondence.
+- [x] **Help impact** W022 start and W067 retry have [private proposals](../../../prisma/migrations/20261231134700_help_onward_mail/migration.sql). W016 sale entry, W031 correspondence, W048 check-ins and W114 consent have unchanged steps. Registry metadata, reviews, tests and migration need no other reader actions. Owner review pending.
+
 ### Matching one person
 
 - [x] [Linked people](../../../lib/services/mcp-linked-people.ts) uses TSP’s [portal match](../../../lib/services/portal-twin.ts) and [team rules](../../../lib/services/progressing-team.ts). Ask about unresolved clients with `get_chain_checkins` and `matchPeople`. Use `match_person` in `preview_grow_chain` and `grow_chain` for one explicit pair. Only a current eligible buyer and seller on facing sides of two live files can be chosen. No portal token is loaded into the tool. TSP shows the two addresses, names, emails and portal effect. Each pair needs its own approval.
@@ -208,7 +215,8 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | client-settings | `ac1c54ae` | Check step emails and the buyer and seller key dates against both sides of the portal. |
 | hold-details | `864d2351` | Change or clear the current hold review date and reason independently. |
 | linked-sales | `1a77c6cd` | Record linked property progress on both sides. |
-| linked-people | This candidate | Review the same person on two adjacent live files. |
+| linked-people | `2a028a2c` | Review the same person on two adjacent live files. |
+| onward-mail | This candidate | Review one reminder for a client’s other move. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -653,7 +661,7 @@ One raw result from that run was `FILE ACCESS assignment removed deny {"list":tr
 
 ## Handover for the next chat
 
-**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-linked-people` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
+**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-onward-mail` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
 
 ### Decisions already given
 
@@ -736,7 +744,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w019 | Use a memorandum of sale | P | `get_sale_drafts` `preview_read_draft_memo` `read_draft_memo` | Upload, extraction, relist and promotion stay in TSP. Verify native rendering | [Current draft only](#draft-memorandum) | — | — |
 | help.w020 | Bring in an existing sale | P | `get_import_steps` `preview_import_existing_sale` `import_existing_sale` | Enabled agencies only. Self-managed history. Other agents, documents, fees, chain and professional contacts stay in TSP at import | [Existing sale import](#existing-sale-import) | — | — |
 | files.find | Find and open a file | D | `list_sales` `search_sales` `get_sale_details` | Check on a changing portfolio in both clients | [File search](#finding-sales-across-pages) and [access](#file-access-release-check) | — | — |
-| help.w022 | Understand the property file | P | `get_sale_details` `get_sale_activity` `get_sale_milestones` `get_evidence_log` `get_chain_checkins` `preview_grow_chain` `grow_chain` | Compare all conditional panels and file history | [File overview](#property-and-personal-details) and [linked properties](#linked-sale-reports) | — | — |
+| help.w022 | Understand the property file | P | `get_sale_details` `get_sale_activity` `get_sale_milestones` `get_evidence_log` `get_chain_checkins` `preview_grow_chain` `grow_chain` `prepare_email` `preview_email` `send_email` | Compare all conditional panels and file history | [File overview](#property-and-personal-details) and [linked properties](#linked-sale-reports) · [Client reminders](#linked-move-reminders) | — | — |
 | help.w023 | Finish setup | P | `amend_sale_details` | Finish setup checklist and recovery | — | — | — |
 | help.w024 | Correct property details | D | `preview_amend_sale_details` `amend_sale_details` `preview_amend_sale_price` `amend_sale_price` `preview_amend_share_of_freehold` `amend_share_of_freehold` | Check refreshed steps and reminders on staging | [Price, address, tenure and purchase variants](#property-and-personal-details) | — | — |
 | help.w025 | Update people or solicitors | P | `get_sale_contacts` `preview_contact_change` `manage_contact` `preview_assign_solicitor` `assign_solicitor` `preview_assign_broker` `assign_broker` `get_chain_checkins` `preview_grow_chain` `grow_chain` | Check each contact role, partner and onward relationship | [Named approvals, wrong firm, demo, changed person and fees](#sale-outcome-checks) · [Same person](#matching-one-person) | — | — |
@@ -782,7 +790,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w064 | Finish, restore or delete | P | `complete_task` `manage_task` `preview_change_personal_settings` `change_personal_settings` | Creator-only deletion and restoration of overdue dates stay in TSP. Check shared reviews separately | [Personal](#personal-to-dos) and [file reopening](../../../scripts/mcp-canonical-verify.ts) | — | — |
 | help.w065 | Find a task or understand an alert | P | `get_sale_tasks` `amend_task` `reschedule_task` `snooze_task` `get_personal_settings` | Shared queue and reminder history | [Unlinked task search](#personal-to-dos) | — | — |
 | help.w066 | Follow updates across files | D | `get_recent_updates` `get_sale_activity` | Check role filters, stage labels and recent history on each client | [Updates](#updates-across-files) | — | — |
-| help.w067 | Send, schedule or continue email | P | `prepare_email` `preview_email` `send_email` `get_pending_emails` `preview_manage_pending_email` `manage_pending_email` | Attachments, provider routes and role variations | [Composer](#composed-email-verification) | — | — |
+| help.w067 | Send, schedule or continue email | P | `prepare_email` `preview_email` `send_email` `get_pending_emails` `preview_manage_pending_email` `manage_pending_email` | Attachments, provider routes and role variations | [Composer](#composed-email-verification) · [Client reminders](#linked-move-reminders) | — | — |
 | help.w068 | Find an automated email | P | `get_automation_state` `get_pending_emails` `get_email_activity` | Check forecast, preview and export | [History, problems and search](#auto-emails-history-and-problems) | — | — |
 | mail.pending.move | Move a pending email | D | `get_pending_emails` `preview_manage_pending_email` `manage_pending_email` | Check calendar rollover. Due, parked and MCP-controlled messages stay in TSP | [Pilot](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w113 | Stop a pending email | D | `get_pending_emails` `preview_manage_pending_email` `manage_pending_email` | Check cancellation against delivery. Check own scheduled messages separately from automatic and parked mail | [Pilot](../../../scripts/mcp-pilot-verify.ts) | — | — |
@@ -848,8 +856,8 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 200 | 31 |
-| G | 135 | 86 |
+| R | 202 | 31 |
+| G | 133 | 86 |
 | H | 58 | 35 |
 | X | 0 | 23 |
 
@@ -999,7 +1007,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [milestones](../../../app/actions/milestones.ts) | `changeBookingDateAction` `confirmDiaryEventAction` `confirmExchangeReconciliationAction` `confirmMilestoneAction` `executeUndoMilestoneAction` `getExchangeReconciliationList` `getUndoImpactAction` `markNotRequiredAction` `reverseMilestoneAction` | `reconcileClaimMilestonesAction` `reinstateAsMortgageBuyerAction` `setSearchesExpectedBackAction` | — | `manage_booking` `confirm_exchange` `confirm_milestone` `undo_milestone` `set_not_required` `reverse_milestone` |
 | [nav-badges](../../../app/actions/nav-badges.ts) | — | `getNavBadgeCountsAction` | — | — |
 | [neighbour-chase](../../../app/actions/neighbour-chase.ts) | — | `draftLinkChaseAction` `draftNeighbourChaseAction` `getLinkChaseContextAction` `getNeighbourChaseContextAction` `openLinkChaseInEmailAction` `openNeighbourChaseInEmailAction` `sendLinkChaseAction` `sendNeighbourChaseAction` `setNeighbourAgentAction` | — | — |
-| [onward](../../../app/actions/onward.ts) | `confirmOnwardSellerStepAction` `confirmOnwardStepAction` `confirmRelatedBuyerStepAction` `confirmRelatedSaleStepAction` `getOnwardSellerViewAction` `getOnwardTrackerViewAction` `getRelatedBuyerViewAction` `getRelatedSaleViewAction` `openOnwardSellerAction` `openOnwardTrackerAction` `openRelatedBuyerAction` `openRelatedSaleAction` `setOnwardRelatedAddressAction` `setOnwardSellerTypeFactsAction` `setOnwardTypeFactsAction` `setRelatedBuyerTypeFactsAction` `setRelatedSaleTypeFactsAction` `undoOnwardSellerStepAction` `undoOnwardStepAction` `undoRelatedBuyerStepAction` `undoRelatedSaleStepAction` | `previewOnwardNudgeAction` `sendOnwardNudgeAction` | — | `get_chain_checkins` `preview_grow_chain` `grow_chain` |
+| [onward](../../../app/actions/onward.ts) | `confirmOnwardSellerStepAction` `confirmOnwardStepAction` `confirmRelatedBuyerStepAction` `confirmRelatedSaleStepAction` `getOnwardSellerViewAction` `getOnwardTrackerViewAction` `getRelatedBuyerViewAction` `getRelatedSaleViewAction` `openOnwardSellerAction` `openOnwardTrackerAction` `openRelatedBuyerAction` `openRelatedSaleAction` `setOnwardRelatedAddressAction` `setOnwardSellerTypeFactsAction` `setOnwardTypeFactsAction` `setRelatedBuyerTypeFactsAction` `setRelatedSaleTypeFactsAction` `undoOnwardSellerStepAction` `undoOnwardStepAction` `undoRelatedBuyerStepAction` `undoRelatedSaleStepAction` `previewOnwardNudgeAction` `sendOnwardNudgeAction` | — | — | `get_chain_checkins` `preview_grow_chain` `grow_chain` `prepare_email` `preview_email` `send_email` |
 | [onward-people](../../../app/actions/onward-people.ts) | `getOnwardMatchContextAny` `saveOnwardPersonTiesAction` | — | — | `get_chain_checkins` `preview_grow_chain` `grow_chain` |
 | [pending-inbound](../../../app/actions/pending-inbound.ts) | `dismissPendingEmailAction` `dismissPendingEmailsAction` `filePendingEmailAction` `filePendingEmailsAction` | — | — | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` |
 | [portal](../../../app/actions/portal.ts) | — | `portalSaveCostsAction` `portalSaveSettingsAction` | — | — |

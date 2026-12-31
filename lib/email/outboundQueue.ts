@@ -333,11 +333,18 @@ export async function drainOutboundQueue(): Promise<{
     // recipient) and log to the file timeline, skipping the chase-specific
     // recipient/suppression logic below.
     if (record.emailType === AGENT_COMPOSE_TYPE) {
+      const isNudge = assistantCompose && record.sourceId.startsWith("mcp-compose:nudge:");
+      let reminder: { text: string; html: string; audienceBucket: import("./audience-buckets").AudienceBucket } | null = null;
       if (assistantCompose) {
-        const { matchesReviewedCompose } = await import("@/lib/services/mcp-composed-mail");
         const { isNonDeliverableRecipient } = await import("@/lib/email");
         const mail = record.payload as unknown as ComposeQueuePayload;
-        if (!await matchesReviewedCompose(record) || [...mail.to, ...mail.cc, ...mail.bcc].some(isNonDeliverableRecipient)) {
+        if (isNudge) {
+          const { resolveNudgeDelivery } = await import("@/lib/services/mcp-onward-mail");
+          reminder = await resolveNudgeDelivery(record);
+        }
+        const verified = isNudge ? !!reminder :
+          await (await import("@/lib/services/mcp-composed-mail")).matchesReviewedCompose(record);
+        if (!verified || [...mail.to, ...mail.cc, ...mail.bcc].some(isNonDeliverableRecipient)) {
           await prisma.outboundEmailQueue.updateMany({
             where: { id: record.id, sentAt: null, errorAt: null },
             data: { errorAt: now, errorMessage: "Withheld. Review the current sale, connection and recipients in TSP." },
@@ -357,10 +364,12 @@ export async function drainOutboundQueue(): Promise<{
       const p = record.payload as unknown as ComposeQueuePayload;
       try {
         const composeSendRes = await sendEmail({
-          to: p.to, cc: p.cc, bcc: p.bcc, subject: p.subject, text: p.text, html: p.html,
+          // Never mirror the personalised portal link into chat-readable history.
+          to: p.to, cc: p.cc, bcc: p.bcc, subject: p.subject, text: reminder?.text ?? p.text, html: reminder?.html ?? p.html,
           from: p.from, replyTo: p.replyTo,
           attachments: p.attachments?.map((a) => ({ content: a.content, filename: a.filename, type: a.type, disposition: "attachment" })),
-          emailType: "agent_compose",
+          emailType: isNudge ? "onward_nudge" : "agent_compose",
+          ...(reminder ? { audienceBucket: reminder.audienceBucket } : {}),
           // Threading resolved at schedule time (Stage 2+): thread the delayed send.
           messageId: p.outboundMessageId, inReplyTo: p.inReplyTo, references: p.references,
           replyToConversationId: p.replyToConversationId,
@@ -390,12 +399,12 @@ export async function drainOutboundQueue(): Promise<{
         ).catch((e: unknown) => { console.error(`[compose mirror] attachment filing failed id=${record.id}`, e); return []; });
         await prisma.outboundMessage.create({
           data: {
-            transactionId: p.transactionId, type: "outbound", method: "email", channel: "email", purpose: "other",
+            transactionId: p.transactionId, type: "outbound", method: "email", channel: "email", purpose: isNudge ? "notification" : "other",
             status: "sent", contactIds: p.contactIds ?? [],
             content: `Email sent to ${p.to.join(", ")}${p.cc.length ? `\nCc: ${p.cc.join(", ")}` : ""}\n\nSubject: ${p.subject}\n\n${p.text}`,
             subject: p.subject, bodyFormat: "html", sentEmailHtml: p.html, sentFromEmail: p.from,
             recipientEmail: p.to[0], recipientName: p.recipientName, ccEmails: p.ccEmails,
-            createdById: p.createdById, createdByRole: p.createdByRole, visibleToClient: false, sentAt: sentAtNow,
+            createdById: p.createdById, createdByRole: p.createdByRole, visibleToClient: isNudge, sentAt: sentAtNow,
             providerWebhookData: composeAttachmentMeta.length ? { attachments: composeAttachmentMeta } : undefined,
             // Threading (Stage 2+): remember the Message-ID + To set + any link so
             // this delayed send can be continued later, exactly like a send-now.
@@ -410,7 +419,7 @@ export async function drainOutboundQueue(): Promise<{
         console.log(`[EMAIL_SENT] type=AGENT_COMPOSE to=${p.to.join(",")}`);
         sent++;
       } catch (err: unknown) {
-        const message = err instanceof Error ? err.message : "send error";
+        const message = isNudge ? "Reminder delivery failed." : err instanceof Error ? err.message : "send error";
         const transient = isTransientSendError(err);
         await prisma.outboundEmailQueue.update({
           where: { id: record.id },

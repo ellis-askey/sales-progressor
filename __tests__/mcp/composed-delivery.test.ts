@@ -3,6 +3,7 @@ import { drainOutboundQueue } from "@/lib/email/outboundQueue";
 import { prisma } from "@/lib/prisma";
 import { sendEmail } from "@/lib/email";
 import { isMcpDeliveryLive } from "@/lib/services/mcp-controls";
+import { resolveNudgeDelivery } from "@/lib/services/mcp-onward-mail";
 import { matchesReviewedCompose } from "@/lib/services/mcp-composed-mail";
 
 jest.mock("@sentry/nextjs", () => ({ captureMessage: jest.fn() }));
@@ -14,6 +15,7 @@ jest.mock("@/lib/prisma", () => ({ prisma: {
 jest.mock("@/lib/email", () => ({ sendEmail: jest.fn(), isTransientSendError: () => false,
   isNonDeliverableRecipient: () => false, MAX_SEND_RETRY_MS: 86400000 }));
 jest.mock("@/lib/integrations/mail/outbound-attachments", () => ({ storeOutboundEmailAttachments: async () => [] }));
+jest.mock("@/lib/services/mcp-onward-mail", () => ({ resolveNudgeDelivery: jest.fn() }));
 jest.mock("@/lib/services/mcp-composed-mail", () => ({ matchesReviewedCompose: jest.fn() }));
 jest.mock("@/lib/services/mcp-controls", () => ({ isMcpDeliveryLive: jest.fn() }));
 jest.mock("@/lib/services/mcp-confirm/system-effects-runner", () => ({ processConfirmationEffects: async () => ({ claimed: 0 }) }));
@@ -95,6 +97,45 @@ test("a rejected send has no sent timestamp or correspondence", async () => {
   expect((await drainOutboundQueue()).failed).toBe(1);
   expect(db.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ sentAt: null, errorAt: expect.any(Date) }) }));
   expect(log).not.toHaveBeenCalled();
+});
+
+const nudge = { ...row, sourceId: "mcp-compose:nudge:review", payload: {
+  ...payload, to: ["buyer@example.invalid"], cc: [], bcc: [], text: "Review [private link]", html: "Review",
+} };
+
+test("only the provider receives the portal link. History records one notification without that link", async () => {
+  (db.findMany as jest.Mock).mockResolvedValue([nudge]);
+  jest.mocked(resolveNudgeDelivery).mockResolvedValue({ text: "Review /portal/sample", html: "<a href='/portal/sample'>Review</a>", audienceBucket: "free_agency" });
+  expect((await drainOutboundQueue()).sent).toBe(1);
+  expect(matchesReviewedCompose).not.toHaveBeenCalled();
+  expect(sendEmail).toHaveBeenCalledWith(expect.objectContaining({ text: "Review /portal/sample", to: nudge.payload.to, audienceBucket: "free_agency" }));
+  expect(log).toHaveBeenCalledWith({ data: expect.objectContaining({ purpose: "notification", status: "sent",
+    visibleToClient: true, sentEmailHtml: "Review" }) });
+  expect(JSON.stringify((log as jest.Mock).mock.calls)).not.toContain("/portal/");
+});
+
+test("held, withdrawn and suppressed reminders cannot become sent correspondence", async () => {
+  (db.findMany as jest.Mock).mockResolvedValue([nudge]);
+  jest.mocked(isMcpDeliveryLive).mockResolvedValue(false);
+  expect((await drainOutboundQueue()).skipped).toBe(1);
+  expect(resolveNudgeDelivery).not.toHaveBeenCalled();
+  jest.mocked(isMcpDeliveryLive).mockResolvedValue(true);
+  jest.mocked(resolveNudgeDelivery).mockResolvedValue(null);
+  expect((await drainOutboundQueue()).skipped).toBe(1);
+  expect(sendEmail).not.toHaveBeenCalled();
+  jest.mocked(resolveNudgeDelivery).mockResolvedValue({ text: "Private", html: "Private", audienceBucket: "free_agency" });
+  (sendEmail as jest.Mock).mockResolvedValue({ suppressedBucket: "test" });
+  expect((await drainOutboundQueue()).skipped).toBe(1);
+  expect(log).not.toHaveBeenCalled();
+});
+
+test("a reminder provider error cannot echo its private link into the queue or logs", async () => {
+  (db.findMany as jest.Mock).mockResolvedValue([nudge]);
+  jest.mocked(resolveNudgeDelivery).mockResolvedValue({ text: "Private", html: "Private", audienceBucket: "free_agency" });
+  (sendEmail as jest.Mock).mockRejectedValue(new Error("Could not send /portal/sample"));
+  expect((await drainOutboundQueue()).failed).toBe(1);
+  expect(log).not.toHaveBeenCalled();
+  expect(JSON.stringify([(db.update as jest.Mock).mock.calls, (console.error as jest.Mock).mock.calls])).not.toContain("/portal/");
 });
 
 test("ordinary TSP scheduled mail remains independent of the assistant controls", async () => {

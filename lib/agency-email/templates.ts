@@ -308,11 +308,12 @@ export async function resolveOnwardNudgeContent(
   direction: OnwardNudgeDirection,
   mode: OnwardNudgeMode,
   progressionBusinessId?: string | null,
+  db: TemplateDb = prisma,
 ): Promise<OnwardNudgeContent> {
   const variant = `${direction}_${mode}`;
-  const raw = await scopedRow(agencyId, progressionBusinessId, "onward_nudge", variant);
+  const raw = await scopedRow(agencyId, progressionBusinessId, "onward_nudge", variant, db);
   if (raw) return coalesceOnwardNudge(raw);
-  const platform = await getPlatformRow("onward_nudge", variant);
+  const platform = await getPlatformRow("onward_nudge", variant, db);
   return platform ? coalesceOnwardNudge(platform) : onwardNudgeDefaultFor(variant);
 }
 

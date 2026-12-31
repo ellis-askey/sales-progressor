@@ -330,6 +330,130 @@ async function main() {
       check("The queue drain leaves one unsent email on hold with a correspondence record", drained.sent === 0 &&
         drained.skipped === 1 && row.sentAt === null && row.errorAt === null && !!row.outboundMessageId);
       const other = await login();
+      if (process.argv.includes("--onward-mail")) {
+        process.env.NEXTAUTH_URL = origin;
+        const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+        const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+        const { resolveNudgeDelivery } = await import("@/lib/services/mcp-onward-mail");
+        const { resolveAgencySenderForTransaction } = await import("@/lib/email/agency-sender");
+        const { buildOnwardNudgeEmail } = await import("@/lib/emails/onward-nudge");
+        const { buildGreeting } = await import("@/lib/portal-copy");
+        const saleRef = String(FIC.saleX1);
+        const vendor = await prisma.contact.findFirstOrThrow({ where: { propertyTransactionId: saleRef, roleType: "vendor" } });
+        const aToken = randomUUID(), bToken = randomUUID();
+        const identify = (id: string, portalToken: string) => prisma.contact.update({ where: { id }, data: { portalToken } });
+        await identify(vendor.id, aToken);
+        const recipient = await identify(buyer.id, bToken);
+        const agency = await prisma.agency.findUniqueOrThrow({ where: { id: FIC.agencyA } });
+        const sender = await resolveAgencySenderForTransaction(saleRef);
+        const template = { subject: "Please check your sale", lead: "Your sale", body: "Can you give us an update?", cta: "Review your file" };
+        const custom = await prisma.agencyEmailTemplate.create({ data: { agencyId: agency.id, templateKey: "onward_nudge",
+          variant: "related_setup", content: template } });
+        const invoke = async (name: string, args: object, token?: string) => {
+          const r = await call(name, { ...args }, token);
+          return { text: r[0].text, ...JSON.parse(r[1]?.text ?? "{}") };
+        };
+        const prepare = (recipientContactId = buyer.id, reminder = "related", file = saleRef) =>
+          invoke("prepare_email", { saleRef: file, recipientContactId, reminder }, readonly.access_token);
+        const preview = (args: object) => invoke("preview_email", args);
+        const deliver = (args: object, approvalRef: string, token?: string) => invoke("send_email", { ...args, approvalRef }, token);
+        const review = async (args: object) => {
+          const offer = await preview(args);
+          assert(offer.approvalRef, offer.text);
+          const row = await loadApproval(prisma, offer.approvalRef);
+          assert(row && await canReviewApproval(row, id) && !await canReviewApproval(row, FIC.userBDirector));
+          assert(await simulateReview(row.id));
+          return row;
+        };
+        const ready = await prepare();
+        const seller = await prepare(vendor.id, "onward");
+        check("Correct setup template for each side, with no portal or recipient address in the tool",
+          ready.nudge?.mode === "setup" && ready.subject === template.subject && ready.body === template.body &&
+          ready.button === template.cta && seller.nudge?.direction === "onward" && seller.subject !== ready.subject &&
+          ![recipient.email!, aToken, bToken, "/portal/"].some(s => JSON.stringify([ready, seller]).includes(s)));
+        const former = await prisma.contact.create({ data: { propertyTransactionId: saleRef, roleType: "purchaser",
+          portalToken: randomUUID(), email: "older@example.invalid", name: "Earlier buyer" } });
+        check("No wrong direction, former buyer or unrelated file", !(await prepare(former.id)).nudge &&
+          !(await prepare(vendor.id)).nudge && !(await prepare(buyer.id, "onward")).nudge &&
+          !(await prepare(buyer.id, "related", FIC.saleB1)).nudge);
+        const args = { saleRef, recipientContactId: buyer.id, nudge: { ...ready.nudge, lead: "Check your sale" },
+          subject: "Review & update", body: "Check <today> & reply." };
+        check("No chase, joint compose, supplied portal link, changed reference, wrong mode or second recipient",
+          !(await preview({ ...args, chaseTaskId: "unrelated" })).approvalRef &&
+          !(await preview({ ...args, compose: { to: ["another"] } })).approvalRef &&
+          !(await preview({ ...args, body: "https://example.invalid/portal/unknown" })).approvalRef &&
+          !(await preview({ ...args, nudge: { ...args.nudge, reviewRef: "stale" } })).approvalRef &&
+          !(await preview({ ...args, nudge: { ...args.nudge, mode: "update" } })).approvalRef &&
+          !(await preview({ ...args, recipientContactId: vendor.id })).approvalRef);
+        const stale = await review(args);
+        await prisma.agencyEmailTemplate.update({ where: { id: custom.id }, data: { content: { ...template, cta: "Different button" } } });
+        check("Changing the template before execution cancels the decision", !(await deliver(args, stale.id)).executed);
+        await prisma.agencyEmailTemplate.update({ where: { id: custom.id }, data: { content: template } });
+        const pending = await preview(args);
+        check("A proposal alone cannot queue an email", !(await deliver(args, pending.approvalRef)).executed);
+        const approved = await review(args);
+        const displayed = (field: string) => approved.display?.rows.find(r => r.label === field)?.value;
+        check("Review shows the actual recipient", !!displayed("To")?.includes(recipient.email!));
+        check("Review shows the sender and reply address", displayed("From") === sender.from && displayed("Reply to") === sender.replyTo);
+        check("Review shows the edits and private-link placeholder", displayed("Subject") === args.subject &&
+          [args.body, args.nudge.lead, template.cta, "Private portal link"].every(s => approved.display?.body?.includes(s)) &&
+          !JSON.stringify(approved.display).includes(bToken));
+        const before = await prisma.outboundMessage.count();
+        const queued = await prisma.outboundEmailQueue.count();
+        check("A changed message or another grant cannot use the approval",
+          !(await deliver({ ...args, body: "Other message" }, approved.id)).executed &&
+          !(await deliver(args, approved.id, other.access_token)).executed);
+        const result = await deliver(args, approved.id);
+        assert(result.executed, result.text);
+        const item = await prisma.outboundEmailQueue.findUniqueOrThrow({ where: { id: result.queueId } });
+        await deliver(args, approved.id);
+        const drain = await drainOutboundQueue();
+        check("One approval creates one held item. No sent mirror, link, or delivery",
+          result.delivery === "intercepted_held" && !result.delivered && !JSON.stringify([result, item]).includes(bToken) &&
+          !drain.sent && await prisma.outboundMessage.count() === before && await prisma.outboundEmailQueue.count() === queued + 1);
+        const render = await resolveNudgeDelivery(item);
+        const expected = buildOnwardNudgeEmail({ agencyName: agency.name, direction: "related", mode: "setup",
+          greeting: buildGreeting(recipient.name), propertyAddress: null, portalUrl: origin + "/portal/" + bToken,
+          theme: { buttonBg: "#222", buttonText: "#fff" }, copy: { subject: args.subject, lead: args.nudge.lead, body: args.body, cta: template.cta } });
+        check("Worker-only rendering matches native text and safely escapes HTML", !!render &&
+          render.text === expected.text && render.html.includes("/portal/" + bToken) && render.html.includes("&lt;today&gt; &amp; reply.") &&
+          !render.html.includes(aToken));
+        check("A wrapper change cannot add a recipient or redirect the message",
+          !await resolveNudgeDelivery({ ...item, recipientEmail: "elsewhere@example.invalid" }) &&
+          !await resolveNudgeDelivery({ ...item, payload: { ...(item.payload as object), cc: ["elsewhere@example.invalid"] } }));
+        const change = (data: { emailBouncedAt?: Date | null; unsubscribedAt?: Date | null; portalEligible?: boolean; portalToken?: string | null }) =>
+          prisma.contact.update({ where: { id: buyer.id }, data });
+        for (const [label, data] of [["opt-out", { unsubscribedAt: new Date() }], ["bounce", { emailBouncedAt: new Date() }],
+          ["disabled portal", { portalEligible: false }], ["missing link", { portalToken: null }]] as const) {
+          await change(data);
+          check("Blocked at preparation, review and dispatch after " + label, !(await prepare()).nudge &&
+            !(await preview(args)).approvalRef && !await resolveNudgeDelivery(item));
+          await change({ portalEligible: true, portalToken: bToken, emailBouncedAt: null, unsubscribedAt: null });
+        }
+        const { resolveFileBucketByTransaction } = await import("@/lib/email/bucket-toggles");
+        const bucket = await resolveFileBucketByTransaction(saleRef);
+        await prisma.emailBucketToggle.upsert({ where: { bucket }, create: { bucket, enabled: false }, update: { enabled: false } });
+        check("Switching off mail for this audience blocks preparation, approval and dispatch",
+          !(await prepare()).nudge && !(await preview(args)).approvalRef && !await resolveNudgeDelivery(item));
+        await prisma.emailBucketToggle.update({ where: { bucket }, data: { enabled: true } });
+        check("The worker passes the live audience to the final send check", (await resolveNudgeDelivery(item))?.audienceBucket === bucket);
+        await identify(buyer.id, randomUUID());
+        check("A new portal token invalidates the prior queue item", !await resolveNudgeDelivery(item));
+        const tracker = await prisma.onwardTracker.create({ data: { transactionId: saleRef, kind: "related_sale" } });
+        check("The incomplete facts screen offers no update request", !(await prepare()).nudge);
+        await prisma.onwardTracker.update({ where: { id: tracker.id }, data: { tenure: "freehold", relatedPropertyAddress: "5 Other Road" } });
+        const reminder = await prepare();
+        const update = { saleRef, recipientContactId: buyer.id, subject: reminder.subject, body: reminder.body, nudge: reminder.nudge };
+        const reviewed = await review(update);
+        check("An active tracker offers update wording and the linked address", reminder.nudge.mode === "update" &&
+          reminder.relatedAddress === "5 Other Road" && JSON.stringify(reviewed.display).includes("5 Other Road"));
+        await prisma.onwardTracker.update({ where: { id: tracker.id }, data: { status: "abandoned" } });
+        check("Abandoning the tracker blocks the old email and new requests", !(await deliver(update, reviewed.id)).executed &&
+          !(await prepare()).nudge && await prisma.outboundMessage.count() === before);
+        console.log("ONWARD MAIL CHECKS PASSED", passed);
+        return;
+      }
+
       if (process.argv.includes("--linked-people")) {
         const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
         const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
