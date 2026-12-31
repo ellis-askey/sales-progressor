@@ -34,7 +34,10 @@ it("rejects a guessed broker reference without writing to a shared directory", a
   const findUnique = jest.fn().mockResolvedValue({ brokerFirmId: "different", brokerFirm: { name: "Unrelated" } });
   const db = { agencyPreferredBroker: { findUnique } } as unknown as Prisma.TransactionClient;
   await expect(partnerPlan(db, director, fee)).rejects.toThrow();
-  expect(findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { agencyId: "office" } }));
+  expect(findUnique).toHaveBeenCalledWith(expect.objectContaining({
+    where: { agencyId: "office", brokerFirm: { isDemo: false } },
+  }));
+  expect(findUnique.mock.calls[0][0].select.brokerFirm.select.handlers.where).toEqual({ isDemo: false });
 });
 
 it("requires a firm choice and one handler for a new recommendation", async () => {
