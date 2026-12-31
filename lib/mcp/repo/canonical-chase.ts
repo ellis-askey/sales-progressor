@@ -67,21 +67,21 @@ function holdLaneRefusal(target: ChaseLaneTarget, milestoneCode: string | undefi
 }
 
 const CHASE_ACTIONS = [
-  "record", "snooze", "snooze_many", "extend", "wake", "escalate", "hold_lane",
+  "start_from_log", "mark_chased", "mark_steps", "record", "snooze", "snooze_many", "extend", "wake", "escalate", "hold_lane",
   "pause_file", "resume_file", "pause_party", "resume_party", "pause_contact", "resume_contact",
 ] as const;
 type ChaseAction = (typeof CHASE_ACTIONS)[number];
 
-export function registerCanonicalChaseTools(server: McpServer, scope: AccessScope, actor: McpActor, mcp: McpPrisma): void {
+export function registerCanonicalChaseTools(server: McpServer, scope: AccessScope, actor: McpActor, mcp: McpPrisma, baseUrl?: string): void {
   const idem = { idempotencyKey: z.string().optional().describe("Pass so a retry cannot double-apply") };
   const agencyId = agencyOf(scope);
 
   server.registerTool(
     "manage_chase",
     {
-      title: "Manage a chase (internal, no send)",
+      title: "Manage a reminder or mark a chase",
       description:
-        "Perform an INTERNAL chase operation on a sale in your scope. This NEVER emails or pushes a client. " +
+        "Never emails a client. For a reviewed change use one transactionId and either start_from_log with logId (open an early task without recording contact), mark_steps with milestoneCodes (mark only selected steps the user explicitly confirms they already chased manually, no portal update) or mark_chased with taskIds (advance selected open tasks, can notify clients by portal and push on the first chase). Check skipped selections. These three require separate approval. First omit approvalRef, then repeat with that reference after human approval in TSP. " +
         "Actions: record (log that you chased, e.g. by phone - bumps the chase count, no send; it captures NO free-text note - the record always reads 'Manual chase recorded.' and any note you supply is ignored, so add context with add_sale_note instead); snooze (pause one pending chase task), snooze_many (selected pending taskIds on ONE transactionId, check succeededTaskIds and skippedTaskIds, one shared internal Activity note), extend (change the date of an active future snooze by logId). For these three choose days in working days from today OR dateISO. Check the actual return date and tell the user that a new snooze records the reason on the file. " +
         "wake (remove snooze from `logId`, report the actual due time at 6 am UK today, never sends); escalate (flag a chase task to the file owner - notifies internal staff only, held on staging); " +
         "hold_lane (move ONE chase lane to a future date, check holdUntil for the working day used - lane chosen by target: client needs `contactId` + `milestoneCode`, solicitor needs `side` + `milestoneCode`, enquiry needs `enquiryScope` only - the enquiry raise lane is anchored to PM14 automatically so `milestoneCode` is NOT used there; a lane whose chase has already finished can't be held); " +
@@ -90,10 +90,12 @@ export function registerCanonicalChaseTools(server: McpServer, scope: AccessScop
         "Canonical write through the restricted role; idempotent via idempotencyKey; audited. State the consequence to the user.",
       inputSchema: {
         action: z.enum(CHASE_ACTIONS),
+        approvalRef: z.string().min(1).optional().describe("Only for start_from_log, mark_chased and mark_steps after a separate TSP decision."),
+        milestoneCodes: z.array(z.string().min(1)).min(1).optional().describe("Only mark_steps. Codes already chased by the user, from get_sale_tasks."),
         taskId: z.string().optional().describe("Chase task id (record / escalate / snooze) - from get_sale_tasks"),
-        taskIds: z.array(z.string().min(1)).min(1).optional().describe("Pending chase task ids on the specified sale for snooze_many"),
-        logId: z.string().optional().describe("Reminder log id (wake / extend) - from get_sale_tasks"),
-        transactionId: z.string().optional().describe("Sale id (snooze_many / hold_lane / pause_* / resume_*)"),
+        taskIds: z.array(z.string().min(1)).min(1).optional().describe("Pending chase task ids on the specified sale for snooze_many or mark_chased"),
+        logId: z.string().optional().describe("Reminder log id (wake / extend / start_from_log) - from get_sale_tasks"),
+        transactionId: z.string().optional().describe("Sale id (start_from_log / mark_chased / mark_steps / snooze_many / hold_lane / pause_* / resume_*)"),
         contactId: z.string().optional().describe("Contact id (pause_contact / resume_contact; or hold_lane client lane)"),
         audience: z.enum(["vendor", "purchaser", "vendorSolicitor", "purchaserSolicitor"]).optional().describe("Party (pause_party / resume_party)"),
         side: z.enum(["vendor", "purchaser"]).optional().describe("Solicitor side (hold_lane solicitor lane)"),
@@ -107,6 +109,12 @@ export function registerCanonicalChaseTools(server: McpServer, scope: AccessScop
     },
     async (a) => {
       const action = a.action as ChaseAction;
+      if (action === "mark_chased" || action === "mark_steps" || action === "start_from_log") {
+        const { approvalRef, transactionId, idempotencyKey: _idem, ...choice } = a;
+        const { reviewChase } = await import("@/lib/services/mcp-chase-steps");
+        return reviewChase({ scope, actor, mcp, baseUrl }, { ...choice, saleRef: transactionId }, approvalRef);
+      }
+      if (a.approvalRef || a.milestoneCodes) return out("Choose the original reviewed action. Nothing was changed.");
       const idempotencyKey = a.idempotencyKey ? String(a.idempotencyKey) : undefined;
       const corr = idempotencyKey ?? `manage_chase:${action}:${a.taskId ?? a.logId ?? a.transactionId ?? ""}`;
       await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "manage_chase", action, outcome: "attempted" }).catch(() => {});

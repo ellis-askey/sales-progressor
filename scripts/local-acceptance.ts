@@ -694,6 +694,13 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       AND source='jan04-withdraw-whatsapp' AND ((guide='help.w114' AND version=24))`)).rows.length === 1 &&
       (await count()) === original + ids.length + 150 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
 
+    const reminderStepsDraft = migration("20261231195500_help_chase_steps");
+    await admin.query(reminderStepsDraft);
+    await admin.query(reminderStepsDraft);
+    check("Help: Starting and marking a reminder stays a private proposal", (await admin.query(`SELECT guide FROM "HelpRevision" WHERE decision='draft' AND actor IS NULL
+      AND source='jan04-manual-chases' AND ((guide='help.w052' AND version=4))`)).rows.length === 1 &&
+      (await count()) === original + ids.length + 151 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
+
     const { guides, validCopy } = await import("../lib/command/help/registry");
     const proposals = await admin.query(`SELECT * FROM (
       SELECT DISTINCT ON (guide) guide, copy, source FROM "HelpRevision" ORDER BY guide,version DESC
@@ -710,6 +717,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       /document/i.test(connection.copy.finish) && /separate approval/i.test(connection.copy.finish));
 
     await admin.query("ROLLBACK TO SAVEPOINT seeded");
+    newGuides.push("help.w052");
     newGuides.push("help.w114");
     newGuides.push("help.w070", "help.w113", "help.w068");
     newGuides.push("help.w068", "help.w052");
@@ -825,6 +833,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     await admin.query(emailForecastDraft);
     await admin.query(clientUpdateDraft);
     await admin.query(retiredChatDraft);
+    await admin.query(reminderStepsDraft);
     check("Help: edited or released assistant guidance is protected", (await count()) === protectedCount);
     check("Help: no changes to edited, released, rejected, stale or superseded guides",
       JSON.stringify(before) === JSON.stringify(await history()));

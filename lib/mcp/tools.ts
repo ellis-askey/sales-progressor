@@ -187,10 +187,15 @@ export function registerReadTools(
     "get_sale_tasks",
     {
       title: "Get tasks, reminders & chase history",
-      description: "Tasks, reminders and chase history for a sale. pendingReminderCount matches the file badge by counting distinct reminders with a pending chase. Each chase shows priority, escalation, total and manual counts, snooze, dueNow and logId. Manual tasks include assignee and status. Snoozing cancels the pending chase. Waking removes the snooze and sets the active reminder due at 6 am UK on that day. Check nextDueAt and dueNow. When due, a log without a pending chase appears in awaitingChaseRegeneration until the engine recreates its task. Use assignableTeammates for reassignment and get_automation_state for holds and the Chase timeline.",
-      inputSchema: saleRefSchema,
+      description: "Tasks, reminders and chase history for a sale. pendingReminderCount matches the file badge by counting distinct reminders with a pending chase. Each chase shows priority, escalation, total and manual counts, snooze, dueNow and logId. Manual tasks include assignee and status. Snoozing cancels the pending chase. Waking removes the snooze and sets the active reminder due at 6 am UK on that day. Check nextDueAt and dueNow. When due, a log without a pending chase appears in awaitingChaseRegeneration until the engine recreates its task. To start it early without recording contact, request manage_chase start_from_log with that logId and transactionId. Pass a chase id as historyTaskId to read this reminder’s earlier chases and any related enquiry chases. Drafts, held mail and recorded calls cannot establish email delivery. Use assignableTeammates for reassignment and get_automation_state for holds and the Chase timeline.",
+      inputSchema: { ...saleRefSchema, ...(reader.getReminderHistory ? {historyTaskId: z.string().min(1).optional()} : {}) },
     },
     auditHandler(actor, "get_sale_tasks", async (a) => {
+      if (typeof a.historyTaskId === "string") {
+        const result = await reader.getReminderHistory?.(String(a.saleRef), a.historyTaskId);
+        if (!result) return notFound(String(a.saleRef));
+        return { output: out("Recorded history for this reminder.", result), outcome: "ok", summary: result.entries.length + " entries" };
+      }
       const data = (await reader.getTasks(String(a.saleRef))) as { count: number; open: number } | null;
       if (!data) return notFound(String(a.saleRef));
       return { output: out(`${data.count} task/reminder/chase item(s) (${data.open} open, ${reader.backing}). ${provenance(reader.backing)}`, data), outcome: "ok", summary: `${data.open} open (${reader.backing})` };

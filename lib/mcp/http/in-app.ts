@@ -106,7 +106,7 @@ export async function handleMcpRequest(
     return { scope: fresh.scope, destination };
   });
   registerCanonicalBusinessTools(server, scope, actor, mcpDb);
-  registerCanonicalChaseTools(server, scope, actor, mcpDb);
+  registerCanonicalChaseTools(server, scope, actor, mcpDb, baseUrl);
   registerCanonicalEnquiryTools(server, scope, actor, mcpDb, baseUrl, fileContext);
   registerCanonicalCheckpointTools(server, scope, actor, mcpDb, baseUrl);
   registerCanonicalContactTools(server, scope, actor, mcpDb, baseUrl);

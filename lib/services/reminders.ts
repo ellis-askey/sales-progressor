@@ -1561,13 +1561,8 @@ export async function applyChaseToTask(
   // Base the new due date on max(today, currentDue) so chasing an overdue
   // row always lands the next chase in the future — early/proactive chases
   // still preserve the rule's cadence.
-  const base = task.reminderLog.nextDueDate.getTime() > nowTs
-    ? task.reminderLog.nextDueDate
-    : new Date(nowTs);
-  // Repeat gaps count WORKING days (critique #281, business-days step 3), then
-  // normalise to 06:00 UK so the next chase is live before the working day
-  // starts. The roll is belt-and-braces for repeatDays = 0 edge data.
-  const nextDue = setUkChaseTime(rollToWorkingDay(addWorkingDays(base, repeatDays)));
+  // Repeat gaps count working days and resume at 6 am UK.
+  const nextDue = nextChaseDueDate(task.reminderLog.nextDueDate, repeatDays, nowTs);
 
   const updateTask = () => db.chaseTask.update({
     where: { id: chaseTaskId },
@@ -1599,6 +1594,65 @@ export async function applyChaseToTask(
     await prisma.$transaction([updateTask(), updateReminder()]);
   }
   return true;
+}
+
+// Start the same pending task as the Hub drawer. A task may already exist
+// because the engine ran between the file read and the user's click.
+export async function startChaseFromLog(tx: Prisma.TransactionClient, scope: AccessScope, logId: string) {
+  const log = await tx.reminderLog.findFirst({
+    where: scopeReminderLogWhere(scope, logId),
+    select: {
+      id: true,
+      transactionId: true,
+      status: true,
+      // Finding C: inherit the buyer round + the file's assignee so a chaseNow task
+      // matches the engine / read-path creates (relist KEY 1 round-match, correct
+      // assignee display + teammate re-pooling).
+      buyerRoundId: true,
+      transaction: { select: { assignedUserId: true } },
+      chaseTasks: {
+        where: { status: "pending" },
+        select: { id: true },
+        take: 1,
+      },
+    },
+  });
+  if (!log) throw new Error("Reminder log not found");
+  if (log.status !== "active") throw new Error("Reminder log is not active");
+
+  if (log.chaseTasks.length > 0) {
+    return { taskId: log.chaseTasks[0].id, transactionId: log.transactionId };
+  }
+
+  const task = await tx.chaseTask.create({
+    data: {
+      transactionId: log.transactionId,
+      reminderLogId: log.id,
+      dueDate: new Date(),
+      status: "pending",
+      priority: "normal",
+      chaseCount: 0,
+      // Finding C: match every other create path (engine + read-path self-heal). A VM
+      // (vendor) log carries buyerRoundId null, so inheriting it reproduces the correct
+      // file-level null automatically; a PM (purchaser) log carries its round, so the
+      // relist round-keyed cancellation (KEY 1) catches it directly, not only via KEY 3.
+      buyerRoundId: log.buyerRoundId,
+      assignedToId: log.transaction.assignedUserId,
+    },
+    select: { id: true },
+  });
+
+  await tx.reminderLog.update({
+    where: { id: log.id },
+    data: { nextDueDate: setUkChaseTime(new Date()), snoozedUntil: null, statusReason: null },
+  });
+
+  return { taskId: task.id, transactionId: log.transactionId };
+}
+
+export function nextChaseDueDate(due: Date, repeatDays: number, nowTs = Date.now()) {
+  const base = due.getTime() > nowTs ? due : new Date(nowTs);
+  return setUkChaseTime(rollToWorkingDay(addWorkingDays(base, repeatDays)));
 }
 
 export async function advanceChaseTask(taskId: string, scope: AccessScope) {

@@ -51,7 +51,7 @@ export function classifyChaseFromCode(
 // Write one signed, client-visible in_app row addressed to a single side, and
 // push it to that side's installed devices. Returns silently when the side has
 // no contacts (e.g. a file with no buyer yet).
-async function postSignedSideUpdate(opts: {
+type SignedSide = {
   transactionId: string;
   agencyId: string | null;
   side: EchoSide;
@@ -59,35 +59,28 @@ async function postSignedSideUpdate(opts: {
   content: string;
   actorUserId: string;
   addressShort: string;
-}): Promise<void> {
-  const contacts = await prisma.contact.findMany({
-    where:
-      opts.side === "vendor"
-        ? { propertyTransactionId: opts.transactionId, roleType: "vendor" }
-        : { propertyTransactionId: opts.transactionId, roleType: "purchaser", buyerRoundId: opts.activeBuyerRoundId },
-    select: { id: true, portalToken: true },
-  });
-  if (contacts.length === 0) return;
+};
 
-  await prisma.outboundMessage.create({
-    data: {
-      agencyId: opts.agencyId,
-      transactionId: opts.transactionId,
-      channel: "in_app",
-      purpose: "notification",
-      status: "sent",
-      type: "outbound",
-      // null method + in_app channel = a passive portal update, not an email.
-      contactIds: contacts.map((c) => c.id),
-      content: opts.content,
-      visibleToClient: true,
-      isAutomated: false, // a person chased — this drives the signed avatar on the portal
-      createdById: opts.actorUserId,
-      // Scope purchaser rows to the active buyer round; vendor rows stay file-level.
-      buyerRoundId: opts.side === "purchaser" ? opts.activeBuyerRoundId : null,
-    },
-  });
+export function signedUpdateData(opts: SignedSide, contactIds: string[]) {
+  return {
+    agencyId: opts.agencyId,
+    transactionId: opts.transactionId,
+    channel: "in_app",
+    purpose: "notification",
+    status: "sent",
+    type: "outbound",
+    // null method + in_app channel = a passive portal update, not an email.
+    contactIds,
+    content: opts.content,
+    visibleToClient: true,
+    isAutomated: false, // a person chased — this drives the signed avatar on the portal
+    createdById: opts.actorUserId,
+    // Scope purchaser rows to the active buyer round; vendor rows stay file-level.
+    buyerRoundId: opts.side === "purchaser" ? opts.activeBuyerRoundId : null,
+  } satisfies import("@prisma/client").Prisma.OutboundMessageUncheckedCreateInput;
+}
 
+export function pushSignedUpdate(opts: SignedSide, contacts: Array<{ id: string; portalToken: string | null }>) {
   const body = opts.content.length > 100 ? opts.content.slice(0, 97) + "…" : opts.content;
   for (const c of contacts) {
     if (!c.portalToken) continue;
@@ -97,6 +90,20 @@ async function postSignedSideUpdate(opts: {
       url: `/portal/${c.portalToken}/updates`,
     }).catch(() => {});
   }
+}
+
+async function postSignedSideUpdate(opts: SignedSide): Promise<void> {
+  const contacts = await prisma.contact.findMany({
+    where:
+      opts.side === "vendor"
+        ? { propertyTransactionId: opts.transactionId, roleType: "vendor" }
+        : { propertyTransactionId: opts.transactionId, roleType: "purchaser", buyerRoundId: opts.activeBuyerRoundId },
+    select: { id: true, portalToken: true },
+  });
+  if (contacts.length === 0) return;
+
+  await prisma.outboundMessage.create({ data: signedUpdateData(opts, contacts.map(c => c.id)) });
+  pushSignedUpdate(opts, contacts);
 }
 
 async function loadEchoTx(transactionId: string) {
@@ -116,15 +123,15 @@ async function loadEchoTx(transactionId: string) {
 // site: the drawer knows it from the recipient (solicitor = empty contactIds),
 // the ↻ Chased button infers it from the step. `chasedSide` is the side of the
 // party we chased (vendor = seller / seller's solicitor).
-export async function postChaseEcho(opts: {
+type EchoInput = {
   transactionId: string;
   code: string;
   recipientType: "solicitor" | "client";
   chasedSide: EchoSide;
   actorUserId: string;
-}): Promise<void> {
-  const tx = await loadEchoTx(opts.transactionId);
-  if (!tx) return;
+};
+
+export function chaseUpdates(opts: EchoInput, tx: NonNullable<Awaited<ReturnType<typeof loadEchoTx>>>): SignedSide[] {
   const addressShort = tx.propertyAddress.split(",")[0];
   const base = {
     transactionId: opts.transactionId,
@@ -134,23 +141,31 @@ export async function postChaseEcho(opts: {
     addressShort,
   };
 
+  const updates: SignedSide[] = [];
   if (opts.recipientType === "solicitor") {
-    if (!hasSolicitorEchoCopy(opts.code)) return;
+    if (!hasSolicitorEchoCopy(opts.code)) return updates;
     const firmName =
       opts.chasedSide === "vendor"
         ? tx.vendorSolicitorFirm?.name ?? null
         : tx.purchaserSolicitorFirm?.name ?? null;
     for (const side of ["vendor", "purchaser"] as EchoSide[]) {
       const content = solicitorChaseLine({ code: opts.code, viewerSide: side, chasedSide: opts.chasedSide, firmName });
-      if (content) await postSignedSideUpdate({ ...base, side, content });
+      if (content) updates.push({ ...base, side, content });
     }
-    return;
+    return updates;
   }
 
   // Client chased — only the other side hears about it.
-  if (!hasClientEchoCopy(opts.code)) return;
+  if (!hasClientEchoCopy(opts.code)) return updates;
   const content = clientChaseLine({ code: opts.code, chasedSide: opts.chasedSide, stepLabel: null });
-  await postSignedSideUpdate({ ...base, side: otherSide(opts.chasedSide), content });
+  updates.push({ ...base, side: otherSide(opts.chasedSide), content });
+  return updates;
+}
+
+export async function postChaseEcho(opts: EchoInput): Promise<void> {
+  const tx = await loadEchoTx(opts.transactionId);
+  if (!tx) return;
+  for (const update of chaseUpdates(opts, tx)) await postSignedSideUpdate(update);
 }
 
 // Mirror an enquiry movement (replies sent / partial / raised) to both portals.

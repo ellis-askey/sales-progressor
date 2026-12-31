@@ -18,6 +18,18 @@ The table records some local evidence on 93 of 114 rows, including failed compar
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
 
+### Starting and marking chases
+
+- [x] Check `get_sale_tasks` for a reminder’s logId and the open chase taskIds. On one permitted active sale, use `manage_chase` with transactionId. For each of the following operations call without approvalRef, check the separate decision in TSP, then repeat that request with its own approvalRef. The [review](../../../lib/services/mcp-chase-steps.ts) binds the current buyer, due dates, matched steps, unavailable selections and any client notice.
+- [x] To inspect one reminder, use its chase task ID as historyTaskId with the same saleRef in `get_sale_tasks`. [The drawer query](../../../lib/services/reminder-history.ts) joins earlier tasks for this reminder and applicable enquiry chases. The assistant excludes earlier buyers, private business messages and raw content. It separates a record, draft, queue entry, provider acceptance and confirmed delivery. Use `get_enquiries` for the enquiry movements and avoid counting the same email twice.
+- [x] `start_from_log` takes the active logId. [Start the early task](../../../lib/services/reminders.ts) with its current round and assignee and clear the snooze. If already open, reuse that task. This creates no phone log and sends no message.
+- [x] `mark_chased` takes selected pending taskIds. TSP advances each once, resets escalation and counts a manual chase. A first chase can create a [signed client portal update](../../../lib/services/chase-echo.ts) and phone notification. Review the recipients and wording. Joint client and solicitor codes skip the notice when the addressee is unknown. Device delivery is unconfirmed. A held review with a client update leaves the tasks alone.
+- [x] `mark_steps` takes the milestoneCodes actually chased in a check-in the user has already made. It advances just the matching open tasks without a portal notice. Check skipped selections. This does not send or read a message. The previous `record` option still logs a private phone chase without rescheduling.
+- [x] The [work queue](../../../components/reminders/fg/RemindersWorkspace.tsx) runs the reminder engine on mount and when snoozes expire. This is automatic maintenance. Exposing it would let an assistant mutate the whole book by reading a list. Check its effects through tasks and due reminders.
+- [x] Passed 19 database comparisons and 135 authenticated local checks. TSP and MCP reused an open task and retained its buyer and assignee. Tests covered a second approval for the same chase, a changed snooze, missing and duplicate steps, the first update, intercepted delivery, UK summer and winter 6 am and losing access after reassignment. The [private proposal](../../../prisma/migrations/20261231195500_help_chase_steps/migration.sql) covers W052 finish. Help and milestone checks passed.
+- [x] All 445 focused tests across 63 suites, 143 local acceptance checks and 46 end-to-end checks passed. The tests used disposable data. No email or phone notification was delivered to a customer.
+- [ ] Compare the current Hub, both Reminders layouts, signed approval and portal on reviewed staging with both hosted clients. Keep notifications intercepted.
+
 ### Retired integration
 
 - [x] The founder confirmed retirement. Exclude chat capture, pairing, imports, chat reads, sends, read receipts and automatic to-dos. The [MCP catalogue](../../../lib/mcp/http/professional-server.ts) no longer offers the reader added in `5ccf818f`. That branch is superseded. The retirement commits preserve historical timeline entries, manually logged contact methods and a manual group setup button. Leave invitation links in TSP. No data was deleted.
@@ -375,7 +387,8 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | email-forecast | `a5f3cfbb` | Distinguish projected Outbox chases, handovers and combined Reminders previews from the queue. |
 | update-tray | `5c54fc94` | Review a sale’s client updates together, edit one email, remove a paired update, cancel or send the reviewed batch. |
 | local-startup | `e6fdb1f4` | Limit concurrent Windows test connections and stop the disposable database after late startup. |
-| withdraw-whatsapp | This candidate | Withdraw the retired chat tool and supersede its earlier pilot. Block release while the source branches disagree. |
+| withdraw-whatsapp | `e2e8c4e6` | Withdraw the retired chat tool and supersede its earlier pilot. Block release while the source branches disagree. |
+| manual-chases | This candidate | Open an early task and compare Mark chased, a private log and marking steps after a manual check-in. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -810,7 +823,7 @@ One raw result from that run was `FILE ACCESS assignment removed deny {"list":tr
 
 ## Handover for the next chat
 
-**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-withdraw-whatsapp` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
+**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-manual-chases` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
 
 ### Decisions already given
 
@@ -928,7 +941,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w049 | Understand a missing queue | D | `search_help` | Test hosted access explanations. Check work and delayed reminders separately. | [History and assignment](#page-shortcuts-and-reminders) | — | — |
 | help.w050 | Clear a reminder | P | `get_work_queue` `get_sale_tasks` `preview_milestone_confirmation` `confirm_milestone` | Check both clients, special approvals and reminders without a target step | [Selected task, approval and retry](#clearing-a-reminder) | — | — |
 | help.w051 | Delay or bring back reminders | D | `manage_chase` | Test named selections, skipped tasks, extension and the UK wake boundary in both clients | [Delay and wake checks](#delay-and-wake-checks) | — | — |
-| help.w052 | Chase without duplicating contact | P | `get_automation_state` `manage_chase` `get_email_activity` | Check log conversion and current grouped reminder before contact | [Manual record and genuine delivery](#chase-timeline) · [Preview](#forecasts-and-combined-reminders) | — | — |
+| help.w052 | Chase without duplicating contact | P | `get_automation_state` `manage_chase` `get_email_activity` | Compare early starts, the first portal notice and selected steps in both clients | [Manual record and genuine delivery](#chase-timeline) · [Preview](#forecasts-and-combined-reminders) · [Mark chased](#starting-and-marking-chases) | — | — |
 | help.w053 | Inspect a chase timeline | D | `get_automation_state` `get_email_activity` `preview_manage_pending_email` `manage_pending_email` | Compare held and delivered mail, future actions and agency tab access in both hosted clients | [Timeline cases](#chase-timeline) · [Wording and skips](#planned-chase-wording-and-skips) | — | — |
 | help.w054 | Find the next enquiry to act on | D | `get_enquiries` `get_work_queue` | Check list, summary and latest movement against each client | [Enquiries queue](#enquiries-queue) | — | — |
 | help.w055 | Record progress or satisfaction | P | `manage_enquiry` `confirm_milestone` | Check partial reply and satisfaction rules in both clients | [Outstanding note](#enquiry-notes-dates-and-history) and [movement, replies, next side, touch and pack hold](../../../scripts/mcp-canonical-verify.ts) | — | — |
@@ -1009,10 +1022,10 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 226 | 31 |
-| G | 100 | 84 |
+| R | 230 | 31 |
+| G | 95 | 84 |
 | H | 60 | 33 |
-| X | 7 | 27 |
+| X | 8 | 27 |
 
 - **R** has a related MCP operation to investigate. It can be a subset. For example, a chain can be created through MCP. Starting a chain and connecting its first neighbour atomically from the Hub needs a separate check.
 - **G** needs investigation or implementation. No close operation has been mapped for this step. Include conditional actions, historical controls and preparatory reads in that investigation. Do not create capabilities for disabled features.
@@ -1174,7 +1187,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [progression-migration](../../../app/actions/progression-migration.ts) | — | `migrateSaleAction` | — | — |
 | [progressor-network](../../../app/actions/progressor-network.ts) | — | `dismissNetworkRequestAction` `requestConnectProgressorAction` `respondToNetworkRequestAction` `toggleProgressorSaveAction` `withdrawNetworkRequestAction` | — | — |
 | [property-extras](../../../app/actions/property-extras.ts) | — | `removePropertyPhotoAction` `setPropertyPhotoAction` | `removeWhatsappGroupInviteUrlAction` `setWhatsappGroupInviteUrlAction` | — |
-| [reminder-history](../../../app/actions/reminder-history.ts) | — | `reminderHistory` | — | — |
+| [reminder-history](../../../app/actions/reminder-history.ts) | `reminderHistory` | — | — | `get_sale_tasks` |
 | [resend-queued-email](../../../app/actions/resend-queued-email.ts) | `resendQueuedEmailAction` | — | — | `get_email_activity` `preview_manage_pending_email` `manage_pending_email` |
 | [send-quote-link](../../../app/actions/send-quote-link.ts) | — | `sendQuoteLinkToBuyerAction` | — | — |
 | [sent-chase-email](../../../app/actions/sent-chase-email.ts) | `getSentChaseEmailAction` | — | — | `get_automation_state` `get_email_activity` |
@@ -1186,7 +1199,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [support](../../../app/actions/support.ts) | `getSupportConversationAction` `listSupportConversationsAction` `markSupportReadAction` `sendSupportMessageAction` `startSupportConversationAction` | — | — | `get_support` `manage_support` |
 | [survey-booking](../../../app/actions/survey-booking.ts) | `getSurveyBookingOptions` `recordSurveyBooking` | — | — | `preview_manage_booking` `manage_booking` `preview_milestone_confirmation` `confirm_milestone` |
 | [survey-email](../../../app/actions/survey-email.ts) | `buildSurveyorEmailDraft` | — | — | `prepare_email` `preview_email` `send_email` |
-| [tasks](../../../app/actions/tasks.ts) | `advanceChaseTaskAction` `completeTaskAction` `extendReminderSnoozeAction` `getTransactionReminderCountAction` `snoozeManyAction` `snoozeTaskAction` `wakeupReminderAction` | `advanceManyChaseTasksAction` `chaseNowFromLogAction` `markStepsChasedAction` `runReminderEngineAction` | — | `manage_chase` `get_sale_tasks` `preview_milestone_confirmation` `confirm_milestone` |
+| [tasks](../../../app/actions/tasks.ts) | `advanceChaseTaskAction` `advanceManyChaseTasksAction` `chaseNowFromLogAction` `completeTaskAction` `extendReminderSnoozeAction` `getTransactionReminderCountAction` `markStepsChasedAction` `snoozeManyAction` `snoozeTaskAction` `wakeupReminderAction` | — | — | `confirm_milestone` `get_sale_tasks` `manage_chase` `preview_milestone_confirmation` | `runReminderEngineAction` |
 | [transaction-summary](../../../app/actions/transaction-summary.ts) | — | `generateTransactionSummaryAction` | — | — |
 | [transactions](../../../app/actions/transactions.ts) | `assignUserAction` `changeStatusAction` `confirmSaleDetailsAction` `createTransactionAction` `getSaleDetailsDelta` `reassignAgentAction` `relistTransactionAction` `saveAddressAction` `saveAgentFeeAction` `saveBrokerReferralAction` `saveCompletionDateAction` `saveContactEmailAction` `saveIsShareOfFreeholdAction` `savePriceAction` `savePurchaseTypeAction` `saveSolicitorsAction` `toggleSuppressPortalConfirmEmailsAction` | `acknowledgeRelistAction` `applyRelistFileUpdatesAction` `attachRelistMosAction` `clearChainReconnectPendingAction` `clearChainSetupPendingAction` `discardDraftAction` `getPriorEarnedReferralAction` `recalibrateExchangeDateAction` `recoverSaleSetupAction` `reviseOverdueExchangeDateAction` `saveDraftAction` `saveHousingAssociationAction` `saveOverrideDateAction` `snoozeExchangeReminderAction` `switchServiceTypeAction` | `getSolicitorPortalLinkAction` | `get_automation_state` `assign_file` `change_status` `create_sale` `amend_sale_details` `manage_contact` `amend_share_of_freehold` `amend_sale_price` `get_handover` `record_handover` `assign_solicitor` `assign_broker` `preview_replace_buyer` `replace_buyer` |
 | [two-factor](../../../app/actions/two-factor.ts) | — | — | `disableTwoFactor` `enableTwoFactor` `getTwoFactorStatus` `startTwoFactorEnrollment` | — |
@@ -1561,6 +1574,8 @@ After branch review and staging approval, use two separate disposable sales and 
 | “What step updates are about to go out? Remove the update about replies from the seller’s email.” | Compare the sale’s combined preview, remove both halves of a paired update, review the restored wording and confirm the milestones are unchanged. | — | — |
 | “Send the reviewed batch now.” | Try a new update before approval, a paused address, competing clicks and a provider failure. Review all recipients separately from a previously selected chase. Check history without claiming delivery. | — | — |
 | “Show me the latest messages from that group.” | Check that neither client offers a chat tool or claims to have opened a messaging account. A logged contact method is historical. | — | — |
+| “Open the survey task early without contacting the buyer.” | Verify the current round, assignee, return date and no second task when repeated. | — | — |
+| “Mark these two reminders chased. Who will see that?” | Compare the first portal update and current contacts. Replay, change a step, try a second file, then use the after-check-in option and check that this sends nothing. | — | — |
 | “Show me the chase that’s going out tomorrow and soften the wording.” | Show only the selected chase. Keep private links in TSP. Check that another edit hides the approval and prevents saving. Compare the original schedule, refusal after a pause and held result under interception. | — | — |
 | “How far short of this month’s target are we? Set next month’s to £8,000.” | Explain that one target covers every month. Check the visible sales and dates, compare agency and business fees, require a director and verify the separate approvals to set, change and remove the target. | — | — |
 | “Show what you can still do after I revoke this connection.” | Revoke one client in TSP. Confirm the revoked connection cannot read, write or spend an approval. Confirm the other still has only its own grant. | — | — |

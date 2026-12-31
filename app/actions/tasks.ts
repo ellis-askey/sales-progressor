@@ -9,7 +9,7 @@ import { hasAdminPowers } from "@/lib/agent-session";
 import { txWhereWorkQueue } from "@/lib/services/work-queue";
 import { requireSession } from "@/lib/session";
 import { getAccessScope, scopeChaseTaskWhere, scopeReminderLogWhere, TSP_ONLY_TX_WHERE } from "@/lib/security/access-scope";
-import { completeChaseTask, advanceChaseTask, advanceChasesForMilestones, snoozeReminderLog, extendReminderSnooze, wakeUpReminderLog, recordManualChase, escalateChaseTask, runReminderEngine, evaluateTransactionReminders, setUkChaseTime, isUniqueViolation, type SnoozeWake, type SnoozeResult } from "@/lib/services/reminders";
+import { completeChaseTask, advanceChaseTask, advanceChasesForMilestones, snoozeReminderLog, extendReminderSnooze, wakeUpReminderLog, recordManualChase, escalateChaseTask, runReminderEngine, evaluateTransactionReminders, startChaseFromLog, isUniqueViolation, type SnoozeWake, type SnoozeResult } from "@/lib/services/reminders";
 import { completeMilestone, maybeAutoCompleteTransaction } from "@/lib/services/milestones";
 import { sendMilestoneConfirmationNotifications } from "@/lib/services/milestone-confirm-notify";
 import { createCommunicationRecord } from "@/lib/services/comms";
@@ -306,57 +306,7 @@ export async function chaseNowFromLogAction(
 
   let result: { taskId: string; transactionId: string };
   try {
-    result = await prisma.$transaction(async (tx) => {
-      const log = await tx.reminderLog.findFirst({
-        where: scopeReminderLogWhere(scope, logId),
-        select: {
-          id: true,
-          transactionId: true,
-          status: true,
-          // Finding C: inherit the buyer round + the file's assignee so a chaseNow task
-          // matches the engine / read-path creates (relist KEY 1 round-match, correct
-          // assignee display + teammate re-pooling).
-          buyerRoundId: true,
-          transaction: { select: { assignedUserId: true } },
-          chaseTasks: {
-            where: { status: "pending" },
-            select: { id: true },
-            take: 1,
-          },
-        },
-      });
-      if (!log) throw new Error("Reminder log not found");
-      if (log.status !== "active") throw new Error("Reminder log is not active");
-
-      if (log.chaseTasks.length > 0) {
-        return { taskId: log.chaseTasks[0].id, transactionId: log.transactionId };
-      }
-
-      const task = await tx.chaseTask.create({
-        data: {
-          transactionId: log.transactionId,
-          reminderLogId: log.id,
-          dueDate: new Date(),
-          status: "pending",
-          priority: "normal",
-          chaseCount: 0,
-          // Finding C: match every other create path (engine + read-path self-heal). A VM
-          // (vendor) log carries buyerRoundId null, so inheriting it reproduces the correct
-          // file-level null automatically; a PM (purchaser) log carries its round, so the
-          // relist round-keyed cancellation (KEY 1) catches it directly, not only via KEY 3.
-          buyerRoundId: log.buyerRoundId,
-          assignedToId: log.transaction.assignedUserId,
-        },
-        select: { id: true },
-      });
-
-      await tx.reminderLog.update({
-        where: { id: log.id },
-        data: { nextDueDate: setUkChaseTime(new Date()), snoozedUntil: null, statusReason: null },
-      });
-
-      return { taskId: task.id, transactionId: log.transactionId };
-    });
+    result = await prisma.$transaction(tx => startChaseFromLog(tx, scope, logId));
   } catch (e) {
     // Lost the "one pending chase per reminder" race (another create won, e.g. the
     // engine on the same open). The unique-index P2002 aborts this transaction, so

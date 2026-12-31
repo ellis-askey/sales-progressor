@@ -2686,9 +2686,100 @@ async function main() {
         const actual = await log(first);
         check("The wake reply and stored due time agree and the old reason clears", JSON.parse(due[1].text).nextDueDate === actual.nextDueDate.toISOString() &&
           actual.statusReason === null && actual.snoozedUntil === null && /6 am UK time/.test(due[0].text));
+        const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+        const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+        const reviewChange = async (args: Record<string, unknown>, use = token) => {
+          const reply = await call("manage_chase", { transactionId: sale.id, ...args }, use);
+          return { note: reply[0].text, ...JSON.parse(reply[1]?.text ?? "{}") };
+        };
+        const accept = (ref: string) => activatePersistentApproval((q, args) => prisma.$queryRawUnsafe(q, ...args), ref, worker.id);
+        const start = { action: "start_from_log", logId: third.reminderLogId };
+        const requestEarly = await reviewChange(start);
+        assert(requestEarly.approvalRef, requestEarly.note);
+        const screen = await loadApproval(prisma, requestEarly.approvalRef);
+        assert(screen);
+        check("A future snooze needs its own early start review in TSP",
+          await canReviewApproval(screen, worker.id) && !await canReviewApproval(screen, id) && !!(await log(third)).snoozedUntil &&
+          !(await reviewChange({ ...start, approvalRef: requestEarly.approvalRef })).saved &&
+          !(await reviewChange({ ...start, logId: privateTask.reminderLogId })).approvalRef);
+        assert(await accept(requestEarly.approvalRef));
+        const applyEarly = { ...start, approvalRef: requestEarly.approvalRef };
+        check("Only the same connection and reminder can start the task",
+          !(await reviewChange({ ...applyEarly, logId: first.reminderLogId })).saved &&
+          !(await reviewChange(applyEarly, other.access_token)).saved);
+        const started = await reviewChange(applyEarly);
+        assert(started.saved && started.taskId, started.note);
+        check("Early start clears a snooze without a chase, message or duplicate task",
+          started.created && !(await log(third)).snoozedUntil && !(await reviewChange(applyEarly)).saved &&
+          (await prisma.chaseTask.count({ where: { reminderLogId: third.reminderLogId, status: "pending" } })) === 1 &&
+          !(await prisma.chaseTask.findUniqueOrThrow({ where: { id: started.taskId } })).chaseCount);
+        const mark = { action: "mark_chased", taskIds: [started.taskId, started.taskId, privateTask.id, otherTask.id, "no-task"] };
+        const markPlan = await reviewChange(mark);
+        assert(markPlan.approvalRef && await accept(markPlan.approvalRef), markPlan.note);
+        const selected = await reviewChange({ ...mark, approvalRef: markPlan.approvalRef });
+        check("Only reviewed, open, local tasks advance. Every distinct unavailable selection is reported",
+          selected.saved && selected.marked === 1 && selected.skipped.length === 3 && !selected.portalUpdates &&
+          selected.targets[0].next === (await log(third)).nextDueDate.toISOString() &&
+          !(await prisma.chaseTask.findUniqueOrThrow({ where: { id: privateTask.id } })).chaseCount);
+        const copiedRule = await prisma.reminderRule.create({ data: { name: "Copied check", targetMilestoneCode: "VM5" } });
+        const copiedLog = await prisma.reminderLog.create({ data: { transactionId: sale.id, reminderRuleId: copiedRule.id, nextDueDate: new Date() } });
+        const copiedTask = await prisma.chaseTask.create({ data: { transactionId: sale.id, reminderLogId: copiedLog.id, dueDate: new Date() } });
+        const copied = { action: "mark_steps", milestoneCodes: ["VM5", "VM5", "PM9"] };
+        const copiedPlan = await reviewChange(copied);
+        assert(copiedPlan.approvalRef && await accept(copiedPlan.approvalRef));
+        const stamped = await reviewChange({ ...copied, approvalRef: copiedPlan.approvalRef });
+        check("A check-in advances the selected step once, without sending any message",
+          stamped.marked === 1 && stamped.skipped[0] === "PM9" && !stamped.portalUpdates &&
+          (await prisma.chaseTask.findUniqueOrThrow({ where: { id: copiedTask.id } })).manualChaseCount === 1 &&
+          !(await prisma.outboundMessage.count({ where: { transactionId: sale.id, visibleToClient: true } })));
+        const later = await loadApproval(prisma, (await reviewChange(mark)).approvalRef);
+        assert(later && await canReviewApproval(later, worker.id));
+        const oldReview = await reviewChange(mark);
+        assert(oldReview.approvalRef && await accept(oldReview.approvalRef));
+        const delayed = await change({ ...single, taskId: started.taskId });
+        assert(delayed[1] && (await log(third)).snoozedUntil);
+        check("A new snooze closes an older Mark chased review", !await canReviewApproval(later, worker.id) &&
+          !(await reviewChange({ ...mark, approvalRef: oldReview.approvalRef })).saved);
+        const historyFor = async (historyTaskId:string, saleRef=sale.id) =>
+          JSON.parse((await call("get_sale_tasks",{saleRef,historyTaskId},token))[1]?.text ?? "{}");
+        await prisma.outboundMessage.create({data:{transactionId:sale.id,chaseTaskId:third.id,
+          type:"outbound",method:"email",recipientName:"Draft for review",contactIds:[],content:"Private draft body",status:"draft"}});
+        const historyRead = await historyFor(third.id);
+        check("History joins earlier tasks, hides the body and keeps draft separate from sent",
+          historyRead.entries.some((e:{emailState:string})=>e.emailState==="draft") &&
+          !JSON.stringify(historyRead).includes("Private draft body") &&
+          !(await historyFor(otherTask.id)).entries && !(await historyFor(privateTask.id,hidden.id)).entries);
+        const buyerRound = await prisma.buyerRound.create({ data: { transactionId: otherFile.id, roundNumber: 1 } });
+        await prisma.propertyTransaction.update({ where: { id: otherFile.id }, data: { activeBuyerRoundId: buyerRound.id } });
+        const buyer = await prisma.contact.create({ data: { propertyTransactionId: otherFile.id, buyerRoundId: buyerRound.id,
+          roleType: "purchaser", name: "Fictional review buyer", portalToken: "local-fixture-no-portal" } });
+        const alertRule = await prisma.reminderRule.create({ data: { name: "Client step", targetMilestoneCode: "VM6" } });
+        const alertLog = await prisma.reminderLog.create({ data: { transactionId: otherFile.id,
+          reminderRuleId: alertRule.id, nextDueDate: new Date() } });
+        const alertTask = await prisma.chaseTask.create({ data: { transactionId: otherFile.id,
+          reminderLogId: alertLog.id, dueDate: new Date() } });
+        const notifyClient = { action: "mark_chased", transactionId: otherFile.id, taskIds: [alertTask.id] };
+        const previewAlert = await reviewChange(notifyClient);
+        const alertScreen = await loadApproval(prisma, previewAlert.approvalRef);
+        assert(alertScreen && await canReviewApproval(alertScreen, worker.id));
+        check("A first chase names the client and the hold without disclosing a portal token",
+          JSON.stringify(alertScreen.display).includes(buyer.name) && !JSON.stringify(alertScreen.display).includes(buyer.portalToken!) &&
+          JSON.stringify(alertScreen.display).includes("will be held"));
+        assert(await accept(previewAlert.approvalRef));
+        const held = await reviewChange({ ...notifyClient, approvalRef: previewAlert.approvalRef });
+        check("Holding a signed portal notice also holds the counts, due date and task",
+          held.delivery === "intercepted_held" && !held.saved && !(await prisma.outboundMessage.count({ where: { transactionId: otherFile.id } })) &&
+          !(await prisma.chaseTask.findUniqueOrThrow({ where: { id: alertTask.id } })).chaseCount &&
+          +(await log(alertTask)).nextDueDate === +alertLog.nextDueDate);
+        const beforeMove = await reviewChange({ action: "mark_chased", taskIds: [copiedTask.id] });
+        const reviewBeforeMove = await loadApproval(prisma, beforeMove.approvalRef);
+        assert(reviewBeforeMove && await canReviewApproval(reviewBeforeMove, worker.id));
         await prisma.propertyTransaction.update({ where: { id: sale.id }, data: { agentUserId: id } });
         const lost = await change({ ...extend, logId: third.reminderLogId });
         const noWake = await change({ ...wake, logId: third.reminderLogId });
+        check("Reassignment closes the review and history for the previous negotiator",
+          !await canReviewApproval(reviewBeforeMove, worker.id) && !(await historyFor(third.id)).entries &&
+          !(await reviewChange({ action: "mark_chased", taskIds: [copiedTask.id] })).approvalRef);
         check("After reassignment neither extend nor wake can reach the file", !lost[1] && !noWake[1] &&
           (await log(third)).statusReason === "Survey pending" && !!(await log(third)).snoozedUntil);
         console.log("REMINDER CHECKS PASSED", passed);

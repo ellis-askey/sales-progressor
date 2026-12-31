@@ -42,6 +42,12 @@ export async function canReviewApproval(a: ApprovalRecord, uid: string): Promise
       const fresh = await prepareImport({ identity, grantId: a.grant_id }, saleImport.parse(a.display.importReview.change));
       return !!fresh.display && isDeepStrictEqual(fresh.display, a.display);
     }
+    if (a.display?.chaseReview) {
+      if (live.action !== "manage_chase") return false;
+      const { currentChaseReview } = await import("@/lib/services/mcp-chase-steps");
+      const fresh = await currentChaseReview({ mcp, scope, actor: { ...actor, grantId: a.grant_id } }, a.display.chaseReview.request);
+      return isDeepStrictEqual(fresh, a.display);
+    }
     if (a.display?.queueEdit) {
       if (live.action !== "manage_pending_email") return false;
       const { currentEditReview } = await import("@/lib/services/mcp-mail-preview");
