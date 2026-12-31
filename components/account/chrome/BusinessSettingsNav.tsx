@@ -13,6 +13,7 @@ import { usePathname } from "next/navigation";
 import { Buildings, User, Bell, Lock, CreditCard, UsersThree, EnvelopeSimple, PlugsConnected, Gauge, DeviceMobile, Stack, Receipt } from "@phosphor-icons/react";
 import { AgentNavRail, type NavRailItem } from "@/components/layout/AgentNavRail";
 import { SettingsBackLink } from "@/components/agent/SettingsBackLink";
+import { appointmentTabs, type AppointmentAccess } from "@/lib/agent/account-nav";
 
 // Render order = display order. Mirrors the agency AccountLeftNav order (settings
 // consolidation, D6): the business-identity tab first, then account basics
@@ -47,9 +48,15 @@ const MEMBER_HREFS = new Set([
   "/agent/settings/security",
 ]);
 
-export function BusinessSettingsNav({ isOwner = true, onNavigate }: { isOwner?: boolean; onNavigate?: () => void }) {
+export function BusinessSettingsNav({ isOwner = true, onNavigate, appointmentAccess }: {
+  isOwner?: boolean; onNavigate?: () => void; appointmentAccess?: AppointmentAccess;
+}) {
   const pathname = usePathname();
-  const items = isOwner ? ITEMS : ITEMS.filter((i) => MEMBER_HREFS.has(i.href));
+  const items = ITEMS.filter((i) => isOwner || MEMBER_HREFS.has(i.href));
+  items.splice(items.findIndex((i) => i.href.endsWith("/connections")), 0,
+    ...appointmentTabs("/agent/settings", appointmentAccess && {
+      ...appointmentAccess, manages: isOwner && appointmentAccess.manages,
+    }));
   return (
     <nav aria-label="Business settings navigation">
       <AgentNavRail items={items} pathname={pathname} onNavigate={onNavigate} />

@@ -16,6 +16,8 @@ type VerifiedEmail = {
 
 type Props = {
   record: VerifiedEmail;
+  /** All preview actions stay local, including test sends and removal. */
+  preview?: { onTest: () => void };
   onRevoke: (id: string) => void;
   onContinueVerify?: (email: string) => void;
 };
@@ -33,7 +35,7 @@ const STATUS_CONFIG: Record<string, { label: string; tone: BadgeTone }> = {
   expired:              { label: "Expired", tone: "danger" },
 };
 
-export function AddressCard({ record, onRevoke, onContinueVerify }: Props) {
+export function AddressCard({ record, onRevoke, onContinueVerify, preview }: Props) {
   const [testing, setTesting] = useState(false);
   const [tested, setTested] = useState(false);
   const [revoking, setRevoking] = useState(false);
@@ -41,6 +43,7 @@ export function AddressCard({ record, onRevoke, onContinueVerify }: Props) {
   const cfg = STATUS_CONFIG[record.status] ?? STATUS_CONFIG.pending_inbox_check;
 
   async function sendTest() {
+    if (preview) return preview.onTest();
     setTesting(true);
     await fetch(`/api/agent/verified-emails/${record.id}`, { method: "POST" });
     setTesting(false);
@@ -49,6 +52,7 @@ export function AddressCard({ record, onRevoke, onContinueVerify }: Props) {
   }
 
   async function revoke() {
+    if (preview) return onRevoke(record.id);
     setRevoking(true);
     await fetch(`/api/agent/verified-emails/${record.id}`, { method: "DELETE" });
     onRevoke(record.id);

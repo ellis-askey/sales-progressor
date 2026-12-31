@@ -15,7 +15,7 @@
 import { usePathname } from "next/navigation";
 import type { UserRole } from "@prisma/client";
 import { AgentNavRail, type NavRailItem } from "@/components/layout/AgentNavRail";
-import { ACCOUNT_NAV_TABS } from "@/lib/agent/account-nav";
+import { accountTabsForRole, type AppointmentAccess } from "@/lib/agent/account-nav";
 
 // The tab list + role gating now live in the shared lib/agent/account-nav module,
 // so the Future Glass contextual nav and this Account left nav consume ONE
@@ -24,9 +24,11 @@ import { ACCOUNT_NAV_TABS } from "@/lib/agent/account-nav";
 
 export function AccountLeftNav({
   role,
+  appointmentAccess,
   onNavigate,
 }: {
   role: UserRole;
+  appointmentAccess?: AppointmentAccess;
   /** Retained for callers. The Team tab now shows for every negotiator: a
    *  read-only roster when a director exists, or the "invite your director"
    *  screen when one doesn't (both resolved by the Team page itself). */
@@ -35,7 +37,7 @@ export function AccountLeftNav({
   onNavigate?: () => void;
 }) {
   const pathname = usePathname();
-  const items: NavRailItem[] = ACCOUNT_NAV_TABS.filter((t) => t.roles.includes(role)).map(({ href, label, Icon }) => ({ href, label, Icon }));
+  const items: NavRailItem[] = accountTabsForRole(role, appointmentAccess).map(({ href, label, Icon }) => ({ href, label, Icon }));
 
   return (
     <nav aria-label="Account navigation">

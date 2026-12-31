@@ -14,6 +14,7 @@ import { ImapConnectionCard } from "@/components/account/ImapConnectionCard";
 import { WhatsAppConnectionCard } from "@/components/account/WhatsAppConnectionCard";
 import { ConnectionsMatrix } from "@/components/account/ConnectionsMatrix";
 import { ConnectionsCardsRow } from "@/components/account/ConnectionsCardsRow";
+import { AppointmentConnectionsSection } from "@/components/appointments/ConnectionsSection";
 import { AccountPageHeader } from "@/components/account/chrome/AccountPageHeader";
 import { AccountCard } from "@/components/account/chrome/AccountCard";
 import { SendingAddressesSection } from "@/components/verified-emails/SendingAddressesSection";
@@ -84,6 +85,7 @@ export default async function AccountConnectionsPage({
           email={<ImapConnectionCard />}
           whatsapp={<WhatsAppConnectionCard />}
         />
+        <AppointmentConnectionsSection session={session} />
       </div>
     </>
   );

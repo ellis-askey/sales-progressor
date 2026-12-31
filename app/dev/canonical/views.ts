@@ -6,6 +6,7 @@
 
 export const PAGE_VIEWS = [
   { value: "hub", label: "Hub" },
+  ...(process.env.NODE_ENV === "development" ? [{ value: "appointments", label: "Appointments" } as const] : []),
   { value: "client-care", label: "Client care" },
   { value: "reminders", label: "Reminders" },
   { value: "enquiries", label: "Enquiries" },

@@ -2,6 +2,7 @@
 import { readFileSync, existsSync } from "node:fs";
 import ts from "typescript";
 import { clientExamples } from "@/app/dev/canonical/client-library";
+import { sections as appointmentSections } from "@/app/dev/canonical/appointments/examples";
 import { CANONICAL_INDEX } from "@/app/dev/canonical/discovery";
 import { CANONICAL_RULES, CLAUSE_CLARIFICATIONS } from "@/app/dev/canonical/rules";
 import { CANONICAL_AUTOMATED_CHECKS } from "@/app/dev/canonical/automated-checks";
@@ -24,6 +25,8 @@ test("Canonical records have real exports, rule links and safe composition adapt
   const renderedIds = [...gallerySource.matchAll(/\bid: "(hub-card-[^"]+|[^"]+)"/g)]
     .map((match) => match[1]).filter((id) => !["specimens", "components"].includes(id));
   renderedIds.push(...clientExamples.map(entry => entry.id));
+  expect(gallerySource).toContain("appointmentSections.flatMap");
+  renderedIds.push(...appointmentSections.flatMap(section => section.cards.map(card => card.id)));
   const gallery = Object.entries(CANONICAL_INDEX).filter(([, entry]) => entry.gallery).map(([id]) => id);
   expect(renderedIds.sort()).toEqual(gallery.sort());
   const ruleIds = CANONICAL_RULES.map(({ id }) => id);

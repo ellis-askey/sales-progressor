@@ -771,6 +771,10 @@ export async function createSaleFlow(session: Session, input: {
     void evaluateTransactionReminders(tx.id).catch(console.error);
   }
 
+  if (!opts?.suppressPostCommitSends && !tx.heldPendingCardAt && process.env.APPOINTMENT_AUTOMATION_TEST==="true") {
+    const { trigger }=await import("@/lib/services/appointments/automation");
+    await trigger(prisma,tx.id,resolvedProgressedBy==="progressor"?"handover":"creation").catch(()=>console.warn("Appointment invitation needs review"));
+  }
   // White-labelled "Getting your sale moving" intro to buyer + seller —
   // fires once per contact on outsourced sales only. Fire-and-forget so a
   // queue / DB hiccup doesn't fail the new-sale response. The orchestrator
@@ -1946,6 +1950,10 @@ export async function assignUserAction(transactionId: string, assignedUserId: st
   );
 
   if (r.isNewAssignment && r.assignedUserId) {
+    if(process.env.APPOINTMENT_AUTOMATION_TEST==="true"){
+      const {trigger}=await import("@/lib/services/appointments/automation");
+      await trigger(prisma,transactionId,"handover").catch(()=>console.warn("Appointment handover needs review"));
+    }
     pushFileAssigned({
       transactionId,
       assigneeUserId: r.assignedUserId,

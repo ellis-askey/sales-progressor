@@ -45,12 +45,16 @@ import { setUserWeatherPostcode } from "@/app/actions/user-weather";
 import { usePreview } from "@/app/dev/components/align/hub/preview-store";
 import { resolveHubDiaryPresentation } from "@/app/dev/components/align/hub/diary-preview";
 import type { ReminderChasePayload, EnquiryChasePayload } from "./adapter";
+import { useDirectBooking } from "@/components/appointments/DirectBooking";
+import { AppointmentRow } from "@/components/appointments/Diary";
+import type { directDiary } from "@/lib/services/appointments/direct";
 
 type Props = {
   attention: AttentionRow[];
   surveys: SurveyRow[];
   enquiries: EnquiryRow[];
   diary: DiaryEvent[];
+  calls?: (Omit<Awaited<ReturnType<typeof directDiary>>[number],"photoStoragePath"> & {photoUrl:string|null})[];
   reminderPayloads: Record<string, ReminderChasePayload>;
   enquiryPayloads: Record<string, EnquiryChasePayload>;
   canAssign: boolean;
@@ -62,7 +66,8 @@ type Props = {
 
 type ChaseState = { p: ReminderChasePayload; recipients: ChaseContact[]; isBuyer: boolean; prefer: "client" | "solicitor"; taskId: string };
 
-export function HubWorkspaceLive({ attention, surveys, enquiries, diary, reminderPayloads, enquiryPayloads, canAssign, weather, weatherPostcode, dateISO, error }: Props) {
+export function HubWorkspaceLive({ attention, surveys, enquiries, diary, calls, reminderPayloads, enquiryPayloads, canAssign, weather, weatherPostcode, dateISO, error }: Props) {
+  const direct = useDirectBooking(true);
   const router = useRouter();
   const pathname = usePathname();
   const feedback = useShellFeedback();
@@ -272,7 +277,12 @@ export function HubWorkspaceLive({ attention, surveys, enquiries, diary, reminde
 
   return (
     <section className="hub-op-workspace" style={tokenStyle} data-appearance="futureglass">
+      {direct.drawer}
       <OperationalWorkspace
+        appointments={!preview.diary && calls?.length ? {rows:calls.map((entry,index) => ({
+          id:entry.id, content:<AppointmentRow entry={entry} first={index===0}
+            onOpen={(_,panel)=>void direct.open(entry.target,entry.address,panel)} />
+        }))} : undefined}
         attention={attention} surveys={surveys} enquiries={enquiries} diary={diaryPresentation.events} cb={trackedCallbacks}
         diaryCallbacks={diaryPresentation.callbacks} persistDiaryDismissals={!preview.diary} onRetry={() => router.refresh()}
         weather={weather} dateISO={dateISO} error={error}
