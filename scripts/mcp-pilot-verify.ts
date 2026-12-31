@@ -330,6 +330,121 @@ async function main() {
       check("The queue drain leaves one unsent email on hold with a correspondence record", drained.sent === 0 &&
         drained.skipped === 1 && row.sentAt === null && row.errorAt === null && !!row.outboundMessageId);
       const other = await login();
+      if (process.argv.includes("--mortgage-steps")) {
+        const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+        const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+        const { getMilestonesForTransaction } = await import("@/lib/services/milestones");
+        const { mortgagePlan, applyMortgagePlan } = await import("@/lib/services/mortgage-steps");
+        const saleRef = String(FIC.saleX1);
+        const originalMail = await prisma.outboundEmailQueue.count();
+        const defs = await prisma.milestoneDefinition.findMany();
+        const codeId = (code: string) => defs.find(d => d.code === code)!.id;
+        const codes = ["PM5", "PM6", "PM11"];
+        await prisma.milestoneDefinition.update({ where: { id: codeId("PM11") }, data: { blocksExchange: true } });
+        const createRound = async (roundNumber: number, purchaseType: "cash_buyer" | "cash_from_proceeds") => {
+          const round = await prisma.buyerRound.create({ data: { transactionId: saleRef, roundNumber } });
+          await prisma.propertyTransaction.update({ where: { id: saleRef }, data: { activeBuyerRoundId: round.id, purchaseType } });
+          for (const code of [...codes, "PM24", "PM25"]) {
+            const skip = codes.includes(code) || (code === "PM24" && purchaseType === "cash_from_proceeds");
+            await prisma.milestoneCompletion.create({ data: { transactionId: saleRef, buyerRoundId: round.id, milestoneDefinitionId: codeId(code),
+              state: skip ? "not_required" : "available", notRequiredReason: skip ? "Cash" : null, notRequiredById: skip ? id : null } });
+          }
+          return round.id;
+        };
+        const rows = (buyerRoundId: string) => Promise.all(codes.map(code => prisma.milestoneCompletion.findFirstOrThrow({
+          where: { transactionId: saleRef, buyerRoundId, milestoneDefinitionId: codeId(code) },
+        })));
+        const method = async () => (await prisma.propertyTransaction.findUniqueOrThrow({ where: { id: saleRef } })).purchaseType;
+        const invoke = async (name: string, args: object, token?: string) => {
+          const r = await call(name, { ...args }, token);
+          return { text: r[0].text, ...JSON.parse(r[1]?.text ?? "{}") };
+        };
+        const args = (offerAlreadyReceived: boolean, milestoneCode = "PM5") =>
+          ({ saleRef, milestoneCode, mortgage: { offerAlreadyReceived } });
+        const preview = (a: object) => invoke("preview_reverse_milestone", a);
+        const save = (a: object, approvalRef: string, token?: string) => invoke("reverse_milestone", { ...a, approvalRef }, token);
+        const review = async (a: object) => {
+          const offer = await preview(a);
+          assert(offer.approvalRef, offer.text);
+          const decision = await loadApproval(prisma, offer.approvalRef);
+          assert(decision && await canReviewApproval(decision, id) && !await canReviewApproval(decision, FIC.userBDirector));
+          assert(await simulateReview(decision.id));
+          return decision;
+        };
+        const notes = () => prisma.outboundMessage.count({ where: { transactionId: saleRef, isAuditNote: true,
+          content: { startsWith: "Purchase changed to mortgage-funded." } } });
+        const entries = async (ref: string) => (await prisma.evidencePositionDecision.findMany({ where: { approvalRef: ref },
+          select: { decidedState: true } })).map(d => d.decidedState);
+        const initial = await createRound(2, "cash_buyer");
+        const open = args(false, "PM11"), received = args(true, "PM11");
+        check("Only the current skipped mortgage steps can select this action", !(await preview(args(false, "PM24"))).approvalRef &&
+          !(await preview({ ...open, saleRef: FIC.saleB1 })).approvalRef && !(await preview({ ...open, reason: "mixed" })).approvalRef);
+        const pending = await preview(open);
+        check("The proposal alone leaves all three steps and the funding method alone", !(await save(open, pending.approvalRef)).executed &&
+          await method() === "cash_buyer" && (await rows(initial)).every(r => r.state === "not_required"));
+        const stale = await review(open);
+        const active = await createRound(3, "cash_buyer");
+        check("An earlier buyer's approval cannot reinstate this buyer's steps", !(await save(open, stale.id)).executed &&
+          await method() === "cash_buyer" && (await rows(initial)).every(r => r.state === "not_required"));
+        const rollback = await prisma.$transaction(async db => {
+          const plan = await mortgagePlan(db, { kind: "agency", agencyIds: [FIC.agencyA] }, saleRef, { code: "PM11" }, false);
+          await db.milestoneCompletion.update({ where: { id: plan.plan[2].row.id }, data: { state: "complete" } });
+          await applyMortgagePlan(db, plan, { id, role: "director", name: "Synthetic Test" });
+          return false;
+        }, { isolationLevel: "Serializable" }).catch((e: Error) => e.message.includes("Check the cash buyer"));
+        check("Late conflict on the third step rolls back funding and the first two steps", rollback &&
+          await method() === "cash_buyer" && (await rows(active)).every(r => r.state === "not_required") && !await notes());
+        const decide = await review(open);
+        check("Approval names all steps, the offer answer, deposit and exchange. No swapping the answer or grant",
+          ["Application", "Valuation", "Mortgage offer", "deposit", "exchange"].every(s => JSON.stringify(decide.display).includes(s)) &&
+          !(await save(received, decide.id)).executed && !(await save(open, decide.id, other.access_token)).executed);
+        const result = await save(open, decide.id);
+        assert(result.executed, result.text);
+        const seen = await getMilestonesForTransaction(saleRef, FIC.agencyA);
+        const state = (code: string) => seen.purchaser.find(s => s.code === code)?.completion?.state;
+        const decisions = await entries(decide.id);
+        check("No offer restores the three steps in order. Deposit and exchange wait, with a single history entry",
+          result.refreshed && await method() === "mortgage" && state("PM5") === "available" && state("PM6") === "locked" &&
+          state("PM11") === "locked" && state("PM24") === "locked" && state("PM25") === "locked" &&
+          (await rows(active)).every(r => !r.notRequiredReason && !r.notRequiredById && !r.completedAt) &&
+          decisions.length === 3 && decisions.every(d => d === "reversed") && await notes() === 1);
+        check("Repeating the approval or selecting a funded buyer makes no change",
+          !(await save(open, decide.id)).executed && !(await preview(received)).approvalRef && await notes() === 1);
+        const next = await createRound(4, "cash_from_proceeds");
+        const previous = await review(received);
+        const application = (await rows(next))[0];
+        const date = new Date("2026-10-12T11:30:00Z");
+        await prisma.milestoneCompletion.update({ where: { id: application.id }, data: { state: "complete", completedAt: date,
+          notRequiredReason: null, notRequiredById: null } });
+        check("A later application confirmation requires a fresh decision", !(await save(received, previous.id)).executed);
+        const firstReview = await review(received), anotherReview = await review(received);
+        const race = await Promise.all([save(received, firstReview.id), save(received, anotherReview.id)]);
+        const completed = await rows(next);
+        check("An existing offer fills only missing steps, preserves the original date and records once under concurrent approval",
+          race.filter(r => r.executed).length === 1 && completed.every(r => r.state === "complete" && r.completedAt) &&
+          completed[0].completedAt?.getTime() === date.getTime() && !completed[0].backfilledCompletion &&
+          completed.slice(1).every(r => r.backfilledCompletion) && await notes() === 2 &&
+          (await prisma.milestoneCompletion.findFirstOrThrow({ where: { buyerRoundId: next, milestoneDefinitionId: codeId("PM24") } })).state === "not_required");
+        const last = await createRound(5, "cash_buyer");
+        const automatic = args(true, "PM6");
+        const confirmed = await review(automatic);
+        const recorded = await save(automatic, confirmed.id);
+        const saved = await rows(last), events = await entries(confirmed.id);
+        check("Offer already received records all three in order and marks the entries retrospective",
+          recorded.executed && recorded.refreshed && saved.every(r => r.state === "complete" && r.backfilledCompletion && r.completedById === id) &&
+          saved[0].completedAt! < saved[1].completedAt! && saved[1].completedAt! < saved[2].completedAt! &&
+          events.length === 3 && events.every(s => s === "confirmed"));
+        const held = await createRound(6, "cash_buyer");
+        const approved = await review(open);
+        await prisma.propertyTransaction.update({ where: { id: saleRef }, data: { exchangedAt: new Date() } });
+        check("An exchange blocks a pending change. Older rounds and outgoing mail are untouched",
+          !(await save(open, approved.id)).executed && !(await preview(open)).approvalRef &&
+          (await rows(held)).every(r => r.state === "not_required") && (await rows(active))[0].state === "available" &&
+          await prisma.outboundEmailQueue.count() === originalMail && await notes() === 3);
+        console.log("MORTGAGE CHECKS PASSED", passed);
+        return;
+      }
+
       if (process.argv.includes("--file-progress")) {
         const { getMilestonesForTransaction } = await import("@/lib/services/milestones");
         const { calculateProgress } = await import("@/lib/services/fees");

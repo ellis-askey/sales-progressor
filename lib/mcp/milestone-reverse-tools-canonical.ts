@@ -75,6 +75,8 @@ const COMPLETION_CODES = new Set(["VM20", "PM27"]);
 
 export function registerCanonicalMilestoneReverseTools(server: McpServer, scope: AccessScope, actor: McpActor, mcp: McpPrisma, baseUrl?: string): void {
   const saleRef = { saleRef: z.string().min(1).describe("The sale id") };
+  const mortgage = z.object({ offerAlreadyReceived: z.boolean() }).strict().optional()
+    .describe("Only to change a cash buyer to mortgage. Ask if the offer is already in. Never infer an offer.");
   const agencyId = scope.kind === "agency" ? scope.agencyIds[0] : scope.kind === "business" ? scope.businessId : "";
   const approvalUrl = (ref: string): string | null => {
     if (!baseUrl) return null;
@@ -108,10 +110,14 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
     {
       title: "Preview reversing (un-completing) or reinstating a milestone + mint an approval",
       description:
-        "Preview reversing a milestone through the canonical reversal, and mint a bound approval the user must confirm (you cannot approve it yourself). Two cases, same canonical operation: a COMPLETED step reverses back to incomplete; a NOT-REQUIRED step is REINSTATED (made required again, together with its not-required dependent steps). Discloses the actual consequences: dependent steps reinstated, reminders/chases cancelled plus the whole-file reminder recalculation that follows, the exchange gate re-locking, and — for an exchange step — that reversing corrects the sale position but does NOT automatically reverse billing: a billing adjustment request is submitted to TSP for review (the external £5-at-add is never affected). Completion must be reversed before exchange. Reversing only un-completes or reinstates; it never confirms exchange/completion. Nothing changes until the user approves and you call reverse_milestone.",
-      inputSchema: { ...saleRef, milestoneCode: z.string().min(1).describe("The milestone code to reverse (e.g. VM7, PM14)"), reason: z.string().optional() },
+        "To change a cash buyer to mortgage, choose one skipped PM5, PM6 or PM11 and specify mortgage.offerAlreadyReceived. False restores the three steps in order. True records them as completed. This requires separate TSP approval and sends no client email. Omit mortgage for ordinary reversals. Preview reversing a milestone through the canonical reversal, and mint a bound approval the user must confirm (you cannot approve it yourself). Two cases, same canonical operation: a COMPLETED step reverses back to incomplete; a NOT-REQUIRED step is REINSTATED (made required again, together with its not-required dependent steps). Discloses the actual consequences: dependent steps reinstated, reminders/chases cancelled plus the whole-file reminder recalculation that follows, the exchange gate re-locking, and — for an exchange step — that reversing corrects the sale position but does NOT automatically reverse billing: a billing adjustment request is submitted to TSP for review (the external £5-at-add is never affected). Completion must be reversed before exchange. Reversing only un-completes or reinstates; it never confirms exchange/completion. Nothing changes until the user approves and you call reverse_milestone.",
+      inputSchema: { ...saleRef, milestoneCode: z.string().min(1).describe("The milestone code to reverse (e.g. VM7, PM14)"), reason: z.string().optional(), mortgage },
     },
     async (a) => {
+      if (a.mortgage) {
+        const { reviewMortgage } = await import("@/lib/services/mcp-mortgage-steps");
+        return reviewMortgage({ mcp, scope, actor, baseUrl }, a, false);
+      }
       const saleId = String(a.saleRef);
       const code = String(a.milestoneCode);
       // complete -> un-complete; not_required -> REINSTATE (the same canonical reversal clears the
@@ -206,10 +212,14 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
     {
       title: "Reverse (un-complete) a milestone — approved",
       description:
-        "Execute a user-approved milestone reversal through the canonical reverseMilestoneWithCascade, on the restricted connection's bound, single-use, human-confirmed approval. Succeeds only if the user independently approved this exact reversal; refused if the position changed since preview (status@seq), if replayed, or if the evidence-decision log is unavailable (fail-closed). Co-commits the reversal + approval atomically; the prior confirmation is preserved in the append-only history. Reversing only un-completes — it is never a way to confirm exchange/completion.",
-      inputSchema: { ...saleRef, milestoneCode: z.string().min(1), approvalRef: z.string().min(1).describe("From preview_reverse_milestone (must be user-confirmed)"), reason: z.string().optional() },
+        "For a mortgage change repeat the reviewed mortgage object exactly. Use the same sale, step and approval. Execute a user-approved milestone reversal through the canonical reverseMilestoneWithCascade, on the restricted connection's bound, single-use, human-confirmed approval. Succeeds only if the user independently approved this exact reversal; refused if the position changed since preview (status@seq), if replayed, or if the evidence-decision log is unavailable (fail-closed). Co-commits the reversal + approval atomically; the prior confirmation is preserved in the append-only history. Reversing only un-completes — it is never a way to confirm exchange/completion.",
+      inputSchema: { ...saleRef, milestoneCode: z.string().min(1), approvalRef: z.string().min(1).describe("From preview_reverse_milestone (must be user-confirmed)"), reason: z.string().optional(), mortgage },
     },
     async (a) => {
+      if (a.mortgage) {
+        const { reviewMortgage } = await import("@/lib/services/mcp-mortgage-steps");
+        return reviewMortgage({ mcp, scope, actor, baseUrl }, a, true);
+      }
       const saleId = String(a.saleRef);
       const code = String(a.milestoneCode);
       const approvalRef = String(a.approvalRef);

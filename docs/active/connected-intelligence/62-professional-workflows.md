@@ -11,17 +11,25 @@ Use the [pilot evidence](61-january-pilot.md) for the earlier local run. Every r
 | G · No matching implementation identified | 0 |
 | T · Current signed-in TSP, identity provider or device step | 16 |
 
-The table records some local evidence on 92 of 114 rows, including failed comparisons. Verified in hosted Claude on 0 rows and in ChatGPT on 0 rows. A link can describe only one step and does not certify the guide.
+The table records some local evidence on 93 of 114 rows, including failed comparisons. Verified in hosted Claude on 0 rows and in ChatGPT on 0 rows. A link can describe only one step and does not certify the guide.
 
 **Zero unmatched guides does not mean full coverage.** For example, an assistant can request a memorandum from a draft. Upload, extraction and submission still happen in TSP. See the [implementation review](#implementation-review) for other open actions and API methods.
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
 
+### Mortgage steps
+
+- [x] The founder approved the correction after a synthetic switch from cash reopened only the application. Both [TSP options](../../../app/actions/milestones.ts) and the [assistant approval](../../../lib/services/mcp-mortgage-steps.ts) use [one transaction](../../../lib/services/mortgage-steps.ts). In `preview_reverse_milestone` and `reverse_milestone`, select a skipped PM5, PM6 or PM11 and specify `mortgage.offerAlreadyReceived`. No offer means application, valuation, then offer. An existing offer fills the missing steps in order and excludes those retrospective entries from time estimates. Genuine confirmations retain their dates. One audit entry. No client email or bulk update.
+- [x] Six [database tests](../../../__tests__/mcp/mortgage-steps.int.test.ts) exercised the signed-in actions with simulated sessions. Started from each skipped step and confirmed that application and valuation unlock the next step. Checked an existing offer, double click, another agency and removal of pending step notices while retaining delivered and unrelated entries.
+- [x] `--mortgage-steps` passed 119 local pilot checks including shared controls. A conflict on step three rolled back all earlier writes. Changed buyer, altered offer answer, wrong connection, exchange, earlier approval and concurrent saves were checked. Deposit and exchange readiness updated. Retested after a completed run left its test process open. The repeat exited cleanly. TypeScript, 2,931 regular tests across 268 suites, 120 database tests, 282 canonical checks, 127 acceptance checks, the Help gate and the milestone authority check passed.
+- [ ] Recheck in TSP, Claude and ChatGPT on reviewed staging. Compare the deposit and exchange steps, reminders and timeline with the same file before and after. Test consent expiry, a replacement buyer and an unrelated sale.
+- [x] **Help impact** W037 finish has a [private proposal](../../../prisma/migrations/20261231143100_help_mortgage_steps/migration.sql) for file editors. W036 confirmation, W039 booking, W040 exchange and W050 reminder instructions still apply. Supporting tests and review records add no reader steps. Owner approval and publication remain separate.
+
 ### File progress
 
 - [x] `get_sale_milestones` reports the overall file percentage and each side’s percentage, individual weights, missing records, eight stages, forecast dates and the board position. It reuses the [file’s weighted calculation](../../../lib/milestones/progress-percent.ts) and [stage resolver](../../../lib/milestones/display-stages.ts). An expected date is separate from an event. An empty denominator shows 100% without implying a sale completed.
 - [x] The isolated `--file-progress` run passed 115 checks including common controls. Compared all stages and percentages with TSP’s own file data and calculation. The weighted example had five completed steps out of 36 and showed 40% overall, 50% seller and 38% buyer. Three stages were in progress together. The board used the furthest of them. Tested a skipped stage, cash funding, override precedence, the first unsettled stage, missing records, another agency and a previous buyer’s offer.
-- [ ] Check the same file in hosted Claude and ChatGPT. Separately, a synthetic cash buyer changed to mortgage through TSP’s reversal service without an offer reopened the application only. The valuation and offer stayed not required despite the dialog describing the mortgage steps as reopened. The founder approved restoring the three steps in order or recording all three when the offer is already in. Track that fix under W037. No existing data changed.
+- [ ] Check the same file in hosted Claude and ChatGPT. Separately, a synthetic cash buyer changed to mortgage through TSP’s reversal service without an offer reopened the application only. The valuation and offer stayed not required despite the dialog describing the mortgage steps as reopened. The founder approved restoring the three steps in order or recording all three when the offer is already in. See the [W037 fix](#mortgage-steps). No existing data changed.
 - [x] **Help impact** W038 finish has a [private proposal](../../../prisma/migrations/20261231141700_help_file_progress/migration.sql). Existing file selection, fees, status, buyer replacement, confirmations, reminder actions, timeline, automation and alert steps are unchanged. Tests, review metadata and the draft migration have no separate reader instructions. Owner review pending.
 
 ### Expected search results
@@ -232,7 +240,8 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | linked-people | `2a028a2c` | Review the same person on two adjacent live files. |
 | onward-mail | `6cdbd8a8` | Review one reminder for a client’s other move. |
 | search-dates | `c4d7ec34` | Show, set or clear an expected search results date. |
-| file-progress | This candidate | Explain weighted progress and parallel stages. |
+| file-progress | `8b6ec4b3` | Explain weighted progress and parallel stages. |
+| mortgage-steps | This candidate | Change from cash to mortgage and restore the three steps together. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -677,7 +686,7 @@ One raw result from that run was `FILE ACCESS assignment removed deny {"list":tr
 
 ## Handover for the next chat
 
-**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-file-progress` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
+**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-mortgage-steps` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
 
 ### Decisions already given
 
@@ -775,7 +784,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w034 | Find file conversations | P | `get_correspondence` `search_inbound_correspondence` | Verify eligible message channels and thread replies | [Filed email, other agency denial and loss of access](#sale-outcome-checks) | — | — |
 | help.w035 | Understand WhatsApp on a file | P | `get_sale_whatsapp` | Verify pairing, pasted history, media, provider availability, replies and marking read | [Mapped chats](#whatsapp-history) | — | — |
 | help.w036 | Confirm what has happened | P | `get_sale_milestones` `preview_milestone_confirmation` `confirm_milestone` `get_checkpoints` `preview_checkpoint` `manage_checkpoint` `preview_manage_booking` `manage_booking` | Exercise step-specific details, dependencies and date rules | [Checkpoint read, blocked side and unapproved change refused](../../../scripts/mcp-canonical-verify.ts) and [reminder cases](#clearing-a-reminder) · [Search dates](#expected-search-results) | — | — |
-| help.w037 | Skip a step or correct an error | P | `preview_set_not_required` `set_not_required` `preview_reverse_milestone` `reverse_milestone` `preview_undo_milestone` `undo_milestone` `preview_retain_position` `confirm_retain_position` | Mortgage reinstatement and every reversal consequence | — | — | — |
+| help.w037 | Skip a step or correct an error | P | `preview_set_not_required` `set_not_required` `preview_reverse_milestone` `reverse_milestone` `preview_undo_milestone` `undo_milestone` `preview_retain_position` `confirm_retain_position` | Other reversal and skip consequences, both hosted clients | [Mortgage steps](#mortgage-steps) | — | — |
 | help.w038 | Read progress and outstanding work | D | `get_sale_milestones` `get_evidence_log` `get_checkpoints` | Compare roles, recorded and missing rows on staging | [Weighted progress](#file-progress) and [blocking checkpoint](../../../scripts/mcp-canonical-verify.ts) | — | — |
 | help.w039 | Update survey or valuation | D | `preview_manage_booking` `manage_booking` | Verify booking, outcome, changed date and diary in staging | [Survey confirmation, move, keys and desktop valuation](#sale-outcome-checks) | — | — |
 | help.w040 | Get ready to exchange | P | `preview_confirm_exchange` `confirm_exchange` | Full multi-step reconciliation and exceptions | [Both sides on a prepared sale](#sale-outcome-checks) | — | — |
@@ -872,8 +881,8 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 203 | 31 |
-| G | 132 | 86 |
+| R | 204 | 31 |
+| G | 131 | 86 |
 | H | 58 | 35 |
 | X | 0 | 23 |
 
@@ -1020,7 +1029,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [manual-tasks](../../../app/actions/manual-tasks.ts) | `createFutureGlassManualTaskAction` `createManualTaskAction` `updateFutureGlassManualTaskAction` `updateManualTaskAction` | `deleteManualTaskAction` `dismissPossiblePromiseAction` `nudgeTaskAction` `promotePossiblePromiseAction` | — | `create_task` `amend_task` `complete_task` `manage_task` `reschedule_task` `preview_change_personal_settings` `change_personal_settings` |
 | [messaging](../../../app/actions/messaging.ts) | — | `fetchStaffSideAction` `markStaffConversationReadAction` `sendStaffMessageAction` | — | — |
 | [migrate-sale](../../../app/actions/migrate-sale.ts) | `migrateBoardwalkSaleAction` | — | — | `get_import_steps` `preview_import_existing_sale` `import_existing_sale` |
-| [milestones](../../../app/actions/milestones.ts) | `changeBookingDateAction` `confirmDiaryEventAction` `confirmExchangeReconciliationAction` `confirmMilestoneAction` `executeUndoMilestoneAction` `getExchangeReconciliationList` `getUndoImpactAction` `markNotRequiredAction` `reverseMilestoneAction` `setSearchesExpectedBackAction` | `reconcileClaimMilestonesAction` `reinstateAsMortgageBuyerAction` | — | `manage_booking` `confirm_exchange` `confirm_milestone` `undo_milestone` `set_not_required` `reverse_milestone` |
+| [milestones](../../../app/actions/milestones.ts) | `changeBookingDateAction` `confirmDiaryEventAction` `confirmExchangeReconciliationAction` `confirmMilestoneAction` `executeUndoMilestoneAction` `getExchangeReconciliationList` `getUndoImpactAction` `markNotRequiredAction` `reinstateAsMortgageBuyerAction` `reverseMilestoneAction` `setSearchesExpectedBackAction` | `reconcileClaimMilestonesAction` | — | `manage_booking` `confirm_exchange` `confirm_milestone` `undo_milestone` `set_not_required` `reverse_milestone` |
 | [nav-badges](../../../app/actions/nav-badges.ts) | — | `getNavBadgeCountsAction` | — | — |
 | [neighbour-chase](../../../app/actions/neighbour-chase.ts) | — | `draftLinkChaseAction` `draftNeighbourChaseAction` `getLinkChaseContextAction` `getNeighbourChaseContextAction` `openLinkChaseInEmailAction` `openNeighbourChaseInEmailAction` `sendLinkChaseAction` `sendNeighbourChaseAction` `setNeighbourAgentAction` | — | — |
 | [onward](../../../app/actions/onward.ts) | `confirmOnwardSellerStepAction` `confirmOnwardStepAction` `confirmRelatedBuyerStepAction` `confirmRelatedSaleStepAction` `getOnwardSellerViewAction` `getOnwardTrackerViewAction` `getRelatedBuyerViewAction` `getRelatedSaleViewAction` `openOnwardSellerAction` `openOnwardTrackerAction` `openRelatedBuyerAction` `openRelatedSaleAction` `setOnwardRelatedAddressAction` `setOnwardSellerTypeFactsAction` `setOnwardTypeFactsAction` `setRelatedBuyerTypeFactsAction` `setRelatedSaleTypeFactsAction` `undoOnwardSellerStepAction` `undoOnwardStepAction` `undoRelatedBuyerStepAction` `undoRelatedSaleStepAction` `previewOnwardNudgeAction` `sendOnwardNudgeAction` | — | — | `get_chain_checkins` `preview_grow_chain` `grow_chain` `prepare_email` `preview_email` `send_email` |

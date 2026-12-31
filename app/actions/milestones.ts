@@ -19,6 +19,7 @@ function revalidateTx(id: string) {
   revalidatePath("/agent/hub");
 }
 import { requireSession } from "@/lib/session";
+import { applyMortgagePlan, mortgagePlan, refreshMortgageFile } from "@/lib/services/mortgage-steps";
 import { getAccessScope, scopeOwnershipWhere } from "@/lib/security/access-scope";
 import { prisma } from "@/lib/prisma";
 import { normalizePhone, cleanEmail } from "@/lib/utils";
@@ -28,7 +29,6 @@ import {
   completeMilestone,
   markNotRequiredWithCascade,
   reverseMilestoneWithCascade,
-  bulkCompleteMilestones,
   getUndoImpact,
   executeUndoMilestone,
   unlockDirectDependents,
@@ -806,6 +806,13 @@ export async function reverseMilestoneAction(input: {
   downstreamIds?: string[];
   newPurchaseType?: PurchaseType;
 }) {
+  if (input.newPurchaseType === "mortgage") {
+    // The cash-buyer dialog has two routes. Both use the same checked
+    // transaction, including when no offer has been received yet.
+    return reinstateAsMortgageBuyerAction({
+      transactionId: input.transactionId, milestoneDefinitionId: input.milestoneDefinitionId, offerAlreadyReceived: false,
+    });
+  }
   const session = await requireSession();
   const scope = getAccessScope(session);
 
@@ -874,69 +881,24 @@ export async function reinstateAsMortgageBuyerAction(input: {
 }) {
   const session = await requireSession();
   const scope = getAccessScope(session);
+  if (typeof input.offerAlreadyReceived !== "boolean") throw new Error("Confirm whether the mortgage offer is already in.");
+  const { demo, selectedCode } = await prisma.$transaction(async db => {
+    const plan = await mortgagePlan(db, scope, input.transactionId,
+      { definitionId: input.milestoneDefinitionId }, input.offerAlreadyReceived);
+    await applyMortgagePlan(db, plan, { id: session.user.id, name: session.user.name ?? null, role: session.user.role });
+    return { demo: plan.sale.isDemo, selectedCode: plan.selectedCode };
+  }, { isolationLevel: "Serializable", timeout: 15_000 });
 
-  const tx = await prisma.propertyTransaction.findFirst({
-    where: scopeOwnershipWhere(scope, input.transactionId),
-    select: { id: true, isDemo: true },
-  });
-  if (!tx) throw new Error("Transaction not found");
-
-  // 1. Reinstate the clicked step + switch the buyer to mortgage-funded.
-  await reverseMilestoneWithCascade({
-    transactionId: input.transactionId,
-    milestoneDefinitionId: input.milestoneDefinitionId,
-    completedById: session.user.id,
-    completedByName: session.user.name ?? "",
-    newPurchaseType: "mortgage",
-  });
-
-  // 2. Offer already in place → back-fill applied/valuation/offer at once.
-  if (input.offerAlreadyReceived) {
-    const mortgageDefs = await prisma.milestoneDefinition.findMany({
-      where: { side: "purchaser", code: { in: ["PM5", "PM6", "PM11"] } },
-      select: { id: true },
-    });
-    if (mortgageDefs.length > 0) {
-      await bulkCompleteMilestones(
-        mortgageDefs.map((d) => d.id),
-        input.transactionId,
-        session.user.id,
-        session.user.name ?? "",
-        true, // backfilled — excluded from the timeframes analytics
-      );
-    }
-    // Client-silent, but the file should record what happened.
-    await prisma.outboundMessage.create({
-      data: {
-        transactionId: input.transactionId,
-        type: "internal_note",
-        contactIds: [],
-        content: `Purchase changed to mortgage-funded. Mortgage application, valuation and offer marked complete, as the offer was already in place.`,
-        createdById: session.user.id,
-        createdByRole: session.user.role,
-        // System change-log, not a written note — files under Audit trail even
-        // though it carries a createdByRole (which the fallback heuristic treats
-        // as "written"). The explicit flag is why this lands correctly.
-        isAuditNote: true,
-      },
-    });
-  }
-
-  // Phase 1A (2026-09-17): all reinstate/back-fill writes above are committed;
-  // engine re-eval (still the full rule pass — see reverseMilestoneAction) +
-  // prediction refresh run post-response. Same guards, order and logging.
   after(async () => {
-    if (!tx.isDemo) {
-      await evaluateTransactionReminders(input.transactionId).catch((err) => {
-        console.error(`[reinstateAsMortgageBuyerAction] evaluate failed:`, err);
-      });
+    if (!await refreshMortgageFile(input.transactionId, demo, session.user.id, selectedCode)) {
+      console.error("[reinstateAsMortgageBuyerAction] reminder, prediction or activity refresh failed");
     }
-
-    await refreshExpectedExchangeDate(input.transactionId).catch((err) => {
-      console.error("[reinstateAsMortgageBuyerAction] expectedExchangeDate refresh failed", err);
-    });
+    if (!demo && !input.offerAlreadyReceived) {
+      await trackServerEvent(session.user.id, ANALYTICS_EVENTS.MILESTONE_UNCONFIRMED, {
+        transactionId: input.transactionId, milestoneId: input.milestoneDefinitionId, agencyId: session.user.agencyId || undefined,
+      }).catch(() => {});
+    }
   });
-
   revalidateTx(input.transactionId);
 }
 
