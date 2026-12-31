@@ -95,7 +95,7 @@ export async function requestSendNow(ctx: SaleClient, input: Record<string, unkn
       } catch { return false; }
     });
     if (!result.ok) return fileReply(result.error, { executed: false, delivered: false, delivery: "check_in_tsp" });
-    return fileReply("Sent to the email provider. Delivery is unconfirmed.", {
+    return fileReply(result.message + " Delivery is unconfirmed.", {
       executed: true, sent: true, delivered: false, delivery: "unconfirmed",
     });
   } catch {

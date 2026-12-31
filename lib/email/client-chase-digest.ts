@@ -870,9 +870,12 @@ export async function commitClientChaseSend(args: {
   recipientRole: string;        // contact.roleType
   contactRoundId: string | null; // the contact's own buyerRoundId
   milestoneCodes: string[];
+  transaction?: import("@prisma/client").Prisma.TransactionClient;
+  activeBuyerRoundId?: string | null;
 }): Promise<void> {
   const { transactionId, contactId, recipientRole, contactRoundId, milestoneCodes } = args;
   if (milestoneCodes.length === 0) return;
+  const db = args.transaction ?? prisma;
 
   // Purchaser rows stamp the contact's active round; vendor/solicitor stay
   // file-level (matches the OutboundMessage mirror stamp in the drain).
@@ -880,7 +883,7 @@ export async function commitClientChaseSend(args: {
 
   const now = new Date();
   for (const code of milestoneCodes) {
-    await prisma.clientChaseState.upsert({
+    await db.clientChaseState.upsert({
       where: {
         transactionId_contactId_milestoneCode: { transactionId, contactId, milestoneCode: code },
       },
@@ -900,11 +903,16 @@ export async function commitClientChaseSend(args: {
   // Advance the matching pending chase tasks (bumps chaseCount, pushes
   // ReminderLog.nextDueDate forward). One apply per task per UK day so a
   // multi-contact file's two sends don't double-advance the shared task.
-  const pendingTasks = await prisma.chaseTask.findMany({
+  const pendingTasks = await db.chaseTask.findMany({
     where: {
       transactionId,
       status: "pending",
-      reminderLog: { reminderRule: { targetMilestoneCode: { in: milestoneCodes } } },
+      reminderLog: {
+        reminderRule: { targetMilestoneCode: { in: milestoneCodes } },
+        ...(args.activeBuyerRoundId !== undefined ? {
+          status: "active" as const, OR: [{ buyerRoundId: null }, { buyerRoundId: args.activeBuyerRoundId }],
+        } : {}),
+      },
     },
     select: { id: true, lastChasedAt: true },
   });
@@ -912,7 +920,7 @@ export async function commitClientChaseSend(args: {
     if (chaseAlreadyAppliedToday(task.lastChasedAt, now)) continue;
     // origin:"auto" — bumps total chaseCount + advances next-due, but NOT
     // manualChaseCount, so an autopilot send never arms escalation on its own.
-    await applyChaseToTask(task.id, { origin: "auto" });
+    await applyChaseToTask(task.id, { origin: "auto", transaction: args.transaction });
   }
 }
 

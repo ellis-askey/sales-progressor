@@ -108,21 +108,49 @@ export async function dispatchNow(record: Row, saleId: string, stillApproved?: (
     return withhold(error instanceof Error ? error.message : "send error", "Sending failed. The email is marked as errored.");
   }
   const sentAtNow = new Date();
-  const saved = await prisma.outboundEmailQueue.updateMany({ where, data: { scheduledFor: record.scheduledFor, sentAt: sentAtNow } });
-  if (saved.count !== 1) return { ok: false, error: "Check the provider status before trying again." };
-  // Activity-timeline mirror for client chases (parity with the drain).
-  if (record.emailType === "CLIENT_CHASE" && record.recipientContactId && recipientContact) {
-    const transactionId = saleId;
-    const stampRoundId = recipientContact.roleType === "purchaser" ? recipientContact.buyerRoundId : null;
-    if (transactionId) {
-      await prisma.outboundMessage.create({
-        data: {
-          transactionId, type: "outbound", channel: "email", purpose: "chase", method: "email", status: "sent",
-          contactIds: [record.recipientContactId], recipientEmail: record.recipientEmail,
-          subject: payload.subject as string, content: payload.text as string, sentAt: sentAtNow,
-          isAutomated: true, visibleToClient: true, createdByRole: "system", buyerRoundId: stampRoundId,
-        },
-      }).catch(() => {});
+  const receipt = { scheduledFor: record.scheduledFor, sentAt: sentAtNow };
+  let followUpRecorded = false;
+  // Only retry database writes after provider acceptance. Keep the receipt,
+  // timeline link and chase counters together even for two recipients of a
+  // shared task. The scheduled sender enforces the same once-per-UK-day rule.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      await prisma.$transaction(async db => {
+        const saved = await db.outboundEmailQueue.updateMany({ where, data: receipt });
+        if (!saved.count) throw new Error("Receipt no longer pending");
+        if (record.emailType !== "CLIENT_CHASE") return;
+        const { roleType, id: contactId, buyerRoundId, transaction } = recipientContact;
+        const message = await db.outboundMessage.create({
+          data: {
+            transactionId: saleId, type: "outbound", channel: "email", purpose: "chase", method: "email", status: "sent",
+            contactIds: [contactId], recipientEmail: record.recipientEmail,
+            subject: payload.subject as string, content: payload.text as string, sentAt: sentAtNow,
+            isAutomated: true, visibleToClient: true, createdByRole: "system",
+            buyerRoundId: roleType === "purchaser" ? buyerRoundId : null,
+          },
+          select: { id: true },
+        });
+        await db.outboundEmailQueue.update({ where: { id: record.id }, data: { outboundMessageId: message.id } });
+        const milestoneCodes = Array.isArray(payload.milestoneCodes)
+          ? [...new Set(payload.milestoneCodes.filter((c): c is string => typeof c === "string" && !!c))] : [];
+        if (!milestoneCodes.length) return;
+        const currentFile = await db.propertyTransaction.findFirst({
+          where: { id: saleId, activeBuyerRoundId: transaction.activeBuyerRoundId, contacts: { some: { id: contactId } } },
+          select: { id: true },
+        });
+        if (!currentFile) throw new Error("File changed during handoff");
+        const { commitClientChaseSend } = await import("@/lib/email/client-chase-digest");
+        await commitClientChaseSend({ transactionId: saleId, contactId, recipientRole: roleType, contactRoundId: buyerRoundId,
+          milestoneCodes, transaction: db, activeBuyerRoundId: transaction.activeBuyerRoundId });
+      }, { isolationLevel: "Serializable", timeout: 15_000 });
+      followUpRecorded = true;
+      break;
+    } catch (error) {
+      if ((error as { code?: string })?.code === "P2034" && attempt < 2) continue;
+      // The provider has it. Never return this row to the pending queue.
+      await prisma.outboundEmailQueue.updateMany({ where, data: receipt });
+      console.error("[Send now] Check the follow-up for queue entry", record.id);
+      break;
     }
   }
   if (record.emailType === "CLIENT_CHASE") {
@@ -135,5 +163,5 @@ export async function dispatchNow(record: Row, saleId: string, stillApproved?: (
     }).catch(() => {});
   }
   refresh(saleId);
-  return { ok: true, message: "Email sent" };
+  return { ok: true, message: followUpRecorded ? "Email sent" : "Email sent. Check the timeline and next reminder before following up." };
 }

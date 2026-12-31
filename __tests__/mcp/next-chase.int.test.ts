@@ -192,3 +192,19 @@ it.each([
   expect(sendChainEmail).not.toHaveBeenCalled();
   expect(sendEmail).not.toHaveBeenCalled();
 });
+
+it("counts a generated digest once and links the timeline entry to the provider receipt", async () => {
+  const v = await forecast("immediate");
+  const task = await prisma.chaseTask.create({ data: { transactionId: v.file.id, reminderLogId: v.log.id, dueDate: v.log.nextDueDate } });
+  const queued = await v.digest();
+  expect(queued.enqueued).toBe(true);
+  const { sendPendingEmailNow } = await import("@/app/actions/automated-emails");
+  expect((await sendPendingEmailNow(queued.rowId!)).ok).toBe(true);
+  expect(sendChainEmail).toHaveBeenCalledTimes(1);
+  const state = await prisma.clientChaseState.findFirst({ where: { contactId: v.person.id } });
+  const reminder = await prisma.chaseTask.findUniqueOrThrow({ where: { id: task.id } });
+  const log = await prisma.reminderLog.findUniqueOrThrow({ where: { id: v.log.id } });
+  const row = await prisma.outboundEmailQueue.findUniqueOrThrow({ where: { id: queued.rowId! } });
+  expect({ counted: state?.chaseCount ?? 0, task: reminder.chaseCount, updated: +log.nextDueDate !== +v.log.nextDueDate, linked: !!row.outboundMessageId })
+    .toEqual({ counted: 1, task: 1, updated: true, linked: true });
+});

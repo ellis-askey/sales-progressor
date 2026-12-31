@@ -659,7 +659,15 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       AND source='jan04-chase-controls' AND ((guide='help.w053' AND version=5))`)).rows.length === 1 &&
       (await count()) === original + ids.length + 142 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
 
+    const sendNowReminderDraft = migration("20261231180500_help_send_now_reminder");
+    await admin.query(sendNowReminderDraft);
+    await admin.query(sendNowReminderDraft);
+    check("Help: counting a successful immediate chase stays private", (await admin.query(`SELECT guide FROM "HelpRevision" WHERE decision='draft' AND actor IS NULL
+      AND source='jan04-chase-count' AND ((guide='help.w070' AND version=7))`)).rows.length === 1 &&
+      (await count()) === original + ids.length + 143 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
+
     await admin.query("ROLLBACK TO SAVEPOINT seeded");
+    newGuides.push("help.w070");
     newGuides.push("help.w053");
     newGuides.push("help.w070", "mail.pending.move", "help.w113");
     newGuides.push("help.w068");
@@ -765,6 +773,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     await admin.query(mailPreviewDraft);
     await admin.query(immediateMailDraft);
     await admin.query(chaseControlsDraft);
+    await admin.query(sendNowReminderDraft);
     check("Help: edited or released assistant guidance is protected", (await count()) === protectedCount);
     check("Help: no changes to edited, released, rejected, stale or superseded guides",
       JSON.stringify(before) === JSON.stringify(await history()));

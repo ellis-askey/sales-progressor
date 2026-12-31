@@ -100,7 +100,10 @@ it.each(["paused", "address", "optout"])("Send now rechecks the recipient after 
 });
 
 async function proposal(label: string) {
-  const v = await pending(label);
+  return approvedSend(await pending(label));
+}
+
+async function approvedSend(v: Awaited<ReturnType<typeof pending>>) {
   const ctx = { ...await liveWriter(mockDb, actorId, grantId), baseUrl: "https://example.invalid/" };
   const args = { saleRef: v.sale.id, emailRef: v.email.id, operation: "send_now",
     reviewRef: pendingReference(v.email, v.person, v.sale) };
@@ -202,4 +205,86 @@ it("rejects a partial digest claim and tray edit or cancellation when another se
   expect(await v.read()).toMatchObject({ scheduledFor: PARKED, sentAt: null, errorAt: null });
   expect(await prisma.outboundEmailQueue.findUnique({ where: { id: second.id } }))
     .toMatchObject({ sentAt: null, errorMessage: "suppressed:recipient_changed" });
+});
+
+async function linkedReminder(label: string, overdue = false) {
+  const v = await pending(label);
+  const transactionId = v.sale.id;
+  const rule = await prisma.reminderRule.create({ data: { name: "Example step", targetMilestoneCode: "VM3", repeatEveryDays: 2 } });
+  const due = overdue ? new Date(Date.now() - 10 * 86400_000) : new Date("2030-07-05T05:00:00Z");
+  const log = await prisma.reminderLog.create({ data: { transactionId, reminderRuleId: rule.id, status: "active", nextDueDate: due } });
+  const task = await prisma.chaseTask.create({ data: { transactionId, reminderLogId: log.id, dueDate: due, status: "pending" } });
+  const payload = { subject: "Example step", text: "Please send an update", milestoneCodes: ["VM3", "VM3"] };
+  const email = await prisma.outboundEmailQueue.update({ where: { id: v.email.id }, data: { payload } });
+  const readTask = () => prisma.chaseTask.findUniqueOrThrow({ where: { id: task.id } });
+  const readLog = () => prisma.reminderLog.findUniqueOrThrow({ where: { id: log.id } });
+  const count = () => prisma.clientChaseState.findMany({ where: { transactionId }, select: { chaseCount: true } });
+  return { ...v, email, due, payload, readTask, readLog, count };
+}
+
+it.each(["early", "overdue", "failed", "held", "prior", "shared"])("Send now handles a %s reminder without a second chase", async kind => {
+  const v = await linkedReminder("due-" + kind, kind === "overdue");
+  const { apply } = await approvedSend(v);
+  let staleTask: string | undefined;
+  if (kind === "failed") jest.mocked(sendChainEmail).mockRejectedValueOnce(new Error("provider failure"));
+  if (kind === "held") await prisma.contact.update({ where: { id: v.person.id }, data: { emailsPausedAt: new Date() } });
+  if (kind === "prior") {
+    const transactionId = v.sale.id;
+    const prior = await prisma.buyerRound.create({ data: { transactionId, roundNumber: 1 } });
+    const rule = await prisma.reminderRule.create({ data: { name: "Previous buyer", targetMilestoneCode: "VM3" } });
+    const log = await prisma.reminderLog.create({ data: { transactionId, reminderRuleId: rule.id, status: "active",
+      nextDueDate: v.due, buyerRoundId: prior.id } });
+    staleTask = (await prisma.chaseTask.create({ data: { transactionId, reminderLogId: log.id, dueDate: v.due } })).id;
+  }
+  const today = new Date();
+  const sendSecond = async () => {
+    const second = await prisma.contact.create({ data: { propertyTransactionId: v.sale.id, roleType: "vendor",
+      name: "Joint seller", email: "joint@fic.example" } });
+    const msg = await prisma.outboundEmailQueue.create({ data: { emailType: "CLIENT_CHASE", sourceId: v.sale.id + ":" + second.id + ":2030-01-01",
+      recipientContactId: second.id, recipientEmail: second.email!, scheduledFor: v.email.scheduledFor, payload: v.payload } });
+    return sendPendingEmailNow(msg.id);
+  };
+  const [result, second] = await Promise.all([apply(), kind === "shared" ? sendSecond() : Promise.resolve(null)]);
+  if (kind === "held" || kind === "failed") {
+    expect(result.sent).toBeFalsy();
+    expect(sendChainEmail).toHaveBeenCalledTimes(kind === "held" ? 0 : 1);
+    expect((await v.readLog()).nextDueDate).toEqual(v.due);
+    expect((await v.readTask()).chaseCount).toBe(0);
+    expect(await v.count()).toHaveLength(0);
+    return;
+  }
+  expect(result.sent).toBe(true);
+  if (second) expect(second.ok).toBe(true);
+  expect((await apply()).sent).toBeFalsy();
+  const copies = kind === "shared" ? 2 : 1;
+  expect(sendChainEmail).toHaveBeenCalledTimes(copies);
+  expect(await v.count()).toEqual(Array.from({ length: copies }, () => ({ chaseCount: 1 })));
+  expect(await v.readTask()).toMatchObject({ chaseCount: 1, manualChaseCount: 0, lastChasedAt: expect.any(Date) });
+  const { setUkChaseTime } = await import("@/lib/reminders/snooze-time");
+  const { addWorkingDays } = await import("@/lib/emails/working-hours");
+  const expected = kind === "overdue" ? setUkChaseTime(addWorkingDays(today, 2)) : new Date("2030-07-09T05:00:00Z");
+  expect((await v.readLog()).nextDueDate).toEqual(expected);
+  expect(await v.mirrors()).toBe(copies);
+  if (staleTask) expect((await prisma.chaseTask.findUniqueOrThrow({ where: { id: staleTask } })).chaseCount).toBe(0);
+});
+
+it("keeps the provider receipt and blocks resending if the buyer changes during handoff", async () => {
+  const v = await linkedReminder("late-buyer");
+  const { apply } = await approvedSend(v);
+  const event = jest.spyOn(console, "error").mockImplementation(() => {});
+  jest.mocked(sendChainEmail).mockImplementationOnce(async () => {
+    const buyer = await prisma.buyerRound.create({ data: { transactionId: v.sale.id, roundNumber: 2 } });
+    await prisma.propertyTransaction.update({ where: { id: v.sale.id }, data: { activeBuyerRoundId: buyer.id } });
+  });
+  const result = await apply();
+  expect(result).toMatchObject({ sent: true, delivered: false });
+  expect(result.note).toContain("Check the timeline and next reminder");
+  expect(event).toHaveBeenCalledWith("[Send now] Check the follow-up for queue entry", v.email.id);
+  expect(await v.read()).toMatchObject({ sentAt: expect.any(Date), errorAt: null, outboundMessageId: null });
+  expect((await v.readLog()).nextDueDate).toEqual(v.due);
+  expect((await v.readTask()).chaseCount).toBe(0);
+  expect(await v.count()).toHaveLength(0);
+  expect((await apply()).sent).toBeFalsy();
+  expect((await v.send()).ok).toBe(false);
+  expect(sendChainEmail).toHaveBeenCalledTimes(1);
 });
