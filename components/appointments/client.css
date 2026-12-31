@@ -12,6 +12,11 @@
     grid-template-columns: minmax(0, 0.84fr) minmax(0, 1.16fr);
   }
 }
+.appointment-booking-layout > [data-private] {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 32rem;
+  margin-inline: auto;
+}
 @container booking-layout (width < 760px) {
   .appointment-booking-layout > [data-recovery] > div:last-child {
     grid-row: 1;

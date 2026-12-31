@@ -12,6 +12,10 @@ export const people = {
   },
 };
 export const host = { name: "Alex Morgan", agency: "Alder & Co", medium: "Zoom", duration: 30 };
+export const vendorChoices = [
+  { id: "vendor", ...people.Vendor },
+  { id: "co-vendor", name: "Lee Green", email: "lee@example.invalid" },
+];
 export const address = "14 Alder Grove";
 export const days = [13, 14, 15, 18, 19, 20, 21, 22, 25, 26].map((n) => {
   const date = "2027-01-" + n,
@@ -233,8 +237,17 @@ const record = () => ({
   solPurchaser: {},
 });
 
-export function introFixture(activeParty = null) {
+export function introFixture(activeParty = null, newPurchaser = false) {
   const info = record();
+  // Build a fresh example with no inherited answers, even in the introduction drawer.
+  if (newPurchaser) {
+    activeParty = "Purchaser";
+    info.notesPurchaser = { text: "", updatedAt: null };
+    info.movePurchaser = { unavailableDates: [] };
+    info.costs = {};
+    info.chainIntel = {};
+    info.purchaseType = null;
+  }
   if (activeParty) {
     info["introDone" + activeParty] = false;
     info["intro" + activeParty + "By"] = null;

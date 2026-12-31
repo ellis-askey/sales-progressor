@@ -12,6 +12,15 @@ import { sections } from "./examples";
 import styles from "./gallery.module.css";
 type Group = (typeof sections)[number];
 type Card = Group["cards"][number];
+// Filter existing examples. Preserve the full gallery's state numbers, review
+// ticks and deep links so either view always opens the same fixture.
+const reviewStates: Record<string, number[]> = {
+  "sale-introduction-milestone": [2, 3, 4, 5],
+  "sale-video-appointment-drawer": [21, 22, 23, 24, 25, 26],
+  "sale-introduction-notes": [5, 6],
+  "booking-booking-review": [3, 4],
+  "exceptions-invitation-link": [0, 1, 3, 4],
+};
 function emptyReason(id: string, option: string) {
   if (
     option === "Not invited" &&
@@ -31,10 +40,13 @@ type Props = {
   select: (index: number) => void;
   jump: (id: string) => void;
   immersive: boolean;
+  visibleStates?: number[];
 };
-function Example({ group, card, index, select, jump, immersive }: Props) {
+function Example({ group, card, index, select, jump, immersive, visibleStates }: Props) {
   const { id, title, options } = card,
     option = options[index];
+  const indices = visibleStates ?? options.map((_, i) => i);
+  const position = indices.indexOf(index);
   const [revision, refresh] = useState(0),
     [seen, tick] = useState(false);
   const key = "appointment-" + id + "-" + index;
@@ -46,7 +58,7 @@ function Example({ group, card, index, select, jump, immersive }: Props) {
     }
   }, [key]);
   const choose = (i: number) => {
-    select((i + options.length) % options.length);
+    select(indices[(i + indices.length) % indices.length]);
     refresh((v) => v + 1);
   };
   const reason = immersive && group.page === "sale" ? "" : emptyReason(id, option);
@@ -88,9 +100,9 @@ function Example({ group, card, index, select, jump, immersive }: Props) {
       {options.length > 1 && (
         <StatePicker
           label={title}
-          options={options}
+          options={indices.map((i) => options[i])}
           value={option}
-          onChange={(v) => choose(options.indexOf(v))}
+          onChange={(v) => choose(indices.indexOf(options.indexOf(v)))}
         />
       )}
       <div className={styles.picker}>
@@ -99,7 +111,7 @@ function Example({ group, card, index, select, jump, immersive }: Props) {
             <button
               className="agent-icon-btn agent-icon-btn-md"
               aria-label={"Previous " + title}
-              onClick={() => choose(index - 1)}
+              onClick={() => choose(position - 1)}
             >
               <CaretLeft />
             </button>
@@ -110,14 +122,14 @@ function Example({ group, card, index, select, jump, immersive }: Props) {
               fullWidth
               height={34}
               label={title + " starting example"}
-              value={String(index)}
-              options={options.map((label, i) => ({ value: String(i), label }))}
+              value={String(position)}
+              options={indices.map((i, n) => ({ value: String(n), label: options[i] }))}
               onChange={(value) => choose(Number(value))}
             />
             <button
               className="agent-icon-btn agent-icon-btn-md"
               aria-label={"Next " + title}
-              onClick={() => choose(index + 1)}
+              onClick={() => choose(position + 1)}
             >
               <CaretRight />
             </button>
@@ -129,7 +141,7 @@ function Example({ group, card, index, select, jump, immersive }: Props) {
           className="agent-icon-btn agent-icon-btn-md"
           title="Restart this example"
           aria-label={"Reset " + title}
-          onClick={() => choose(index)}
+          onClick={() => choose(position)}
         >
           <ArrowCounterClockwise />
         </button>
@@ -181,6 +193,11 @@ export function AppointmentGallery({
   initialState?: string;
 }) {
   const { immersive } = useCanonicalEnv();
+  const review = !immersive && initialArea === "phase1";
+  const groups = review
+    ? sections.map((section) => ({ ...section, cards: section.cards.filter((card) => reviewStates[card.id]) }))
+        .filter((section) => section.cards.length)
+    : sections;
   // Older review links still lead to the equivalent client or operational example.
   let example = initialExample;
   let state = Number(initialState) || 0;
@@ -229,19 +246,20 @@ export function AppointmentGallery({
   return (
     <div className={styles.gallery} data-context={immersive}>
       <div className={styles.heading}>
-        <h2 className="text-xl font-semibold">Appointments</h2>
+        <h2 className="text-xl font-semibold">{review ? "Appointments · Phase 1" : "Appointments"}</h2>
         <a
           href={
-            immersive
+            immersive || review
               ? "?view=appointments"
               : "?view=appointments&immersive=1&area=sale&example=sale-contact-rows&state=0"
           }
         >
-          {immersive ? "All components" : "View in context"} <ArrowSquareOut />
+          {immersive || review ? "All components" : "View in context"} <ArrowSquareOut />
         </a>
       </div>
       <nav aria-label="Appointment sections">
-        {sections.map((g) => (
+        {!review && !immersive && <a href="?view=appointments&area=phase1">Phase 1 review</a>}
+        {groups.map((g) => (
           <a
             href={"#appointments-" + g.page}
             aria-current={immersive && area === g.page ? "page" : undefined}
@@ -256,7 +274,7 @@ export function AppointmentGallery({
           </a>
         ))}
       </nav>
-      {sections
+      {groups
         .filter((g) => !immersive || g.page === area)
         .map((group) => (
           <section key={group.page} id={"appointments-" + group.page} className={styles.group}>
@@ -281,7 +299,8 @@ export function AppointmentGallery({
                     key={card.id}
                     group={group}
                     card={card}
-                    index={states[card.id] ?? 0}
+                    visibleStates={review ? reviewStates[card.id] : undefined}
+                    index={review && !reviewStates[card.id].includes(states[card.id]) ? reviewStates[card.id][0] : states[card.id] ?? 0}
                     select={(i) => setStates((old) => ({ ...old, [card.id]: i }))}
                     jump={jump}
                     immersive={immersive}

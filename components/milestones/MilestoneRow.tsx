@@ -35,6 +35,8 @@ import { personaliseStepName, type PartyNameContext } from "@/lib/milestones/ste
 type Props = {
   /** Optional actions for a completed, independently managed step. */
   completedActions?: { detail: React.ReactNode; primary: React.ReactNode };
+  /** A non-scoring step owns its own actions, including skip and restore. */
+  independentActions?: React.ReactNode;
   def: Omit<MilestoneDefinition, "weight"> & {
     weight: number;
     completion: MilestoneCompletion | null;
@@ -151,7 +153,7 @@ function fmtDateTime(d: Date | string | null): string {
   return `${formatDate(d)} at ${time}`;
 }
 
-export function MilestoneRow({ def, completedActions, transactionId, onConfirmStart, onConfirmFailed, onNRStart, onUndoStart, onOptimisticComplete, optimisticallyAvailable, optimisticallyRelocked, optimisticallyComplete, counterpartNotice, slownessSignal, stalenessSignal, clientChase, purchaseType, partyNames, currentUserImage }: Props) {
+export function MilestoneRow({ def, completedActions, independentActions, transactionId, onConfirmStart, onConfirmFailed, onNRStart, onUndoStart, onOptimisticComplete, optimisticallyAvailable, optimisticallyRelocked, optimisticallyComplete, counterpartNotice, slownessSignal, stalenessSignal, clientChase, purchaseType, partyNames, currentUserImage }: Props) {
   const { toast } = useAgentToast();
   // Steps-tab label with the real names filled in (firm + seller/buyer), falling
   // back per slot to the stored generic wording. Used for the row label + toasts.
@@ -252,7 +254,8 @@ export function MilestoneRow({ def, completedActions, transactionId, onConfirmSt
   // progress provider, so the hero % moves together with the tick. Follows the
   // row's own useOptimistic value, so it auto-reverts on error and reconciles
   // when fresh server data lands. No-op when rendered outside the provider.
-  const reportProgress = useFileProgress()?.report;
+  const progress = useFileProgress();
+  const reportProgress = independentActions === undefined ? progress?.report : undefined;
   useEffect(() => {
     reportProgress?.(def.id, {
       isComplete: optimisticState.isComplete,
@@ -1105,7 +1108,7 @@ export function MilestoneRow({ def, completedActions, transactionId, onConfirmSt
             inside the drop-down. */}
         <div className={`flex flex-col items-end gap-1.5 flex-shrink-0 ${showEventDate ? "max-sm:w-full max-sm:items-stretch" : "max-[425px]:w-full max-[425px]:items-stretch"}`}>
           {isDone && completedActions?.primary}
-          {!isDone && (
+          {!isDone && (independentActions ?? (
             <div className={`flex items-center gap-2 ${showEventDate ? "max-sm:w-full" : "max-[425px]:w-full max-[425px]:flex-col-reverse max-[425px]:items-stretch"}`}>
               {/* Cancel sits to the LEFT of Confirm on the same line (mock),
                   instead of dropping below it. Same handler. */}
@@ -1175,7 +1178,7 @@ export function MilestoneRow({ def, completedActions, transactionId, onConfirmSt
                 </div>
               )}
             </div>
-          )}
+          ))}
           {/* No separate expand chevron on done rows: the row itself is the
               toggle (onClick + aria-expanded above). The absolute top-right
               button duplicated that and read as a stray chevron at the card's

@@ -1,5 +1,38 @@
 # Appointments in Canonical
 
+## Wiring Phase 1 · 31 December 2026
+
+[Review 18 states](/dev/canonical?view=appointments&area=phase1#appointments-sale) across five existing examples. The same controls, state IDs, review ticks and grouped links work in [all 48 examples](/dev/canonical?view=appointments). Reset replays the selected example. Remove the Phase 1 filter when its review is complete. Retain the actual states. No sale, milestone, email, payment, meeting, calendar or portal writes.
+
+| Canonical example | Review |
+| --- | --- |
+| `sale-introduction-milestone` | Pending and skipped for each party. Start the existing drawer, mark the introduction complete, or skip and reinstate. The real MilestoneRow hides skipped steps and normally reports progress. Use its independent action slot, exclude it from scoring, and use `appointment-skipped-introduction` (the existing NotRequiredRow) for Skipped. The live milestone handlers are never the fixture actions. |
+| `sale-video-appointment-drawer` | Pick a vendor, change the recipient before acting, paste a participant link, check a pending Teams meeting, retry just the failed invitation or confirmation, or start fresh purchaser notes. Booking stays independent. On the manual Zoom example choose a time and use `https://zoom.us/j/00000000000` as a dummy value. No link is followed. |
+| `sale-introduction-notes` | Book using a manual link during the introduction, or open a new purchaser with no inherited answers. The shared `appointment-intro-offer` keeps notes and script mounted. Only direct booking is offered for manual meeting links. |
+| `booking-booking-review` | Check progress on a new booking or a move. Keep the original time in force until the mock success. Checking progress cannot submit the booking again. |
+| `exceptions-invitation-link` | Expired, closed, replacement requested and invalid. No host, photo, address, personal accent, email or slot. The full gallery retains the already-booked state for a verified visitor. |
+
+### Integration baseline and owners
+
+The isolated reconciliation combined the four appointment commits through `a6762c6d` with the two local staging commits through `a3373d76` (base `25cea00e`). Git merged CanonicalTheme and Canonical page composition cleanly. Keep unpublished staging work out of the dedicated feature branch. The separate MCP booking work for surveys and valuations does not supply this video journey.
+
+| All 48 specimens, grouped by their ID prefix | Destination after approval |
+| --- | --- |
+| sale · 6 | Contact rows in ContactsSection, ActivityTimeline on the Activity tab, ActivityNotesCard on Overview, StepsPanel above the respective Solicitor instructed row, AppointmentDrawer and IntroCallDrawer on the file and in Client care. |
+| booking · 4 and exceptions · 4 | New public booking and management surface. The same ClientBooking steps and notices handle links and recovery with restricted data. No portal access implied. |
+| portal · 4 | PortalOverviewHero before progress, PortalLatestUpdates and existing Updates destination. Only the eligible recipient manages a booking. Opposite side private by default. |
+| availability · 6 | New personal account section. Weekly hours, rules, time off, times preview, calendar summary and save bar share a host schedule. |
+| appointments · 7 | New policy section within account settings. Agency for self-managed sales, responsible progression business after handover. One principal per side. Off initially, then manual until automation is enabled. |
+| connections · 5 | Account ConnectionsMatrix and AddressCard retain email, WhatsApp and sender roles. New calendar selection, video controls and preview need separate consent. Outlook and Teams first, Google and Meet next, Zoom last. |
+| hub · 10 | TodaysDiaryCard and daily schedule, Hub and full FutureGlassTodo, CompletionScheduleBoard presentation, four existing groups at /agent/work-queue and the shared call drawer. |
+| emails · 2 | Purchaser and vendor previews share AppointmentEmail. Later extract its pure renderer for Studio and the appropriate branded queue sender. |
+
+Existing files stay untouched. Apply the effective file permissions, including demo isolation, when wiring. Skip and restore never invite anyone. Recovering a failed confirmation keeps the existing reservation. Expiry and note isolation here only demonstrate the proposed presentation. Actual grants, buyer-round enforcement, provider checks, calendar holds and delivery are later work.
+
+### Phase 1 review evidence
+
+In the signed-in local gallery, exercised skip, reinstate, introduction completion, switching recipients, invalid and valid dummy links, direct booking with the introduction still unfinished, pending meeting to booked, each email retry, fresh purchaser notes, pending client confirmation and requesting a replacement. Checked the grouped expired link without property details. Sampled the 1280px desktop layout in both appearances, 390px mobile controls and 320px recipient sheet. The first recipient buttons centred the pair of names. The reviewed version uses the contextual button with a full-width avatar, identity and chevron. The error replaces the field hint. No live accounts or provider behaviour tested. Physical touch, screen reader, reduced motion, complete dark coverage, destination parity and owner approval remain open.
+
 ## Book during an introduction
 
 Try [the vendor](/dev/canonical?view=appointments&immersive=1&area=sale&example=sale-introduction-notes&state=3) or [the purchaser](/dev/canonical?view=appointments&immersive=1&area=sale&example=sale-introduction-notes&state=4). Open the introduction, type a note and choose **Book now**. Picking a time and confirming changes the video appointment only. The script and notes stay mounted. **Cancel** returns to the offer. **Send booking link** simulates a single invitation and keeps direct booking available. The existing introduction completion action stays independent.

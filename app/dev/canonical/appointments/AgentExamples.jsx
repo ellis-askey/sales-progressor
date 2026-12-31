@@ -15,12 +15,14 @@ import { ActivityTimeline } from "@/components/activity/ActivityTimeline";
 import { ActivityNotesCard } from "@/components/transaction/ActivityNotesCard";
 import { TabContext } from "@/components/transaction/TabContext";
 import { MilestoneRow } from "@/components/milestones/MilestoneRow";
+import { NotRequiredRow } from "@/components/milestones/NotRequiredRow";
 import {
   activityEntries,
   appointment,
   changeCall,
   days,
   introFixture,
+  vendorChoices,
   stages,
   address,
   first,
@@ -81,9 +83,17 @@ const reminderCards = ["hub-needs-your-attention", "hub-coming-up", "hub-snoozed
 export function AgentExamples({ id, index, option, layout = false }) {
   const diary = id.startsWith("hub-");
   const contacts = id === "sale-contact-rows";
-  const direct = id === "sale-video-appointment-drawer" && ["Book now", "No times available"].includes(option);
-  const introParty = id === "sale-introduction-notes" && [2, 4].includes(index) ? "Purchaser" : "Vendor";
-  const inProgress = id === "sale-introduction-notes" && index >= 3;
+  const direct = id === "sale-video-appointment-drawer" && ["Book now", "No times available", "Manual joining link"].includes(option);
+  const resetBuyer = option === "New purchaser";
+  const introParty = resetBuyer || option.endsWith("Purchaser") ? "Purchaser" : "Vendor";
+  const [skipped, skipIntro] = useState(option.startsWith("Skipped ·"));
+  const inProgress = (id === "sale-introduction-notes" && index >= 3) || option.startsWith("Pending ·") || skipped;
+  const [issue, setIssue] = useState({
+    "Choose recipient": "recipient",
+    "Meeting link pending": "meeting",
+    "Invitation failed": "invitation",
+    "Confirmation failed": "confirmation",
+  }[option]);
   const after =
     index === 1 &&
     ["hub-today-s-diary", "hub-today-s-to-dos", "hub-on-autopilot", "hub-needs-your-attention"].includes(id);
@@ -117,11 +127,13 @@ export function AgentExamples({ id, index, option, layout = false }) {
               : "Not invited"));
     const nextDay = index && ["hub-calendar", "hub-daily-schedule"].includes(id);
     const call = appointment(
-      provider ? "Appointment booked" : direct ? "Not invited" : vendorStatus,
+      provider || issue === "confirmation" ? "Appointment booked" : direct || issue || resetBuyer ? "Not invited" : vendorStatus,
       "Vendor",
       diary ? (nextDay ? moved : first) : undefined,
     );
     if (provider) call.medium = provider;
+    if (option === "Manual joining link") call.manualLink = true;
+    if (issue === "meeting") call.medium = "Microsoft Teams";
     const purchaserStatus = diary
       ? recorded
         ? "Completed"
@@ -148,7 +160,16 @@ export function AgentExamples({ id, index, option, layout = false }) {
     ),
     [panel, show] = useState(null),
     [intro, notes] = useState(false),
-    [sample] = useState(() => introFixture(inProgress ? introParty : null));
+    [sample, setSample] = useState(() => introFixture(inProgress ? introParty : null, resetBuyer));
+  const [recipientExamples] = useState(() => {
+    if (issue !== "recipient") return {};
+    const second = introFixture("Vendor");
+    second.info.vendor = { ...vendorChoices[1], id: "vendor", phone: "" };
+    second.info.notesVendor = { text: "", updatedAt: null };
+    second.info.moveVendor = { unavailableDates: [] };
+    second.info.chainIntel = {};
+    return { vendor: sample, [vendorChoices[1].id]: second };
+  });
   const [allActivity, showActivity] = useState(false);
   const [message, tell] = useState(""),
     [tasks, setTasks] = useState([]);
@@ -187,6 +208,7 @@ export function AgentExamples({ id, index, option, layout = false }) {
     } else {
       const actionDay = diary ? "14 Jan" : "12 Jan";
       const next = changeCall(call, data, actionDay);
+      if (side === "Vendor" && issue) setIssue(undefined);
       setCalls({
         ...calls,
         [side]: next,
@@ -198,6 +220,37 @@ export function AgentExamples({ id, index, option, layout = false }) {
     }
     if (!intro) show(null);
   };
+  // The simulated retry affects only the failed step. A failed confirmation
+  // never creates a second appointment or changes the time already booked.
+  const recovery = side !== "Vendor" || !issue ? undefined :
+    issue === "recipient" ? {
+      kind: issue,
+      contacts: vendorChoices,
+      choose: (id) => {
+        const person = vendorChoices.find((candidate) => candidate.id === id);
+        if (!person) return;
+        setSample(recipientExamples[id]);
+        setCalls({ ...calls, Vendor: { ...call, name: person.name, email: person.email, question: undefined } });
+        setIssue(undefined);
+      },
+    } : issue === "meeting" ? {
+      kind: issue,
+      slot: first,
+      check: () => {
+        setCalls({ ...calls, Vendor: changeCall(call, { action: "book", slot: first }) });
+        setIssue(undefined);
+      },
+    } : {
+      kind: issue,
+      retry: () => {
+        if (issue === "invitation") change({ action: "invite" });
+        else {
+          setIssue(undefined);
+          tell("Confirmation sent to " + call.email);
+          show(null);
+        }
+      },
+    };
   const list = Object.values(calls);
   const contactRows = (
     <div className="people-rows fg-surface appointmentContacts">
@@ -207,7 +260,7 @@ export function AgentExamples({ id, index, option, layout = false }) {
           call={c}
           introDone={sample.info["introDone" + c.party]}
           onVideo={() => open(c.party)}
-          onIntro={() => launch(c.party)}
+          onIntro={() => c.party === "Vendor" && ["recipient", "meeting"].includes(issue) ? open(c.party) : launch(c.party)}
           notify={tell}
         />
       ))}
@@ -286,32 +339,49 @@ export function AgentExamples({ id, index, option, layout = false }) {
     );
   }
   function introduction() {
-    const party = index === 1 ? "Purchaser" : "Vendor";
+    const party = introParty;
     const client = calls[party];
+    const done = sample.info["introDone" + party];
+    const def = {
+      id: "sample-intro-" + party,
+      code: "sample-intro",
+      side: party.toLowerCase(),
+      name: "Introduction call",
+      isAvailable: true,
+      isNotRequired: skipped,
+      isComplete: done,
+      completedByName: host.name,
+      completion: done
+        ? { completedAt: new Date(sample.info["intro" + party + "By"].at) }
+        : skipped ? { notRequiredAt: new Date("2027-01-12T10:00:00Z") } : null,
+    };
     return (
       <div className="fg-surface rounded-xl">
-        <MilestoneRow
+        {skipped ? (
+          <NotRequiredRow
+            def={def}
+            transactionId="sample-sale"
+            restoreAction={<Button variant="ghost" size="sm" onClick={() => skipIntro(false)}>Reinstate</Button>}
+          />
+        ) : <MilestoneRow
+          key={String(done)}
           transactionId="sample-sale"
-          def={{
-            id: "sample-intro-" + party,
-            code: "sample-intro",
-            side: party.toLowerCase(),
-            name: "Introduction call",
-            isAvailable: true,
-            isNotRequired: false,
-            isComplete: true,
-            completedByName: host.name,
-            completion: { completedAt: new Date("2027-01-07T10:00:00Z") },
-          }}
+          def={def}
+          independentActions={
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="ghost" size="sm" onClick={() => skipIntro(true)}>Not required</Button>
+              <Button size="sm" onClick={() => launch(party)}>Start intro</Button>
+            </div>
+          }
           completedActions={{
             primary: <AppointmentContactAction call={client} onOpen={() => open(party)} />,
             detail: (
-              <button type="button" className="agent-link" onClick={() => launch(party)}>
+              <Button variant="ghost" size="sm" onClick={() => launch(party)}>
                 View intro
-              </button>
+              </Button>
             ),
           }}
-        />
+        />}
       </div>
     );
   }
@@ -324,7 +394,7 @@ export function AgentExamples({ id, index, option, layout = false }) {
             {contactRows}
             {id === "sale-introduction-milestone" && introduction()}
             {id === "sale-video-appointment-drawer" &&
-              launcher("Open video appointment", () => open("Vendor", startPanel))}
+              launcher("Open video appointment", () => open(introParty, startPanel))}
             {id === "sale-introduction-notes" &&
               launcher("Open introduction call", () => launch(introParty))}
           </div>
@@ -344,7 +414,7 @@ export function AgentExamples({ id, index, option, layout = false }) {
       case "sale-video-appointment-drawer":
       case "hub-call-details":
         return launcher("Open video appointment", () =>
-          open(diary && index === 1 ? "Purchaser" : "Vendor", startPanel),
+          open(diary && index === 1 ? "Purchaser" : introParty, startPanel),
         );
       case "sale-introduction-notes":
         return launcher("Open introduction call", () => {
@@ -510,6 +580,10 @@ export function AgentExamples({ id, index, option, layout = false }) {
       {panel && !intro && (
         <AppointmentDrawer
           call={call}
+          recovery={recovery}
+          changeRecipient={option === "Choose recipient" && side === "Vendor" && !issue && !call.history.length
+            ? () => setIssue("recipient") : undefined}
+          freshContact={resetBuyer && side === "Purchaser"}
           property={address}
           introduction={
             side === "Vendor"
@@ -526,7 +600,7 @@ export function AgentExamples({ id, index, option, layout = false }) {
           diary={diary}
           initialPanel={panel}
           today={today}
-          allowBoth={["Not invited", "Cancelled", "No-show"].includes(other.status)}
+          allowBoth={!issue && option !== "Choose recipient" && !other.manualLink && ["Not invited", "Cancelled", "No-show"].includes(other.status)}
           slots={slots}
           reminder={reminder}
           canSnooze={reminder === 15 && !snoozed}
@@ -542,7 +616,10 @@ export function AgentExamples({ id, index, option, layout = false }) {
           actions={sample.actions}
           appointment={<IntroAppointment call={call} slots={slots} onChange={change} />}
           onClose={() => notes(false)}
-          onCompleted={() => notes(false)}
+          onCompleted={() => {
+            if (side === introParty) skipIntro(false);
+            notes(false);
+          }}
           focusSide={side.toLowerCase()}
           glass
         />

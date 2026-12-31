@@ -1,6 +1,6 @@
 "use client";
 import { extractFirstName } from "@/lib/contacts/displayName";
-import { useState } from "react";
+import React, { useState } from "react";
 import { Button } from "@/components/arc/button/button";
 import {
   BookingLayout,
@@ -52,7 +52,7 @@ export function ClientExamples({ id, index, option, layout = false }) {
           "booking-available-times": "pick",
           "booking-booking-review": "review",
           "booking-confirmation-cancellation": ["confirmed", "cancel", "cancelled", "moved"][index],
-          "exceptions-invitation-link": ["expired", "withdrawn", "duplicate", "requested"][index],
+          "exceptions-invitation-link": ["expired", "withdrawn", "duplicate", "requested", "invalid"][index],
           "exceptions-unavailable-dates": index ? "offline" : "unavailable",
           "exceptions-booking-conflict": index === 1 ? "review" : "pick",
           "exceptions-booking-recovery": index ? "confirmed" : "review",
@@ -68,7 +68,7 @@ export function ClientExamples({ id, index, option, layout = false }) {
       ? moved
       : (portal && ["booked", "moved"].includes(initial)) ||
           ["confirmed", "cancel", "moved", "duplicate"].includes(initialStage) ||
-          ["Reschedule", "New time"].includes(option) ||
+          ["Reschedule", "New time", "Confirming new time"].includes(option) ||
           (id.startsWith("emails-") && index >= 3 && index <= 6)
         ? first
         : null,
@@ -78,6 +78,7 @@ export function ClientExamples({ id, index, option, layout = false }) {
   const [collision, collide] = useState(option === "Conflict on confirmation");
   const [conflict, alert] = useState(lost);
   const [failed, fail] = useState(option === "Save failed" || option === "Interrupted");
+  const [checking, setChecking] = useState(option === "Confirming booking" || option === "Confirming new time");
   const [selected, select] = useState(
     initialStage === "review" ? (current ? moved : first) : option === "Time selected" ? first : null,
   );
@@ -112,6 +113,15 @@ export function ClientExamples({ id, index, option, layout = false }) {
     show(null);
     tell("Preview only. No meeting opened.");
   };
+  const finishBooking = () => {
+    const moved = !!current;
+    book(selected);
+    saveNote(note);
+    fail(false);
+    setChecking(false);
+    setStatus(moved ? "moved" : "booked");
+    go(portal ? "portal" : moved ? "moved" : "confirmed");
+  };
   const confirm = () => {
     if (collision) {
       collide(false);
@@ -120,14 +130,10 @@ export function ClientExamples({ id, index, option, layout = false }) {
       pick();
       return;
     }
-    const moved = !!current;
-    book(selected);
-    saveNote(note);
-    fail(false);
-    setStatus(moved ? "moved" : "booked");
-    go(portal ? "portal" : moved ? "moved" : "confirmed");
+    finishBooking();
   };
-  const property = (
+  const anonymous = ["expired", "withdrawn", "requested", "invalid"].includes(stage);
+  const property = !anonymous && (
     <BookingHost
       host={host}
       address={address}
@@ -142,9 +148,11 @@ export function ClientExamples({ id, index, option, layout = false }) {
         return <BookingNotice issue={stage} slot={current} onAction={() => go("confirmed")} />;
       case "expired":
       case "withdrawn":
+      case "invalid":
+      case "requested":
+        return <BookingNotice issue={stage} onAction={() => go("requested")} />;
       case "offline":
       case "unavailable":
-      case "requested":
       case "contact":
         return (
           <BookingNotice
@@ -198,6 +206,8 @@ export function ClientExamples({ id, index, option, layout = false }) {
               failed ? "We couldn’t save this booking. Your time and question are still here." : undefined
             }
             onConfirm={confirm}
+            pending={checking}
+            onCheck={finishBooking}
           />
         );
       case "portal": {
@@ -287,7 +297,7 @@ export function ClientExamples({ id, index, option, layout = false }) {
     }
   }
   return (
-    <div {...appointmentAccent(accent)}>
+    <div {...appointmentAccent(anonymous ? undefined : accent)}>
       {layout && stage === "portal" ? (
         <div
           className="mx-auto max-w-2xl space-y-4 px-4 py-5"

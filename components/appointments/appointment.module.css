@@ -351,15 +351,58 @@
   }
 }
 .drawer input,
+.inlinePicker input,
 .drawer textarea {
   width: 100%;
   min-width: 0;
   font-size: 16px;
 }
+.drawer .candidate {
+  --foreground: var(--gd-text);
+  --text-secondary: var(--gd-text2);
+  height: auto;
+  border-radius: var(--agent-radius-md, 12px);
+  min-width: 0;
+  justify-content: flex-start;
+  text-align: left;
+  white-space: normal;
+  padding-block: 12px;
+}
+.candidate span:has(.contactChoice) {
+  width: 100%;
+}
+.contactChoice {
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  width: 100%;
+  min-width: 0;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.candidate small {
+  font-weight: 400;
+}
+.delivery {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  padding-left: 14px;
+  border-left: 3px solid var(--agent-warning);
+}
+.delivery p {
+  margin-top: 6px;
+  font-size: 14px;
+  color: var(--gd-text2);
+}
 /* The account shell and the portalled drawer expose different colour tokens.
    Feed both into the shared Input, which owns its own focus and error states. */
 .field {
   --foreground: var(--gd-text, var(--agent-text-primary));
+  --text-muted: var(--gd-text2, var(--agent-text-secondary));
+  --danger: var(--agent-danger);
+  --text-xs: 13px;
+  --space-2: 6px;
   --surface: var(--agent-surface-elevated);
   --border-strong: color-mix(in srgb, var(--foreground) 14%, transparent);
   --radius-control: var(--agent-radius-md, 12px);

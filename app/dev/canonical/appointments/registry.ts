@@ -35,7 +35,7 @@ const dependencies: Record<string, string[]> = {
     "shared-resizable-textarea",
     "contact-avatar",
   ],
-  MilestoneRow: ["appointment-contact-action"],
+  MilestoneRow: ["appointment-contact-action", "shared-action-buttons", "appointment-skipped-introduction"],
   ContactRow: ["contact-avatar", "shared-popover", "shared-comms-button", "appointment-contact-action", "appointment-contact-date"],
   ActivityTimeline: ["shared-popover", "shared-action-buttons"],
   ActivityNotesCard: ["sale-activity-history"],
@@ -97,6 +97,18 @@ export const appointmentEntries: Record<string, CanonicalComponent> = Object.fro
   }),
 );
 
+appointmentEntries["appointment-skipped-introduction"] = {
+  source: "components/milestones/NotRequiredRow.tsx",
+  exportName: "NotRequiredRow",
+  variants: ["Introduction call · Skipped"],
+  states: ["Skipped · Vendor", "Skipped · Purchaser", "Reinstated"],
+  dependencies: ["shared-action-buttons"],
+  ruleIds: ["contract.components", "contract.interaction"],
+  applicability: "future-glass",
+  replacementGuidance: "Use the skipped step’s own restore action in sale-introduction-milestone. Keep the video appointment unchanged.",
+  gallery: false,
+};
+
 appointmentEntries["shared-comms-button"] = {
   source: "components/ui/CommsButton.tsx",
   exportName: "CommsButton",
@@ -126,8 +138,8 @@ appointmentEntries["appointment-intro-offer"] = {
   source: "components/appointments/Appointment.tsx",
   exportName: "IntroAppointment",
   variants: ["Offer during an introduction", "Choose time", "Booking link sent", "Booked"],
-  states: ["Not invited", "Awaiting booking", "Appointment booked", "No times available"],
-  dependencies: ["shared-action-buttons"],
+  states: ["Not invited", "Awaiting booking", "Appointment booked", "No times available", "Manual joining link", "New purchaser"],
+  dependencies: ["shared-action-buttons", "shared-single-line-input"],
   ruleIds: ["contract.components", "contract.interaction", "contract.motion"],
   applicability: "future-glass",
   replacementGuidance: "Render in sale-introduction-notes. Keep the introduction independent of booking a follow-up.",

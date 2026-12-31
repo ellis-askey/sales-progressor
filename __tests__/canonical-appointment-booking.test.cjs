@@ -65,13 +65,66 @@ function loadCards() {
   try {
     const { ClientAppointment } = require("../components/appointments/ClientPortal.tsx");
     const { BookingNotice } = require("../components/appointments/ClientBooking.tsx");
-    return { ClientAppointment, BookingNotice };
+    const { ClientExamples } = require("../app/dev/canonical/appointments/ClientExamples.jsx");
+    const { validJoiningLink } = require("../components/appointments/Appointment.tsx");
+    return { ClientAppointment, BookingNotice, ClientExamples, validJoiningLink };
   } finally {
     if (css) require.extensions[".css"] = css;
     else delete require.extensions[".css"];
   }
 }
-const { ClientAppointment, BookingNotice } = loadCards();
+const { ClientAppointment, BookingNotice, ClientExamples, validJoiningLink } = loadCards();
+
+test("an anonymous invitation never renders a host, property or contact, even in context", () => {
+  for (const layout of [false, true]) {
+    for (const [index, option] of [[0, "Expired link"], [1, "Withdrawn invitation"], [3, "New link requested"], [4, "Invalid link"]]) {
+      const html = renderCard(ClientExamples, { id: "exceptions-invitation-link", index, option, layout });
+      assert.doesNotMatch(html, /Alder|Bristol|house-b|Morgan|Sam Taylor|@example|Zoom|Manage booking|data-portal-accent/);
+      assert.equal(html.includes("Request a new link"), index === 0);
+    }
+  }
+  const authorised = renderCard(ClientExamples, { id: "exceptions-invitation-link", index: 2, option: "Already booked", layout: true });
+  assert.match(authorised, /Alder Grove/);
+  assert.match(authorised, /Manage booking/);
+});
+
+test("while the meeting is pending, clients can check progress but cannot confirm twice", () => {
+  for (const [index, option] of [[3, "Confirming booking"], [4, "Confirming new time"]]) {
+    const html = renderCard(ClientExamples, { id: "booking-booking-review", index, option });
+    assert.match(html, /Check booking status/);
+    assert.doesNotMatch(html, /Confirm booking|Confirm new time|You’re booked in|Manage booking|Join Zoom/);
+    assert.equal(html.includes("original time stays booked"), index === 4);
+  }
+});
+
+test("a replacement purchaser starts without previous notes, answers or dates", async () => {
+  const original = introFixture();
+  const next = introFixture("Purchaser", true);
+  assert.equal(next.info.introDonePurchaser, false);
+  assert.equal(next.info.introDoneVendor, true);
+  assert.equal(next.info.notesPurchaser.text, "");
+  assert.deepEqual(next.info.movePurchaser, { unavailableDates: [] });
+  assert.deepEqual(next.info.costs, {});
+  assert.deepEqual(next.info.chainIntel, {});
+  await next.actions.saveIntroCallNotesAction(next.info.transactionId, "purchaser", "Fresh notes");
+  assert.equal(next.info.notesPurchaser.text, "Fresh notes");
+  assert.notEqual(original.info.notesPurchaser.text, next.info.notesPurchaser.text);
+  assert.deepEqual(original.info.notesVendor, next.info.notesVendor);
+});
+
+test("manual booking only accepts the chosen provider’s participant URL", () => {
+  for (const value of ["", "https://zoom.us/", "https://zoom.us/j/abc", "https://zoom.us/s/000000000",
+    "http://zoom.us/j/000000000", "https://zoom.us.example.invalid/j/000000000",
+    "https://zoom.us/j/000000000?zak=sample", "https://meet.google.com/abc-defg-hij"]) {
+    assert.equal(validJoiningLink(value, "Zoom"), false);
+  }
+  const link = "https://us02web.zoom.us/j/00000000000?pwd=example";
+  assert.equal(validJoiningLink(link, "Zoom"), true);
+  assert.equal(validJoiningLink("https://meet.google.com/abc-defg-hij", "Google Meet"), true);
+  assert.equal(validJoiningLink("https://teams.microsoft.com/meet/00000000000", "Microsoft Teams"), true);
+  const booked = changeCall(appointment("Not invited"), { action: "book", slot: first, joiningLink: link });
+  assert.ok(!JSON.stringify(activityEntries([booked])).includes(link));
+});
 
 test("portal states without a booking render without a slot or a made-up date", () => {
   for (const status of ["hidden", "finished"]) {

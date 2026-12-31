@@ -27,14 +27,14 @@ export function BookingLayout({
   recovery,
   children,
 }: {
-  property: ReactNode;
+  property?: ReactNode;
   recovery: boolean;
   children: ReactNode;
 }) {
   return (
     <div className="appointment-booking-layout">
-      <div data-recovery={recovery || undefined}>
-        <div>{property}</div>
+      <div data-recovery={recovery || undefined} data-private={!property || undefined}>
+        {property && <div>{property}</div>}
         <div>{children}</div>
       </div>
     </div>
@@ -253,6 +253,7 @@ export function BookingReview({
   onKeep,
   error,
   pending,
+  onCheck,
 }: Keep & {
   host: Host;
   slot: Slot;
@@ -262,7 +263,21 @@ export function BookingReview({
   onConfirm: () => void;
   error?: string;
   pending?: boolean;
+  onCheck?: () => void;
 }) {
+  if (pending && onCheck) {
+    return (
+      <div className="appointment-booking bookingResult" aria-live="polite">
+        <Step name="Booking in progress">
+          <BookingSummary title="We’re confirming your time" slot={slot} />
+          <p>{current
+            ? "Your original time stays booked until we confirm this change."
+            : "We’re setting up your " + host.medium + " call. We’ll email you when it’s confirmed."}</p>
+          <PortalButton onClick={onCheck}>Check booking status</PortalButton>
+        </Step>
+      </div>
+    );
+  }
   return (
     <div className="appointment-booking">
       <Step name="Review booking">
@@ -394,6 +409,12 @@ export function BookingResult({
   );
 }
 const notices = (name: string) => ({
+  invalid: {
+    title: "This link isn’t valid",
+    detail: "Open the latest invitation in your inbox or reply to it for help.",
+    action: null,
+    mark: LinkBreak,
+  },
   expired: {
     title: "This link has expired",
     detail: "We can send a new link to the email address that received the invitation.",
@@ -408,7 +429,7 @@ const notices = (name: string) => ({
   },
   requested: {
     title: "New link requested",
-    detail: "Check the inbox where you received your invitation.",
+    detail: "If your invitation is still open, we’ll send a link to the original email address.",
     action: null,
     mark: PaperPlaneTilt,
   },
@@ -467,7 +488,8 @@ function NoticeArtwork({ issue, mark: Mark }: { issue: Notice; mark: typeof Cloc
 
 type BookingNoticeProps =
   | { issue: "duplicate"; slot: Slot; onAction: () => void }
-  | { issue: Notice; host: Host; onAction: () => void };
+  | { issue: "expired" | "withdrawn" | "invalid" | "requested"; host?: never; onAction: () => void }
+  | { issue: "unavailable" | "contact" | "offline"; host: Host; onAction: () => void };
 
 function NoticeContent(props: BookingNoticeProps) {
   if (props.issue === "duplicate") {
@@ -478,7 +500,7 @@ function NoticeContent(props: BookingNoticeProps) {
       </>
     );
   }
-  const notice = notices(extractFirstName(props.host.name))[props.issue];
+  const notice = notices(props.host ? extractFirstName(props.host.name) : "")[props.issue];
   return (
     <>
       <div className="bookingSummary bookingHelp">

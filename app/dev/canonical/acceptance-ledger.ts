@@ -85,13 +85,13 @@ function remindersEvidence(
 
 export const PAGE_REVIEWS: Readonly<Record<string, Review>> = {
   appointments: {
-    revision: "Appointments · diary and booking issues · 2026-12-31",
+    revision: "Appointments · Phase 1 review · 2026-12-31",
     requirements: [{
       state: "not_verified", component: "appointments", requirement: "page.manual-evidence",
-      revision: "Appointments · diary and booking issues · 2026-12-31", variant: "Gallery and grouped layouts",
-      theme: "both", viewport: { width: 1280, height: 720 }, accountRole: "Canonical reviewer with sample data",
+      revision: "Appointments · Phase 1 review · 2026-12-31", variant: "Phase 1 states, gallery and grouped layouts",
+      theme: "both", viewport: { width: 1280, height: 800 }, accountRole: "Canonical reviewer with sample data",
       evidence: ["browser", "responsive", "static"], artifacts: ["app/dev/canonical/appointments/README.md"],
-      note: "Reviewed diary actions, date selection, grouped reminders, booking issues, retry and the portal states without a date. Checked all 48 card widths at 1280 and 390 CSS pixels. The review notes include the earlier drawer, contact and confirmation evidence and the themes and sizes sampled. Dark contact rows, physical touch, reduced motion, accessibility and destination layouts still need review.",
+      note: "Phase 1 sampled milestone skip, restore and completion, recipient correction, joining links, booking holds, delivery retries, new buyer and anonymous recovery. Desktop and narrow browser evidence and the earlier 48-card baseline are in the README. Full theme coverage, physical touch, reduced motion, accessibility and destination checks remain open.",
     }],
     blockers: [{ description: "UI review and destination checks outstanding", artifact: "app/dev/canonical/appointments/README.md", resolved: false }],
   },

@@ -47,6 +47,7 @@ export type Appointment = {
   medium: string;
   duration: number;
   status: Status;
+  manualLink?: boolean;
   question?: string;
   scheduled?: Slot;
   confirmed?: string;
@@ -74,6 +75,7 @@ export type Action =
 export type Change = {
   action: Action;
   slot?: Slot;
+  joiningLink?: string;
   occurred?: string;
   notes?: string;
   task?: string;
@@ -167,11 +169,12 @@ function dateLabel(value: string) {
   });
 }
 
-function MeetingDetails({ call }: { call: Appointment }) {
-  const { status, scheduled, medium, duration, host, confirmed, occurred } = call;
+function MeetingDetails({ call, hold }: { call: Appointment; hold?: Slot }) {
+  const { status, medium, duration, host, confirmed, occurred } = call;
+  const scheduled = hold ?? call.scheduled;
   const logo = providerMarks.get(medium);
   const day = scheduled && calendarDate(scheduled.id);
-  const active = status === "Appointment booked" || status === "Outcome required";
+  const active = !!hold || status === "Appointment booked" || status === "Outcome required";
   const waiting = status === "Awaiting booking";
   return (
     <section className={css.meeting} aria-label="Meeting details">
@@ -205,11 +208,11 @@ function MeetingDetails({ call }: { call: Appointment }) {
       {scheduled && !active && (
         <small className={css.previous}>Scheduled for {when(scheduled)} · UK time</small>
       )}
-      {(status === "Not invited" || waiting) && (
+      {!hold && (status === "Not invited" || waiting) && (
         <div className={css.recipient}>
           <EnvelopeSimple size={18} aria-hidden />
           <div>
-            <small>{waiting ? "Invitation sent to" : "Send booking link to"}</small>
+            <small>{waiting ? "Invitation sent to" : call.manualLink ? "Confirmation email" : "Send booking link to"}</small>
             {call.email}
           </div>
         </div>
@@ -231,6 +234,52 @@ function Disclosure({ label, children }: { label: string; children: ReactNode })
 }
 const canOffer = (status: Status) =>
   status === "Not invited" || status === "No-show" || status === "Cancelled";
+
+// A manual time needs the participant link before the client can be notified.
+// This is a form check only. No URL is opened, fetched or added to history.
+export function validJoiningLink(value: string, medium: string) {
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" || url.username || url.password || url.port) return false;
+    const domain = (name: string) => url.hostname === name || url.hostname.endsWith("." + name);
+    if (medium === "Zoom") return (domain("zoom.us") || domain("zoom.com")) &&
+      /^\/(j\/\d{9,11}|my\/[\w.-]+)\/?$/.test(url.pathname) && !url.searchParams.has("zak");
+    if (medium === "Google Meet") return url.hostname === "meet.google.com" && /^\/[a-z]{3}-[a-z]{4}-[a-z]{3}\/?$/.test(url.pathname);
+    return medium === "Microsoft Teams" && (domain("teams.microsoft.com") || domain("teams.live.com")) &&
+      /^\/(l\/meetup-join|meet)\/.+/.test(url.pathname);
+  } catch {
+    return false;
+  }
+}
+
+function useJoiningLink(call: Appointment) {
+  const [value, setValue] = useState("");
+  const [touched, touch] = useState(false);
+  const valid = !call.manualLink || validJoiningLink(value.trim(), call.medium);
+  return {
+    valid,
+    value: call.manualLink && valid ? value.trim() : undefined,
+    clear() { setValue(""); touch(false); },
+    field: call.manualLink && (
+      <div className={css.field}>
+        <Input
+          label={call.medium + " joining link"}
+          type="url"
+          required
+          autoComplete="off"
+          spellCheck={false}
+          placeholder="https://"
+          value={value}
+          onBlur={() => touch(true)}
+          onChange={(e) => setValue(e.target.value)}
+          onPaste={() => touch(true)}
+          description={touched && !valid ? undefined : "Use a new link for this call. We’ll include it in the confirmation."}
+          error={touched && !valid ? "Paste a " + call.medium + " invitation link for participants, starting with https://." : undefined}
+        />
+      </div>
+    ),
+  };
+}
 
 function AppointmentTimes({ slots, choice, choose }: {
   slots: Slot[];
@@ -269,6 +318,7 @@ export function IntroAppointment({ call, slots, onChange }: {
   onChange: (change: Change) => void;
 }) {
   const [choosing, setChoosing] = useState(false);
+  const link = useJoiningLink(call);
   const [choice, choose] = useState<string>();
   const slot = slots.find((s) => s.id === choice);
   const waiting = call.status === "Awaiting booking";
@@ -278,6 +328,7 @@ export function IntroAppointment({ call, slots, onChange }: {
   function stopChoosing() {
     setChoosing(false);
     choose(undefined);
+    link.clear();
   }
 
   return (
@@ -301,7 +352,7 @@ export function IntroAppointment({ call, slots, onChange }: {
         {!booked && !choosing && (
           <div className={css.offerButtons}>
             <Button size="sm" variant="secondary" onClick={() => setChoosing(true)}>Book now</Button>
-            {!waiting && (
+            {!waiting && !call.manualLink && (
               <Button size="sm" variant="ghost" onClick={() => onChange({ action: "invite" })}>
                 Send booking link
               </Button>
@@ -312,12 +363,13 @@ export function IntroAppointment({ call, slots, onChange }: {
       <Collapse open={choosing}>
         <div className={css.inlinePicker} inert={!choosing} aria-hidden={!choosing}>
           <AppointmentTimes slots={slots} choice={choice} choose={choose} />
+          {slots.length > 0 && link.field}
           <div className={css.offerButtons}>
             <Button size="sm" variant="ghost" onClick={stopChoosing}>Cancel</Button>
-            <Button size="sm" disabled={!slot} onClick={() => {
-              if (!slot) return;
+            <Button size="sm" disabled={!slot || !link.valid} onClick={() => {
+              if (!slot || !link.valid) return;
               stopChoosing();
-              onChange({ action: "book", slot });
+              onChange({ action: "book", slot, joiningLink: link.value });
             }}>
               Confirm time
             </Button>
@@ -327,6 +379,11 @@ export function IntroAppointment({ call, slots, onChange }: {
     </section>
   );
 }
+
+type Recovery =
+  | { kind: "recipient"; contacts: { id: string; name: string; email: string }[]; choose: (id: string) => void }
+  | { kind: "meeting"; slot: Slot; check: () => void }
+  | { kind: "invitation" | "confirmation"; retry: () => void };
 
 export function AppointmentDrawer({
   call,
@@ -343,6 +400,9 @@ export function AppointmentDrawer({
   canSnooze = false,
   diary = false,
   joinContent,
+  recovery,
+  changeRecipient,
+  freshContact = false,
 }: {
   call: Appointment;
   property?: string;
@@ -358,7 +418,11 @@ export function AppointmentDrawer({
   canSnooze?: boolean;
   diary?: boolean;
   joinContent?: ReactNode;
+  recovery?: Recovery;
+  changeRecipient?: () => void;
+  freshContact?: boolean;
 }) {
+  const link = useJoiningLink(call);
   const [mobile, setMobile] = useState(false);
   useEffect(() => {
     const media = matchMedia("(max-width: 680px)");
@@ -393,16 +457,24 @@ export function AppointmentDrawer({
     outcome: "Record outcome",
   };
   const go = (action: Action) => onChange({ action });
+  const selecting = recovery?.kind === "recipient";
+  const pending = recovery?.kind === "meeting";
+  const delivery = recovery?.kind === "invitation" || recovery?.kind === "confirmation";
   return (
     <GlassDrawer
       futureGlassForm
       open
       mode={mobile ? "sheet" : "side"}
       width={mobile ? undefined : 490}
-      title={titles[panel]}
+      title={selecting ? "Choose a " + call.party.toLowerCase() : titles[panel]}
       subtitle={property}
       onClose={onClose}
-      footer={
+      footer={selecting ? undefined : pending ? (
+        <div className={css.actions}>
+          <Button variant="ghost" onClick={onClose}>Close</Button>
+          <Button onClick={recovery.check}>Check booking status</Button>
+        </div>
+      ) : (
         <div className={css.actions}>
           {panel !== "details" && (
             <Button variant="ghost" onClick={() => show("details")}>
@@ -411,7 +483,7 @@ export function AppointmentDrawer({
           )}
           {panel === "details" && (
             <>
-              {eligible && (
+              {eligible && !call.manualLink && !delivery && (
                 <Button variant="secondary" onClick={() => go("invite")}>Send booking link</Button>
               )}
               {waiting && <Button variant="secondary" onClick={() => go("resend")}>Resend invitation</Button>}
@@ -429,7 +501,7 @@ export function AppointmentDrawer({
             </>
           )}
           {panel === "move" && (
-            <Button disabled={!slot} onClick={() => slot && onChange({ action: booked ? "move" : "book", slot })}>
+            <Button disabled={!slot || !link.valid} onClick={() => slot && link.valid && onChange({ action: booked ? "move" : "book", slot, joiningLink: link.value })}>
               Confirm time
             </Button>
           )}
@@ -455,8 +527,24 @@ export function AppointmentDrawer({
           {panel === "missed" && due && <Button onClick={() => go("missed")}>Confirm no-show</Button>}
           {panel === "join" && <Button onClick={() => go("join")}>Open {call.medium}</Button>}
         </div>
-      }
+      )}
     >
+      {selecting ? (
+        <div className={css.drawer}>
+          <p>Only the person you choose will receive the email.</p>
+          <div className={css.stack}>
+            {recovery.contacts.map((contact) => (
+              <Button key={contact.id} className={css.candidate} variant="contextual" onClick={() => recovery.choose(contact.id)}>
+                <span className={css.contactChoice}>
+                  <ContactAvatar contact={{ name: contact.name, roleType: call.party.toLowerCase() }} size={36} art />
+                  <span>{contact.name}<small>{contact.email}</small></span>
+                  <CaretRight aria-hidden data-chevron="" />
+                </span>
+              </Button>
+            ))}
+          </div>
+        </div>
+      ) : (
       <div className={css.drawer + " agent-reveal-in"} key={panel}>
         <div className={css.person}>
           <ContactAvatar
@@ -468,18 +556,39 @@ export function AppointmentDrawer({
             <strong>{call.name}</strong>
             <small>{call.party}</small>
           </div>
-          <span className={css.status}>
-            <AppointmentCamera status={status} />
-            {status}
-          </span>
+          {changeRecipient && panel === "details" ? (
+            <Button variant="ghost" size="sm" onClick={changeRecipient}>Change recipient</Button>
+          ) : <span className={css.status}>
+            {pending ? <Clock aria-hidden /> : <AppointmentCamera status={status} />}
+            {pending ? "Confirming" : status}
+          </span>}
         </div>
-        {(panel === "details" || panel === "join") ? (
+        {pending ? (
+          <>
+            <MeetingDetails call={call} hold={recovery.slot} />
+            <div role="status">
+              <strong>Waiting for the {call.medium} link</strong>
+              <p>The time is on hold. We’ll email {extractFirstName(call.name)} when the link is ready.</p>
+            </div>
+          </>
+        ) : (panel === "details" || panel === "join") ? (
           <MeetingDetails call={call} />
         ) : scheduled && (booked || panel !== "move") && (
           <small>{booked ? "Current time" : "Scheduled"} · {when(scheduled)} · UK time</small>
         )}
-        {panel === "details" && (
+        {panel === "details" && !pending && (
           <>
+            {delivery && (
+              <div className={css.delivery}>
+                <div role="alert">
+                  <strong className={css.caption}><EnvelopeSimple aria-hidden />{booked ? "Confirmation didn’t send" : "Invitation didn’t send"}</strong>
+                  <p>{booked ? "The time is still booked. Retry the email to " + call.email + "." : "No link was sent. You can retry or book a time together."}</p>
+                </div>
+                <Button variant="secondary" size="sm" onClick={recovery.retry}>
+                  {booked ? "Retry confirmation" : "Retry invitation"}
+                </Button>
+              </div>
+            )}
             {call.notes && (
               <div className={css.note}>
                 <strong>Call notes</strong>
@@ -503,6 +612,7 @@ export function AppointmentDrawer({
                 </Button>
               </div>
               {introduction?.notes && <p>{introduction.notes}</p>}
+              {freshContact && !introduction?.notes && <p>New purchaser. Start fresh notes for {extractFirstName(call.name)}.</p>}
               {(introduction?.timescale || introduction?.target) && (
                 <dl className={css.facts}>
                   {introduction.timescale && (
@@ -523,7 +633,7 @@ export function AppointmentDrawer({
             <div className={css.sections}>
               {!done && !skipped && (
                 <Disclosure label="More actions">
-                  {eligible && allowBoth && (
+                  {eligible && allowBoth && !call.manualLink && !delivery && (
                     <Button variant="secondary" onClick={() => go("both")}>Invite both</Button>
                   )}
                   {!due && (
@@ -555,6 +665,7 @@ export function AppointmentDrawer({
           <>
             <small>{call.medium} · {call.duration} min · {call.host}{!booked && " · UK time"}</small>
             <AppointmentTimes slots={offered} choice={choice} choose={choose} />
+            {offered.length > 0 && link.field}
             {booked && <small>Your original time stays booked until you confirm.</small>}
           </>
         )}
@@ -624,6 +735,7 @@ export function AppointmentDrawer({
           </p>
         )}
       </div>
+      )}
     </GlassDrawer>
   );
 }
