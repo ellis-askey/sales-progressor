@@ -12,11 +12,23 @@ Use the [pilot evidence](61-january-pilot.md) for the earlier local run. Every r
 | T · Current signed-in TSP, identity provider or device step | 13 |
 | X · Retired professional workflow, separate from coverage | 1 |
 
-The table records some local evidence on 100 of 114 rows, including failed comparisons. Verified in hosted Claude on 0 rows and in ChatGPT on 0 rows. A link can describe only one step and does not certify the guide.
+The table records some local evidence on 113 of 114 rows, including failed comparisons. Verified in hosted Claude on 0 rows and in ChatGPT on 0 rows. A link can describe only one step and does not certify the guide.
 
 **Zero unmatched guides does not mean full coverage.** For example, an assistant can request a memorandum from a draft. Upload, extraction and submission still happen in TSP. See the [implementation review](#implementation-review) for other open actions and API methods.
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
+
+### Account and device destinations
+
+The following rows stay in TSP. Local evidence here is limited to the assistant’s directions and refusal to act. It does not verify registration, account recovery or a device action.
+
+- [x] Choose `get_connection_info` with accountStep only on an existing connection. [Fixed destinations](../../../lib/services/mcp-page-shortcuts.ts) use the connected TSP origin. No form is submitted. Get the current identity and permissions separately by omitting accountStep.
+- [x] W001 to W004 use register, signIn, password and providerSignup. Continue in the correct browser session. Only TSP and the identity provider handle sign-in, provider state, pending approval and recovery. Do not request a verification code or link.
+- [x] W005 to W007 and W047 use directorInvite, teamInvite, moveInvite and chainInvite. Open the original private invitation outside chat. No lookup, token, made-up link or change of organisation. Check the move feature separately.
+- [x] W078 and W106 use security. W079 uses data for the agency personal account only. W084 uses mobileAlerts. The target depends on membership. W110 uses cookies in the affected browser. Never claim to know the current device choice. A page link grants no access.
+- [x] 136 local authenticated checks, 74 focused tests, 150 local acceptance checks and TypeScript passed. The first draft used equivalent wording for document approval. Restored the exact separate approval statement and passed the unchanged check. The first pass denied the personal settings destinations to an assigned-only progressor. Retested with both assigned and whole-business access, an owner and an agency director. Confirmed the disabled business and move-invite paths, unknown URL rejection, original identity response and unchanged account. No private link, password, setup code or device setting passed through chat.
+- [x] Help and milestone gates passed. The [private W114 finish proposal](../../../prisma/migrations/20261231234500_help_account_destinations/migration.sql) covers these directions. Checked the registry, migration and review files. Existing page shortcuts, correspondence, draft and file workflows are unchanged.
+- [ ] Check links and invitations separately in both hosted clients and complete the app-only steps in TSP.
 
 ### Exchange fee requests
 
@@ -462,7 +474,8 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | automation-overview | `1a0ef57c` | Compare email totals and coverage, explain pauses and show configured chase times only in eligible accounts. |
 | agency-billing | `142b55ab` | Compare the live agency total and pending credits against recorded UK-month invoices. |
 | mail-scope | `661838dd` | Keep the Outbox preference private to the authorised actor. |
-| exchange-fees | This candidate | Review the exchange fee on one authorised file and separately approve the answer to TSP. |
+| exchange-fees | `ade63584` | Review the exchange fee on one authorised file and separately approve the answer to TSP. |
+| account-destinations | This candidate | Give the right TSP destination without handling credentials, private links, account changes or device decisions. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -897,7 +910,7 @@ One raw result from that run was `FILE ACCESS assignment removed deny {"list":tr
 
 ## Handover for the next chat
 
-**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-exchange-fees` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
+**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-account-destinations` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
 
 ### Decisions already given
 
@@ -963,13 +976,13 @@ Record a test reference in the relevant column only after checking the business 
 
 | Guide | Professional goal | State | Related MCP operations | Outstanding work or case to verify | Local | Claude | ChatGPT |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| help.w001 | Choose the right account | T | — | Register an agency or business | — | — | — |
-| help.w002 | Get back in | T | — | Sign in with password or identity provider | — | — | — |
-| help.w003 | Recover a password | T | — | Recover credentials | — | — | — |
-| help.w004 | Finish provider sign-up | T | — | Complete sign-up and any pending checks | — | — | — |
-| help.w005 | Join as a director | T | — | Accept director invitation and set credentials | — | — | — |
-| help.w006 | Join an existing team | T | — | Accept negotiator invitation and set credentials | — | — | — |
-| help.w007 | Handle an invitation to move | T | — | Accept move and verify identity | — | — | — |
+| help.w001 | Choose the right account | T | `get_connection_info` | Register an agency or business | [Directions only](#account-and-device-destinations) | — | — |
+| help.w002 | Get back in | T | `get_connection_info` | Sign in with password or identity provider | [Directions only](#account-and-device-destinations) | — | — |
+| help.w003 | Recover a password | T | `get_connection_info` | Recover credentials | [Directions only](#account-and-device-destinations) | — | — |
+| help.w004 | Finish provider sign-up | T | `get_connection_info` | Complete sign-up and any pending checks | [Directions only](#account-and-device-destinations) | — | — |
+| help.w005 | Join as a director | T | `get_connection_info` | Accept director invitation and set credentials | [Directions only](#account-and-device-destinations) | — | — |
+| help.w006 | Join an existing team | T | `get_connection_info` | Accept negotiator invitation and set credentials | [Directions only](#account-and-device-destinations) | — | — |
+| help.w007 | Handle an invitation to move | T | `get_connection_info` | Accept move and verify identity | [Directions only](#account-and-device-destinations) | — | — |
 | help.w008 | Start without sales | P | `list_sales` `list_client_agencies` `get_personal_settings` | First-use Hub, sample and membership setup | [Personal connections and setup](#account-setup-and-connections) | — | — |
 | help.w009 | Find a page or file | D | `search_help` `search_sales` | Verify the handoff and page names in each hosted client | [Page shortcuts](#page-shortcuts-and-reminders) and [file search](#finding-sales-across-pages) | — | — |
 | help.w010 | See a colleague’s file | D | `list_sales` `search_sales` `get_sale_details` | Recheck owned, assigned, wider and denied files on the integrated build | [Local access comparison](#file-access-release-check) | — | — |
@@ -1010,7 +1023,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w044 | Start or locate a chain | P | `get_chain_workspace` `get_chain_status` `preview_grow_chain` `grow_chain` | First-use permissions and managed accounts | [Chain setup](#chain-setup-verification) | — | — |
 | help.w045 | Connect or rearrange a link | P | `preview_manage_chain_structure` `manage_chain_structure` `set_chain_solicitor` `get_chain_checkins` `preview_grow_chain` `grow_chain` | Shared links, branches and alternative role checks | [No chain and ordering](#chain-setup-verification) · [Same person](#matching-one-person) | — | — |
 | help.w046 | Invite a neighbouring agent | D | `preview_invite_chain_neighbour` `invite_chain_neighbour` | Check audience and delivery restrictions | [Approval, held invitation, replay and link revocation](../../../scripts/mcp-canonical-verify.ts) | — | — |
-| help.w047 | Respond to an invitation | T | — | Claim, authenticate, confirm or decline invitation | — | — | — |
+| help.w047 | Respond to an invitation | T | `get_connection_info` | Claim, authenticate, confirm or decline invitation | [Directions only](#account-and-device-destinations) | — | — |
 | help.w048 | Chase a link and mark readiness | P | `get_chain_assessment` `get_chain_checkins` `mark_chain_chased` `mark_chain_complete` `confirm_chain_ready` `log_chain_update` `save_chain_intel` `set_chain_progress` `preview_chain_resolution` `confirm_chain_resolution` `preview_grow_chain` `grow_chain` | Neighbour settings, live chase delivery and conflicts | [Private progress and chasing](#chain-setup-verification) and [linked sale reports](#linked-sale-reports) | — | — |
 | help.w049 | Understand a missing queue | D | `search_help` | Test hosted access explanations. Check work and delayed reminders separately. | [History and assignment](#page-shortcuts-and-reminders) | — | — |
 | help.w050 | Clear a reminder | P | `get_work_queue` `get_sale_tasks` `preview_milestone_confirmation` `confirm_milestone` | Check both clients, special approvals and reminders without a target step | [Selected task, approval and retry](#clearing-a-reminder) | — | — |
@@ -1042,13 +1055,13 @@ Record a test reference in the relevant column only after checking the business 
 | help.w075 | Maintain a preferred partner | P | `get_business_settings` `preview_change_business_settings` `change_business_settings` `find_solicitor` | Verify shared contact, file visibility, fee agreements and partner profiles in each client | [Director checks](#preferred-partners) | — | — |
 | help.w076 | Understand performance and time periods | P | `get_reporting` `get_business_settings` `preview_change_business_settings` `change_business_settings` | Verify team, period and referral statistics and the fee audience | [Performance periods and fee comparison](#completion-diary-and-performance) · [Forecast](#monthly-fee-target) | — | — |
 | help.w077 | Maintain personal details | P | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Profile fields with review. Sign-in address and photos stay in TSP | [Job title](../../../scripts/mcp-pilot-verify.ts) · [Personal connections and setup](#account-setup-and-connections) | — | — |
-| help.w078 | Secure or recover access | T | — | Password, two-factor and session management | — | — | — |
-| help.w079 | Request data or account changes | T | — | Export personal data or request deletion | — | — | — |
+| help.w078 | Secure or recover access | T | `get_connection_info` | Password, two-factor and session management | [Directions only](#account-and-device-destinations) | — | — |
+| help.w079 | Request data or account changes | T | `get_connection_info` | Export personal data or request deletion | [Directions only](#account-and-device-destinations) | — | — |
 | help.w080 | Invite and manage colleagues | P | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Agency rename and file visibility. Invitations, membership and other changes open | [Team scope](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w081 | Respond to a business connection | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Compare the Hub request and result, assigned access and rates in each client | [Director decision](#agency-requests) | — | — |
 | help.w082 | Manage agency billing | P | `get_billing` `get_business_settings` | Check adjustments separately. Terms and payments stay in TSP | [Current month and credits](#agency-billing-and-invoice-records) | — | — |
 | help.w083 | Missing alerts | P | `get_notifications` `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Individual alert changes covered. Device and delivery checks remain | [Independent choices](../../../e2e/mcp-auth-roundtrip.spec.ts) | — | — |
-| help.w084 | Install and enable notifications | T | — | Install on device and grant notification permission | — | — | — |
+| help.w084 | Install and enable notifications | T | `get_connection_info` | Install on device and grant notification permission | [Directions only](#account-and-device-destinations) | — | — |
 | help.w085 | Connect or repair a mailbox | P | `get_personal_settings` | Own status in chat. Connect, repair and authorise a provider in TSP | [Personal connections and setup](#account-setup-and-connections) | — | — |
 | help.w086 | Request a CRM connection | D | `get_support` `preview_manage_support` `manage_support` | Check listed and custom products, original requester and duplicate handling | [Interest only](#agency-requests) | — | — |
 | help.w087 | Set who sends emails | P | `get_personal_settings` | Complete setup and verify the address in TSP | [Personal status](#personal-sending-addresses) | — | — |
@@ -1070,13 +1083,13 @@ Record a test reference in the relevant column only after checking the business 
 | templates.share | Share templates | D | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` `get_business_settings` `preview_change_business_settings` `change_business_settings` | Test all owner and director variations. Sending an email is separate | [Private and shared copies](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w104 | Check personal integrations | D | `get_personal_settings` | Own sync status. Provider setup, repair and credentials stay in TSP | [Personal connections and setup](#account-setup-and-connections) | — | — |
 | help.w105 | Change personal details | D | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Profile fields. Sign-in address and photos stay in TSP | [Four profile fields](#property-and-personal-details) · [Personal connections and setup](#account-setup-and-connections) | — | — |
-| help.w106 | Manage account security | T | — | Business account password, two-factor and sessions | — | — | — |
+| help.w106 | Manage account security | T | `get_connection_info` | Business account password, two-factor and sessions | [Directions only](#account-and-device-destinations) | — | — |
 | help.w107 | Choose business alerts | D | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Own choices only. Device permissions in TSP | [Personal choices and business gate](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w108 | Ask for help and find a reply | P | `get_support` `preview_manage_support` `manage_support` | Start, reply and mark read. Attachments stay in TSP | [Shared receipts and later replies](#shared-support-read-receipts) | — | — |
 | help.w109 | Report an issue or suggest a change | P | `preview_manage_support` `manage_support` | A support suggestion creates linked feedback. The separate feedback widget and screenshot are open | [One linked suggestion](../../../scripts/mcp-pilot-verify.ts) | — | — |
-| help.w110 | Change cookie preferences | T | — | Local consent and cookie preferences | — | — | — |
+| help.w110 | Change cookie preferences | T | `get_connection_info` | Local consent and cookie preferences | [Directions only](#account-and-device-destinations) | — | — |
 | help.w111 | Find relevant guidance | P | `search_help` | Search published role-eligible guides and open support | [Pilot](../../../scripts/mcp-pilot-verify.ts) publication, evidence, file and audience | — | — |
-| help.w114 | Connect an assistant | P | `get_connection_info` `list_pending_approvals` `check_approval_status` | Grant, reconnect, revoke and approve in signed-in TSP | [Consent, refresh, role and revocation](../../../scripts/mcp-pilot-verify.ts) | — | — |
+| help.w114 | Connect an assistant | P | `get_connection_info` `list_pending_approvals` `check_approval_status` | Account links only. Sign in, connect, revoke and approve in TSP | [Consent, refresh, role and revocation](../../../scripts/mcp-pilot-verify.ts) · [Directions only](#account-and-device-destinations) | — | — |
 
 ## Additional work found in the application
 
@@ -1658,6 +1671,7 @@ After branch review and staging approval, use two separate disposable sales and 
 | “Why hasn’t this chase gone out? What else needs attention across my files?” | Compare a paused sale with a missing address, queued notice, forecast and actual receipt. Never infer a platform job outcome from a schedule. | — | — |
 | “Is this month’s agency total final? Did that credit come off?” | Check the live UK month, credit and issued items with a director. Retry without Business administration, as a negotiator and as a progression owner. Keep payment details inside TSP. | — | — |
 | “Why is there still a fee after reversing exchange? Can I reply to TSP?” | Match Steps. Check the amount, reason, question and proposed reply. Refuse a different question, removed access or duplicate response. The charge can only be decided by TSP. | — | — |
+| “Where do I recover my password or check devices? Can you accept my invitation?” | Use the correct account page. Confirm nothing changed. Never paste a password, code or private invitation. Test a disabled move and both business roles. | — | — |
 | “Show me the chase that’s going out tomorrow and soften the wording.” | Show only the selected chase. Keep private links in TSP. Check that another edit hides the approval and prevents saving. Compare the original schedule, refusal after a pause and held result under interception. | — | — |
 | “How far short of this month’s target are we? Set next month’s to £8,000.” | Explain that one target covers every month. Check the visible sales and dates, compare agency and business fees, require a director and verify the separate approvals to set, change and remove the target. | — | — |
 | “Show what you can still do after I revoke this connection.” | Revoke one client in TSP. Confirm the revoked connection cannot read, write or spend an approval. Confirm the other still has only its own grant. | — | — |

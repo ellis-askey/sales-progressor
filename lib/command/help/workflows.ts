@@ -13,6 +13,7 @@ export const workflows: Omit<Guide, "parts">[] = [
       "app/api/mcp/oauth/authorize/route.ts", "app/api/mcp/route.ts", "lib/services/mcp-controls.ts",
       "lib/mcp/http/approval-shell.ts", "lib/mcp/http/confirm-page.ts", "lib/mcp/http/in-app.ts",
       "lib/mcp/history-tools-canonical.ts", "lib/mcp/guidance-tools-canonical.ts",
+      "lib/services/mcp-page-shortcuts.ts", "lib/auth/move-invites.ts", "lib/progression/flags.ts",
       "lib/mcp/sale-import-tools-canonical.ts", "lib/services/mcp-sale-import.ts",
       "lib/mcp/repo/canonical-client.ts", "lib/services/agent-bell.ts", "lib/services/mcp-bell.ts",
       "lib/mcp/document-tools-canonical.ts", "lib/mcp/server-instructions.ts", "lib/mcp/http/professional-server.ts", "lib/mcp/http/server.ts", "lib/mcp/oauth/flow.ts",

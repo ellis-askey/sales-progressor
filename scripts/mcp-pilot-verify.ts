@@ -893,6 +893,63 @@ async function main() {
         console.log("EXCHANGE FEE CHECKS PASSED", passed);
         return;
       }
+      if (process.argv.includes("--account-destinations")) {
+        const open = async (accountStep: string, token = readonly.access_token) =>
+          JSON.parse((await call("get_connection_info", { accountStep }, token))[1].text);
+        const meBefore = await prisma.user.findUniqueOrThrow({ where: { id },
+          select: { sessionVersion:true, role:true, agencyId:true, deactivatedAt:true } });
+        for (const [name,path] of [["register","/register"], ["signIn","/login"], ["password","/forgot-password"],
+          ["providerSignup","/signup/complete"], ["security","/agent/account/security"], ["data","/agent/account/profile"],
+          ["mobileAlerts","/agent/account/notifications"]]) {
+          const result = await open(name);
+          check("Fixed agency destination for " + name,
+            result.accountStep === name && result.page === origin + path && result.actionTaken === false);
+        }
+        const flag = process.env.MOVE_INVITES_ENABLED;
+        try {
+          process.env.MOVE_INVITES_ENABLED = "true";
+          for(const prompt of ["directorInvite","teamInvite","moveInvite","chainInvite","cookies"]) {
+            const info = await open(prompt);
+            check("No link, account details or decision for " + prompt, info.page === null && !info.actionTaken &&
+              info.accountStep === prompt && !/https?:|@|token|identity|sessionVersion/.test(JSON.stringify(info)));
+          }
+          process.env.MOVE_INVITES_ENABLED = "false";
+          check("Moving requires the invitation feature", (await open("moveInvite")).note.includes("unavailable"));
+        } finally {
+          if (flag === undefined) delete process.env.MOVE_INVITES_ENABLED;
+          else process.env.MOVE_INVITES_ENABLED=flag;
+        }
+        const team = await prisma.progressionBusiness.create({ data: {name:"Destination team",mcpEnabled:true,isTsp:false} });
+        for (const role of ["owner","progressor"] as const) {
+          const colleague=await prisma.user.create({ data: { name:"Destination member", email:role+"-dest@example.invalid",
+            role:"sales_progressor", progressionBusinessRole:role, progressionBusinessId:team.id, canViewAllFiles:false, mcpEnabled:true } });
+          const auth=(await login(colleague.id,colleague.sessionVersion,"sales:read")).access_token;
+          check("Business security and mobile pages, no agency export for " + role,
+            (await open("security",auth)).page === origin + "/agent/settings/security" &&
+            (await open("mobileAlerts",auth)).page === origin + "/agent/settings/notifications" &&
+            (await open("data",auth)).page === null);
+          if (role === "progressor") {
+            await prisma.user.update({ where: { id: colleague.id }, data: { canViewAllFiles: true } });
+            check("Both assigned-only and whole-book progressors use personal security within business settings",
+              (await open("security",auth)).page === origin + "/agent/settings/security" &&
+              (await open("data",auth)).page === null);
+          }
+          process.env.PROGRESSION_BUSINESSES_ENABLED="false";
+          try {
+            check("Hidden business account surfaces remain hidden for " + role, !(await open("security",auth)).page &&
+              !(await open("mobileAlerts",auth)).page);
+          } finally {process.env.PROGRESSION_BUSINESSES_ENABLED="true";}
+        }
+        const invalid = await (await rpc("tools/call",{name:"get_connection_info",
+          arguments:{accountStep:"https://untrusted.example.invalid"}},readonly.access_token)).json();
+        check("No caller-provided URL and no change to signed-in account",
+          !!(invalid.error || invalid.result?.isError) && JSON.stringify(meBefore) === JSON.stringify(
+            await prisma.user.findUniqueOrThrow({where:{id},select:{sessionVersion:true,role:true,agencyId:true,deactivatedAt:true}})));
+        const basic = JSON.parse((await call("get_connection_info",{},readonly.access_token))[1].text);
+        check("Existing identity check has no handoff", !!basic.identity && !basic.page && !basic.accountStep);
+        console.log("ACCOUNT DESTINATION CHECKS PASSED",passed);
+        return;
+      }
       if (process.argv.includes("--forecast-target")) {
         const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
         const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
