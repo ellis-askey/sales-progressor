@@ -684,14 +684,52 @@ async function main() {
         const track = (transactionId: string, days: number, side: "buyer_solicitor" | "seller_solicitor" = "seller_solicitor") =>
           prisma.enquiryTracker.create({ data: { transactionId, openedAt: day(-days), currentlyWith: side,
             outstandingNote: "Private queue text" } });
+        type Pages = { source: string; available?: boolean; total: number; nextOffset: number | null;
+          items: Array<{ label: string; state: string; page: string | null; note: string }> };
+        const pages = async (args: Record<string, unknown> = {}, grant = token): Promise<Pages> =>
+          JSON.parse((await call("search_help", { source: "pages", ...args }, grant))[1].text);
+        const reminders = async (grant = token) => (await pages({ query: "WORK queue" }, grant)).items[0];
+        const entries = await pages();
+        check("Seven shortcuts in the same order as TSP, without file or account data",
+          entries.items.map(r => r.label).join(",") === "Hub,Reminders,Completions,My Files,Updates,Analytics,New sale" &&
+          entries.source === "pages" && entries.total === 7 && !entries.nextOffset &&
+          !JSON.stringify(entries).includes(agency.id) && !JSON.stringify(entries).includes(agent.id));
+        check("Shortcut pages keep their order and return only TSP URLs",
+          (await pages({ limit: 2 })).nextOffset === 2 && (await pages({ offset: 2, limit: 1 })).items[0].label === "Completions" &&
+          entries.items.every(item => !item.page || item.page.startsWith(origin + "/agent/")));
+        check("A director can ask for All Files. A client cannot inject a destination or a sale reference",
+          (await pages({ query: "All Files" }, all)).items[0]?.page === origin + "/agent/transactions" &&
+          (await pages({ query: "https://elsewhere.example.invalid" })).total === 0 &&
+          (await pages({ query: "Hub", saleRef: FIC.saleB1 })).available === false);
         const external = await makeFile("External file", false, false, true);
         await track(external.id, 140);
+        const history = await makeFile("Example history");
+        await prisma.propertyTransaction.update({ where: { id: history.id }, data: { isDemo: true } });
+        check("Outsourced and demo files alone do not give an agency a queue",
+          (await reminders(all)).state === "needsHistory" && (await reminders()).page === null);
+        await prisma.propertyTransaction.update({ where: { id: history.id }, data: { isDemo: false, status: "draft" } });
+        check("Drafts do not unlock Reminders", (await reminders()).state === "needsHistory" &&
+          (await reminders(all)).state === "needsHistory");
+        for (const status of ["completed", "withdrawn"] as const) {
+          await prisma.propertyTransaction.update({ where: { id: history.id }, data: { status } });
+          check("In-house history counts even when " + status, (await reminders()).page === origin + "/agent/work-queue" &&
+            (await reminders(all)).state === "shortcut");
+        }
+        await prisma.propertyTransaction.update({ where: { id: history.id }, data: { isDemo: true } });
         const other = await makeFile("Colleague file", true);
         await track(other.id, 130);
+        const noHistory = await reminders();
+        check("Director sees agency history. A negotiator cannot use a colleague’s sale to unlock Reminders",
+          (await reminders(all)).state === "shortcut" && noHistory.state === "needsHistory" && noHistory.page === null &&
+          noHistory.note.includes("assigned") && !JSON.stringify(noHistory).includes(other.propertyAddress));
         const blocked = await queue();
         check("Enquiries distinguishes no eligible history from an empty queue", blocked.available === false &&
           !Object.hasOwn(blocked, "totalOpen"));
         const assigned = await makeFile("Assigned place", true, true);
+        check("Reminders reflects a current assignment", (await reminders()).state === "shortcut");
+        await prisma.propertyTransaction.update({ where: { id: assigned.id }, data: { assignedUserId: null } });
+        check("Taking the assignment away withdraws the queue shortcut at once", (await reminders()).state === "needsHistory");
+        await prisma.propertyTransaction.update({ where: { id: assigned.id }, data: { assignedUserId: agent.id } });
         const clear = await queue();
         check("An assigned self-managed file opens an empty Enquiries list", clear.available && clear.totalOpen === 0);
         const late = await track(assigned.id, 50);
@@ -876,6 +914,21 @@ async function main() {
         const worker = await staff("progressor");
         const ownerToken = (await login(owner.id, owner.sessionVersion, "sales:read")).access_token;
         const workerToken = (await login(worker.id, worker.sessionVersion, "sales:read")).access_token;
+        const createPage = async (grant: string) => (await pages({ query: "New sale" }, grant)).items[0];
+        check("Business accounts bypass the agency history test", (await reminders(ownerToken)).state === "shortcut" &&
+          (await reminders(workerToken)).state === "shortcut");
+        check("An owner without clients goes to Clients. A member sees the Hub",
+          (await createPage(ownerToken)).page === origin + "/agent/clients" &&
+          (await createPage(workerToken)).page === origin + "/agent/hub");
+        const connected = await prisma.progressionBusinessClient.create({ data: {
+          progressionBusinessId: business.id, agencyId: agency.id, feeModel: { type: "flat", pence: 12345 },
+        } });
+        check("With a live client both see the sale page. Neither gets client data",
+          (await createPage(ownerToken)).page === origin + "/agent/transactions/new" &&
+          (await createPage(workerToken)).page === origin + "/agent/transactions/new" &&
+          !JSON.stringify(await pages({}, workerToken)).includes(agency.name));
+        await prisma.progressionBusinessClient.update({ where: { id: connected.id }, data: { removedAt: new Date() } });
+        check("A removed client cannot keep the entry point open", (await createPage(workerToken)).state === "needsClient");
         const unallocated = await makeFile("Unallocated", false, false, true);
         await track(unallocated.id, 7);
         await prisma.propertyTransaction.update({ where: { id: unallocated.id }, data: { progressionBusinessId: business.id } });

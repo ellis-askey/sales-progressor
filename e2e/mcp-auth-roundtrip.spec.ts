@@ -208,6 +208,22 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     const menu = await (await initialBell).json();
     expect(menu.count).toBe(before.unread);
     expect(menu.items.map((i: { sentence: string }) => i.sentence)).toEqual(before.notifications.map(i => i.sentence));
+    const shortcuts = js<{ items: Array<{ label: string }> }>(
+      await reader.callTool({ name: "search_help", arguments: { source: "pages" } }));
+    expect(shortcuts.items).toHaveLength(7);
+    await page.keyboard.press("Control+k");
+    const search = page.locator(".agent-search-panel");
+    for (const item of shortcuts.items) await expect(search.getByText(item.label, { exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(search).toBeHidden();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator(".ams-trigger:visible").first().click();
+    const mobile = page.getByRole("listbox", { name: "Search results" });
+    for (const item of shortcuts.items) await expect(mobile.getByText(item.label, { exact: true })).toBeVisible();
+    await page.locator(".ams-clear").click();
+    await expect(mobile).toBeHidden();
+    await page.setViewportSize({ width: 1280, height: 960 });
+    console.log("All seven MCP page shortcuts matched keyboard and phone-sized TSP search.");
     const trigger = page.locator('button[aria-label="Updates"]:visible').first();
     await expect(trigger).toHaveAttribute("title", "1 update", { timeout: 30000 });
     expect(await notices()).toEqual(before);

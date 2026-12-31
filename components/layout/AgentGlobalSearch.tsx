@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import type { AgentSearchResult } from "@/app/api/agent/search/route";
 import { usePortalTheme } from "@/lib/agent/use-portal-theme";
+import { NAV_ITEMS } from "@/lib/agent/search-shortcuts";
 import { usePickForCard } from "@/lib/glass/context";
 import { classFor } from "@/lib/glass/variants";
 import { ContactAvatar } from "@/components/ui/Avatar";
@@ -80,15 +81,7 @@ export const STATUS_COLORS: Record<string, string> = {
 };
 
 // Shared with AgentMobileSearch so the mobile "Go to" list stays in lockstep.
-export const NAV_ITEMS = [
-  { label: "Hub",          href: "/agent/hub",              sub: "Your pipeline overview"        },
-  { label: "Reminders",    href: "/agent/work-queue",       sub: "Due and overdue chasers"       },
-  { label: "Completions",  href: "/agent/completions",      sub: "Files ready to complete"       },
-  { label: "My Files",     href: "/agent/transactions",     sub: "All your property files"       },
-  { label: "Updates",      href: "/agent/comms",            sub: "Portal activity"               },
-  { label: "Analytics",    href: "/agent/analytics",        sub: "Pipeline and fee data"         },
-  { label: "New sale",     href: "/agent/transactions/new", sub: "Register a new property"       },
-];
+export { NAV_ITEMS };
 
 // The open modal is portaled to document.body with data-theme={AgentTheme}
 // (e.g. sunset), so its --agent-* tokens resolve to the LIGHT palette even in

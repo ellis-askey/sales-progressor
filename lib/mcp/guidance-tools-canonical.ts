@@ -56,9 +56,17 @@ export function registerGuidanceTools(server: McpServer, ctx: Context) {
   }));
 
   server.registerTool("search_help", {
-    description: "Search published TSP professional Help using your account’s permissions. Optionally use an accessible sale for relevant file guidance. Does not open a support conversation.",
-    inputSchema: { ...page, query: z.string().trim().max(240).optional(), saleRef: z.string().min(1).max(100).optional() },
-  }, async ({ query = "", saleRef, offset = 0, limit = 5 }) => read("search_help", async () => {
+    description: "Search published TSP professional Help for your account, optionally for a permitted sale. Choose source pages for TSP Search shortcuts or to explain a missing Reminders queue. Use a short page name or omit query to list shortcuts. Page search takes no saleRef. Use search_sales to find a property.",
+    inputSchema: { ...page, source: z.enum(["guides", "pages"]).optional(),
+      query: z.string().trim().max(240).optional(), saleRef: z.string().min(1).max(100).optional() },
+  }, async ({ query = "", saleRef, offset = 0, limit, source }) => read("search_help", async () => {
+    if (source === "pages") {
+      if (saleRef) throw new Error("Use a file only for guidance.");
+      const { readPageShortcuts } = await import("@/lib/services/mcp-page-shortcuts");
+      const rows = await readPageShortcuts(ctx.mcp, ctx.scope, ctx.actor.userId, ctx.baseUrl, query);
+      return fileReply("These are TSP Search shortcuts. Open Search before typing, or press Ctrl+K or Command+K. A shortcut does not check the contents of a page. Other pages can still appear in the menu.",
+        { source, ...slice(rows, offset, limit ?? 10) });
+    }
     const { readLibraryForSession } = await import("@/lib/help/library");
     const { searchHelp } = await import("@/lib/help/reader");
     let path = "/agent/help";
@@ -75,6 +83,6 @@ export function registerGuidanceTools(server: McpServer, ctx: Context) {
       id, version, title, answer, steps, retry,
       page: href?.startsWith("/agent/") ? new URL(href, ctx.baseUrl).href : null,
     }));
-    return fileReply("Published guidance available to you. Use TSP to contact support.", slice(matches, offset, limit));
+    return fileReply("Published guidance available to you. Use TSP to contact support.", slice(matches, offset, limit ?? 5));
   }));
 }
