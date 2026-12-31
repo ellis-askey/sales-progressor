@@ -335,7 +335,7 @@ export async function getReminderLogsForTransaction(
   return visible;
 }
 
-export async function getAgentReminderLogs(vis: AgentVisibility, opts?: { transactionId?: string }) {
+export async function getAgentReminderLogs(vis: AgentVisibility, opts?: { transactionId?: string; readOnly?: boolean }) {
   // Internal staff paths: no agencyId filter; serviceType filter reversed (their files are outsourced).
   // Agent paths: existing agencyId + serviceType (self_managed only) logic unchanged.
   //
@@ -593,7 +593,7 @@ export async function getAgentReminderLogs(vis: AgentVisibility, opts?: { transa
   const dueWithNoTask = visibleLogs.filter((l) => {
     return l.chaseTasks.length === 0 && toUKDateStr(l.nextDueDate) <= todayUKStr;
   });
-  if (dueWithNoTask.length > 0) {
+  if (!opts?.readOnly && dueWithNoTask.length > 0) {
     await Promise.all(
       dueWithNoTask.map((l) =>
         // Inherit round + assignee from the parent log (relist cancellation +

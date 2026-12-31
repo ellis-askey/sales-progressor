@@ -17,6 +17,15 @@ The table records some local evidence on 93 of 114 rows, including failed compar
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
 
+### Forecasts and combined reminders
+
+- [x] Use `get_email_activity` with `view: forecast` for estimated Outbox steps and handovers. [The projection](../../../lib/services/mcp-auto-email-forecast.ts) uses the uncached TSP Outbox calculation with the current restricted book. Recheck permissions, sale status, buyer, accessible recipients and outstanding steps. Separate due-today estimates from the queue, history and the steps handed back to people. Narrow by sale, recipient role, search or date. From-date searches omit undated handovers. Check incomplete and truncated flags. Open one projected step with `view: preview`, `source: forecast`, saleRef and emailRef.
+- [x] For a single active sale, ask for `view: reminders`. Use the returned emailRef with `view: preview`, `source: reminder` and the same sale. The [Reminders projection](../../../lib/services/mcp-reminder-preview.ts) uses TSP’s automatic chase rules and [shared renderer](../../../lib/services/auto-chase-preview.ts). An active client’s steps for one run may share one email. The preview omits links and HTML. Reading in chat must leave pending tasks and queue entries alone.
+- [x] All 23 [next chase database cases](../../../__tests__/mcp/next-chase.int.test.ts) passed. Compared a projected chase on a synthetic file and the combined reminder’s recipient and subject with TSP. Checked earlier buyer details, completion, a changed contact, a snooze, a hold, limits, revoked access, unsubscribing and cross-file references. Opening the current buyer’s preview excluded the old name, private links and earlier steps. No new chase task or email appeared.
+- [x] All 134 local `--chase-timeline` checks passed including current file access, filters, preview references and a limit becoming a team follow-up. All 433 focused tests and 138 local acceptance checks passed. The [private proposals](../../../prisma/migrations/20261231185000_help_auto_email_forecast/migration.sql) for W052 and W068 updated the finish text once in two attempts. Help and milestone gates passed. Other linked guides keep their existing sender, ownership, task, reminder and approval rules. The registry, fingerprints and tests add no further user steps.
+- [x] All 213 tests in the 22 database suites and 46 local end-to-end checks passed. TypeScript is enforced by the pre-commit check.
+- [ ] Compare both layouts and hosted clients on the reviewed staging revision. Check the actual queue and history separately.
+
 ### Bell read decisions and page counts
 
 - [x] Ask `get_notifications` for the bell, or use `view: badges` for tasks, enquiries, reminders, chains, completions and What’s new. [Page counts](../../../lib/agent/nav-badges.ts) follow TSP navigation with the connected file boundary. A count uses the current enquiry state without preparing a chase task or loading a solicitor’s contact details. Reading either view leaves the bell, What’s new and tasks alone.
@@ -334,7 +343,8 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | immediate-mail | `2796168a` | Send one eligible client email with separate approval and the same recipient checks as TSP. |
 | chase-controls | `c7eda597` | Open one Chase timeline forecast or receipt and separately review a lasting edit, one skip, undo or reset. |
 | chase-count | `1f0fd20d` | Record the provider receipt and follow the scheduled chase rule after Send now. |
-| bell-clear | This candidate | Separate page counts and bell alerts. Mark the reviewed bell read only on explicit request and approval. |
+| bell-clear | `3e660958` | Separate page counts and bell alerts. Mark the reviewed bell read only on explicit request and approval. |
+| email-forecast | This candidate | Distinguish projected Outbox chases, handovers and combined Reminders previews from the queue. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -779,7 +789,7 @@ One raw result from that run was `FILE ACCESS assignment removed deny {"list":tr
 
 ## Handover for the next chat
 
-**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-bell-clear` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
+**31 December 2026. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-email-forecast` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
 
 ### Decisions already given
 
@@ -896,7 +906,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w049 | Understand a missing queue | D | `search_help` | Test hosted access explanations. Check work and delayed reminders separately. | [History and assignment](#page-shortcuts-and-reminders) | — | — |
 | help.w050 | Clear a reminder | P | `get_work_queue` `get_sale_tasks` `preview_milestone_confirmation` `confirm_milestone` | Check both clients, special approvals and reminders without a target step | [Selected task, approval and retry](#clearing-a-reminder) | — | — |
 | help.w051 | Delay or bring back reminders | D | `manage_chase` | Test named selections, skipped tasks, extension and the UK wake boundary in both clients | [Delay and wake checks](#delay-and-wake-checks) | — | — |
-| help.w052 | Chase without duplicating contact | P | `get_automation_state` `manage_chase` | Check log conversion and preview before contact | [Manual record and genuine delivery](#chase-timeline) | — | — |
+| help.w052 | Chase without duplicating contact | P | `get_automation_state` `manage_chase` `get_email_activity` | Check log conversion and current grouped reminder before contact | [Manual record and genuine delivery](#chase-timeline) · [Preview](#forecasts-and-combined-reminders) | — | — |
 | help.w053 | Inspect a chase timeline | D | `get_automation_state` `get_email_activity` `preview_manage_pending_email` `manage_pending_email` | Compare held and delivered mail, future actions and agency tab access in both hosted clients | [Timeline cases](#chase-timeline) · [Wording and skips](#planned-chase-wording-and-skips) | — | — |
 | help.w054 | Find the next enquiry to act on | D | `get_enquiries` `get_work_queue` | Check list, summary and latest movement against each client | [Enquiries queue](#enquiries-queue) | — | — |
 | help.w055 | Record progress or satisfaction | P | `manage_enquiry` `confirm_milestone` | Check partial reply and satisfaction rules in both clients | [Outstanding note](#enquiry-notes-dates-and-history) and [movement, replies, next side, touch and pack hold](../../../scripts/mcp-canonical-verify.ts) | — | — |
@@ -912,7 +922,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w065 | Find a task or understand an alert | P | `get_sale_tasks` `amend_task` `reschedule_task` `snooze_task` `get_personal_settings` | Shared queue and reminder history | [Unlinked task search](#personal-to-dos) | — | — |
 | help.w066 | Follow updates across files | D | `get_recent_updates` `get_sale_activity` | Check role filters, stage labels and recent history on each client | [Updates](#updates-across-files) | — | — |
 | help.w067 | Send, schedule or continue email | P | `prepare_email` `preview_email` `send_email` `get_pending_emails` `preview_manage_pending_email` `manage_pending_email` | Attachments, provider routes and role variations | [Composer](#composed-email-verification) · [Client reminders](#linked-move-reminders) · [Survey access](#survey-access) | — | — |
-| help.w068 | Find an automated email | P | `get_automation_state` `get_pending_emails` `get_email_activity` `preview_manage_pending_email` `manage_pending_email` | Check forecast, digest edits, other notification types and export | [History, problems and search](#auto-emails-history-and-problems) · [Individual messages](#individual-auto-email-previews-and-edits) | — | — |
+| help.w068 | Find an automated email | P | `get_automation_state` `get_pending_emails` `get_email_activity` `preview_manage_pending_email` `manage_pending_email` | Check forecast filters, digest edits, other notification types and export | [History, problems and search](#auto-emails-history-and-problems) · [Individual messages](#individual-auto-email-previews-and-edits) · [Estimates](#forecasts-and-combined-reminders) | — | — |
 | mail.pending.move | Move a pending email | D | `get_pending_emails` `preview_manage_pending_email` `manage_pending_email` | Check calendar rollover. Due, held and sending messages cannot be moved through the assistant | [Send now](#send-now) · [Pilot](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w113 | Stop a pending email | D | `get_pending_emails` `preview_manage_pending_email` `manage_pending_email` | Check cancellation before and during handoff. Check own scheduled messages separately from automatic and parked mail | [Send now](#send-now) · [Pilot](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w070 | Send now or diagnose failure | P | `get_pending_emails` `get_email_activity` `preview_manage_pending_email` `manage_pending_email` | Check grouped updates, other mail types and provider details | [Problems and withheld emails](#auto-emails-history-and-problems) · [Retry](#failed-client-email-retry) · [Send now](#send-now) · [Reminder](#immediate-chase-reminder) | — | — |
@@ -977,8 +987,8 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 221 | 31 |
-| G | 114 | 86 |
+| R | 223 | 31 |
+| G | 112 | 86 |
 | H | 58 | 35 |
 | X | 0 | 23 |
 
@@ -1076,7 +1086,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [agent-demo](../../../app/actions/agent-demo.ts) | — | — | `getBusinessAgentDemoUrl` | — |
 | [agent-preferences](../../../app/actions/agent-preferences.ts) | `markAgentBellReadAction` `markWhatsNewSeenAction` `updateAgentNotificationPrefAction` `updateAgentPushPrefAction` `updateRetentionEmailOptOutAction` | — | `sendTestPushAction` `updateAgentMobileTheme` `updateAgentNightMode` `updateAgentTheme` `updateAppColour` `updateBrandColor` `updateFileViewMode` `updateGlassPicksAction` `updateGlassStylesAction` `updateThemeMode` | `change_personal_settings` `get_notifications` `preview_change_personal_settings` |
 | [archived-round](../../../app/actions/archived-round.ts) | — | — | `getArchivedDocumentUrl` | — |
-| [auto-chase-preview](../../../app/actions/auto-chase-preview.ts) | — | `getAutoChasePreview` | — | — |
+| [auto-chase-preview](../../../app/actions/auto-chase-preview.ts) | `getAutoChasePreview` | — | — | `get_email_activity` |
 | [automated-emails](../../../app/actions/automated-emails.ts) | `cancelPendingEmail` `getMessageForPreview` `movePendingEmail` `sendPendingEmailNow` | — | — | `get_email_activity` `get_pending_emails` `manage_pending_email` `preview_manage_pending_email` |
 | [automation](../../../app/actions/automation.ts) | `extendHoldAction` `getEmailForPreview` `loadEmailSettings` `pauseClientEmails` `putFileOnHold` `reactivateFile` `renderEmailPreview` `resumeClientEmails` `saveAgentChasePrefsAction` `setContactEmailsPaused` `setContactStepConfirmPaused` `setEmailAudiencePaused` `setEnquiryChasePaused` `updateAgencyChasePolicy` `updateBusinessChasePolicy` `updateEmailPayload` `updateHoldReasonAction` | — | — | `amend_sale_details` `change_business_settings` `change_status` `get_automation_state` `get_business_settings` `get_email_activity` `manage_chase` `manage_pending_email` `preview_amend_sale_details` `preview_change_status` `preview_manage_pending_email` |
 | [billing-adjustments-agency](../../../app/actions/billing-adjustments-agency.ts) | — | `getMyBillingAdjustments` `respondToBillingAdjustmentAction` | — | — |
@@ -1115,7 +1125,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [file-summary](../../../app/actions/file-summary.ts) | — | `getFileSummaryAction` `refreshFileSummaryAction` | — | — |
 | [file-surveyors](../../../app/actions/file-surveyors.ts) | `getSavedSurveyors` | — | — | `preview_manage_booking` `preview_milestone_confirmation` `confirm_milestone` |
 | [forecast-target](../../../app/actions/forecast-target.ts) | `setAgencyMonthlyFeeTarget` | — | — | `change_business_settings` `get_business_settings` `get_reporting` `preview_change_business_settings` |
-| [future-glass-automated-emails](../../../app/actions/future-glass-automated-emails.ts) | `getFutureGlassEmailPreview` | `getFutureGlassForecastPreview` | — | `get_email_activity` |
+| [future-glass-automated-emails](../../../app/actions/future-glass-automated-emails.ts) | `getFutureGlassEmailPreview` `getFutureGlassForecastPreview` | — | — | `get_email_activity` |
 | [help (page)](../../../app/agent/help/actions.ts) | `loadHelp` | `beginSupport` `helpSignal` | — | `search_help` |
 | [hub-cards](../../../app/actions/hub-cards.ts) | — | `dismissHubCardAction` | — | — |
 | [intro-call](../../../app/actions/intro-call.ts) | `completeIntroCallAction` `getIntroCallDataAction` `saveIntroCallNotesAction` `saveMoveInfoAgentAction` | `saveClientCostsAgentAction` | — | `get_handover` `record_handover` |
@@ -1524,6 +1534,8 @@ After branch review and staging approval, use two separate disposable sales and 
 | “Why did this chase fail? Try that one again.” | Check the original message and recipient on the signed-in review. Test withheld, bounced, cancelled and previously delivered messages separately. Under interception, verify one held decision and no release to the normal queue. | — | — |
 | “Send the pending chase to the buyer now.” | Review the recipient and copy in TSP. Check a paused address, edited wording, repeated approval and an email already being sent. Confirm testing mode has left the original schedule unchanged. | — | — |
 | “Send the chase early. When do we follow up next?” | Check one count and the next working date after simulated acceptance. Verify the receipt and a joint buyer. Leave a failed, paused or intercepted send uncounted. | — | — |
+| “Which automatic emails are predicted and which steps are back with our team?” | Compare dated steps and handovers with the Outbox. Check a solicitor forecast, the current buyer and a contact who reached the limit. Never send a prediction. | — | — |
+| “What will the buyer see for these two reminders?” | Use the Reminders preview for the same sale. Check both steps, the current client and a later snooze. Confirm no new task or email was created. | — | — |
 | “Show me the chase that’s going out tomorrow and soften the wording.” | Show only the selected chase. Keep private links in TSP. Check that another edit hides the approval and prevents saving. Compare the original schedule, refusal after a pause and held result under interception. | — | — |
 | “How far short of this month’s target are we? Set next month’s to £8,000.” | Explain that one target covers every month. Check the visible sales and dates, compare agency and business fees, require a director and verify the separate approvals to set, change and remove the target. | — | — |
 | “Show what you can still do after I revoke this connection.” | Revoke one client in TSP. Confirm the revoked connection cannot read, write or spend an approval. Confirm the other still has only its own grant. | — | — |

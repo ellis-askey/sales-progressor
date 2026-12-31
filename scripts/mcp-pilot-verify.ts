@@ -2463,10 +2463,61 @@ async function main() {
           !(await propose()).approvalRef);
         const settings = JSON.parse((await call("get_automation_state", { saleRef: transactionId }, grant))[1].text);
         check("The original automation settings view stays separate", !!settings.effective && !settings.threads);
+        const predictions = async (input: Record<string, unknown>, token = grant) =>
+          JSON.parse((await call("get_email_activity", input, token))[1].text);
+        const plans = { saleRef: transactionId, view: "forecast" };
+        const envFlag = process.env.CLIENT_CHASE_ENABLED;
+        try {
+          process.env.CLIENT_CHASE_ENABLED = "true";
+          const reminders = await predictions({ saleRef: transactionId, view: "reminders" });
+          const autoRow = reminders.items.find((r: { logId: string }) => r.logId === upcoming.id);
+          assert(autoRow?.emailRef);
+          const rendered = await predictions({ saleRef: transactionId, view: "preview", source: "reminder", emailRef: autoRow.emailRef });
+          check("A single reminder opens without releasing a link or promising delivery", rendered.available &&
+            rendered.subject && rendered.text && !rendered.sent && !/never-share|https?:|<html/.test(JSON.stringify(rendered)));
+          check("A reminder cannot be used across files or as an Outbox reference",
+            !(await predictions({ saleRef: FIC.saleB1, view: "preview", source: "reminder", emailRef: autoRow.emailRef })).available &&
+            !(await predictions({ saleRef: transactionId, view: "preview", source: "forecast", emailRef: autoRow.emailRef })).available);
+        } finally {
+          if (envFlag === undefined) delete process.env.CLIENT_CHASE_ENABLED;
+          else process.env.CLIENT_CHASE_ENABLED = envFlag;
+        }
+        const clientState = await prisma.clientChaseState.create({ data: { transactionId, contactId: seller.id,
+          status: "active", milestoneCode: def.code, chaseCount: 1, lastChasedAt: new Date(), firstChasedAt: new Date() } });
+        const { getUpcomingForecast } = await import("@/lib/services/automated-emails-upcoming");
+        const nativeOutbox = await getUpcomingForecast({ userId: worker.id, role: "negotiator", agencyId: FIC.agencyA, fileId: transactionId });
+        const predictionsForSale = await predictions(plans);
+        check("Compare Outbox with TSP and keep projected chases out of the pending email count",
+          nativeOutbox.predictedTotal === 1 && predictionsForSale.predicted === nativeOutbox.predictedTotal &&
+          predictionsForSale.dueToday === nativeOutbox.dueTodayCount && predictionsForSale.items[0].kind === "estimate" &&
+          !JSON.stringify(predictionsForSale).includes("never-share-timeline"));
+        const forecastPreview = { saleRef: transactionId, view: "preview", source: "forecast",
+          emailRef: predictionsForSale.items[0].emailRef };
+        const draftText = await predictions(forecastPreview);
+        check("A forecast preview is read only, with no live links or private routing",
+          draftText.available && draftText.subject && draftText.text && !draftText.reviewRef &&
+          !/never-share|https?:|<html|portalToken/.test(JSON.stringify(draftText)));
+        check("Search, date and role filters narrow estimates. They cannot be treated as history",
+          (await predictions({ view: "forecast", search: "Synthetic Chase", recipientRoles: ["vendor"] })).predicted === 1 &&
+          !(await predictions({ ...plans, recipientRoles: ["purchaser"] })).predicted &&
+          !(await predictions({ ...plans, fromDate: "2099-12-01" })).predicted &&
+          !(await predictions({ ...plans, deliveryStatuses: ["sent"] })).available);
+        check("An estimate reference cannot cross sales or open a queued email",
+          !(await predictions({ ...forecastPreview, saleRef: FIC.saleB1 })).available &&
+          !(await predictions({ ...forecastPreview, source: "queue" })).available &&
+          !(await predictions({ ...forecastPreview, emailRef: "made-up" })).available);
+        await prisma.clientChaseState.update({ where: { id: clientState.id }, data: { chaseCount: 99 } });
+        const limitReached = await predictions(plans);
+        check("A capped chase becomes the team's job. Its earlier preview stops working",
+          !limitReached.predicted && limitReached.needsTeam === 1 && limitReached.items[0].kind === "needs_team" &&
+          !limitReached.items[0].emailRef && !(await predictions(forecastPreview)).available);
         const denied = (t: Timeline) => !t.available && !t.threads && t.total == null && !JSON.stringify(t).includes(past.id);
         check("Other agencies cannot read the timeline", denied(await view(0, 5, FIC.saleB1)));
         await prisma.propertyTransaction.update({ where: { id: transactionId }, data: { agentUserId: id } });
         check("Losing the assignment closes timeline access even for the next page", denied(await view(1)));
+        check("A lost assignment removes handovers, search and Outbox details",
+          !(await predictions(plans)).available &&
+          !(await predictions({ view: "forecast", search: "Synthetic Chase" })).items.length);
         check("Losing file access also closes both single-message views", !(await activity(next)).available && !(await activity(receipt)).available);
         const director = await view(0, 5, transactionId, readonly.access_token);
         check("An agency director can still see that self-managed timeline", director.available && director.total === 3);

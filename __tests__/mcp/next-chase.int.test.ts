@@ -93,7 +93,7 @@ async function forecast(label: string) {
   const digest = () => enqueueClientChaseDigest({ transactionId, contactId: person.id, milestoneCodes: [def.code] });
   const key = { transactionId, target: { kind: "client" as const, contactId: person.id }, milestoneCode: def.code };
   const row = () => prisma.chaseEmailOverride.findFirst({ where: { transactionId } });
-  return { load, prepare, key, person, file, digest, log, row };
+  return { ctx, currentRound, load, prepare, key, person, file, digest, log, row };
 }
 
 const wording = { subject: "Update please", text: "Hello, can you confirm the next step?" };
@@ -207,4 +207,167 @@ it("counts a generated digest once and links the timeline entry to the provider 
   const row = await prisma.outboundEmailQueue.findUniqueOrThrow({ where: { id: queued.rowId! } });
   expect({ counted: state?.chaseCount ?? 0, task: reminder.chaseCount, updated: +log.nextDueDate !== +v.log.nextDueDate, linked: !!row.outboundMessageId })
     .toEqual({ counted: 1, task: 1, updated: true, linked: true });
+});
+
+async function outbox(label: string) {
+  const v = await forecast("outbox-" + label);
+  const { readOutboxForecast } = await import("@/lib/services/mcp-auto-email-forecast");
+  const open = jest.fn(async () => true);
+  const transactionId = v.file.id;
+  const list = (emailRef?: string) => readOutboxForecast({ ...v.ctx, canOpen: open }, { saleRef: transactionId, emailRef });
+  const forecasts = async () => {
+    const value = await list();
+    if (!("items" in value) || !value.items) throw new Error("Missing Outbox");
+    return value;
+  };
+  const time = new Date();
+  const client = await prisma.clientChaseState.create({ data: { transactionId, contactId: v.person.id, status: "active",
+    milestoneCode: v.key.milestoneCode, chaseCount: 1, firstChasedAt: time, lastChasedAt: time } });
+  return { ...v, client, transactionId, list, forecasts, open };
+}
+
+it("uses the same forecast and single-step wording as the Outbox without exposing links", async () => {
+  const v = await outbox("predictions");
+  const { getUpcomingForecast } = await import("@/lib/services/automated-emails-upcoming");
+  const web = await getUpcomingForecast({ fileId: v.transactionId, userId: actorId, agencyId: FIC.agencyA, role: "director" });
+  const connected = await v.forecasts();
+  expect(connected.predicted).toBe(1);
+  expect(connected.predicted).toBe(web.predictedTotal);
+  expect(connected.dueToday).toBe(web.dueTodayCount);
+  const row = connected.items[0];
+  if (row.kind !== "estimate") throw new Error("Missing estimate");
+  const message = await v.list(row.emailRef);
+  const app = await previewChaseEmailAction(v.key);
+  if (!app.ok) throw new Error(app.error);
+  expect(message).toMatchObject({ subject: app.subject, recipient: app.recipientName });
+  expect(JSON.stringify(message)).not.toMatch(/never-share|portalToken|https?:|<html|reviewRef/);
+  expect(await prisma.outboundEmailQueue.count({ where: { recipientContactId: v.person.id } })).toBe(0);
+  expect(sendEmail).not.toHaveBeenCalled();
+  expect(sendChainEmail).not.toHaveBeenCalled();
+});
+
+it.each(["hold", "contact", "capped", "access", "stale", "archived"])("rechecks a projected chase after %s", async change => {
+  const v = await outbox(change);
+  const row = (await v.forecasts()).items[0];
+  if (row.kind !== "estimate") throw new Error("Missing estimate");
+  if (change === "hold") await prisma.propertyTransaction.update({ where: { id: v.transactionId }, data: { status: "on_hold" } });
+  if (change === "contact") await prisma.contact.update({ where: { id: v.person.id }, data: { name: "New name" } });
+  if (change === "capped") await prisma.clientChaseState.update({ where: { id: v.client.id }, data: { chaseCount: 99 } });
+  if (change === "access") v.open.mockResolvedValue(false);
+  if (change === "stale") await prisma.milestoneCompletion.updateMany({ where: { transactionId: v.transactionId }, data: { state: "complete" } });
+  if (change === "archived") {
+    await prisma.contact.update({ where: { id: v.person.id }, data: { roleType: "purchaser", buyerRoundId: v.currentRound.id } });
+    const buyer = await prisma.buyerRound.create({ data: { transactionId: v.transactionId, roundNumber: 2 } });
+    await prisma.propertyTransaction.update({ where: { id: v.transactionId }, data: { activeBuyerRoundId: buyer.id } });
+    expect((await v.forecasts()).items).toEqual([]);
+    await prisma.clientChaseState.update({ where: { id: v.client.id }, data: { chaseCount: 99 } });
+    expect((await v.forecasts()).items).toEqual([]);
+  }
+  await expect(v.list(row.emailRef)).rejects.toThrow();
+  if (change === "capped") {
+    const list = await v.forecasts();
+    expect(list).toMatchObject({ predicted: 0, needsTeam: 1 });
+    expect(list.items[0]).not.toHaveProperty("emailRef");
+  }
+  expect(sendChainEmail).not.toHaveBeenCalled();
+});
+
+it("includes a current solicitor chase, then excludes it after buyer replacement", async () => {
+  const v = await outbox("solicitor");
+  const def = await prisma.milestoneDefinition.findFirstOrThrow({ where: { code: "VM5" } });
+  await prisma.milestoneCompletion.create({ data: { transactionId: v.transactionId, milestoneDefinitionId: def.id, state: "available" } });
+  const time = new Date(Date.now() - 86400000);
+  await prisma.solicitorChaseState.create({ data: { transactionId: v.transactionId, milestoneCode: "VM5",
+    side: "vendor", chaseCount: 1, firstChasedAt: time, lastChasedAt: time } });
+  const item = (await v.forecasts()).items.find(r => r.role === "solicitor");
+  if (item?.kind !== "estimate") throw new Error("Missing estimate");
+  const copy = await v.list(item.emailRef);
+  expect(copy).toMatchObject({ role: "Seller's solicitor" });
+  expect(JSON.stringify(copy)).not.toMatch(/https?:|\/s\/|never-share/);
+  const next = await prisma.buyerRound.create({ data: { transactionId: v.transactionId, roundNumber: 2 } });
+  await prisma.propertyTransaction.update({ where: { id: v.transactionId }, data: { activeBuyerRoundId: next.id } });
+  await expect(v.list(item.emailRef)).rejects.toThrow();
+  expect((await v.forecasts()).items.some(r => r.role === "solicitor")).toBe(false);
+});
+
+it("compares the combined reminder with TSP and does not create a due chase just by viewing", async () => {
+  const v = await forecast("combined");
+  const transactionId = v.file.id;
+  const { getAutoChasePreview } = await import("@/app/actions/auto-chase-preview");
+  const { readReminderForecast } = await import("@/lib/services/mcp-reminder-preview");
+  const enabled = process.env.CLIENT_CHASE_ENABLED;
+  const company = await prisma.agency.findUniqueOrThrow({ where: { id: FIC.agencyA } });
+  const yesterday = new Date(Date.now() - 86400000);
+  const tasks = () => prisma.chaseTask.count({ where: { transactionId } });
+  await prisma.reminderLog.update({ where: { id: v.log.id }, data: { nextDueDate: yesterday } });
+  const sibling = await prisma.reminderRule.create({ data: { name: "Second step", targetMilestoneCode: "VM5" } });
+  const next = await prisma.reminderLog.create({ data: { transactionId, reminderRuleId: sibling.id,
+    status: "active", nextDueDate: yesterday } });
+  const read = async () => {
+    const r = await readReminderForecast(v.ctx, transactionId);
+    if (!("items" in r) || !r.items) throw new Error("Missing automatic reminders");
+    return r.items;
+  };
+  try {
+    process.env.CLIENT_CHASE_ENABLED = "true";
+    await prisma.agency.update({ where: { id: company.id }, data: { chaseEmailsEnabled: true } });
+    const list = await read();
+    const row = list.find(p => p.logId === v.log.id);
+    expect(row?.steps).toHaveLength(2);
+    if (!row) throw new Error("No client estimate");
+    const app = await getAutoChasePreview(row.logId, "client");
+    if (!app.ok) throw new Error(app.error);
+    const preview = await readReminderForecast(v.ctx, transactionId, row.emailRef);
+    expect(preview).toMatchObject({ recipient: app.recipientName, subject: app.subject });
+    expect(JSON.stringify(preview)).not.toMatch(/never-share|portalToken|https?:|<html|approvalRef/);
+    expect(await tasks()).toBe(0);
+    await prisma.reminderLog.update({ where: { id: next.id }, data: { snoozedUntil: new Date(Date.now() + 8 * 86400000) } });
+    await expect(readReminderForecast(v.ctx, transactionId, row.emailRef)).rejects.toThrow();
+    expect((await read())[0]?.steps).toHaveLength(1);
+    await prisma.contact.update({ where: { id: v.person.id }, data: { unsubscribedAt: new Date() } });
+    expect((await read()).filter(p => p.pipeline === "client")).toHaveLength(0);
+    expect(await tasks()).toBe(0);
+    expect(sendChainEmail).not.toHaveBeenCalled();
+    expect(sendEmail).not.toHaveBeenCalled();
+  } finally {
+    if (enabled === undefined) delete process.env.CLIENT_CHASE_ENABLED;
+    else process.env.CLIENT_CHASE_ENABLED = enabled;
+    await prisma.agency.update({ where: { id: company.id }, data: { chaseEmailsEnabled: company.chaseEmailsEnabled } });
+  }
+});
+
+it("never shows a previous buyer’s preview or uses their old tasks as siblings", async () => {
+  const v = await forecast("previous");
+  const transactionId = v.file.id;
+  const { readReminderForecast } = await import("@/lib/services/mcp-reminder-preview");
+  const enabled = process.env.CLIENT_CHASE_ENABLED;
+  const company = await prisma.agency.findUniqueOrThrow({ where: { id: FIC.agencyA } });
+  try {
+    process.env.CLIENT_CHASE_ENABLED = "true";
+    await prisma.agency.update({ where: { id: company.id }, data: { chaseEmailsEnabled: true } });
+    const next = await prisma.buyerRound.create({ data: { transactionId, roundNumber: 2 } });
+    await prisma.propertyTransaction.update({ where: { id: transactionId }, data: { activeBuyerRoundId: next.id } });
+    for (const [buyerRoundId, code, name] of [[v.currentRound.id, "PM9", "Earlier Buyer"], [next.id, "PM6", "Current Buyer"]]) {
+      await prisma.contact.create({ data: { propertyTransactionId: transactionId, buyerRoundId, roleType: "purchaser", name,
+        email: code.toLowerCase() + "@fic.example", portalToken: "never-share-preview-" + code } });
+      const rule = await prisma.reminderRule.create({ data: { name, targetMilestoneCode: code } });
+      await prisma.reminderLog.create({ data: { transactionId, buyerRoundId, status: "active",
+        reminderRuleId: rule.id, nextDueDate: v.log.nextDueDate } });
+    }
+    const result = await readReminderForecast(v.ctx, transactionId);
+    if (!("items" in result) || !result.items) throw new Error("No reminders");
+    const row = result.items.find(p => p.recipient === "Current Buyer");
+    if (!row) throw new Error("No current buyer preview");
+    expect(row.steps).toEqual(["Current Buyer"]);
+    const display = await readReminderForecast(v.ctx, transactionId, row.emailRef);
+    expect(display).toMatchObject({ recipient: "Current Buyer" });
+    expect(JSON.stringify({ result, display })).not.toMatch(/Earlier Buyer|never-share|portalToken|https?:|<html/);
+    await expect(readReminderForecast(v.ctx, FIC.saleB1, row.emailRef)).rejects.toThrow();
+    expect(sendChainEmail).not.toHaveBeenCalled();
+    expect(sendEmail).not.toHaveBeenCalled();
+  } finally {
+    if (enabled === undefined) delete process.env.CLIENT_CHASE_ENABLED;
+    else process.env.CLIENT_CHASE_ENABLED = enabled;
+    await prisma.agency.update({ where: { id: company.id }, data: { chaseEmailsEnabled: company.chaseEmailsEnabled } });
+  }
 });
