@@ -14,7 +14,7 @@ import { loadEvidenceSource, insertMilestoneEvidenceInTx } from "@/lib/mcp/repo/
 import { currentSale, liveWriter, reviewSaleChange, type SaleClient, type SaleDb } from "./mcp-reviewed-sale";
 import { getMcpDeliveryMode } from "./mcp-controls";
 import { savedSurveyorsFor, saveBookingDetails, type InlineBooking } from "./booking-details";
-import { applySurveyBooking, canChooseSurveyQuote, titleCaseFirm, type SurveyBookingChoice } from "./survey-booking";
+import { applySurveyBooking, openSurveyQuotes, canChooseSurveyQuote, titleCaseFirm, type SurveyBookingChoice } from "./survey-booking";
 import { milestoneConfirmStateVersion } from "./milestone-transition";
 import { confirmMilestoneCore } from "./milestones";
 import { createConfirmationEffects, processConfirmationEffects, describeConfirmationEffects } from "./mcp-confirm/system-effects-runner";
@@ -34,8 +34,7 @@ const change = z.object({
 async function quoteList(db: SaleDb, sale: Sale) {
   // Quotes on the previous buyer's file cannot be selected or marked lost.
   return db.quoteRequest.findMany({
-    where: { transactionId: sale.id, kind: "surveyor", anonymisedAt: null,
-      contact: { propertyTransactionId: sale.id, roleType: "purchaser", buyerRoundId: sale.activeBuyerRoundId } },
+    where: openSurveyQuotes(sale.id, sale.activeBuyerRoundId),
     select: { id: true, status: true, updatedAt: true, contactId: true, submittedAt: true,
       provider: { select: { id: true, name: true, active: true, kind: true } } },
     orderBy: [{ submittedAt: "desc" }, { id: "asc" }],
@@ -210,7 +209,7 @@ export async function reviewDirectBooking(ctx: SaleClient, args: Record<string, 
           skipSystemSideEffects: true, decisionEvidenceKey: evidence?.correspondenceKey, decisionApprovalRef: ref }, db);
         await saveBookingDetails(db, code, data.fields);
         if (data.choice) {
-          const saved = await applySurveyBooking(saleRef, data.choice, who.id, db, data.quotes.map(q => q.id));
+          const saved = await applySurveyBooking(saleRef, data.choice, who.id, sale.activeBuyerRoundId, db, data.quotes.map(q => q.id));
           if (!saved.ok) throw unavailable();
         }
         if (selected) await finishReminder(db, fresh.scope, saleRef, selected);

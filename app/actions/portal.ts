@@ -14,7 +14,7 @@ import { notifyPortalExpectedDateSet, notifyPortalChaseNote } from "@/lib/servic
 import { setUkChaseTime } from "@/lib/services/reminders";
 import { toUKDateStr } from "@/lib/utils";
 import { forRound, milestoneScopeWhere } from "@/lib/services/milestone-scope";
-import { getSurveyBookingOptionsForTx, applySurveyBooking, type SurveyBookingOption, type SurveyBookingChoice } from "@/lib/services/survey-booking";
+import { getSurveyBookingOptionsForTx, surveyBuyerForPortal, type SurveyBookingOption, type SurveyBookingChoice } from "@/lib/services/survey-booking";
 import { assertLivePortalRound } from "@/lib/portal/round-guard";
 import { recordFeatureUse } from "@/lib/command/feature-usage-write";
 import { isAgentPortalView } from "@/lib/portal/preview";
@@ -31,6 +31,7 @@ export async function portalConfirmMilestoneAction(input: {
   token: string;
   milestoneDefinitionId: string;
   eventDate?: string | null;
+  surveyBooking?: { choice: SurveyBookingChoice; quoteIds: string[] };
   // Where the confirm came from, for background attribution: "chase" when the
   // client arrived via a chase-email link (the respond page), "app" for the
   // in-portal progress / next-step surfaces. Defaults to "app" — only the
@@ -79,6 +80,7 @@ export async function portalConfirmMilestoneAction(input: {
     /* telemetry is best-effort */
   }
 
+  if (input.surveyBooking) revalidatePath("/command/money");
   revalidatePath(`/portal/${input.token}`, "page");
   revalidatePath(`/portal/${input.token}/progress`, "page");
   revalidatePath(`/portal/${input.token}/updates`, "page");
@@ -326,38 +328,8 @@ export async function portalMarkRequiredAction(input: {
 // contact is resolved from their portal token. Shares the status rules with the
 // agent path via lib/services/survey-booking.ts.
 export async function getPortalSurveyBookingOptions(token: string): Promise<SurveyBookingOption[]> {
-  const contact = await prisma.contact.findFirst({
-    where: { portalToken: token },
-    select: { propertyTransactionId: true },
-  });
-  if (!contact) return [];
-  return getSurveyBookingOptionsForTx(contact.propertyTransactionId);
-}
-
-export async function recordPortalSurveyBookingAction(input: {
-  token: string;
-  choice: SurveyBookingChoice;
-}): Promise<{ ok: true } | { ok: false; error: string }> {
-  if (await isAgentPortalView()) return { ok: true };
-  // Dead-round guard (P1-4): a superseded buyer can't book against the live round.
-  try {
-    await assertLivePortalRound(input.token);
-  } catch {
-    return { ok: false, error: "That link isn't valid." };
-  }
-
-  const contact = await prisma.contact.findFirst({
-    where: { portalToken: input.token },
-    select: { propertyTransactionId: true },
-  });
-  if (!contact) return { ok: false, error: "That link isn't valid." };
-
-  const result = await applySurveyBooking(contact.propertyTransactionId, input.choice, null);
-  if (result.ok) {
-    revalidatePath(`/portal/${input.token}`, "page");
-    revalidatePath("/command/money");
-  }
-  return result;
+  const buyer = await surveyBuyerForPortal(token);
+  return buyer ? getSurveyBookingOptionsForTx(buyer.transactionId, buyer.buyerRoundId) : [];
 }
 
 export async function portalSendMessageAction(input: {

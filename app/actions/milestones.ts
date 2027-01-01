@@ -1,6 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { canAgentAccessFile } from "@/lib/security/agent-file-access";
+import { applySurveyBooking, type SurveyBookingChoice } from "@/lib/services/survey-booking";
 import { after } from "next/server";
 
 function revalidateTx(id: string) {
@@ -100,12 +102,14 @@ export async function confirmMilestoneAction(input: {
   surveyLevel?: "level_2" | "level_3" | null;
   surveyorEmail?: string | null;
   surveyorPhone?: string | null;
+  surveyBooking?: { choice: SurveyBookingChoice; quoteIds: string[] };
   // VM16/PM22 only (critique #3): the contract was signed in person with the solicitor.
   // Auto-completes the "returned" step and sends the in-person client emails instead of
   // the normal "ready to sign" + "signed and returned" ones.
   signedInPerson?: boolean | null;
 }) {
   const session = await requireSession();
+  if (typeof input.transactionId !== "string" || !input.transactionId.trim()) throw new Error("Transaction not found");
   const scope = getAccessScope(session);
 
   // Phase 4 perceived-performance (2026-09-18, PERF-12): the ownership guard
@@ -115,7 +119,7 @@ export async function confirmMilestoneAction(input: {
   const [tx, def] = await Promise.all([
     prisma.propertyTransaction.findFirst({
       where: scopeOwnershipWhere(scope, input.transactionId),
-      select: { id: true, propertyAddress: true, serviceType: true, assignedUserId: true, suppressPortalConfirmEmails: true, isDemo: true, activeBuyerRoundId: true },
+      select: { id: true, propertyAddress: true, serviceType: true, agentUserId: true, assignedUserId: true, suppressPortalConfirmEmails: true, isDemo: true, activeBuyerRoundId: true },
     }),
     prisma.milestoneDefinition.findUnique({
       where: { id: input.milestoneDefinitionId },
@@ -123,6 +127,9 @@ export async function confirmMilestoneAction(input: {
     }),
   ]);
   if (!tx) throw new Error("Transaction not found");
+  if (input.surveyBooking && (def?.code !== "PM9" || session.user.role === "viewer" ||
+      !await canAgentAccessFile(session, tx) || !Array.isArray(input.surveyBooking.quoteIds) ||
+      !input.surveyBooking.quoteIds.length)) throw new Error("Check the current buyer and quotes.");
 
   // Resolve counterpart definition before the transaction (read-only lookup;
   // full hint shape for the same reason as above)
@@ -186,6 +193,11 @@ export async function confirmMilestoneAction(input: {
     }, ptx, { def: def ?? undefined, activeBuyerRoundId });
 
     await saveBookingDetails(ptx, def?.code, input);
+    if (input.surveyBooking) {
+      const saved = await applySurveyBooking(input.transactionId, input.surveyBooking.choice,
+        session.user.id, activeBuyerRoundId, ptx, input.surveyBooking.quoteIds);
+      if (!saved.ok) throw new Error(saved.error);
+    }
 
     if (counterDefId) {
       const scope = forRound(activeBuyerRoundId, input.transactionId);
@@ -485,6 +497,7 @@ export async function confirmMilestoneAction(input: {
   // Single revalidate after all DB writes (primary + bilateral counterpart)
   revalidateTx(input.transactionId);
   revalidatePath("/portal", "layout");
+  if (input.surveyBooking) revalidatePath("/command/money");
 
   // Completion: sync the transaction completionDate if the confirmed date differs
   if ((def?.code === "VM20" || def?.code === "PM27") && input.eventDate) {
@@ -656,6 +669,7 @@ export async function changeBookingDateAction(input: {
   newDate: string; // yyyy-mm-dd
 }): Promise<{ ok: true } | { ok: false; error: string }> {
   const session = await requireSession();
+  if (typeof input.transactionId !== "string" || !input.transactionId.trim()) throw new Error("Transaction not found");
   const scope = getAccessScope(session);
 
   // Ownership: the transaction must be in the caller's scope.
@@ -780,9 +794,9 @@ export async function reverseMilestoneAction(input: {
 
   const tx = await prisma.propertyTransaction.findFirst({
     where: scopeOwnershipWhere(scope, input.transactionId),
-    select: { id: true, isDemo: true },
+    select: { id: true, isDemo: true, agentUserId: true, assignedUserId: true },
   });
-  if (!tx) throw new Error("Transaction not found");
+  if (!tx || session.user.role === "viewer" || !await canAgentAccessFile(session, tx)) throw new Error("Transaction not found");
 
   await reverseMilestoneWithCascade({
     transactionId: input.transactionId,
@@ -842,6 +856,7 @@ export async function reinstateAsMortgageBuyerAction(input: {
   offerAlreadyReceived: boolean;
 }) {
   const session = await requireSession();
+  if (typeof input.transactionId !== "string" || !input.transactionId.trim()) throw new Error("Transaction not found");
   const scope = getAccessScope(session);
   if (typeof input.offerAlreadyReceived !== "boolean") throw new Error("Confirm whether the mortgage offer is already in.");
   const { demo, selectedCode } = await prisma.$transaction(async db => {
@@ -874,9 +889,9 @@ export async function getUndoImpactAction(input: {
   const scope = getAccessScope(session);
   const tx = await prisma.propertyTransaction.findFirst({
     where: scopeOwnershipWhere(scope, input.transactionId),
-    select: { id: true },
+    select: { id: true, agentUserId: true, assignedUserId: true },
   });
-  if (!tx) throw new Error("Transaction not found");
+  if (!tx || session.user.role === "viewer" || !await canAgentAccessFile(session, tx)) throw new Error("Transaction not found");
   return getUndoImpact(input.transactionId, input.milestoneDefinitionId);
 }
 
@@ -905,31 +920,8 @@ export async function executeUndoMilestoneAction(input: {
     reason: input.reason,
   });
 
-  // Undoing the survey-booked step reopens any quotes we flipped when it was
-  // confirmed, so the "Get a survey quote" prompt reappears and the Command
-  // Centre no longer shows a stale "booked". Never touches a `won` quote (a
-  // settled referral fee). See recordSurveyBooking.
-  const undoneDef = await prisma.milestoneDefinition.findUnique({
-    where: { id: input.milestoneDefinitionId },
-    select: { code: true },
-  });
-  if (undoneDef?.code === "PM9") {
-    await prisma.quoteRequest.updateMany({
-      where: {
-        transactionId: input.transactionId,
-        // Only the rows our booking flow set — never an independently-set loss
-        // or a settled (won) quote.
-        OR: [
-          { status: { in: ["booked", "not_chosen"] } },
-          { status: "lost", statusReason: "Booked outside our network" },
-        ],
-      },
-      data: { status: "pending", bookedAt: null, statusReason: null, statusChangedAt: new Date(), statusChangedById: session.user.id },
-    }).catch(() => {});
-  }
-
-  // Phase 1A (2026-09-17): the undo writes (and the PM9 quote reopen above)
-  // are committed; the engine re-eval + prediction refresh run post-response.
+  // Survey quotes are reopened in the undo transaction. The engine and
+  // prediction refresh run after the response.
   // Still the FULL rule pass — an undo cascade can reopen an arbitrary
   // downstream set, so no anchorCodes narrowing here. Same work, same logging.
   after(async () => {

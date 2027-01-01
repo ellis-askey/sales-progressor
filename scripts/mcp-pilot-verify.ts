@@ -8847,6 +8847,41 @@ async function main() {
           await quoteStatus(successor.id) === "not_chosen" && await quoteStatus(prior.id) === "pending" && await quoteStatus(expired.id) === "expired");
         const final = await round(5);
         const outside = await quote(final.contact.id, own.id);
+        const {getSurveyBookingOptionsForTx,applySurveyBooking,surveyBuyerForPortal,getBookedSurveyorName} =
+          await import("@/lib/services/survey-booking");
+        const {executeUndoMilestone}=await import("@/lib/services/milestones");
+        const oldLink = randomUUID(), currentLink = randomUUID(), sellerLink = randomUUID();
+        await prisma.contact.update({where:{id:third.contact.id},data:{portalToken:oldLink}});
+        await prisma.contact.update({where:{id:final.contact.id},data:{portalToken:currentLink}});
+        await prisma.contact.create({data:{propertyTransactionId:saleRef,name:"Test seller",roleType:"vendor",
+          portalToken:sellerLink,portalEligible:true}});
+        check("Only the active buyer can open the survey choices on the portal",
+          (await surveyBuyerForPortal(currentLink))?.buyerRoundId===final.id && !await surveyBuyerForPortal(oldLink) &&
+          !await surveyBuyerForPortal(sellerLink) && !await surveyBuyerForPortal(randomUUID()));
+        await prisma.contact.update({where:{id:final.contact.id},data:{portalEligible:false}});
+        check("Disabling the current portal blocks the quote list",!await surveyBuyerForPortal(currentLink));
+        await prisma.contact.update({where:{id:final.contact.id},data:{portalEligible:true}});
+        const settled = await quote(final.contact.id,(await firm("Paid")).id);
+        const expiredHere = await quote(final.contact.id,(await firm("ExpiredHere")).id,"expired");
+        const anonymised = await quote(final.contact.id,(await firm("Anonymised")).id);
+        await prisma.quoteRequest.update({where:{id:anonymised.id},data:{anonymisedAt:new Date()}});
+        const collected=await prisma.quoteRequest.update({where:{id:settled.id},data:{status:"won",bookedAt:new Date(),
+          referralFeePence:12500,referralFeeCollected:true,referralFeeCollectedAt:new Date()}});
+        const paidIntact=async()=>JSON.stringify(await prisma.quoteRequest.findUniqueOrThrow({where:{id:settled.id}}))===JSON.stringify(collected);
+        const nativeOptions = () => getSurveyBookingOptionsForTx(saleRef,final.id);
+        const quoteOptionsForFinal=await nativeOptions();
+        check("The TSP and portal picker skips earlier, expired, anonymised and settled records",
+          quoteOptionsForFinal.length===1 && quoteOptionsForFinal[0].quoteRequestId===outside.id &&
+          !(await getSurveyBookingOptionsForTx(saleRef,third.id)).length &&
+          !(await getSurveyBookingOptionsForTx(saleRef,null)).length &&
+          !await getBookedSurveyorName(saleRef,third.id));
+        const outsideChoice = {kind:"someone_else" as const,firmName:"New Firm"};
+        check("The old buyer, another quoted buyer and an out of date picker cannot change a current quote",
+          !(await applySurveyBooking(saleRef,outsideChoice,id,third.id)).ok &&
+          !(await applySurveyBooking(saleRef,{kind:"our_firm",quoteRequestId:requested.id},id,final.id)).ok &&
+          !(await applySurveyBooking(saleRef,outsideChoice,id,final.id,undefined,[requested.id])).ok &&
+          !(await applySurveyBooking(saleRef,{kind:"our_firm",quoteRequestId:settled.id},id,final.id)).ok &&
+          await quoteStatus(requested.id)==="booked" && await quoteStatus(outside.id)==="pending" && await paidIntact());
         check("Outside booking marks just this buyer's open quotes lost",
           (await confirm(typed, (await approve(typed)).id)).executed && await quoteStatus(outside.id) === "lost" &&
           await quoteStatus(requested.id) === "booked" && await quoteStatus(prior.id) === "pending");
@@ -8856,6 +8891,92 @@ async function main() {
         check("A visit records the actual appointment and the valuer. No supplier email or outgoing mail",
           val.executed && visitRow.keyCollectionRequired && visitRow.eventDate?.toISOString().slice(0, 10) === day &&
           (await field()).bookedValuerName === "Local Valuer" && await prisma.outboundEmailQueue.count() === allMail);
+        const undoInput={saleRef,milestoneCode:"PM9",mode:"target_only"};
+        const prepareUndo=async()=>{
+          const p=await callResult("preview_undo_milestone",undoInput);
+          assert(p.approvalRef,p.text);
+          const doc=await loadApproval(prisma,p.approvalRef);
+          assert(doc && await canReviewApproval(doc,id) && await simulateReview(doc.id));
+          return doc;
+        };
+        const finishUndo=(approvalRef:string)=>callResult("undo_milestone",{...undoInput,approvalRef});
+        const oldUndo=await prepareUndo();
+        await prisma.quoteRequest.update({where:{id:outside.id},data:{statusReason:"Independent decision"}});
+        check("A changed quote invalidates the approved undo and its review page",
+          !(await canReviewApproval(oldUndo,id)) && !(await finishUndo(oldUndo.id)).executed &&
+          (await step(final.survey.id)).state==="complete" && await quoteStatus(outside.id)==="lost");
+        await prisma.quoteRequest.update({where:{id:outside.id},data:{statusReason:"Booked outside our network"}});
+        const stillLost = await quote(final.contact.id,(await firm("Independent")).id);
+        await prisma.quoteRequest.update({where:{id:stillLost.id},data:{status:"lost",statusReason:"Independent decision"}});
+        const freshUndo=await prepareUndo();
+        const undoDisplay=JSON.stringify(freshUndo.display);
+        const undone=await finishUndo(freshUndo.id);
+        check("Assistant undo discloses and reopens only the reviewed booking, once",
+          undoDisplay.includes("1 quote reopens") && !undoDisplay.includes(oldLink) &&
+          undone.executed && !(await finishUndo(freshUndo.id)).executed && await quoteStatus(outside.id)==="pending" &&
+          await quoteStatus(stillLost.id)==="lost" && await quoteStatus(requested.id)==="booked" &&
+          await quoteStatus(successor.id)==="not_chosen" && await quoteStatus(expiredHere.id)==="expired" && await paidIntact());
+        // Compare the TSP choice and canonical undo on a different buyer without sending mail.
+        const nativeRound=await round(6);
+        const firstQuote=await quote(nativeRound.contact.id,own.id);
+        const secondQuote=await quote(nativeRound.contact.id,foreign.id);
+        const nativeIds=(await getSurveyBookingOptionsForTx(saleRef,nativeRound.id)).map(q=>q.quoteRequestId);
+        const chosenInTsp=await applySurveyBooking(saleRef,{kind:"our_firm",quoteRequestId:firstQuote.id},id,nativeRound.id,
+          undefined,nativeIds);
+        check("Native choice cannot change the prior buyer's booking or settled fee",
+          chosenInTsp.ok && nativeIds.length===2 && await quoteStatus(firstQuote.id)==="booked" &&
+          await quoteStatus(secondQuote.id)==="not_chosen" && await quoteStatus(requested.id)==="booked" && await paidIntact());
+        const {portalCompleteMilestone}=await import("@/lib/services/portal");
+        const directToken=randomUUID();
+        await prisma.contact.update({where:{id:nativeRound.contact.id},data:{portalToken:directToken}});
+        const onPortal=(token:string, quoteIds:string[])=>portalCompleteMilestone({
+          token, milestoneDefinitionId:def("PM9"),eventDate:day,
+          surveyBooking:{choice:{...outsideChoice,email:"appointments@fic.example"},quoteIds},
+        });
+        check("Old portal token and stale picker do not complete the survey step or save a partial booking",
+          !await onPortal(currentLink,nativeIds).catch(()=>null) &&
+          !await onPortal(directToken,[firstQuote.id]).catch(()=>null) &&
+          (await step(nativeRound.survey.id)).state==="available" && await quoteStatus(firstQuote.id)==="booked" &&
+          await quoteStatus(secondQuote.id)==="not_chosen");
+        await onPortal(directToken,nativeIds);
+        const held=await step(nativeRound.survey.id);
+        check("Portal saves a provisional booking for only this buyer without releasing emails",
+          held.state==="complete" && held.awaitingBookingConfirmation && await quoteStatus(firstQuote.id)==="lost" &&
+          await quoteStatus(secondQuote.id)==="lost" && await quoteStatus(requested.id)==="booked" &&
+          await quoteStatus(stillLost.id)==="lost" && await paidIntact() && await prisma.outboundEmailQueue.count()===allMail);
+        const nativeUndo=()=>executeUndoMilestone({transactionId:saleRef,milestoneDefinitionId:def("PM9"),
+          mode:"target_only",completedById:id,completedByName:"Test Agent"});
+        await nativeUndo();
+        check("Canonical TSP undo reopens only this buyer's matching survey quotes",
+          await quoteStatus(firstQuote.id)==="pending" && await quoteStatus(secondQuote.id)==="pending" &&
+          await quoteStatus(requested.id)==="booked" && await quoteStatus(successor.id)==="not_chosen" &&
+          await quoteStatus(anonymised.id)==="pending" && await paidIntact() && !await surveyBuyerForPortal(currentLink) &&
+          await prisma.outboundEmailQueue.count()===allMail);
+        const reverseBuyer=await round(7);
+        const choiceQuote=await quote(reverseBuyer.contact.id,own.id);
+        const alternateQuote=await quote(reverseBuyer.contact.id,foreign.id);
+        const picked=selectQuote(choiceQuote.id);
+        assert((await confirm(picked,(await approve(picked)).id)).executed);
+        const reversal={saleRef,milestoneCode:"PM9"};
+        const previewReverse=await callResult("preview_reverse_milestone",reversal);
+        assert(previewReverse.approvalRef,previewReverse.text);
+        const decision=await loadApproval(prisma,previewReverse.approvalRef);
+        assert(decision && await canReviewApproval(decision,id) && await simulateReview(decision.id));
+        const reversed=await callResult("reverse_milestone",{...reversal,approvalRef:decision.id});
+        check("A signed reversal discloses both affected quotes and preserves earlier and settled rows",
+          JSON.stringify(decision.display).includes("2 quotes reopen") && reversed.executed &&
+          await quoteStatus(choiceQuote.id)==="pending" && await quoteStatus(alternateQuote.id)==="pending" &&
+          await quoteStatus(requested.id)==="booked" && await quoteStatus(stillLost.id)==="lost" && await paidIntact());
+        const cascadeBuyer=await round(8);
+        const cascadeQuote=await quote(cascadeBuyer.contact.id,own.id);
+        assert((await confirm(typed,(await approve(typed)).id)).executed);
+        assert.equal(await quoteStatus(cascadeQuote.id),"lost");
+        const {bulkReverseMilestones}=await import("@/lib/services/milestones");
+        await prisma.$transaction(ptx=>bulkReverseMilestones([def("PM9")],saleRef,id,"Test Agent",ptx));
+        check("The cascade path reopens the affected current quote without touching paid or older records",
+          (await step(cascadeBuyer.survey.id)).state!=="complete" && await quoteStatus(cascadeQuote.id)==="pending" &&
+          await quoteStatus(requested.id)==="booked" && await quoteStatus(stillLost.id)==="lost" && await paidIntact() &&
+          await prisma.outboundEmailQueue.count()===allMail);
         console.log("DIRECT BOOKING CHECKS PASSED", passed);
         return;
       }

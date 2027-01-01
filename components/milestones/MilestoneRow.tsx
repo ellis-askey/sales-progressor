@@ -13,7 +13,7 @@ import { SurveyNrConfirmModal } from "@/components/milestones/SurveyNrConfirmMod
 import { SurveyBookingModal } from "@/components/milestones/SurveyBookingModal";
 import { SurveyEmailModal } from "@/components/milestones/SurveyEmailModal";
 import { ChangeBookingDateModal } from "@/components/milestones/ChangeBookingDateModal";
-import { getSurveyBookingOptions, recordSurveyBooking } from "@/app/actions/survey-booking";
+import { getSurveyBookingOptions } from "@/app/actions/survey-booking";
 import { getSavedSurveyors, type SavedSurveyor } from "@/app/actions/file-surveyors";
 import type { SurveyBookingOption, SurveyBookingChoice } from "@/lib/services/survey-booking";
 import { UndoMilestoneModal } from "@/components/milestones/UndoMilestoneModal";
@@ -565,9 +565,7 @@ export function MilestoneRow({ def, transactionId, onConfirmStart, onConfirmFail
     });
   }
 
-  // Survey booked confirm: complete PM9 with the survey date, then record which
-  // surveyor was booked. Booking is best-effort — a failure there never blocks
-  // the milestone (the surveyor is the backstop).
+  // Save the chosen surveyor and PM9 together. Stale quotes cancel the confirmation.
   function doSurveyBookingConfirm(surveyDate: string, choice: SurveyBookingChoice, keyCollectionRequired: boolean, surveyLevel: "level_2" | "level_3" | null, surveyorPhone: string | null, surveyorEmail: string | null) {
     if (surveyBookingSaving) return;
     setSurveyBookingSaving(true);
@@ -581,6 +579,7 @@ export function MilestoneRow({ def, transactionId, onConfirmStart, onConfirmFail
           eventDate: surveyDate || null,
           keyCollectionRequired,
           surveyLevel: surveyLevel ?? undefined,
+          surveyBooking: { choice, quoteIds: surveyBookingOptions.map(q => q.quoteRequestId) },
           surveyorPhone: surveyorPhone ?? undefined,
           surveyorEmail: surveyorEmail ?? undefined,
         });
@@ -591,11 +590,12 @@ export function MilestoneRow({ def, transactionId, onConfirmStart, onConfirmFail
           setError(first ? `Confirm "${first.name}" first.` : "An earlier step needs to be confirmed first.");
           return;
         }
-        await recordSurveyBooking({ transactionId, choice }).catch(() => {});
         toast.success(displayName);
         // Surveyor email captured → offer to email them now (critique #211).
         if (surveyorEmail) setShowSurveyEmail(true);
       } catch (err: unknown) {
+        addOptimistic("reverse");
+        onConfirmFailed?.();
         setError(softenServerError(err, "Could not complete this step."));
       } finally {
         setSurveyBookingSaving(false);

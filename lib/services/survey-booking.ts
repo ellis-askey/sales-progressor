@@ -34,28 +34,80 @@ export function titleCaseFirm(raw: string): string {
   return titleCaseKeepAcronyms(raw.replace(/\s+/g, " ").trim());
 }
 
-// The surveyor booked for a file: the chosen quote's firm (still booked or
-// already won), else the free-text name captured for an out-of-network booking.
+// Quotes belong to a contact. The sale id alone spans every buyer, and
+// bookedAt alone cannot establish whose booking this is.
+export function currentSurveyQuotes(transactionId: string, buyerRoundId: string | null): Prisma.QuoteRequestWhereInput {
+  if (!buyerRoundId) return { transactionId, id: { in: [] } };
+  return {
+    transactionId, kind: "surveyor", anonymisedAt: null,
+    transaction: { activeBuyerRoundId: buyerRoundId,
+      activeBuyerRound: { transactionId, archivedAt: null, status: "active" } },
+    contact: { propertyTransactionId: transactionId, roleType: "purchaser", buyerRoundId },
+  };
+}
+
+export function openSurveyQuotes(transactionId: string, buyerRoundId: string | null): Prisma.QuoteRequestWhereInput {
+  return {
+    ...currentSurveyQuotes(transactionId, buyerRoundId),
+    status: { in: ["pending", "booked", "not_chosen", "lost"] },
+    referralFeeCollected: false, referralFeeCollectedAt: null,
+  };
+}
+
+export function quotesToReopen(transactionId: string, buyerRoundId: string): Prisma.QuoteRequestWhereInput {
+  return {
+    ...openSurveyQuotes(transactionId, buyerRoundId),
+    OR: [
+      { status: { in: ["booked", "not_chosen"] } },
+      { status: "lost", statusReason: "Booked outside our network" },
+    ],
+  };
+}
+
+// Called inside the milestone reversal. The completion row, not a fresh
+// unscoped sale lookup, supplies the round that is actually being undone.
+export async function reopenSurveyBooking(
+  db: Prisma.TransactionClient, transactionId: string, buyerRoundId: string | null, actorUserId: string,
+) {
+  if (!buyerRoundId) return;
+  await db.quoteRequest.updateMany({
+    where: quotesToReopen(transactionId, buyerRoundId),
+    data: { status: "pending", bookedAt: null, statusReason: null, statusChangedAt: new Date(), statusChangedById: actorUserId },
+  });
+}
+
+// Only a current buyer with a live portal can see these firms or change a booking.
+export async function surveyBuyerForPortal(token: string) {
+  if (typeof token !== "string" || !token) return null;
+  const buyer = await prisma.contact.findFirst({
+    where: { portalToken: token, portalEligible: true, roleType: "purchaser" },
+    select: { propertyTransactionId: true, buyerRoundId: true, transaction: { select: { activeBuyerRoundId: true } } },
+  });
+  if (!buyer?.buyerRoundId || buyer.buyerRoundId !== buyer.transaction.activeBuyerRoundId) return null;
+  return { transactionId: buyer.propertyTransactionId, buyerRoundId: buyer.buyerRoundId };
+}
+
+// Keep the firm on a settled quote visible on its own current file.
 export async function getBookedSurveyorName(transactionId: string, buyerRoundId?: string | null): Promise<string | null> {
+  if (buyerRoundId === null) return null;
+  const sale = await prisma.propertyTransaction.findUnique({
+    where: { id: transactionId },
+    select: { bookedSurveyorName: true, activeBuyerRoundId: true },
+  });
+  if (!sale?.activeBuyerRoundId || (buyerRoundId !== undefined && buyerRoundId !== sale.activeBuyerRoundId)) return null;
   const booked = await prisma.quoteRequest.findFirst({
-    where: { transactionId, status: { in: ["booked", "won"] },
-      ...(buyerRoundId !== undefined && { kind: "surveyor", contact: { propertyTransactionId: transactionId, roleType: "purchaser", buyerRoundId } }) },
+    where: { ...currentSurveyQuotes(transactionId, sale.activeBuyerRoundId), status: { in: ["booked", "won"] } },
     orderBy: { bookedAt: "desc" },
     select: { provider: { select: { name: true } } },
   });
-  if (booked?.provider.name) return booked.provider.name;
-  const tx = await prisma.propertyTransaction.findUnique({
-    where: { id: transactionId, ...(buyerRoundId !== undefined && { AND: { activeBuyerRoundId: buyerRoundId } }) },
-    select: { bookedSurveyorName: true },
-  });
-  return tx?.bookedSurveyorName ?? null;
+  return booked?.provider.name ?? sale.bookedSurveyorName ?? null;
 }
 
 export async function getSurveyBookingOptionsForTx(
-  transactionId: string,
+  transactionId: string, buyerRoundId: string | null,
 ): Promise<SurveyBookingOption[]> {
   const quotes = await prisma.quoteRequest.findMany({
-    where: { transactionId },
+    where: openSurveyQuotes(transactionId, buyerRoundId),
     orderBy: { submittedAt: "desc" },
     select: { id: true, status: true, submittedAt: true, provider: { select: { name: true } } },
   });
@@ -67,73 +119,62 @@ export async function getSurveyBookingOptionsForTx(
   }));
 }
 
+type BookingResult = { ok: true } | { ok: false; error: string };
+
 export async function applySurveyBooking(
   transactionId: string,
   choice: SurveyBookingChoice,
   actorUserId: string | null,
-  db: Prisma.TransactionClient = prisma,
+  buyerRoundId: string | null,
+  client?: Prisma.TransactionClient,
   reviewedQuoteIds?: string[],
-): Promise<{ ok: true } | { ok: false; error: string }> {
-  if (choice.kind === "unknown") return { ok: true };
-
-  const quotes = await db.quoteRequest.findMany({
-    where: { transactionId, ...(reviewedQuoteIds && { id: { in: reviewedQuoteIds }, kind: "surveyor" }) },
-    select: { id: true, status: true },
-  });
-  if (reviewedQuoteIds && quotes.length !== reviewedQuoteIds.length) return { ok: false, error: "Check the quotes again." };
-  const movable = quotes.filter((q) => canChooseSurveyQuote(q.status));
-  const now = new Date();
-
-  if (choice.kind === "someone_else") {
-    // Clean the surveyor details to the house format: name title-cased (acronyms
-    // + Mc preserved), phone normalised, email lowercased + validated.
-    const typed = choice.firmName?.trim() ? titleCaseFirm(choice.firmName) : null;
-    const cleanedPhone = choice.phone?.trim() ? normalizePhone(choice.phone) : null;
-    const cleanedEmail = cleanEmail(choice.email);
-    await Promise.all([
-      ...movable.map((q) =>
-        db.quoteRequest.update({
-          where: { id: q.id },
-          data: { status: "lost", statusReason: "Booked outside our network", statusChangedAt: now, statusChangedById: actorUserId },
-        }),
-      ),
-      db.propertyTransaction.update({
-        where: { id: transactionId },
+): Promise<BookingResult> {
+  const changed = { ok: false, error: "Check the current buyer and survey quotes again." } as const;
+  if (!buyerRoundId) return changed;
+  const save = async (db: Prisma.TransactionClient): Promise<BookingResult> => {
+    const live = { id: transactionId, activeBuyerRoundId: buyerRoundId,
+      activeBuyerRound: { transactionId, archivedAt: null, status: "active" as const } };
+    if (!await db.propertyTransaction.findFirst({ where: live, select: { id: true } })) return changed;
+    const scope = openSurveyQuotes(transactionId, buyerRoundId);
+    const movable = await db.quoteRequest.findMany({
+      where: scope, select: { id: true, status: true, updatedAt: true },
+    });
+    if (reviewedQuoteIds && (!Array.isArray(reviewedQuoteIds) || movable.length !== reviewedQuoteIds.length ||
+        movable.some(q => !reviewedQuoteIds.includes(q.id)))) return changed;
+    if (choice.kind === "unknown") return { ok: true };
+    if (choice.kind !== "someone_else" && (choice.kind !== "our_firm" ||
+        !movable.some(q => q.id === choice.quoteRequestId))) return changed;
+    const now = new Date();
+    const outside = choice.kind === "someone_else";
+    // These conditional writes run in one transaction. A changed buyer, a
+    // newly settled quote or a simultaneous edit rolls back the whole choice.
+    await db.propertyTransaction.update({
+      where: live,
+      data: outside ? {
+        bookedSurveyorName: choice.firmName?.trim() ? titleCaseFirm(choice.firmName) : null,
+        // The portal supplies contact details. The agent captures them on confirm.
+        ...(choice.email !== undefined ? { bookedSurveyorEmail: cleanEmail(choice.email) } : {}),
+        ...(choice.phone !== undefined ? { bookedSurveyorPhone: choice.phone?.trim() ? normalizePhone(choice.phone) : null } : {}),
+      } : { bookedSurveyorName: null },
+    });
+    for (const q of movable) {
+      await db.quoteRequest.update({
+        where: { id: q.id, updatedAt: q.updatedAt, status: q.status, AND: scope },
         data: {
-          bookedSurveyorName: typed,
-          // Only write contact when the caller provided it (undefined = leave as
-          // is): the client portal passes email/phone through the choice; the
-          // agent path sets them via its own confirm and leaves these undefined.
-          ...(choice.email !== undefined ? { bookedSurveyorEmail: cleanedEmail } : {}),
-          ...(choice.phone !== undefined ? { bookedSurveyorPhone: cleanedPhone } : {}),
+          statusChangedAt: now, statusChangedById: actorUserId,
+          ...(outside ? { status: "lost" as const, statusReason: "Booked outside our network" } :
+            q.id === choice.quoteRequestId ? { status: "booked" as const, bookedAt: now, statusReason: null } :
+              { status: "not_chosen" as const, statusReason: "Buyer booked another of our firms" }),
         },
-      }),
-    ]);
+      });
+    }
     return { ok: true };
+  };
+  if (client) return save(client);
+  try {
+    return await prisma.$transaction(save);
+  } catch (error) {
+    if ((error as { code?: string })?.code === "P2025") return changed;
+    throw error;
   }
-
-  const chosenId = choice.quoteRequestId;
-  if (!movable.some((q) => q.id === chosenId)) {
-    return { ok: false, error: "That quote is no longer available to book." };
-  }
-
-  // Booked one of ours — clear any stale out-of-network name.
-  await db.propertyTransaction.update({
-    where: { id: transactionId },
-    data: { bookedSurveyorName: null },
-  });
-
-  await Promise.all(
-    movable.map((q) =>
-      db.quoteRequest.update({
-        where: { id: q.id },
-        data:
-          q.id === chosenId
-            ? { status: "booked", bookedAt: now, statusReason: null, statusChangedAt: now, statusChangedById: actorUserId }
-            : { status: "not_chosen", statusReason: "Buyer booked another of our firms", statusChangedAt: now, statusChangedById: actorUserId },
-      }),
-    ),
-  );
-
-  return { ok: true };
 }

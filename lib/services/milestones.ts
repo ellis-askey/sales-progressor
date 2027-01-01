@@ -1,6 +1,7 @@
 // lib/services/milestones.ts
 
 import { prisma } from "@/lib/prisma";
+import { currentSurveyQuotes, reopenSurveyBooking } from "./survey-booking";
 import { hasOpenBlockingCheckpoints } from "@/lib/checkpoints/blocking";
 import { isActiveRoundContact } from "@/lib/contacts/round-scope";
 import { enqueueChainMilestoneNotifications, maybeEnqueueCelebration } from "@/lib/email/chainNotifications";
@@ -963,18 +964,14 @@ export async function getMilestonesForTransaction(
   transactionId: string,
   agencyId: string | null
 ): Promise<MilestonesByTransaction> {
-  // Wave 1 — everything that doesn't depend on the transaction runs alongside
-  // it: the definition catalog (memoised) and the booked-surveyor lookup. These
-  // used to be serial awaits later in the function.
-  const [transaction, allDefinitions, bookedSurveyorRow] = await Promise.all([
+  // Read the sale before any current-buyer lookup.
+  const [transaction, allDefinitions] = await Promise.all([
     prisma.propertyTransaction.findFirst({
       where: agencyId ? { id: transactionId, agencyId } : { id: transactionId },
       select: {
         id: true,
         activeBuyerRoundId: true,
-        // The current round's start — used to ignore a surveyor quote booked by a
-        // previous buyer (before this round) so it can't re-feed the new buyer's
-        // PM9 after a relist (QuoteRequest has no round stamp). Audit 2026, #296.
+        // Keep the original booking date check in addition to contact ownership.
         activeBuyerRound: { select: { createdAt: true } },
         bookedSurveyorName: true,
         bookedValuerName: true,
@@ -986,11 +983,6 @@ export async function getMilestonesForTransaction(
       },
     }),
     getMilestoneDefinitionsCached(),
-    prisma.quoteRequest.findFirst({
-      where: { transactionId, status: { in: ["booked", "won"] } },
-      orderBy: { bookedAt: "desc" },
-      select: { bookedAt: true, provider: { select: { name: true } } },
-    }),
   ]);
   if (!transaction) throw new Error("Transaction not found");
 
@@ -1010,13 +1002,16 @@ export async function getMilestonesForTransaction(
   // a later stage.
   const definitions = allDefinitions.filter((d) => !RETIRED_ENQUIRY_CODES.has(d.code));
 
-  // Wave 2 — completions need the transaction's active round, so they follow it.
-  const completions = await prisma.milestoneCompletion.findMany({
-    where: {
-      transactionId,
-      ...milestoneScopeWhere(forRound(transaction.activeBuyerRoundId, transactionId)),
-    },
-  });
+  const [completions, bookedSurveyorRow] = await Promise.all([
+    prisma.milestoneCompletion.findMany({
+      where: { transactionId, ...milestoneScopeWhere(forRound(transaction.activeBuyerRoundId, transactionId)) },
+    }),
+    prisma.quoteRequest.findFirst({
+      where: { ...currentSurveyQuotes(transactionId, transaction.activeBuyerRoundId), status: { in: ["booked", "won"] } },
+      orderBy: { bookedAt: "desc" },
+      select: { bookedAt: true, provider: { select: { name: true } } },
+    }),
+  ]);
 
   const completionMap = new Map<string, MilestoneCompletion>();
   completions.forEach((c) => completionMap.set(c.milestoneDefinitionId, c));
@@ -1056,16 +1051,7 @@ export async function getMilestonesForTransaction(
   const userImageById = new Map<string, string | null>();
   users.forEach((u) => userImageById.set(u.id, u.image ?? null));
 
-  // The surveyor the buyer booked (survey-booking loop) — fetched in Wave 1.
-  // Only honour a quote booked during the CURRENT round: a surveyor booked by a
-  // previous buyer (before this round started) must not re-surface on the new
-  // buyer's PM9 after a relist (QuoteRequest carries no round stamp, so scope by
-  // time). Audit 2026, critique #296 bleed.
-  // Fail CLOSED: only honour the quote when we can prove it was booked at/after
-  // this round started. A missing round-start or a missing bookedAt (e.g. a quote
-  // marked "won" without passing through "booked") must NOT re-feed a previous
-  // buyer's surveyor onto the new PM9 (audit 2026). Current-round bookings always
-  // stamp bookedAt via the survey-booked step, so this is safe.
+  // A quote must belong to a current buyer and have a booking date on this round.
   const roundStart = transaction.activeBuyerRound?.createdAt ?? null;
   const surveyorFromRound =
     bookedSurveyorRow && roundStart && bookedSurveyorRow.bookedAt && bookedSurveyorRow.bookedAt >= roundStart
@@ -2364,7 +2350,7 @@ export async function reverseMilestone(
   const scope = await getActiveRoundScope(db, transactionId);
   const row = await db.milestoneCompletion.findFirst({
     where: { transactionId, milestoneDefinitionId, ...milestoneScopeWhere(scope) },
-    select: { id: true, state: true },
+    select: { id: true, state: true, buyerRoundId: true },
   });
   if (!row) {
     throw new Error(`MilestoneCompletion not found for tx=${transactionId} def=${milestoneDefinitionId}`);
@@ -2409,6 +2395,9 @@ export async function reverseMilestone(
     { agencyId: revAgencyId, side: (def?.side ?? "vendor") as "vendor" | "purchaser", code: def?.code ?? "", transactionId, mechanism: "manual", actorUserId: completedById, reason: reason ?? null, approvalRef: decisionApprovalRef ?? null },
     { priorState: row.state as MilestoneAuthorityState | "locked" },
   );
+  if (def?.code === "PM9" && row.state === "complete") {
+    await reopenSurveyBooking(db, transactionId, row.buyerRoundId, completedById);
+  }
 
   await db.outboundMessage.create({
     data: {
@@ -2465,7 +2454,7 @@ export async function bulkReverseMilestones(
     milestoneDefinitionIds.map(async (defId) => {
       const row = await db.milestoneCompletion.findFirst({
         where: { transactionId, milestoneDefinitionId: defId, ...milestoneScopeWhere(scope) },
-        select: { id: true, state: true },
+        select: { id: true, state: true, buyerRoundId: true },
       });
       if (!row) {
         throw new Error(`MilestoneCompletion not found for tx=${transactionId} def=${defId}`);
@@ -2504,6 +2493,9 @@ export async function bulkReverseMilestones(
         { agencyId: revAgencyId, side: (d?.side ?? "vendor") as "vendor" | "purchaser", code: d?.code ?? "", transactionId, mechanism: "automated", automatedTrigger: "cascade-reversal", actorUserId: null, reason: `cascade reversal (triggered by user ${completedById})`, approvalRef: decisionApprovalRef ?? null },
         { decisionsEnabled: revDecisionsEnabled, priorState: row.state as MilestoneAuthorityState | "locked" },
       );
+      if (d?.code === "PM9" && row.state === "complete") {
+        await reopenSurveyBooking(db, transactionId, row.buyerRoundId, completedById);
+      }
     })
   );
 
@@ -3308,7 +3300,7 @@ export async function executeUndoMilestone(input: {
     // The user EXPLICITLY undid these → mechanism 'manual', actor = the undoing user.
     const primaryRows = await ptx.milestoneCompletion.findMany({
       where: { transactionId, milestoneDefinitionId: { in: primaryIds }, ...milestoneScopeWhere(undoScope) },
-      select: { id: true, milestoneDefinitionId: true },
+      select: { id: true, milestoneDefinitionId: true, state: true, buyerRoundId: true },
     });
     for (const row of primaryRows) {
       const toState = computeNewState(row.milestoneDefinitionId);
@@ -3325,7 +3317,7 @@ export async function executeUndoMilestone(input: {
     // undo; the initiating user is preserved in `reason`, not presented as a per-row request (obs #12).
     const cascadeRows = await ptx.milestoneCompletion.findMany({
       where: { transactionId, milestoneDefinitionId: { in: cascadeIds }, ...milestoneScopeWhere(undoScope) },
-      select: { id: true, milestoneDefinitionId: true },
+      select: { id: true, milestoneDefinitionId: true, state: true, buyerRoundId: true },
     });
     for (const row of cascadeRows) {
       const toState = computeNewState(row.milestoneDefinitionId);
@@ -3336,6 +3328,12 @@ export async function executeUndoMilestone(input: {
         { agencyId: undoAgencyId, side: (idToSide.get(row.milestoneDefinitionId) ?? "vendor") as "vendor" | "purchaser", code: idToCode.get(row.milestoneDefinitionId) ?? "", transactionId, mechanism: "automated", automatedTrigger: "cascade-undo", actorUserId: null, reason: `cascade undo (triggered by user ${completedById})${input.reason?.trim() ? `: ${input.reason.trim()}` : ""}`, approvalRef: input.mcp?.decisionApprovalRef ?? null },
         { decisionsEnabled: undoDecisionsEnabled, priorState: (stateMap.get(row.milestoneDefinitionId) ?? null) as MilestoneAuthorityState | "locked" | null },
       );
+    }
+
+    for (const reversed of [...primaryRows, ...cascadeRows]) {
+      if (idToCode.get(reversed.milestoneDefinitionId) === "PM9" && reversed.state === "complete") {
+        await reopenSurveyBooking(ptx, transactionId, reversed.buyerRoundId, completedById);
+      }
     }
 
     // Re-lock available milestones whose prereqs are now unsatisfied

@@ -141,6 +141,15 @@ Guide counts cannot establish a percentage of professional functionality. Use th
 - [x] **Help impact** W065 [internal evidence only](../../../lib/command/help/workflows.ts). Removed the Boardwalk job and corrected the reason. No changed string keys. No approval, release or evidence refresh.
 - [ ] Owner to verify the changed evidence in Command on the matching staging build. Compare handover and bell in both clients.
 
+### Survey choices and undo for the current buyer
+
+- [x] [Nudge evidence](https://github.com/ellis-askey/sales-progressor/commit/bf04ff18) matched GitHub. W037 and W039. [TSP and the portal](../../../lib/services/survey-booking.ts) check the buyer and quote selection against the sale again in the booking transaction. The [direct booking service](../../../lib/services/mcp-direct-booking.ts) uses the same quote list. A superseded portal has no access. Provisional confirmation still applies to a buyer booking.
+- [x] The [reversal service](../../../lib/services/milestones.ts) reopens matching quotes when undoing a completed PM9 on the current round. Older rounds, settled fees, expired and anonymised quotes stay untouched. Leave separately recorded losses alone on undo. [The approval](../../../lib/services/mcp-step-review.ts) checks the affected quote versions and shows the count. No new table grants.
+- [x] [Local tests](../../../scripts/mcp-pilot-verify.ts) passed 149 booking, 138 step correction, 150 survey access and 151 quote link checks. Included earlier buyers, a new surveyor, a changed approval, settled fees, an independent loss and both TSP and assistant undo. Delivery intercepted. Checked straight reversal and the cascade code separately. A stale portal choice rolled back its step and an old portal token was refused. The mortgage pilot passed 133 checks. All 15 [booking integration tests](../../../__tests__/mcp/direct-bookings.int.test.ts) passed.
+- [x] Local checks passed. Current buyer booking, mortgage steps, correction, restricted access and quote link checks ran on synthetic records. Compared native booking notices with a disposable queue and mocked dispatch. All 46 HTTP checks and 284 canonical database checks also passed. The workflow comparison caught the retired separate survey save. Updated the inventory and reran the suite. Also 223 acceptance checks, 859 tests in 91 suites and TypeScript. Counts overlap. Hosted checks remain open.
+- [x] **Help impact** W037 and W039 start have [private proposals](../../../prisma/migrations/20270102010620_help_current_survey_booking/migration.sql). No release.
+- [ ] On reviewed staging, compare the current buyer's portal, agent confirmation and undo in both hosted assistants. Verify the provisional hold and the two existing appearances. Review older records separately.
+
 ### Approved corrections on 1 January
 
 The founder approved all 17 items below. An unchecked item needs implementation or verification. No repeat decision is required. Keep credentials and payments in TSP and the 6am schedule as it is. Earlier failed comparisons are historical evidence. The current status here supersedes previous requests for these decisions.
@@ -160,7 +169,7 @@ The founder approved all 17 items below. An unchecked item needs implementation 
 - [x] Cover older TSP-managed sales in the survey quote action. Check recipient eligibility. Omit private links from new history.
 - [x] A new broker fee needs a real application to count as earned. Keep received payments and older records.
 - [x] Correct the Nudge evidence in Help only. The colleague gets a bell alert. Boardwalk is separate.
-- [ ] Use current buyer survey quotes when booking and undoing. Preserve older quotes and settled fees.
+- [x] Use current buyer survey quotes when booking and undoing. Preserve older quotes and settled fees.
 - [ ] Show the existing File setup, Reminders and To-Do counts on first open.
 
 ### Finishing and reopening a review
@@ -234,7 +243,7 @@ The founder approved all 17 items below. An unchecked item needs implementation 
 - [x] The [pilot](../../../scripts/mcp-pilot-verify.ts) checked the earlier buyer, a race at save, another connection, unchanged step names with changed states, cash and mortgage searches, a deposit, both undo modes, history and repeat requests. Restoring the three mortgage steps remains a separate choice.
 - [x] Passed 138 local correction checks, 44 TSP service checks, 133 mortgage checks, 46 HTTP checks, 448 pilot checks, 284 database checks, 202 acceptance checks and 1,117 tests across 130 suites. Both signed-in browser cases passed, including a fresh decision to restore the survey and report. The server logged an aborted request between cases and could not load Stripe.js. Payments and external mail were outside these tests. A test fixture now includes the director’s file access and an optional action is checked before use. Regenerated damaged Next.js route types after the browser run and repeated type checking.
 - [x] **Help impact** W037 start. [Private draft](../../../prisma/migrations/20270101223000_help_mcp_step_review/migration.sql). No guidance published.
-- [ ] Compare both hosted clients. Separate quote issue awaiting a decision. On a synthetic relist [TSP’s booking service](../../../lib/services/survey-booking.ts) listed the previous buyer’s booked quote, then changed it to lost when the next buyer used another firm. The experiment rolled back. The [native undo filter](../../../app/actions/milestones.ts) also matches that earlier quote. The assistant’s booking path uses current quotes. The assistant’s milestone undo does not reopen quotes. Recheck the portal and both assistants after a decision. No existing quote or fee was edited.
+- [ ] Compare both hosted clients. The original comparison changed an earlier buyer’s booked quote when the next buyer chose another firm. The founder approved the [current buyer booking and undo fix](#survey-choices-and-undo-for-the-current-buyer). No backfill.
 
 ### Finding file tasks and reviews
 
@@ -1852,7 +1861,7 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 299 | 78 |
+| R | 298 | 78 |
 | G | 7 | 26 |
 | H | 66 | 42 |
 | X | 21 | 29 |
@@ -1862,7 +1871,7 @@ The guide list covers professional goals. This second view counts code reference
 - **H** currently uses the signed-in app, a device, a provider or a privileged approval. Keep credentials and payment details in TSP. Changing file visibility requires signed-in review each time. Check each allowed journey into the app and back. File contents require a specific approval for each document.
 - **X** includes retired paths. Otherwise it is an implementation detail, timer, background job, other identity or administration. Check the effect in the initiating professional workflow. Do not make a consumer token or worker job callable by an assistant.
 
-The [drift test](../../../__tests__/mcp/professional-workflows.test.ts) checks 66 page files and two layouts including account and business route groups. Following imports identified 393 names across 93 modules. This includes the original 389 named references, `startHubChain` from a dynamic import and three Help page actions. The roster and agency namespace imports led to existing names. Type-only references were excluded. The API scan expands 97 literal paths or prefixes into 147 route files and 175 methods, including sibling routes reached through a shared prefix.
+The [drift test](../../../__tests__/mcp/professional-workflows.test.ts) checks 66 page files and two layouts including account and business route groups. Following imports identified 392 names across 93 modules. Of the original 389 named references, 388 remain. The separate survey save is now part of milestone confirmation. This total also includes `startHubChain` from a dynamic import and three Help page actions. The roster and agency namespace imports led to existing names. Type-only references were excluded. The API scan expands 97 literal paths or prefixes into 147 route files and 175 methods, including sibling routes reached through a shared prefix.
 
 These are source matches. Dynamic code, service calls directly from pages, conditional rendering and entry points outside these roots still need manual reconciliation. A reference can exist in a comment or a parked page. Check eligible and refused users, saved state and side effects before accepting any match. Do not expose this inventory as an API.
 
@@ -2027,7 +2036,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [start-hub-chain](../../../app/actions/start-hub-chain.ts) | `startHubChain` | — | — | `grow_chain` |
 | [sticky-notes](../../../app/actions/sticky-notes.ts) | `createStickyNote` `deleteStickyNote` `updateStickyNote` | — | — | `get_sticky_notes` `manage_sticky_note` |
 | [support](../../../app/actions/support.ts) | `getSupportConversationAction` `listSupportConversationsAction` `markSupportReadAction` `sendSupportMessageAction` `startSupportConversationAction` | — | — | `get_support` `manage_support` |
-| [survey-booking](../../../app/actions/survey-booking.ts) | `getSurveyBookingOptions` `recordSurveyBooking` | — | — | `preview_manage_booking` `manage_booking` `preview_milestone_confirmation` `confirm_milestone` |
+| [survey-booking](../../../app/actions/survey-booking.ts) | `getSurveyBookingOptions` | — | — | `preview_manage_booking` `manage_booking` `preview_milestone_confirmation` `confirm_milestone` |
 | [survey-email](../../../app/actions/survey-email.ts) | `buildSurveyorEmailDraft` | — | — | `prepare_email` `preview_email` `send_email` |
 | [tasks](../../../app/actions/tasks.ts) | `advanceChaseTaskAction` `advanceManyChaseTasksAction` `chaseNowFromLogAction` `completeTaskAction` `extendReminderSnoozeAction` `getTransactionReminderCountAction` `markStepsChasedAction` `snoozeManyAction` `snoozeTaskAction` `wakeupReminderAction` | — | — | `confirm_milestone` `get_sale_tasks` `manage_chase` `preview_milestone_confirmation` | `runReminderEngineAction` |
 | [transaction-summary](../../../app/actions/transaction-summary.ts) | — | — | — | — | `generateTransactionSummaryAction` |

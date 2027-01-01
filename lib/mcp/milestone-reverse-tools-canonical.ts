@@ -201,6 +201,8 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
           { label: "Milestone", value: entry.title },
           { label: "Side", value: side === "vendor" ? "seller" : "buyer" },
           ...(reinstated.length ? [{ label: "Reinstates", value: reinstated.map(m => m.title).join(", ") }] : []),
+          ...(code === "PM9" && file.surveyQuotes ? [{ label: "Survey quotes",
+            value: file.surveyQuotes + (file.surveyQuotes === 1 ? " quote reopens" : " quotes reopen") + " for this buyer. Settled fees stay unchanged." }] : []),
           ...(reverseBilling ? [{ label: "Billing", value: reverseBilling.note }] : []),
           ...(reasonStr ? [{ label: "Reason", value: reasonStr }] : []),
           ...(COMPLETION_CODES.has(code) ? [{ label: "File", value: "reopens from completed to active" }] : []),
@@ -417,6 +419,8 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
           ...(partnerName ? [{ label: "Bilateral partner", value: partnerName }] : []),
           { label: "Mode", value: mode === "cascade" ? `cascade (${impact.cascade.length} downstream reverse)` : `target-only (${impact.cascade.length} downstream flagged out-of-order)` },
           ...(impact.cascade.length ? [{ label: mode === "cascade" ? "Also undo" : "Keep completed", value: impact.cascade.map(m => m.name).join(", ") }] : []),
+          ...(file.surveyQuotes && (code === "PM9" || (mode === "cascade" && impact.cascade.some(m => m.code === "PM9")))
+            ? [{ label: "Survey quotes", value: file.surveyQuotes + (file.surveyQuotes === 1 ? " quote reopens" : " quotes reopen") + " for this buyer. Settled fees stay unchanged." }] : []),
           { label: "Progress", value: `${impact.currentPercent}% -> ${mode === "cascade" ? impact.cascadePercent : impact.targetOnlyPercent}%` },
           ...(undoBilling ? [{ label: "Billing", value: undoBilling.note }] : []),
           ...(reasonStr ? [{ label: "Reason", value: reasonStr }] : []),

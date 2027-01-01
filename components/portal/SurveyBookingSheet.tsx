@@ -13,7 +13,7 @@ import { PortalSheet } from "./PortalSheet";
 import { P } from "./portal-ui";
 import { DateField } from "@/components/ui/DateField";
 import { isValidEmail } from "@/lib/utils";
-import { portalConfirmMilestoneAction, getPortalSurveyBookingOptions, recordPortalSurveyBookingAction } from "@/app/actions/portal";
+import { portalConfirmMilestoneAction, getPortalSurveyBookingOptions } from "@/app/actions/portal";
 import type { SurveyBookingOption, SurveyBookingChoice } from "@/lib/services/survey-booking";
 
 async function fireConfetti() {
@@ -81,9 +81,11 @@ export function SurveyBookingSheet({
 
     setLoading(true);
     try {
-      const res = await portalConfirmMilestoneAction({ token, milestoneDefinitionId: milestoneId, eventDate: surveyDate, mirrorSourceToken });
+      const res = await portalConfirmMilestoneAction({
+        token, milestoneDefinitionId: milestoneId, eventDate: surveyDate, mirrorSourceToken,
+        surveyBooking: { choice: finalChoice, quoteIds: (options ?? []).map(q => q.quoteRequestId) },
+      });
       if (res.ok) {
-        await recordPortalSurveyBookingAction({ token, choice: finalChoice }).catch(() => {});
         await fireConfetti();
         onClose();
         onConfirmed?.();

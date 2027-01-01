@@ -3,7 +3,7 @@ import { stepConfirmFileEmailsAllowed } from "@/lib/email/step-confirm-emails";
 import { isActiveRoundContact } from "@/lib/contacts/round-scope";
 import { getProviderLogoUrl } from "@/lib/supabase-storage";
 import { bookingAudience, type BookingAudience } from "@/lib/services/booking-details";
-import { getBookedSurveyorName } from "@/lib/services/survey-booking";
+import { getBookedSurveyorName, applySurveyBooking, type SurveyBookingChoice } from "@/lib/services/survey-booking";
 import { preheader } from "@/lib/email/preheader";
 import { extractPostcode } from "@/lib/services/property-intel";
 import { sendEmail, isSuppressed } from "@/lib/email";
@@ -1185,10 +1185,11 @@ export async function portalCompleteMilestone(input: {
   token: string;
   milestoneDefinitionId: string;
   eventDate?: string | null;
+  surveyBooking?: { choice: SurveyBookingChoice; quoteIds: string[] };
 }) {
   const contact = await prisma.contact.findUnique({
     where: { portalToken: input.token },
-    select: { id: true, name: true, roleType: true, buyerRoundId: true, propertyTransactionId: true },
+    select: { id: true, portalEligible: true, name: true, roleType: true, buyerRoundId: true, propertyTransactionId: true },
   });
   if (!contact) throw new Error("Invalid token");
 
@@ -1223,6 +1224,10 @@ export async function portalCompleteMilestone(input: {
     where: { id: input.milestoneDefinitionId, side },
   });
   if (!def) throw new Error("Milestone not found");
+  if (input.surveyBooking && (def.code !== "PM9" || contact.roleType !== "purchaser" ||
+      !contact.portalEligible || !contact.buyerRoundId || !Array.isArray(input.surveyBooking.quoteIds))) {
+    throw new Error("Check the current survey booking.");
+  }
 
   // B1 hard-block: clients cannot self-confirm the six bilateral / agent-
   // only codes. Defence in depth — even if the portal UI fails to strip the
@@ -1310,6 +1315,11 @@ export async function portalCompleteMilestone(input: {
       eventDate: input.eventDate ? new Date(input.eventDate) : null,
       awaitingBookingConfirmation: isProvisionalBooking,
     }, ptx);
+    if (input.surveyBooking) {
+      const saved = await applySurveyBooking(contact.propertyTransactionId, input.surveyBooking.choice,
+        null, contact.buyerRoundId, ptx, input.surveyBooking.quoteIds);
+      if (!saved.ok) throw new Error(saved.error);
+    }
 
     if (counterDefId) {
       // Phase 1 commit 5 — counterpart sits on the OPPOSITE side of the
