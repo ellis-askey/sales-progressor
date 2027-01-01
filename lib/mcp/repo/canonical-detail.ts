@@ -12,6 +12,7 @@
 // fallback, no privileged connection.
 
 import type { Prisma } from "@prisma/client";
+import { activityCopy } from "../secure-copy";
 import { linkedTaskWhere } from "@/lib/services/mcp-tasks";
 import type { AccessScope } from "@/lib/security/access-scope";
 import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
@@ -349,10 +350,10 @@ export async function canonicalActivity(mcp: McpPrisma, scope: AccessScope, ref:
       return { state: "unknown" as const, verified: false };
     };
     const items = [
-      ...notes.map((n) => ({ id: n.id, at: n.createdAt.toISOString(), type: "note" as const, summary: n.content.slice(0, 280) })),
+      ...notes.map((n) => ({ id: n.id, at: n.createdAt.toISOString(), type: "note" as const, summary: activityCopy(n.content).slice(0, 280) })),
       ...messages.map((m) => {
         const activityRef = "message:" + m.id;
-        if (m.type === "internal_note") return { id: m.id, activityRef, at: m.createdAt.toISOString(), type: "note" as const, summary: (m.content ?? "").slice(0, 280) };
+        if (m.type === "internal_note") return { id: m.id, activityRef, at: m.createdAt.toISOString(), type: "note" as const, summary: activityCopy(m.content ?? "").slice(0, 280) };
         // A manually-recorded chase (recordManualChase / the UI "↻ Chased" button) writes an
         // outbound row bound to a chaseTask with the fixed marker content and NO delivery stamps.
         // It is an INTERNAL record that a chase happened (e.g. a phone call) — NOT a sent email.
@@ -377,9 +378,9 @@ export async function canonicalActivity(mcp: McpPrisma, scope: AccessScope, ref:
           type: "correspondence" as const,
           direction: m.type === "inbound" ? ("inbound" as const) : ("outbound" as const),
           method: m.method ?? undefined,
-          subject: m.subject ?? undefined,
+          subject: m.subject ? activityCopy(m.subject) : undefined,
           recipient: m.recipientName ?? undefined,
-          summary: (m.content ?? "").slice(0, 280),
+          summary: activityCopy(m.content ?? "").slice(0, 280),
           // delivery state applies only to outbound mail we sent; inbound has none.
           ...(m.type !== "inbound" && (!m.method || m.method === "email") ? { delivery: deliveryOf(m) } : {}),
         };
@@ -843,8 +844,8 @@ export async function canonicalOverview(mcp: McpPrisma, scope: AccessScope, ref:
     ]);
     const openTaskCount = [...manualStatuses, ...chaseStatuses, ...reminderStatuses].filter((r) => !CLOSED.has(String(r.status))).length;
     const cands: Array<{ at: Date; type: string; summary: string }> = [];
-    if (recentNote) cands.push({ at: recentNote.createdAt, type: "note", summary: recentNote.content.slice(0, 160) });
-    if (recentMsg) cands.push({ at: recentMsg.createdAt, type: recentMsg.type === "inbound" ? "inbound" : recentMsg.type === "internal_note" ? "note" : "outbound", summary: (recentMsg.subject ?? recentMsg.content ?? "").slice(0, 160) });
+    if (recentNote) cands.push({ at: recentNote.createdAt, type: "note", summary: activityCopy(recentNote.content).slice(0, 160) });
+    if (recentMsg) cands.push({ at: recentMsg.createdAt, type: recentMsg.type === "inbound" ? "inbound" : recentMsg.type === "internal_note" ? "note" : "outbound", summary: activityCopy(recentMsg.subject ?? recentMsg.content ?? "").slice(0, 160) });
     if (recentConfirmation?.completedAt) cands.push({ at: recentConfirmation.completedAt, type: "milestone", summary: `${recentConfirmation.milestoneDefinition.name} confirmed` });
     cands.sort((a, b) => (a.at < b.at ? 1 : -1));
     const mostRecentActivity = cands[0] ? { at: cands[0].at.toISOString(), type: cands[0].type, summary: cands[0].summary } : null;

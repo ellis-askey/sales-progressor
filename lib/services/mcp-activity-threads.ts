@@ -1,4 +1,5 @@
 import "server-only";
+import { activityCopy, safeActivityInput } from "@/lib/mcp/secure-copy";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { activityChange, reactions, type ActivityChange } from "@/lib/mcp/actions/activity-entry";
@@ -6,6 +7,7 @@ import { hashPayload } from "@/lib/mcp/actions/approval";
 import { FileRefusal } from "@/lib/mcp/actions/reviewed-file";
 import { liveContacts } from "@/lib/mcp/repo/current-buyer";
 import { activityAlertOptions, planActivityAlerts } from "./mcp-activity-alerts";
+import { clientChoices, reviewSharedActivity } from "./mcp-activity-sharing";
 import { progressionBusinessesEnabled } from "@/lib/progression/flags";
 import { scopeOwnershipWhere } from "@/lib/security/access-scope";
 import {
@@ -75,7 +77,7 @@ function excerpt(m: Message) {
   if (m.providerMessageId || m.sentEmailHtml || m.conversationId || m.isAutomated || m.recipientEmail || m.sentAt) {
     return "Recorded communication. Check correspondence in TSP.";
   }
-  return m.content.replace(/(?:https?:\/\/|www\.|\/(?:portal|invite|reset|confirm-action)[/?])[^\s<>]+/gi, "[link withheld]").slice(0, 4000);
+  return activityCopy(m.content).slice(0, 4000);
 }
 function reactionSummary(value: unknown, id: string) {
   const stored = parseReactions(value);
@@ -123,7 +125,7 @@ export async function readActivityThread(ctx: SaleClient, saleRef: string, activ
   try {
     return await prisma.$transaction(async db => {
       const c = await context(db, ctx, saleRef);
-      if (!activityRef) return noteOptions(db, c);
+      if (!activityRef) return { ...await noteOptions(db, c), portalChoices: await clientChoices(db, c.sale) };
       const { entry, root, anchor, authorId } = await target(db, c, activityRef);
       if (alertOptions) return activityAlertOptions(db, c, { authorId, businessOnly: root.businessOnly });
       const rows = await db.outboundMessage.findMany({
@@ -145,15 +147,16 @@ async function prepare(db: SaleDb, ctx: SaleClient, request: ActivityChange): Pr
   const userId = who.id;
   const transactionId = sale.id;
   const a = request.change;
+  if ("content" in a && !safeActivityInput(a.content)) throw new FileRefusal("Keep links, credentials and payment details in TSP.");
   const rows = [{ label: "Property", value: sale.propertyAddress }];
   const audience = (privateNote: boolean) => rows.push({ label: "Audience", value: privateNote
     ? "Progression team and authorised administrators only" : "Professionals with file access, including the agency" });
   const base = { activityChange: request, rows };
   const result = (activityRef: string) => ({ note: "Activity updated. No message or alert sent.", result: { activityRef, change: a.type } });
-  if (a.type === "note" || a.type === "log") {
+  if (a.type === "note" || a.type === "log" || a.type === "shareLog") {
     const businessOnly = a.type === "note" && a.audience === "business";
     if (businessOnly && !c.privateNotes) throw new FileRefusal("A private team note is unavailable here. No note was shared.");
-    const ids = a.type === "log" ? a.contactRefs : [];
+    const ids = a.type === "note" ? [] : a.contactRefs;
     if (new Set(ids).size !== ids.length) throw unavailable();
     const current = ids.length ? (await noteOptions(db, c)).people : [];
     const people = ids.map(id => {
@@ -161,6 +164,7 @@ async function prepare(db: SaleDb, ctx: SaleClient, request: ActivityChange): Pr
       if (matches.length !== 1) throw new FileRefusal("Choose a current, unambiguous contact on this sale.");
       return matches[0];
     });
+    if (a.type === "shareLog") return reviewSharedActivity(db, ctx, sale, request, a, people, who.role);
     if (a.type === "log") {
       rows.push({ label: "Record only", value: a.direction + " " + a.method },
         { label: "With", value: people.map(p => p.name + " (" + p.role + ")").join(", ") });

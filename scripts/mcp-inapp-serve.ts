@@ -68,6 +68,8 @@ async function main() {
       fixtureId = pilot.id;
       // Give the signed-in professional a self-managed file in their own Hub.
       await app.propertyTransaction.update({ where: { id: FIC.saleX1 }, data: { agentUserId: pilot.id } });
+      await app.contact.updateMany({ where: { propertyTransactionId: FIC.saleX1, roleType: "purchaser", buyerRoundId: FIC.roundX1 },
+        data: { portalEligible: true, portalToken: secret() } });
       const from = "pilot.correspondence@example.invalid";
       await app.outboundMessage.create({ data: {
         transactionId: FIC.saleX1, agencyId: FIC.agencyA, type: "inbound", method: "email", recipientEmail: from,

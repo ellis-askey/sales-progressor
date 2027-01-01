@@ -1496,6 +1496,17 @@ export async function writeInternalActivity(input: CreateCommInput, db: Prisma.T
   return record;
 }
 
+// A client-visible log needs its own signed audience and a post-commit
+// delivery plan. Never permit the empty-audience legacy broadcast here.
+export async function writeSharedActivity(input: CreateCommInput, db: Prisma.TransactionClient) {
+  if (!input.visibleToClient || input.businessOnly || !input.sharedWithContactIds?.length ||
+      !input.contactIds.length || input.chaseTaskId || input.isAutomated || input.type === "internal_note" ||
+      !input.method || input.method === "whatsapp") throw new Error("Check the activity and the clients selected for sharing.");
+  const { record } = await writeCommunicationRecord(input, db, true);
+  await touchLastActivity(input.transactionId, db);
+  return record;
+}
+
 export async function createCommunicationRecord(input: CreateCommInput) {
   if (input.chaseTaskId && input.type === "outbound" && !input.chaseOperationId && !input.id) {
     throw new Error("A chase operation identity is required");

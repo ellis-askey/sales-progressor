@@ -378,6 +378,138 @@ async function main() {
       check("The queue drain leaves one unsent email on hold with a correspondence record", drained.sent === 0 &&
         drained.skipped === 1 && row.sentAt === null && row.errorAt === null && !!row.outboundMessageId);
       const other = await login();
+      if (process.argv.includes("--activity-sharing")) {
+        const { getPortalTimeline } = await import("@/lib/services/portal");
+        const saleRef = FIC.saleX1;
+        const vendor = await prisma.contact.findFirstOrThrow({ where: { propertyTransactionId: saleRef, roleType: "vendor" } });
+        const second = await prisma.contact.create({ data: { propertyTransactionId: saleRef, roleType: "vendor",
+          name: "Second seller", portalEligible: true, portalToken: "second-seller-local", email: "seller2@example.invalid" } });
+        const portal = (role: "vendor" | "purchaser", contactId: string, round: string | null = null) =>
+          getPortalTimeline(saleRef, role, contactId, { buyerRoundId: round, activeBuyerRoundId: FIC.roundX1 })
+            .then(rows => rows.map(item => item.id));
+        const fixture = await prisma.outboundMessage.create({ data: { transactionId: saleRef, createdById: id,
+          type: "outbound", method: "phone", contactIds: [vendor.id], visibleToClient: true,
+          sharedWithContactIds: [vendor.id], content: "For one named seller" } });
+        const firstSeller = (await portal("vendor", vendor.id)).includes(fixture.id);
+        const otherSeller = (await portal("vendor", second.id)).includes(fixture.id);
+        const buyerSees = (await portal("purchaser", buyer.id, FIC.roundX1)).includes(fixture.id);
+        console.log("Audience probe on native portal. First seller, other seller, buyer", firstSeller, otherSeller, buyerSees);
+        check("The named seller sees the update and the buyer cannot", firstSeller && !buyerSees);
+        const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+        const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+        const { activityChange } = await import("@/lib/mcp/actions/activity-entry");
+        const changeContact = (cid: string, data: { portalToken?: string; portalEligible?: boolean; unsubscribedAt?: Date | null;
+          emailBouncedAt?: Date | null; email?: string }) => prisma.contact.update({ where: { id: cid }, data });
+        await changeContact(vendor.id, { portalToken: "first-seller-local" });
+        await changeContact(buyer.id, { portalToken: "buyer-portal-local" });
+        const secondBuyer = await prisma.contact.create({ data: { propertyTransactionId: saleRef, name: "Another buyer",
+          buyerRoundId: FIC.roundX1, roleType: "purchaser", portalEligible: true, portalToken: "other-buyer-portal-local",
+          email: "second-buyer@example.invalid" } });
+        const invoke = async (name: string, args: object, token?: string) => {
+          const r = await call(name, { saleRef, ...args }, token);
+          return { text: r[0].text, ...JSON.parse(r[1]?.text ?? "{}") };
+        };
+        const act = "manage_sale_activity";
+        const options = () => invoke("get_sale_activity", { view: "noteOptions" }, readonly.access_token);
+        const preview = (change: object) => invoke("preview_" + act, { change });
+        const apply = (change: object, approvalRef: string, token?: string) => invoke(act, { change, approvalRef }, token);
+        const review = async (change: object) => {
+          const response = await preview(change);
+          const ref = response.approvalRef;
+          assert(ref, response.text);
+          const record = await loadApproval(prisma, ref);
+          assert(record && await canReviewApproval(record, id) && !await canReviewApproval(record, FIC.userBDirector));
+          return { ref, record, display: JSON.stringify(record.display) };
+        };
+        const choice = await options();
+        const raw = JSON.stringify(choice);
+        check("Current audience names include both sellers and buyers without credentials or email addresses",
+          [vendor.id, second.id, buyer.id, secondBuyer.id].every(ref => raw.includes(ref)) &&
+          !/portal-local|seller-local|@/.test(raw) &&
+          choice.portalChoices.filter((p: { allSellersRequired: boolean }) => p.allSellersRequired).length === 2);
+        const update = { type: "shareLog", direction: "outbound", method: "phone", content: "The office is checking the time.",
+          contactRefs: [vendor.id], shareWithRefs: [buyer.id] };
+        const protectedEntry = await prisma.outboundMessage.create({ data: { transactionId: saleRef, type: "internal_note",
+          createdById: id, content: "Test verification code SAMPLE-ONLY and /portal/sample-link", contactIds: [],
+          createdAt: new Date(Date.now() + 1000) } });
+        const visible = JSON.stringify([await invoke("get_sale_activity", {}), await invoke("get_sale_details", {}),
+          await invoke("get_sale_activity", { view: "thread", activityRef: "message:" + protectedEntry.id })]);
+        check("Private links and credential/payment details stay out of chat and cannot be saved or shared",
+          !/SAMPLE-ONLY|sample-link/.test(visible) && visible.includes("private details kept in TSP") &&
+          !(await preview({ ...update, content: "Send the card number here" })).approvalRef &&
+          !(await preview({ type: "note", content: "/portal/sample-link", audience: "file" })).approvalRef &&
+          JSON.stringify(await call("add_sale_note", { saleRef, content: "Account number SAMPLE-ONLY" })).includes("payment details"));
+        const audience = (...refs: string[]) => ({ ...update, shareWithRefs: refs });
+        check("Partial seller, unknown and repeated recipients are refused. There is no legacy broadcast or hidden audience",
+          !(await preview(audience(vendor.id))).approvalRef && !(await preview(audience("other-sale"))).approvalRef &&
+          !(await preview(audience(buyer.id, buyer.id))).approvalRef &&
+          !activityChange.safeParse({ saleRef, change: audience() }).success &&
+          !activityChange.safeParse({ saleRef, change: { ...update, visibleToClient: false } }).success &&
+          !activityChange.safeParse({ saleRef, change: { ...update, content: "<b>New wording</b>" } }).success &&
+          !(await preview({ ...update, content: "Use /portal/private" })).approvalRef);
+        await changeContact(second.id, { portalEligible: false });
+        check("Removing a portal keeps ineligible people off the list and prevents a partial seller share",
+          !(await options()).portalChoices.some((p: { role: string }) => p.role === "vendor") &&
+          !(await preview(audience(vendor.id, second.id))).approvalRef);
+        await changeContact(second.id, { portalEligible: true });
+        const held = await review(update);
+        check("Separate participant and audience disclosures include the cross-side warning, held delivery and no usable portal link",
+          held.display.includes("Check both sides") && held.display.includes("Conversation with") && held.display.includes("Portal audience") &&
+          held.display.includes("Emails and device alerts are held") && held.display.includes("[private portal link]") &&
+          !/portal-local|seller-local|\/portal\//.test(held.display) && (await apply(update, held.ref)).executed === false);
+        assert(await simulateReview(held.ref));
+        check("A different client, wording or connection cannot reuse this approval",
+          (await apply(audience(secondBuyer.id), held.ref)).executed === false &&
+          (await apply({ ...update, content: "Other" }, held.ref)).executed === false &&
+          (await apply(update, held.ref, other.access_token)).executed === false);
+        await changeContact(buyer.id, { portalToken: "rotated-buyer-portal-local" });
+        check("Rotating a private portal link cancels the stale review and blocks the post",
+          !await canReviewApproval(held.record, id) && !(await apply(update, held.ref)).executed);
+        const pending = await review(update);
+        assert(await simulateReview(pending.ref));
+        await changeContact(buyer.id, { unsubscribedAt: new Date() });
+        check("A new opt-out stops the approved share and removes email from a fresh review",
+          !await canReviewApproval(pending.record, id) && !(await apply(update, pending.ref)).executed &&
+          (await review(update)).display.includes("No email"));
+        await changeContact(buyer.id, { unsubscribedAt: null, emailBouncedAt: new Date() });
+        assert((await review(update)).display.includes("No email"));
+        await changeContact(buyer.id, { emailBouncedAt: null });
+        const fresh = await review(update);
+        assert(await simulateReview(fresh.ref));
+        const both = await Promise.all([apply(update, fresh.ref), apply(update, fresh.ref)]);
+        const success = both.find(x => x.executed);
+        assert(success, JSON.stringify(both.map(x => x.text)));
+        const savedId = success.activityRef.slice(8);
+        const record = await prisma.outboundMessage.findUniqueOrThrow({ where: { id: savedId } });
+        check("One concurrent winner, one post, exact participant, exact buyer audience, no email stamps or queue",
+          both.filter(x => x.executed).length === 1 && (await apply(update, fresh.ref)).duplicate && success.heldEmails === 1 &&
+          success.deviceRequests === 0 && !record.sentAt && !record.sentEmailHtml && record.visibleToClient &&
+          record.contactIds.join() === vendor.id && record.sharedWithContactIds.join() === buyer.id &&
+          await prisma.outboundMessage.count({ where: { transactionId: saleRef, content: update.content } }) === 1 &&
+          await prisma.outboundEmailQueue.count() === 1);
+        check("The real portal shows the update only to the named buyer, never the participant, the other buyer or sellers",
+          (await portal("purchaser", buyer.id, FIC.roundX1)).includes(savedId) &&
+          !(await portal("purchaser", secondBuyer.id, FIC.roundX1)).includes(savedId) &&
+          !(await portal("vendor", second.id)).includes(savedId) && !(await portal("vendor", vendor.id)).includes(savedId));
+        const sellers = audience(vendor.id, second.id);
+        const all = await review(sellers);
+        assert(await simulateReview(all.ref));
+        const sent = await apply(sellers, all.ref);
+        check("Both named sellers see their shared update. The buyer does not",
+          all.display.includes("All sellers") && sent.heldEmails === 2 &&
+          (await portal("vendor", vendor.id)).includes(sent.activityRef.slice(8)) &&
+          (await portal("vendor", second.id)).includes(sent.activityRef.slice(8)) &&
+          !(await portal("purchaser", buyer.id, FIC.roundX1)).includes(sent.activityRef.slice(8)));
+        const next = await review(update);
+        assert(await simulateReview(next.ref));
+        const round = await prisma.buyerRound.create({ data: { transactionId: saleRef, roundNumber: 2 } });
+        await prisma.propertyTransaction.update({ where: { id: saleRef }, data: { activeBuyerRoundId: round.id } });
+        check("Replacing the buyer removes the old buyer option, preview and ability to share",
+          !JSON.stringify(await options()).includes(buyer.id) && !(await preview(update)).approvalRef &&
+          !await canReviewApproval(next.record, id) && !(await apply(update, next.ref)).executed);
+        console.log("ACTIVITY SHARING CHECKS PASSED", passed);
+        return;
+      }
       if (process.argv.includes("--activity-threads")) {
         const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
         const { loadApproval } = await import("@/lib/mcp/http/confirm-page");

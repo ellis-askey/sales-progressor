@@ -11,6 +11,7 @@
 import { toUKDateStr } from "@/lib/utils";
 import { directBooking } from "./direct-booking";
 import { activityChange } from "./actions/activity-entry";
+import { safeActivityInput } from "./secure-copy";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -61,7 +62,7 @@ export function registerCanonicalWriteTools(server: McpServer, scope: AccessScop
   server.registerTool(
     "preview_manage_sale_activity",
     {
-      description: "Review one change to file Activity in TSP. Use get_sale_activity view noteOptions for a new note or a manual log with named participants. For a reply, edit, removal or reaction use activityRef and version from view thread. Choose selected true to react, false to undo. Removal permanently deletes your own internal note or reply with no replies. For an explicitly requested reply alert, use view replyOptions. Pass the original author's personRef in notifyAuthorRef or include each @Full Name and its personRef in mentionRefs. Never include the same person twice. No client sharing, email or chase.",
+      description: "Review one change to file Activity in TSP. Use get_sale_activity view noteOptions for a new note or a manual log with named participants. For a reply, edit, removal or reaction use activityRef and version from view thread. Choose selected true to react, false to undo. Removal permanently deletes your own internal note or reply with no replies. For an explicitly requested reply alert, use view replyOptions. Pass the original author's personRef in notifyAuthorRef or include each @Full Name and its personRef in mentionRefs. Never include the same person twice. Only shareLog shares a new entry with clients. Use contactRefs for conversation participants and shareWithRefs for explicit names from portalChoices. Sharing can send email and device alerts. Review everyone and all wording in TSP. No chase.",
       inputSchema: activityChange.shape,
     },
     async request => {
@@ -90,6 +91,7 @@ export function registerCanonicalWriteTools(server: McpServer, scope: AccessScop
       inputSchema: { ...saleRef, content: z.string().min(1), kind: z.enum(["note", "call"]).optional(), ...idem },
     },
     async (a) => {
+      if (!safeActivityInput(String(a.content))) return out("Keep links, credentials and payment details in TSP.");
       const r = await canonicalAddNote(mcp, scope, actor, { saleId: String(a.saleRef), content: String(a.content), kind: (a.kind as "note" | "call") ?? "note", idempotencyKey: a.idempotencyKey ? String(a.idempotencyKey) : undefined });
       if (!r.ok) return out(`Could not record that: ${r.error}`);
       return out(r.duplicate ? "An identical entry was already recorded — not duplicated." : `Recorded on the file.`, { noteId: r.noteId ?? null, duplicate: !!r.duplicate });

@@ -820,6 +820,13 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       AND source='jan04-activity-alerts' AND ((guide='help.w013' AND version=5) OR (guide='help.w022' AND version=6) OR (guide='help.w031' AND version=8) OR (guide='help.w114' AND version=36))`)).rows.length === 4 &&
       (await count()) === original + ids.length + 192 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
 
+    const activitySharingDraft = migration("20270101034500_help_activity_sharing");
+    await admin.query(activitySharingDraft);
+    await admin.query(activitySharingDraft);
+    check("Help: Activity portal sharing and mail disclosure", (await admin.query(`SELECT guide FROM "HelpRevision" WHERE decision='draft' AND actor IS NULL
+      AND source='jan04-activity-sharing' AND ((guide='help.w022' AND version=7) OR (guide='help.w031' AND version=9) OR (guide='help.w114' AND version=37))`)).rows.length === 3 &&
+      (await count()) === original + ids.length + 195 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
+
     const { guides, validCopy } = await import("../lib/command/help/registry");
     const proposals = await admin.query(`SELECT * FROM (
       SELECT DISTINCT ON (guide) guide, copy, source FROM "HelpRevision" ORDER BY guide,version DESC
@@ -836,6 +843,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       /document/i.test(connection.copy.finish) && /separate approval/i.test(connection.copy.finish));
 
     await admin.query("ROLLBACK TO SAVEPOINT seeded");
+    newGuides.push("help.w022", "help.w031", "help.w114");
     newGuides.push("help.w013", "help.w022", "help.w031", "help.w114");
     newGuides.push("help.w022", "help.w031", "help.w114");
     newGuides.push("help.w022", "help.w031");
@@ -987,6 +995,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     await admin.query(activityPrivacyDraft);
     await admin.query(activityThreadDraft);
     await admin.query(activityAlertsDraft);
+    await admin.query(activitySharingDraft);
     check("Help: edited or released assistant guidance is protected", (await count()) === protectedCount);
     check("Help: no changes to edited, released, rejected, stale or superseded guides",
       JSON.stringify(before) === JSON.stringify(await history()));

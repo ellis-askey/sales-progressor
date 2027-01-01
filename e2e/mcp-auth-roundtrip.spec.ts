@@ -650,6 +650,27 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     expect(await alertReply()).toMatchObject({ executed: true, bellAlerts: 1, deviceAlerts: "held" });
     expect((await alertReply()).duplicate).toBe(true);
     console.log("Signed-in reply approved one named colleague. Device alert held and replay stopped.");
+    const portalUpdate = { saleRef: env.saleRef, change: { type: "shareLog", direction: "outbound", method: "phone",
+      contactRefs: [buyer.ref], shareWithRefs: [buyer.ref], content: "The office confirmed the time." } };
+    const portalPreview = js<{ approvalUrl: string; approvalRef: string }>(await client.callTool({
+      name: "preview_manage_sale_activity", arguments: portalUpdate,
+    }));
+    expect(new URL(portalPreview.approvalUrl).origin).toBe(BASE);
+    await page.goto(portalPreview.approvalUrl);
+    await expect(page.getByText("Conversation with", { exact: true })).toBeVisible();
+    await expect(page.getByText("Portal audience", { exact: true })).toBeVisible();
+    await expect(page.getByText(portalUpdate.change.content, { exact: true })).toBeVisible();
+    await expect(page.getByText(/Emails and device alerts are held/)).toBeVisible();
+    await expect(page.getByText(/\[private portal link\]/)).toBeVisible();
+    await expect(page.locator("body")).not.toContainText("/portal/");
+    await page.getByRole("button", { name: "Approve", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Action approved" })).toBeVisible();
+    const postUpdate = async () => js<{ executed: boolean; delivery?: string; duplicate?: boolean }>(await client.callTool({
+      name: "manage_sale_activity", arguments: { ...portalUpdate, approvalRef: portalPreview.approvalRef },
+    }));
+    expect(await postUpdate()).toMatchObject({ executed: true, delivery: "intercepted_held" });
+    expect((await postUpdate()).duplicate).toBe(true);
+    console.log("Signed-in approval posted one portal update. Private link withheld and both external routes held.");
     // Use a separate withdrawn property for a real, independent buyer approval.
     const replacement = { saleRef: env.replacementRef, buyer: { name: "Incoming Example" },
       purchaseType: "mortgage", pricePounds: 312500 };

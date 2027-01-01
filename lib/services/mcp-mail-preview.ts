@@ -1,6 +1,7 @@
 import "server-only";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
+import { clean, secure } from "@/lib/mcp/secure-copy";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { htmlToText } from "@/lib/chase/rich-text";
@@ -31,9 +32,6 @@ async function checkDate(file: File, createdAt: Date) {
     : file.activeBuyerRound;
   if (!round || (round.roundNumber > 1 && createdAt < round.createdAt)) throw refused();
 }
-const links = /(?:https?:\/\/|www\.|\/(?:portal|respond|unsubscribe|pause|s|verify|invite|claim)\/)\S+/gi;
-const clean = (value: string) => value.replace(links, "[link kept in TSP]");
-const secure = /(?:\b(?:password|passcode|one.time code|verification code|sort code|account number|card number|security code)\b|(?:\d[ -]?){13,19}\b)/i;
 export function plainMailCopy(value: string) {
   const withoutStyle = value.replace(/<(style|script|head)\b[^>]*>[\s\S]*?<\/\1>/gi, "");
   const text = clean(htmlToText(withoutStyle));
