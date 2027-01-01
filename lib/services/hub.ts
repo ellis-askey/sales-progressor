@@ -18,7 +18,9 @@ import type { ChaseContact, SolicitorRef } from "@/lib/services/chase-recipients
 import { calculateFileFeesPence, calculateProgressionFeePence, progressionFeeMissing, type FileFeesInput } from "@/lib/services/fees";
 import { calculateClientFee, parseFeeModel } from "@/lib/progression/client-fees";
 import { COMPLETION_REMINDER_CODES } from "@/lib/reminders/completion-codes";
-import { TSP_ONLY_TX_WHERE } from "@/lib/security/access-scope";
+import { getAccessScope, scopeOwnershipWhere, TSP_ONLY_TX_WHERE } from "@/lib/security/access-scope";
+import type { Session } from "next-auth";
+import { canAgentAccessFile } from "@/lib/security/agent-file-access";
 import { enquiryNeedsAttention, enquiryStalled } from "@/lib/enquiries/tracker";
 import { isActiveRoundContact } from "@/lib/contacts/round-scope";
 
@@ -54,6 +56,29 @@ const SEVERITY_MAP: Record<FlagKind, "overdue" | "watch" | "attention"> = {
   // it isn't time-critical — medium "attention", never "overdue".
   needs_setup:               "attention",
 };
+
+// The 14-day dismissal is shared by everyone on the file. Use the same file
+// gate as opening it, including a negotiator's access ceiling and assignment.
+export async function saveHubDismissal(session: Session, input: {
+  transactionId: string; cardKind: string; signature: string;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (!["gone_quiet", "mortgage_expiry", "files_at_risk"].includes(input.cardKind))
+    return { ok: false, error: "Unknown card." };
+  if (!input.transactionId || typeof input.transactionId !== "string") return { ok: false, error: "File not found." };
+  const scope = getAccessScope(session);
+  return prisma.$transaction(async db => {
+    const file = await db.propertyTransaction.findFirst({
+      where: scopeOwnershipWhere(scope, input.transactionId),
+      select: { id: true, agentUserId: true, assignedUserId: true },
+    });
+    if (!file || !await canAgentAccessFile(session, file)) return { ok: false as const, error: "File not found." };
+    const key = { transactionId: file.id, cardKind: input.cardKind, signature: input.signature };
+    const details = { dismissedUntil: new Date(Date.now() + 14 * 86_400_000), dismissedById: session.user.id };
+    await db.hubCardDismissal.upsert({ where: { transactionId_cardKind_signature: key },
+      create: { ...key, ...details }, update: details });
+    return { ok: true as const };
+  }, { isolationLevel: "Serializable" });
+}
 
 // Matches the established pattern from listTransactions (dashboard)
 export function buildTxWhere(vis: AgentVisibility): Prisma.PropertyTransactionWhereInput {
@@ -3418,7 +3443,9 @@ export async function getHubDiary(vis: AgentVisibility, restriction?: Prisma.Pro
   // Generous window — refined by JS filter below using UK date string.
   const windowStart = new Date(now.getTime() - 26 * 60 * 60 * 1000);
   const windowEnd   = new Date(now.getTime() + 26 * 60 * 60 * 1000);
-  const txWhere = restriction ? { AND: [buildTxWhere(vis), restriction] } : buildTxWhere(vis);
+  // Keep ownership OR assignment inside AND. The date OR below must not
+  // replace it on a personal view, even without an extra MCP restriction.
+  const txWhere = { AND: restriction ? [buildTxWhere(vis), restriction] : [buildTxWhere(vis)] };
 
   const [exchanges, completions] = await Promise.all([
     prisma.propertyTransaction.findMany({

@@ -2971,9 +2971,30 @@ async function main() {
         check("Negotiator can see today's own exchange but no colleague's address or prompts through MCP",
           personalHub.items.some(i=>i.card==="diary" && i.saleRef===mine.id) &&
           !JSON.stringify(personalHub).includes(colleagueSale.propertyAddress) && !personalHub.items.some(i=>i.saleRef===setup.id));
-        console.log("Diary role comparison. Native own, native colleague, MCP own, MCP colleague",
-          diary.some(i=>i.transactionId===mine.id),diary.some(i=>i.transactionId===colleagueSale.id),
-          personalHub.items.some(i=>i.saleRef===mine.id),personalHub.items.some(i=>i.saleRef===colleagueSale.id));
+        check("Diary shows the negotiator's own exchange and hides their colleague's exchange",
+          diary.some(i=>i.transactionId===mine.id) && !diary.some(i=>i.transactionId===colleagueSale.id));
+        const { sessionForIdentity } = await import("@/lib/mcp/oauth/identity");
+        const session = sessionForIdentity(negotiator);
+        const view = await resolveAgentVisibility(negotiator.id, FIC.agencyA);
+        const dismiss = (transactionId:string) => hub.saveHubDismissal(session,{transactionId, cardKind:"gone_quiet",signature:"quiet"});
+        const readDismissal = (transactionId:string) => prisma.hubCardDismissal.findFirst({
+          where:{transactionId,cardKind:"gone_quiet",signature:"quiet"}});
+        check("Guessed colleague and other agency files cannot be snoozed",
+          !(await dismiss(colleagueSale.id)).ok && !(await dismiss(FIC.saleB1)).ok &&
+          !await readDismissal(colleagueSale.id) && !await readDismissal(FIC.saleB1));
+        const snoozedAt = Date.now();
+        check("Snooze on an accessible file still lasts fourteen days", (await dismiss(mine.id)).ok &&
+          (await readDismissal(mine.id))!.dismissedUntil.getTime()>=snoozedAt+14*86_400_000 &&
+          (await readDismissal(mine.id))!.dismissedUntil.getTime()<=Date.now()+14*86_400_000);
+        await prisma.propertyTransaction.update({where:{id:colleagueSale.id},data:{assignedUserId:negotiator.id}});
+        check("An assignment restores both diary and snooze access",
+          (await hub.getHubDiary(view)).some(i=>i.transactionId===colleagueSale.id) && (await dismiss(colleagueSale.id)).ok);
+        const until = (await readDismissal(colleagueSale.id))!.dismissedUntil;
+        await prisma.propertyTransaction.update({where:{id:colleagueSale.id},data:{assignedUserId:null,completionDate:now}});
+        check("After unassignment today’s completion stays out of the diary and the existing dismissal cannot be extended",
+          !(await hub.getHubDiary(view)).some(i=>i.transactionId===colleagueSale.id) && !(await dismiss(colleagueSale.id)).ok &&
+          (await readDismissal(colleagueSale.id))!.dismissedUntil.getTime()===until.getTime() &&
+          await prisma.outboundEmailQueue.count()===1);
         console.log("HUB FOLLOW-UP CHECKS PASSED", passed);
         return;
       }
