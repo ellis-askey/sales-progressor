@@ -9558,6 +9558,118 @@ async function main() {
         console.log("CHAIN SETUP CHECKS PASSED", passed);
         return;
       }
+      if (process.argv.includes("--file-sections")) {
+        const { getFileSetup } = await import("@/lib/services/file-setup");
+        const file = await prisma.propertyTransaction.create({ data: {
+          propertyAddress: "Private sections fixture", status: "active", agencyId: FIC.agencyA,
+          agentUserId: id, serviceType: "self_managed", progressedBy: "agent",
+        } });
+        const transactionId = file.id;
+        const old = await prisma.buyerRound.create({ data: { transactionId, roundNumber: 1 } });
+        const current = await prisma.buyerRound.create({ data: { transactionId, roundNumber: 2 } });
+        const where = { id: transactionId };
+        await prisma.propertyTransaction.update({ where, data: { activeBuyerRoundId: current.id } });
+        type Tab = { key: string; label: string; url: string; count?: number };
+        const read = async (token = readonly.access_token, saleRef = transactionId, extra = {}): Promise<Tab[]> => {
+          const result = await call("get_sale_details", { saleRef, view: "sections", ...extra }, token);
+          return JSON.parse(result[1]?.text ?? "{}").sections ?? [];
+        };
+        const count = (tabs: Tab[], key: string) => tabs.find(row => row.key === key)?.count;
+        const has = (tabs: Tab[], key: string) => tabs.some(row => row.key === key);
+        const tabs = await read();
+        const labels = ["Overview", "File setup", "Activity", "Chain", "Reminders", "Chase timeline", "To-Do", "Documents", "Client portal"];
+        const page = origin + "/agent/transactions/" + transactionId;
+        check("Young self-managed file shows professional tabs in order on a read-only grant",
+          tabs.map(t => t.label).join() === labels.join());
+        check("Overview, Activity and Client portal use signed-in destinations without tokens",
+          tabs.every((t, i) => t.url === page + (i === 0 ? "" : "/" + t.key)) &&
+          tabs[2].key === "milestones" && tabs.at(-1)?.key === "client-portal" &&
+          !JSON.stringify(tabs).match(/whatsapp|private sections fixture|@|token/i));
+        check("Setup count agrees with the page and zero is explicit on an empty file",
+          count(tabs, "setup") === (await getFileSetup(transactionId)).remaining &&
+          count(tabs, "todos") === 0 && count(tabs, "reminders") === 0);
+        check("Another agency, a missing file and irrelevant area-sales filters are refused",
+          !(await read(undefined, FIC.saleB1)).length && !(await read(undefined, "..")).length &&
+          !(await read(undefined, transactionId, { months: 2 })).length);
+        const log = async (code: string, buyerRoundId: string | null, days: number, snooze = false) => {
+          const rule = await prisma.reminderRule.create({ data: { name: "Example " + code, targetMilestoneCode: code } });
+          return prisma.reminderLog.create({ data: {
+            transactionId, buyerRoundId, reminderRuleId: rule.id, nextDueDate: new Date(Date.now() + days * 86400000),
+            snoozedUntil: snooze ? new Date(Date.now() + 3 * 86400000) : null,
+          } });
+        };
+        await log("VM1", null, -1);
+        await log("PM2", current.id, 0);
+        await log("PM3", current.id, 4);
+        await log("PM4", old.id, -2);
+        await log("PM5", current.id, -1, true);
+        const escalated = await log("PM6", current.id, 3);
+        await prisma.chaseTask.create({ data: { transactionId, buyerRoundId: current.id, reminderLogId: escalated.id,
+          priority: "escalated", dueDate: escalated.nextDueDate } });
+        const done = await prisma.milestoneDefinition.findFirstOrThrow({ where: { code: "PM1" } });
+        await prisma.milestoneCompletion.create({ data: {
+          transactionId, buyerRoundId: current.id, milestoneDefinitionId: done.id, state: "not_required",
+        } });
+        await log("PM1", current.id, -5);
+        const task = { transactionId, title: "Private task note", createdById: id, agencyId: FIC.agencyA };
+        await prisma.manualTask.createMany({ data: [
+          task, { ...task, isPossible: true }, { ...task, isInternalSelfAssigned: true }, { ...task, status: "done" },
+          { ...task, isAgentRequest: true },
+        ] });
+        const ledger = async () => JSON.stringify(await Promise.all([
+          prisma.reminderLog.findMany({ where: { transactionId }, orderBy: { id: "asc" } }),
+          prisma.chaseTask.findMany({ where: { transactionId }, orderBy: { id: "asc" } }),
+          prisma.manualTask.findMany({ where: { transactionId }, orderBy: { id: "asc" } }),
+        ]));
+        const before = await ledger();
+        const populated = await read();
+        check("Overdue, due today and escalated count. Upcoming, snoozed, satisfied and earlier buyer do not",
+          count(populated, "reminders") === 3);
+        check("The director sees the ordinary task and their own request without any notes",
+          count(populated, "todos") === 2 && !JSON.stringify(populated).includes("Private task note"));
+        check("Two reads leave every log and task unchanged, including the overdue orphan",
+          JSON.stringify(await read()) === JSON.stringify(populated) && await ledger() === before);
+        await prisma.propertyTransaction.update({ where, data: {
+          createdAt: new Date(Date.now() - 15 * 86400000), status: "on_hold",
+        } });
+        const mature = await read();
+        check("On hold removes actionable reminders and older files move File setup after Documents",
+          count(mature, "reminders") === 0 && mature.at(-2)?.key === "setup" && mature.at(-3)?.key === "documents");
+        const colleague = await prisma.user.create({ data: { role: "negotiator", agencyId: FIC.agencyA,
+          mcpEnabled: true, email: "sections@example.invalid", name: "Example colleague", canViewAllFiles: false } });
+        const token = (await login(colleague.id, colleague.sessionVersion, "sales:read")).access_token;
+        check("An unassigned negotiator cannot discover the property", !(await read(token)).length);
+        await prisma.propertyTransaction.update({ where, data: { assignedUserId: colleague.id, status: "active" } });
+        check("An assigned negotiator can use the file", has(await read(token), "chase"));
+        process.env.MESSAGES_PILOT_STAFF_IDS = id;
+        process.env.MESSAGES_PILOT_TRANSACTION_IDS = FIC.saleB1;
+        check("Neither eligibility alone nor a listed but inaccessible property reveals Messages",
+          !has(await read(), "messages") && !(await read(undefined, FIC.saleB1)).length);
+        process.env.MESSAGES_PILOT_TRANSACTION_IDS = transactionId;
+        const pilot = await read();
+        check("Only a pilot user on an eligible file sees the Messages link, before Client portal",
+          pilot.at(-2)?.url === page + "/messages" && pilot.at(-1)?.key === "client-portal" &&
+          !has(await read(token), "messages"));
+        delete process.env.MESSAGES_PILOT_TRANSACTION_IDS;
+        delete process.env.MESSAGES_PILOT_STAFF_IDS;
+        const business = await prisma.progressionBusiness.create({ data: { name: "Example sections", mcpEnabled: true, isTsp: false } });
+        const worker = await prisma.user.create({ data: { name: "Example progressor", email: "tabs@example.invalid",
+          role: "sales_progressor", mcpEnabled: true, progressionBusinessId: business.id, progressionBusinessRole: "progressor",
+          canViewAllFiles: false } });
+        const assigned = (await login(worker.id, worker.sessionVersion, "sales:read")).access_token;
+        await prisma.propertyTransaction.update({ where, data: {
+          serviceType: "outsourced", progressionBusinessId: business.id, assignedUserId: worker.id,
+        } });
+        check("Reassignment denies the negotiator and hides the timeline from the agency",
+          !(await read(token)).length && !has(await read(), "chase") && has(await read(), "overview"));
+        const external = await read(assigned);
+        check("The external assignee sees the timeline and the open agency request only",
+          has(external, "chase") && count(external, "todos") === 1);
+        await prisma.propertyTransaction.update({ where, data: { assignedUserId: null } });
+        check("A progressor loses every link and count on reassignment", !(await read(assigned)).length);
+        console.log("FILE SECTIONS CHECKS PASSED", passed);
+        return;
+      }
       if (process.argv.includes("--file-setup")) {
         const { getFileSetup } = await import("@/lib/services/file-setup");
         const { loadApproval } = await import("@/lib/mcp/http/confirm-page");

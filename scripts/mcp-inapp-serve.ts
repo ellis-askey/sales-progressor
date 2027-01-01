@@ -97,7 +97,7 @@ async function main() {
         await app.propertyTransaction.update({where:{id:file.id},data:{activeBuyerRoundId:round.id,chainLinkId:link.id}});
       }
       fixtureId = pilot.id;
-      if (process.env.MCP_CHECK_CORRECTION==="1") {
+      if (process.env.MCP_CHECK_CORRECTION==="1" || process.env.MCP_CHECK_SECTIONS==="1") {
         const sample=await app.propertyTransaction.create({data:{
           agencyId:FIC.agencyA,agentUserId:pilot.id,propertyAddress:"17 Example Survey Lane",status:"active",
           progressedBy:"agent",serviceType:"self_managed",tenure:"freehold",purchaseType:"mortgage",

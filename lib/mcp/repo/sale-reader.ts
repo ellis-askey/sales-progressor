@@ -64,6 +64,7 @@ export interface SaleReader {
   getChain(ref: string): Promise<unknown | null>;
   getContacts(ref: string): Promise<unknown | null>;
   getAutomationState(ref: string): Promise<unknown | null>;
+  getSections?(ref: string): Promise<unknown | null>;
   getFileSummary?(ref: string): Promise<unknown | null>;
   getInformation?(ref: string, view: import("@/lib/services/mcp-property-information").FileInformation, months?: number): Promise<unknown | null>;
   getSetup?(ref: string): Promise<unknown | null>;
@@ -183,7 +184,7 @@ export class SyntheticSaleReader implements SaleReader {
 // query AND the database RLS independently refuses out-of-scope rows.
 export class CanonicalSaleReader implements SaleReader {
   readonly backing = "canonical" as const;
-  constructor(private db: McpPrisma, private scope: AccessScope, private actor?: string) {}
+  constructor(private db: McpPrisma, private scope: AccessScope, private actor?: string, private baseUrl?: string) {}
   listSales(limit = 100, cursor: string | null = null, filters: SaleFilters = {}) {
     return this.page(null, limit, cursor, filters);
   }
@@ -282,6 +283,13 @@ export class CanonicalSaleReader implements SaleReader {
     return readLinkedHistory({ mcp: this.db, scope: this.scope, actor: {
       userId: this.actor, scopeKind: this.scope.kind, agency: this.scope.kind === "agency" ? this.scope.agencyIds[0] : "(TSP internal)",
     } }, ref, taskId);
+  }
+  async getSections(ref: string) {
+    if (!this.actor || !this.baseUrl) return null;
+    const { readFileSections } = await import("@/lib/services/mcp-file-sections");
+    return readFileSections({ mcp: this.db, scope: this.scope, baseUrl: this.baseUrl, actor: {
+      userId: this.actor, scopeKind: this.scope.kind, agency: this.scope.kind === "agency" ? this.scope.agencyIds[0] : "(TSP internal)",
+    } }, ref);
   }
   async getFileSummary(ref: string) {
     if (!this.actor) return null;

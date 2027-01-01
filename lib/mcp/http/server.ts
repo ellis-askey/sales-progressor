@@ -172,7 +172,7 @@ export function buildApp(baseUrl: string, deps?: CanonicalDeps, opts?: { publicH
         // the grounded milestone preview + milestone confirmation) + canonical comms
         // (prepare/preview/send_email against the real OutboundEmailQueue) — all via
         // the restricted role. No synthetic/privileged fallback.
-        registerReadTools(server, scope, [], actor, new CanonicalSaleReader(deps.mcpDb, scope, actor.userId));
+        registerReadTools(server, scope, [], actor, new CanonicalSaleReader(deps.mcpDb, scope, actor.userId, base.href));
         registerCanonicalWriteTools(server, scope, actor, deps.mcpDb, base.href);
         registerCanonicalCommsTools(server, scope, actor, deps.mcpDb, base.href);
         registerCanonicalChainTools(server, scope, actor, deps.mcpDb);

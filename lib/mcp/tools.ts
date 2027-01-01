@@ -140,14 +140,20 @@ export function registerReadTools(
     "get_sale_details",
     {
       title: "Get sale overview",
-      description: "Use solicitorRecord for the current firms’ track records. Use areaSales for saved district counts on an agency file (months 1 to 60, default 12) or propertyInformation for the price and an optional public records lookup. No location sent by this read. If requested use the returned lookup as change with preview_manage_sale_activity and approve separately. Use view fileSummary to read TSP’s last saved AI summary without generating one. Check state and generatedAt. To request a fresh one use preview_manage_sale_activity with refreshSummary. Use view setup for the File setup checklist, its outstanding items and blank details. After a human claim, claimHistory lists available historical steps, prerequisites and anonymised suggestions until the first completion. Confirm each suggestion. For an active replacement buyer, relistSetup shows current names, checkChain (an outstanding manual setup reminder) and the version for a separate change. Otherwise get a proportionate overview of one sale: stage, next action, milestone counts, open-task count, most-recent activity, chain size. For full detail use the dedicated tools. Returns not-found if out of scope.",
+      description: "Use view sections for available file tabs, signed-in links and permitted counts. Use solicitorRecord for the current firms’ track records. Use areaSales for saved district counts on an agency file (months 1 to 60, default 12) or propertyInformation for the price and an optional public records lookup. No location sent by this read. If requested use the returned lookup as change with preview_manage_sale_activity and approve separately. Use view fileSummary to read TSP’s last saved AI summary without generating one. Check state and generatedAt. To request a fresh one use preview_manage_sale_activity with refreshSummary. Use view setup for the File setup checklist, its outstanding items and blank details. After a human claim, claimHistory lists available historical steps, prerequisites and anonymised suggestions until the first completion. Confirm each suggestion. For an active replacement buyer, relistSetup shows current names, checkChain (an outstanding manual setup reminder) and the version for a separate change. Otherwise get a proportionate overview of one sale: stage, next action, milestone counts, open-task count, most-recent activity, chain size. For full detail use the dedicated tools. Returns not-found if out of scope.",
       inputSchema: { ...saleRefSchema, ...(reader.getInformation ? {
-        view:z.enum(["setup","fileSummary","propertyInformation","areaSales","solicitorRecord"]).optional(),
+        view:z.enum(["sections","setup","fileSummary","propertyInformation","areaSales","solicitorRecord"]).optional(),
         months:z.number().int().min(1).max(60).optional(),
       } : reader.getSetup ? { view: (reader.getFileSummary ? z.enum(["setup", "fileSummary"]) : z.literal("setup")).optional() } : {}) },
     },
     auditHandler(actor, "get_sale_details", async (a) => {
       if (a.months!==undefined && a.view!=="areaSales") return notFound(String(a.saleRef));
+      if (a.view === "sections") {
+        const data = await reader.getSections?.(String(a.saleRef));
+        if (!data) return notFound(String(a.saleRef));
+        return { output: out("File sections in order. Use the signed-in links. Activity includes steps. Counts cover remaining setup items, actionable reminders and open file tasks you can see.", data),
+          outcome: "ok", summary: "file sections" };
+      }
       if (a.view==="areaSales" || a.view==="solicitorRecord" || a.view==="propertyInformation") {
         const data=await reader.getInformation?.(String(a.saleRef),a.view,a.months as number|undefined);
         if (!data) return notFound(String(a.saleRef));

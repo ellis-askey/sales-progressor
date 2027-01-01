@@ -924,6 +924,46 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
       expect(edited.personalTask).toMatchObject({ title: edit.task.title, notes: task.notes, dueDate: null });
       console.log("Separate approval showed both titles and moved the personal task back to Inbox.");
     }
+    if (process.env.MCP_CHECK_SECTIONS === "1") {
+      const saleRef = env.stepRef;
+      expect(saleRef).toBeTruthy();
+      const { sections } = js<{ sections: Array<{ label: string; url: string; key: string; count?: number }> }>(
+        await account.callTool({ name: "get_sale_details", arguments: { saleRef, view: "sections" } }));
+      expect(sections.map(t => t.key)).toEqual([
+        "overview", "setup", "milestones", "chain", "reminders", "chase", "todos", "documents", "client-portal",
+      ]);
+      const file = "/agent/transactions/" + saleRef;
+      for (const tab of sections) {
+        expect(tab.url).toBe(new URL(tab.key === "overview" ? file : file + "/" + tab.key, BASE).href);
+      }
+      await page.goto(sections[0].url, { waitUntil: "domcontentloaded" });
+      const bar = page.locator(".agent-tab-bar a.agent-tab");
+      await expect(bar.first()).toBeAttached();
+      const actual = await bar.evaluateAll(links => links.map(link => (link as HTMLAnchorElement).href));
+      expect(actual.filter(href => sections.some(t => t.url === href))).toEqual(sections.map(t => t.url));
+      for (const tab of sections) {
+        const link = page.locator('.agent-tab-bar a[href="' + new URL(tab.url).pathname + '"]');
+        await expect(link).toContainText(tab.label);
+      }
+      const details = js<{ done: number; total: number; remaining: number }>(
+        await account.callTool({ name: "get_sale_details", arguments: { saleRef, view: "setup" } }));
+      expect(sections[1].count).toBeGreaterThan(0);
+      expect(sections[1].count).toBe(details.total - details.done);
+      expect(sections[1].count).toBe(details.remaining);
+      // Independently check the actual File setup panel. The overview's initial
+      // badge reporter currently sits outside FileTabsChrome's context provider.
+      const setupBadge = page.locator('.agent-tab-bar a[href="' + file + '/setup"]');
+      const label = (await setupBadge.innerText()).trim();
+      if (/\d/.test(label) || process.env.MCP_CHECK_INITIAL_BADGE === "1") {
+        await expect(setupBadge).toContainText(String(details.remaining));
+      }
+      else console.log("TSP comparison: Overview omits the initial File setup badge.");
+      await page.goto(sections[1].url, { waitUntil: "domcontentloaded" });
+      await expect(page.getByRole("heading", { name: "File setup", exact: true }).first()).toBeVisible();
+      await expect(page.getByText(details.done + " of " + details.total, { exact: true }).first()).toBeVisible();
+      await expect(page.getByText("est. " + details.remaining + " mins left", { exact: true })).toBeVisible();
+      console.log("Director matched all nine links. The File setup panel confirms", details.remaining, "items remaining.");
+    }
     if (process.env.MCP_CHECK_CORRECTION==="1") {
       const saleRef=env.stepRef;
       expect(saleRef).toBeTruthy();

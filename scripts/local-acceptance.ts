@@ -1114,6 +1114,13 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       AND source='jan04-step-corrections' AND ((guide='help.w037' AND version=3))`)).rows.length === 1 &&
       (await count()) === original + ids.length + 291 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
 
+    const fileSectionsProposal = migration("20270101230000_help_mcp_file_sections");
+    await admin.query(fileSectionsProposal);
+    await admin.query(fileSectionsProposal);
+    check("Help: available property sections and restricted Messages links", (await admin.query(`SELECT guide FROM "HelpRevision" WHERE decision='draft' AND actor IS NULL
+      AND source='jan04-file-sections' AND ((guide='help.w022' AND version=11) OR (guide='help.w034' AND version=2))`)).rows.length === 2 &&
+      (await count()) === original + ids.length + 293 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
+
     const { guides, validCopy } = await import("../lib/command/help/registry");
     const proposals = await admin.query(`SELECT * FROM (
       SELECT DISTINCT ON (guide) guide, copy, source FROM "HelpRevision" ORDER BY guide,version DESC
@@ -1130,6 +1137,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       /document/i.test(connection.copy.finish) && /separate approval/i.test(connection.copy.finish));
 
     await admin.query("ROLLBACK TO SAVEPOINT seeded");
+    newGuides.push("help.w022", "help.w034");
     newGuides.push("help.w037");
     newGuides.push("help.w065");
     newGuides.push("help.w064");
@@ -1365,6 +1373,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     await admin.query(taskUndoProposal);
     await admin.query(todoWorkspaceProposal);
     await admin.query(stepReviewProposal);
+    await admin.query(fileSectionsProposal);
     check("Help: edited or released assistant guidance is protected", (await count()) === protectedCount);
     check("Help: no changes to edited, released, rejected, stale or superseded guides",
       JSON.stringify(before) === JSON.stringify(await history()));

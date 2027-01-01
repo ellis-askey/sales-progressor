@@ -80,7 +80,8 @@ export async function handleMcpRequest(
   actor = { ...actor, grantId: extra.grantId ?? null };
 
   const server = new ProfessionalMcpServer({ name: "tsp-connected-intelligence", version: "1.0.0" }, { instructions: SERVER_INSTRUCTIONS }, authInfo.scopes);
-  registerReadTools(server, scope, [], actor, new CanonicalSaleReader(mcpDb, scope, actor.userId));
+  registerReadTools(server, scope, [], actor, new CanonicalSaleReader(mcpDb, scope, actor.userId,
+    process.env.MCP_PUBLIC_BASE_URL || process.env.NEXT_PUBLIC_BASE_URL));
   registerCanonicalPipelineTool(server, scope, actor, mcpDb);
   registerCanonicalAttentionTools(server, scope, actor, mcpDb);
   registerCanonicalClientTools(server, scope, actor, mcpDb);
