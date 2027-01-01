@@ -142,6 +142,10 @@ export async function readActivityThread(ctx: SaleClient, saleRef: string, activ
 }
 
 async function prepare(db: SaleDb, ctx: SaleClient, request: ActivityChange): Promise<SaleReview> {
+  if (request.change.type === "savedChainAgent") {
+    const { reviewSavedAgent } = await import("./mcp-chain-choices");
+    return reviewSavedAgent(db, ctx, request);
+  }
   if (request.change.type === "chainTags" || request.change.type === "chainSearch" || request.change.type === "removeSolicitorNote") {
     const { reviewChainDetails } = await import("./mcp-chain-details");
     return reviewChainDetails(db, ctx, request);

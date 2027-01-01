@@ -1,0 +1,32 @@
+-- Private Command proposals only. Never overwrite a manual edit, decision or release.
+INSERT INTO "HelpRevision" ("guide","version","decision","copy","reason","source","fingerprint")
+SELECT r.guide, r.version + 1, 'draft', r.copy || jsonb_build_object(p.part, p.proposed),
+       p.reason, 'jan04-chain-choices', p.new_hash
+FROM "HelpRevision" r JOIN (VALUES
+  ('help.w044', 3, 'jan04-hub-follow-up', 'finish',
+    'If there’s no chain set up yet, check Needs chain setup. Open the sale and choose Create chain. Check where your sale sits before adding neighbours. After checking the file, you can ask a connected assistant to clear one setup or reconnect reminder. Approve it separately in TSP. This clears the reminder for everyone on the file. The chain itself stays as it was.',
+    'If there’s no chain set up yet, check Needs chain setup. Open the sale and choose Create chain. Check where your sale sits before adding neighbours. After checking the file, you can ask a connected assistant to clear one setup or reconnect reminder. Approve it separately in TSP. This clears the reminder for everyone on the file. The chain itself stays as it was. To link a sale you manage, search by address and check what else would move. For a new chain, choose above or below first. A sale on the wrong end may work in the other direction. You need access to each sale that would move.',
+    'W044 eligible professionals. The two sale pickers make different checks for an existing chain and a new one. Include access to the linked sales.',
+    ('42b5e290' || 'f04fbd9a' || '3b4f5467' || '1c63905d' || '88bd1e37' || '1a4fb8a5' || '9b068bf6' || 'cf5b6cf2'),
+    ('f51f4095' || '3f2cbab6' || '20209e32' || '1b99f6d0' || '2f53d8da' || '63d2bd24' || '4120e255' || 'daf42157')),
+  ('help.w045', 4, 'jan04-chain-details', 'start',
+    'Open the chain on the file and check the adjacent addresses before adding or moving a link. If both files are managed by your team, check any unmatched buyer and seller. With a connected assistant, review and approve each pair separately in TSP only when you know they are the same person. This can give them portal access on both files. For a client still looking or selling, check the stage, brief and client contact. Review changes in TSP. Before adding a property through an assistant, save any details you need and clear the search contact separately. Add the agent against the new address. Check the full list before replacing private labels.',
+    'Open the chain on the file and check the adjacent addresses before adding or moving a link. If both files are managed by your team, check any unmatched buyer and seller. With a connected assistant, review and approve each pair separately in TSP only when you know they are the same person. This can give them portal access on both files. For a client still looking or selling, check the stage, brief and client contact. Review changes in TSP. Before adding a property through an assistant, save any details you need and clear the search contact separately. Add the agent against the new address. Check the full list before replacing private labels. Type at least two letters of a saved agency or agent. Check their latest details in TSP before using them. Applying the person replaces the contact on this property, including any blank phone or email. Send an invitation separately.',
+    'W045 chain editors. Search only eligible history, review saved person and agency together and confirm any cleared contact information. A selection sends no invitation.',
+    ('45eb9035' || '3ce726da' || '399275a3' || '853f667a' || '093a3f11' || '1fbd0757' || '71cb729e' || 'a3ec2d76'),
+    ('8891b728' || '29c1ad76' || '42ea6cbc' || '65597de2' || 'f1b5337f' || 'df54447d' || 'c1900848' || '8cea78b2')),
+  ('help.w114', 44, 'jan04-chain-details', 'finish',
+    'Personal settings shares tasks, requests, drafts, preferences, templates, signatures, sending addresses, inbox status, filing suggestions and writing style. Business administration covers team settings, automated email wording, partners, notes, fees, clients, client signatures, requests, introductions, invoices, layout, schedules, credits and totals by role. Support shares team conversations, attachment names and CRM requests. Approve feedback and ratings. Reconnect for changes. Review notes, tasks, chain edits and mail, Hub actions, sharing, replies, alerts, email suggestions, tests, new clients, buyer changes and automatic invoice emails in TSP. Refreshing replaces the File Summary. Give separate approval per document, including memoranda and support files. Updates cannot prove delivery. Providers may keep copies. Keep private links, passwords and payment details in TSP.',
+    'Personal settings shares tasks, requests, drafts, preferences, templates, signatures, sending addresses, inbox status, filing suggestions and writing style. Business administration covers team settings, automated email wording, partners, notes, fees, clients, client signatures, requests, introductions, invoices, layout, schedules, credits and totals by role. Support shares team conversations, attachment names and CRM requests. Approve feedback and ratings. Reconnect for changes. Review notes, tasks, chain contacts, edits and mail, Hub actions, sharing, replies, alerts, email suggestions, tests, new clients, buyer changes and automatic invoice emails in TSP. Refreshing replaces the File Summary. Give separate approval per document, including memoranda and support files. Updates cannot prove delivery. Providers may keep copies. Keep private links, passwords and payment details in TSP.',
+    'W114 enabled professionals. Review the exact saved contact details privately before applying them to a property in the chain.',
+    ('5c3737a4' || '3e124d56' || 'cc170828' || '86c96d53' || '5aa56b4b' || 'f43818f7' || 'ab50cd25' || '1bb48a5f'),
+    ('525683ef' || '553e88eb' || 'c445a549' || '65a2b7c1' || '4a32662b' || 'f5187d8a' || 'af9f498b' || 'b98d92e5'))
+) AS p(id,old_version,old_source,part,prior,proposed,reason,old_hash,new_hash)
+ON r.guide=p.id AND r.version=p.old_version AND r.source=p.old_source AND r.fingerprint=p.old_hash
+WHERE r.decision='draft' AND r.actor IS NULL AND r.copy->>p.part=p.prior
+AND NOT EXISTS (
+  SELECT 1 FROM "HelpRevision" h WHERE h.guide=r.guide
+    AND (h.version>r.version OR h.actor IS NOT NULL OR h.decision<>'draft')
+)
+AND NOT EXISTS (SELECT 1 FROM "HelpRelease" l WHERE l.guide=r.guide)
+ON CONFLICT ("guide","version") DO NOTHING;

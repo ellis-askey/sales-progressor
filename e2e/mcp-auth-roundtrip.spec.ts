@@ -476,6 +476,27 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
       .toMatchObject({updated:true,sent:false});
     expect((await chainLabels()).tags).toEqual(["Cash Buyer","FTB"]);
     console.log("Signed-in chain labels matched the saved list after removing duplicates.");
+    const choices = js<{agents:{agentRef:string;name:string}[]}>(await account.callTool({
+      name:"get_chain_workspace",arguments:{choices:{kind:"agent",query:"Brow"}},
+    }));
+    expect(choices.agents[0].name).toBe("Browser Agent");
+    expect(JSON.stringify(choices)).not.toContain("@");
+    const selectAgent = {saleRef:env.saleRef,change:{type:"savedChainAgent",nodeRef:neighbour.nodeRef,agentRef:choices.agents[0].agentRef}};
+    const useReview = js<{approvalUrl:string;approvalRef:string}>(await account.callTool({
+      name:"preview_manage_sale_activity",arguments:selectAgent,
+    }));
+    await page.goto(useReview.approvalUrl);
+    await expect(page.getByRole("heading",{name:"Use a saved agent on this chain"})).toBeVisible();
+    await expect(page.getByText("neighbour@fic.example → browser-agent@fic.example",{exact:true})).toBeVisible();
+    await expect(page.getByText(/No invitation or email will be sent/)).toBeVisible();
+    await page.getByRole("button",{name:"Approve",exact:true}).click();
+    await expect(page.getByRole("heading",{name:"Action approved"})).toBeVisible();
+    expect(js(await account.callTool({name:"manage_sale_activity",arguments:{...selectAgent,approvalRef:useReview.approvalRef}})))
+      .toMatchObject({updated:true,sent:false});
+    expect(js(await account.callTool({name:"prepare_email",
+      arguments:{saleRef:env.saleRef,chainChase:{kind:"neighbour",direction:"onward"}}})))
+      .toMatchObject({agent:"Browser Agent",nodeRef:neighbour.nodeRef});
+    console.log("Signed-in agent change used the chosen person on the next chase without sending mail.");
 
     const wording = { kind: "step", code: "PM9", side: "purchaser", tenure: "freehold", method: "mortgage" };
     const readUpdate = async () => js<{ automatedWording: { version: string; effective: { subject: string } } }>(

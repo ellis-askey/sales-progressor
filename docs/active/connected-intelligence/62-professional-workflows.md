@@ -18,6 +18,15 @@ The table records some local evidence on 114 of 114 rows, including failed compa
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
 
+### Matching sales and agents
+
+- [x] The [private chain details branch](https://github.com/ellis-askey/sales-progressor/commit/15d4b926) matched GitHub. Its 448 general checks also passed. W044 and W045 now have [sales and agent searches](../../../lib/services/mcp-chain-choices.ts) through `get_chain_workspace` with choices.
+- [x] In the [pilot](../../../scripts/mcp-pilot-verify.ts) --chain-choices passed 141 checks. An existing chain needs a saleRef, TSP visibility and other live files, excluding the chain itself. For New sale, use direction above or below and exclude any sales already chosen. Check the safe end, branch and every participating sale, including after access is revoked. These reads never move a sale. Final placement requires its own review.
+- [x] Search for an agency or person by prefix. The latest entry per email wins and an optional agency sorts its people first. Exclude searching clients, private contacts on inaccessible chains and other agencies’ hidden details. Choose a named agent with savedChainAgent on `preview_manage_sale_activity`, then `manage_sale_activity`. Review the full replacement including any cleared number in TSP. Refuse a pending invite, active share link or changed contact. This never invites the agent.
+- [x] Both [signed-in Chromium scenarios](../../../e2e/mcp-auth-roundtrip.spec.ts) passed. Chose the saved person, reviewed both email addresses privately and saw the new name on the next prepared chase without sending. 615 focused checks, 46 HTTP, 448 general and 169 local acceptance checks passed. Counts overlap. The separate Canonical iframe reported a text mismatch ending in AccountAccess, ContactAvatar and LinkExpiry. Stripe.js was unavailable in isolation. These diagnostics remain open.
+- [x] **Help impact** W044 finish, W045 start and W114 finish have [private proposals](../../../prisma/migrations/20270101075000_help_chain_choices/migration.sql). Checked the shared reporting and activity handlers, unmatched registry, review files and migration. Other instructions and owner decisions are unchanged. No publication.
+- [ ] Check in hosted Claude and ChatGPT after independent review.
+
 ### Search details, labels and solicitor notes
 
 - [x] Chain email work and verified evidence checksum are on the [review branch](https://github.com/ellis-askey/sales-progressor/commit/c51b959e). W045, W046 and W048 involve separate checks for an address, a client looking for a property, an agent to invite and a private solicitor note.
@@ -1206,8 +1215,8 @@ Record a test reference in the relevant column only after checking the business 
 | completion.confirm | Confirm actual completion | D | `preview_confirm_completion` `confirm_completion` | Check actual date, prior exchange, changed plans and duplicates | [Pre-exchange refusal, changed date, other connection, replay and both sides](#sale-outcome-checks) | — | — |
 | help.w112 | Record key collection | D | `get_handover` `preview_record_handover` `record_handover` | Check collection and correction on exchanged and completed sales | [Pilot](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w043 | Read the diary and performance | D | `get_reporting` `get_pipeline_overview` | Compare diary, completed records, audience fees and samples in both clients | [Completions](#completion-diary-and-performance) | — | — |
-| help.w044 | Start or locate a chain | P | `get_chain_workspace` `get_chain_status` `preview_grow_chain` `grow_chain` `get_work_queue` `preview_manage_sale_activity` `manage_sale_activity` | [Prompt dismissal](#hub-diary-and-file-follow-up). First-use permissions and managed accounts | [Chain setup](#chain-setup-verification) | — | — |
-| help.w045 | Connect or rearrange a link | P | `preview_manage_chain_structure` `manage_chain_structure` `set_chain_solicitor` `get_chain_checkins` `preview_manage_sale_activity` `manage_sale_activity` `preview_grow_chain` `grow_chain` | Shared links, branches and alternative role checks | [No chain and ordering](#chain-setup-verification) · [Same person](#matching-one-person) · [Private label and note checks](#search-details-labels-and-solicitor-notes) | — | — |
+| help.w044 | Start or locate a chain | P | `get_chain_workspace` `get_chain_status` `preview_grow_chain` `grow_chain` `get_work_queue` `preview_manage_sale_activity` `manage_sale_activity` | [Prompt dismissal](#hub-diary-and-file-follow-up). First-use permissions and managed accounts | [Chain setup](#chain-setup-verification) · [Matching sales and agents](#matching-sales-and-agents) | — | — |
+| help.w045 | Connect or rearrange a link | P | `get_chain_workspace` `preview_manage_chain_structure` `manage_chain_structure` `set_chain_solicitor` `get_chain_checkins` `preview_manage_sale_activity` `manage_sale_activity` `preview_grow_chain` `grow_chain` | Shared links, branches and alternative role checks | [No chain and ordering](#chain-setup-verification) · [Same person](#matching-one-person) · [Private label and note checks](#search-details-labels-and-solicitor-notes) · [Matching sales and agents](#matching-sales-and-agents) | — | — |
 | help.w046 | Invite a neighbouring agent | D | `preview_invite_chain_neighbour` `invite_chain_neighbour` | [Agent changes](#search-details-labels-and-solicitor-notes), audience and delivery restrictions | [Approval, held invitation, replay and link revocation](../../../scripts/mcp-canonical-verify.ts) | — | — |
 | help.w047 | Respond to an invitation | T | `get_connection_info` | Claim, authenticate, confirm or decline invitation | [Directions only](#account-and-device-destinations) | — | — |
 | help.w048 | Chase a link and mark readiness | P | `get_chain_assessment` `get_chain_checkins` `preview_manage_sale_activity` `manage_sale_activity` `mark_chain_chased` `mark_chain_complete` `confirm_chain_ready` `log_chain_update` `save_chain_intel` `set_chain_progress` `preview_chain_resolution` `confirm_chain_resolution` `prepare_email` `preview_email` `send_email` `preview_grow_chain` `grow_chain` | [Agent email](#chasing-another-agent-in-the-chain), neighbour settings, hosted delivery and conflicts | [Private progress and chasing](#chain-setup-verification) and [linked sale reports](#linked-sale-reports) · [Private label and note checks](#search-details-labels-and-solicitor-notes) | — | — |
@@ -1295,8 +1304,8 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 280 | 52 |
-| G | 33 | 62 |
+| R | 281 | 54 |
+| G | 32 | 60 |
 | H | 65 | 34 |
 | X | 15 | 27 |
 
@@ -1400,7 +1409,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [billing-adjustments-agency](../../../app/actions/billing-adjustments-agency.ts) | `getMyBillingAdjustments` `respondToBillingAdjustmentAction` | — | — | `get_sale_milestones` `preview_reply_to_exchange_fee` `reply_to_exchange_fee` |
 | [booking-confirmation](../../../app/actions/booking-confirmation.ts) | `confirmProvisionalBookingAction` | — | — | `manage_booking` |
 | [brokers](../../../app/actions/brokers.ts) | `addBrokerForSaleAction` `addBrokerWithContactAction` `removePreferredBrokerAction` `upsertPreferredBrokerAction` | — | — | `assign_broker` `get_business_settings` `change_business_settings` |
-| [chain-agents](../../../app/actions/chain-agents.ts) | — | `getSavedChainAgents` | — | — |
+| [chain-agents](../../../app/actions/chain-agents.ts) | `getSavedChainAgents` | — | — | `get_chain_workspace` `manage_sale_activity` `preview_manage_sale_activity` |
 | [chain-email](../../../app/actions/chain-email.ts) | — | `buildChainEmailDraft` `composeChainQuestionsEmail` | — | — |
 | [chain-intel](../../../app/actions/chain-intel.ts) | `addChainEntryAction` `removeChainNodeSolicitorAction` `saveChainIntelAction` `setChainCompleteAction` `setChainExchangeReadyAction` `setChainNodeSolicitorAction` `setChainNodeTagsAction` `setPlaceholderSearchAction` `toggleChainStepAction` | — | — | `confirm_chain_ready` `get_chain_checkins` `log_chain_update` `manage_sale_activity` `mark_chain_complete` `preview_manage_sale_activity` `save_chain_intel` `set_chain_progress` `set_chain_solicitor` |
 | [chain-side-panel](../../../app/actions/chain-side-panel.ts) | `getChainSidePanelData` | — | — | `get_chain_workspace` |
@@ -1693,7 +1702,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | `DELETE /api/chains/[id]` | G | — |
 | `GET /api/chains/[id]` | R | `get_chain_status` |
 | `PATCH /api/chains/[id]` | G | — |
-| `GET /api/chains/[id]/link-candidates` | G | — |
+| `GET /api/chains/[id]/link-candidates` | R | `get_chain_workspace` |
 | `POST /api/chains/[id]/links` | R | `grow_chain` |
 | `DELETE /api/chains/[id]/links/[linkId]` | R | `manage_chain_structure` |
 | `PATCH /api/chains/[id]/links/[linkId]` | R | `manage_chain_structure` |
@@ -1705,7 +1714,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | `POST /api/chains/[id]/links/[linkId]/share` | R | `invite_chain_neighbour` |
 | `GET /api/chains/activity` | R | `get_chain_workspace` `log_chain_update` |
 | `POST /api/chains/activity` | R | `get_chain_workspace` `log_chain_update` |
-| `GET /api/chains/link-candidates` | G | — |
+| `GET /api/chains/link-candidates` | R | `get_chain_workspace` |
 | `POST /api/chains/notifications/[notificationId]/respond` | G | — |
 | `POST /api/chase/send-email` | R | `send_email` `send_enquiry_chase` |
 | `GET /api/chase/signature-preview` | R | `get_personal_settings` |

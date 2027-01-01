@@ -16,6 +16,7 @@
 // Same discipline: LIVE-book default, per-chunk scoped sweeps (sweepByChunks), exact counts
 // + bounded top-K lists, canonical reuse (risk.ts / risk-input.ts), tenant + role isolation.
 
+import { chainChoices, findChainChoices } from "@/lib/services/mcp-chain-choices";
 import { z } from "zod";
 import { progressionBusinessesEnabled, progressionBillingCollectEnabled } from "@/lib/progression/flags";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -381,11 +382,13 @@ export function registerCanonicalBusinessTools(server: McpServer, scope: AccessS
     {
       title: "Chain workspace: my chains, check-ins, push-to-exchange",
       description:
-        "Your live chained files grouped by chain, most-needing-attention first (at-risk neighbour, then stale check-in). Each shows chain size, your position from the top, whether a NEIGHBOUR link is at risk (withdrawn / on-hold / fallen-through), and your own-side check-in freshness (checkInStale = no check-in in 14+ days). Counts (totalChainedFiles/staleCheckIns/atRiskChains) are exact. Only permitted shared chain fields are shown — never a counterpart's private file. Drill into a chain with get_chain_status on a saleRef.",
-      inputSchema: { limit: z.number().int().min(1).max(200).optional().describe("Max chained files returned (default/cap 200); counts are exact regardless") },
+        "Use choices instead of limit to find links. For kind new give direction above or below and optional excluded sale refs in exclude. For existing give saleRef. Search query matches part of an address. For agent give the first two or more letters of the agency or agent in query, optionally agency and offset. Review a named agent using preview_manage_sale_activity with savedChainAgent. Without choices, your live chained files grouped by chain, most-needing-attention first (at-risk neighbour, then stale check-in). Each shows chain size, your position from the top, whether a NEIGHBOUR link is at risk (withdrawn / on-hold / fallen-through), and your own-side check-in freshness (checkInStale = no check-in in 14+ days). Counts (totalChainedFiles/staleCheckIns/atRiskChains) are exact. Only permitted shared chain fields are shown — never a counterpart's private file. Drill into a chain with get_chain_status on a saleRef.",
+      inputSchema: { choices: chainChoices.optional(), limit: z.number().int().min(1).max(200).optional().describe("Max chained files returned (default/cap 200); counts are exact regardless") },
     },
     async (a: Record<string, unknown>) => {
       const limit = typeof a.limit === "number" ? a.limit : undefined;
+      if (a.choices) return run("get_chain_workspace", a, () => findChainChoices({mcp,scope,actor},
+        a.limit === undefined ? a.choices : null), () => "chain choices");
       return run("get_chain_workspace", a ?? {}, () => canonicalChainWorkspace(mcp, scope, { nowMs: Date.now(), limit }), (d) => `${(d as { totalChainedFiles?: number }).totalChainedFiles ?? 0} chained, ${(d as { atRiskChains?: number }).atRiskChains ?? 0} at-risk`);
     },
   );

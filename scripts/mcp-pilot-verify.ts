@@ -380,6 +380,119 @@ async function main() {
       check("The queue drain leaves one unsent email on hold with a correspondence record", drained.sent === 0 &&
         drained.skipped === 1 && row.sentAt === null && row.errorAt === null && !!row.outboundMessageId);
       const other = await login();
+      if (process.argv.includes("--chain-choices")) {
+        const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+        const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+        const invoke = async(name:string,args:Record<string,unknown>,token=first.access_token)=>{
+          const parts = await call(name,args,token);
+          return JSON.parse(parts[1]?.text??"{}");
+        };
+        const search = (choices:object,token?:string)=>invoke("get_chain_workspace",{choices},token);
+        const find = (direction:string,query="",exclude:string[]=[],token?:string)=>search({kind:"new",direction,query,exclude},token);
+        const offered = async (direction:string,query:string,token?:string)=>(await find(direction,query,[],token)).files[0];
+        const saleRef = FIC.saleX1;
+        const existing = {kind:"existing",saleRef};
+        const set = (id:string,data:object)=>prisma.chainLink.update({where:{id},data});
+        const file = (id:string,data:object)=>prisma.propertyTransaction.update({where:{id},data});
+        await file(FIC.saleX2,{chainLinkId:"fic-link-x2"});
+        await file(FIC.saleA1,{chainLinkId:"fic-link-a1"});
+        await file(FIC.saleB1,{chainLinkId:"fic-link-b1"});
+        check("Existing chain requires native visibility even when a sale is visible",!(await search(existing)).files);
+        await set(link.id,{claimedByUserId:id});
+        const list = await search(existing);
+        const above = await offered("above","baseline");
+        const below = await offered("below","BASELINE");
+        check("Only correct end can be brought above or below a new sale",
+          !above.joinable && below.joinable && below.chain.others===1 &&
+          (await offered("above","Onward")).joinable && !(await offered("below","Onward")).joinable);
+        check("Existing chain excludes itself. An invisible companion blocks linking without exposing its address",
+          list.files.length===2 && list.files.some((r:{saleRef:string;joinable:boolean})=>r.saleRef===FIC.saleA1 && !r.joinable) &&
+          !JSON.stringify(list).includes("Riverside Walk") && !JSON.stringify(list).includes(FIC.saleB1) &&
+          !(await offered("above","Kiln Row")) && !(await search({kind:"existing",saleRef:FIC.saleB1})).files);
+        check("Exclusions work before limiting matches",!(await find("above","Maple",[FIC.saleA2])).files.length);
+        await file(FIC.saleA2,{status:"on_hold"});
+        check("On hold remains a candidate",(await offered("above","Maple")).joinable);
+        await file(FIC.saleA2,{status:"withdrawn"});
+        check("Withdrawn files are excluded",!(await offered("above","Maple")));
+        await file(FIC.saleA2,{status:"active"});
+        await set(link.id,{branchKey:"side-1"});
+        check("A branch cannot head a merge",!(await offered("below","Baseline")).joinable);
+        await set(link.id,{branchKey:""});
+        const negotiator = await prisma.user.create({data:{name:"Local chain operator",email:"own-chain@fic.example",
+          role:"negotiator",agencyId:FIC.agencyA,canViewAllFiles:false,mcpEnabled:true}});
+        const personal = (await login(negotiator.id,negotiator.sessionVersion)).access_token;
+        await file(saleRef,{agentUserId:negotiator.id});
+        const restricted = await find("below","",[],personal);
+        check("A restricted colleague cannot move the other sale in a chain or read its details",
+          restricted.files.length===1 && restricted.files[0].saleRef===saleRef && !restricted.files[0].joinable &&
+          !JSON.stringify(restricted).includes("Onward Street"));
+        await file(FIC.saleX2,{agentUserId:negotiator.id});
+        check("Both assigned sales can join from the correct end",(await offered("below","Baseline",personal)).joinable);
+        await file(FIC.saleX2,{agentUserId:null});
+        check("Loss of access immediately removes the file",!(await offered("above","Onward",personal)));
+        for(let i=0;i<10;i++) await prisma.propertyTransaction.create({data:{propertyAddress:"Example search "+i,agencyId:FIC.agencyA,
+          agentUserId:id,status:"active",isDemo:i===9}});
+        const eight = await find("above","Example search");
+        check("At most eight eligible matches. No demo or mixed search",eight.files.length===8 &&
+          !JSON.stringify(eight).includes("Example search 9") && !(await invoke("get_chain_workspace",{limit:8,choices:existing})).files);
+        const make = (position:number,stubAgentName:string,stubAgencyName:string,stubAgentEmail:string|null,extra:object={}) =>
+          prisma.chainLink.create({data:{chainId:link.chainId,position,createdByUserId:id,stubAgentName,stubAgencyName,stubAgentEmail,
+            stubPropertyAddress:position+" Example Place, Example Town",...extra}});
+        const destination = await make(0,"Existing test agent","Test Firm","existing@fic.example",{stubAgentPhone:"01234 567890"});
+        const older = await make(3,"Sample Older","Archive Firm","SAMPLE@fic.example",{updatedAt:new Date(0)});
+        const latest = await make(4,"Sample Latest","Target Property","sample@fic.example");
+        await make(5,"Sample Other","Other Firm","sample.other@fic.example");
+        await make(6,"Sample Hidden","Another agency","hidden@fic.example",{createdByUserId:FIC.userBDirector});
+        await make(7,"Sample Client","Searching Party","client@fic.example",{stubPropertyAddress:null,stubSearchBrief:"Client, never agent"});
+        await make(3,"Sample Unassigned","Private instruction","assigned@fic.example",{chainId:FIC.chainC1});
+        const lookup = {kind:"agent",query:"sam",agency:"TARGET PROPERTY"};
+        const agents = await search(lookup,personal);
+        check("Latest agent wins. Preferred agency first. Private and client contacts omitted",
+          agents.agents.length===2 && agents.agents[0].name==="Sample Latest" && !JSON.stringify(agents).match(/@|Hidden|Client|Unassigned|Older/));
+        check("Can search by firm and page by offset",(await search({kind:"agent",query:"targ"})).agents[0].name==="Sample Latest" &&
+          (await search({...lookup,offset:1},personal)).agents[0].name==="Sample Other");
+        const request = async()=>({saleRef,change:{type:"savedChainAgent",nodeRef:destination.id,
+          agentRef:(await search(lookup)).agents[0].agentRef}});
+        const preview = async(input:object) => invoke("preview_manage_sale_activity",{...input});
+        const review = async(input:object) => {
+          const ref = (await preview(input)).approvalRef;
+          assert(ref);
+          const record = await loadApproval(prisma,ref);
+          assert(record && await canReviewApproval(record,id));
+          return {ref,record,display:JSON.stringify(record.display),approve:()=>simulateReview(ref),
+            execute:()=>invoke("manage_sale_activity",{...input,approvalRef:ref})};
+        };
+        const firstChoice = await request();
+        check("An agent choice is personal to the current connection identity. A self-link and a claimed file are refused",
+          !(await preview({...firstChoice,change:{...firstChoice.change,agentRef:agents.agents[0].agentRef}})).approvalRef &&
+          !(await preview({...firstChoice,change:{...firstChoice.change,nodeRef:latest.id}})).approvalRef &&
+          !(await preview({...firstChoice,change:{...firstChoice.change,nodeRef:link.id}})).approvalRef);
+        const oldReview = await review(firstChoice);
+        await set(latest.id,{stubAgentName:"Sample Updated"});
+        check("A corrected saved agent blocks the old choice and review",
+          !await canReviewApproval(oldReview.record,id) && !(await preview(firstChoice)).approvalRef);
+        const changed = await review(await request());
+        assert(await changed.approve());
+        await set(destination.id,{stubAgentEmail:"replacement@fic.example"});
+        check("A changed destination cannot reuse approval",!(await changed.execute()).updated);
+        await set(destination.id,{inviteStatus:"SENT"});
+        check("Do not silently replace the agent on a pending invitation",!(await preview(await request())).approvalRef);
+        await set(destination.id,{inviteStatus:"NOT_SENT"});
+        const final = await review(await request());
+        check("Review spells out the email and clearing a previous number",
+          final.display.includes("sample@fic.example") && final.display.includes("01234 567890") &&
+          final.display.includes("Sample Updated") && final.display.includes("Target Property") && !(await final.execute()).updated);
+        assert(await final.approve());
+        const result=await final.execute();
+        const saved=await prisma.chainLink.findUniqueOrThrow({where:{id:destination.id}});
+        check("Save approved agency and agent together once. Preserve the source, clear stale number, no sends",
+          result.updated && !result.sent && saved.stubAgencyName==="Target Property" && saved.stubAgentName==="Sample Updated" &&
+          saved.stubAgentEmail==="sample@fic.example" && saved.stubAgentPhone===null && !(await final.execute()).updated &&
+          (await prisma.chainLink.findUniqueOrThrow({where:{id:older.id}})).stubAgentName==="Sample Older" &&
+          !await prisma.agentEmailLog.count() && saved.inviteStatus==="NOT_SENT");
+        console.log("CHAIN CHOICE CHECKS PASSED",passed);
+        return;
+      }
       if (process.argv.includes("--chain-details")) {
         const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
         const { canReviewApproval } = await import("@/lib/mcp/http/review-access");

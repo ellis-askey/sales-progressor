@@ -72,6 +72,9 @@ async function main() {
       await app.chainLink.create({data:{chainId:chainHome.chainId,position:chainHome.position-1,
         branchKey:chainHome.branchKey,createdByUserId:pilot.id,stubAgentName:"Neighbour example",
         stubAgentEmail:"neighbour@fic.example",stubPropertyAddress:"3 Example Close, Test town"}});
+      await app.chainLink.create({data:{chainId:chainHome.chainId,position:chainHome.position+2,
+        branchKey:chainHome.branchKey,createdByUserId:pilot.id,stubAgentName:"Browser Agent",stubAgencyName:"Browser Agency",
+        stubAgentEmail:"browser-agent@fic.example",stubPropertyAddress:"9 Fictional Street, Test town"}});
       await app.propertyTransaction.update({ where: { id: FIC.saleX2 }, data: { agentUserId: pilot.id } });
       await app.clientMoveInfo.upsert({
         where: { transactionId_side: { transactionId: FIC.saleX2, side: "vendor" } },
