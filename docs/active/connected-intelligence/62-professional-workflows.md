@@ -185,6 +185,12 @@ Guide counts cannot establish a percentage of professional functionality. Use th
 - [x] **Help impact** W018 and W019 answer [private proposals](../../../prisma/migrations/20270102012000_help_mcp_saved_fields/migration.sql). No publication or change to audiences.
 - [ ] Compare the original in TSP with both hosted clients. Try a second author, a stale revision and one changed email address. Keep unreviewed solicitor information, files, custom invitations, removing attached drafts and final submission in TSP.
 
+### Your profile photo
+
+- [x] W077. [Profile](../../../components/account/v2/ProfileFormPlain.tsx) uses the [signed-in avatar route](../../../app/api/agent/upload-avatar/route.ts). Images are JPG, PNG or WebP up to 5 MB. Choose the file in TSP. A reset returns to the default avatar and leaves the stored file in place. No image, URL or third-party user ID in chat. Use the Personal settings grant. Check the current image again before applying a signed-in approval.
+- [x] [Exchange readiness](https://github.com/ellis-askey/sales-progressor/commit/d23a9fef) matched GitHub. Photo checks passed for permission, different user and connection, changed photo before and after approval, changed request and concurrent reset. The local pilot passed 459 checks including the five new checks. All 230 acceptance checks, TypeScript and 1,256 tests in 150 suites passed after correcting the upload classification in this checklist. Help impact W077 finish. The shared account paths only add personal photo status and reviewed reset. The registry, [private proposal](../../../prisma/migrations/20270102021500_help_mcp_profile_photo/migration.sql) and review files record that change.
+- [ ] Verify the signed-in profile and review under both hosted clients on the reviewed release.
+
 ### Testing and removing an address
 
 - [x] [Document checks](https://github.com/ellis-askey/sales-progressor/commit/71759d70) matched GitHub. W087. In Account → Connections → Sending addresses, Test uses the signed-in person's address record. The address and domain must still be verified. Acceptance does not prove delivery. A held or blocked test sends nothing.
@@ -1863,7 +1869,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w074 | Find a solicitor or broker | D | `find_solicitor` `find_broker` `preview_contact_change` `manage_contact` | Verify directory results under both scopes | [Director and negotiator, demo people and firms excluded](#sale-outcome-checks) · [Directory and private details](#adding-professionals-and-correcting-solicitor-details) | — | — |
 | help.w075 | Maintain a preferred partner | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` `find_solicitor` | Verify shared contact, file visibility, fee agreements and partner profiles in each client | [Director checks](#preferred-partners) | — | — |
 | help.w076 | Understand performance and time periods | D | `get_reporting` `get_business_settings` `preview_change_business_settings` `change_business_settings` | Check remaining panels, fee audience and integrated charts | [Performance periods and fee comparison](#completion-diary-and-performance) · [Forecast](#monthly-fee-target) · [Analytics](#reporting-periods-and-team-figures) | — | — |
-| help.w077 | Maintain personal details | P | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Profile fields with review. Sign-in address and photos stay in TSP | [Job title](../../../scripts/mcp-pilot-verify.ts) · [Personal connections and setup](#account-setup-and-connections) · [Signatures](#email-signatures-and-sign-offs) | — | — |
+| help.w077 | Maintain personal details | P | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Profile details and photo reset with review. Choose an image and change sign-in details in TSP | [Job title](../../../scripts/mcp-pilot-verify.ts) · [Personal connections and setup](#account-setup-and-connections) · [Signatures](#email-signatures-and-sign-offs) · [Photo](#your-profile-photo) | — | — |
 | help.w078 | Secure or recover access | T | `get_connection_info` | Password, two-factor and session management | [Directions only](#account-and-device-destinations) | — | — |
 | help.w079 | Request data or account changes | T | `get_connection_info` | Export personal data or request deletion | [Directions only](#account-and-device-destinations) | — | — |
 | help.w080 | Invite and manage colleagues | P | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Agency rename and file visibility. Invitation list checked. Membership changes remain in TSP | [Team scope](../../../scripts/mcp-pilot-verify.ts) · [Invitation list](#team-assignments) | — | — |
@@ -1918,9 +1924,9 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 301 | 80 |
-| G | 4 | 23 |
-| H | 66 | 43 |
+| R | 301 | 81 |
+| G | 4 | 21 |
+| H | 66 | 44 |
 | X | 21 | 29 |
 
 - **R** has a related MCP operation to investigate. It can be a subset. For example, a chain can be created through MCP. Starting a chain and connecting its first neighbour atomically from the Hub needs a separate check.
@@ -2278,8 +2284,8 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | `GET /api/agent/team/pending` | R | `get_business_settings` |
 | `POST /api/agent/team/resend-invite` | H | — |
 | `GET /api/agent/to-do/assignees` | R | `get_sale_tasks` `get_personal_settings` |
-| `DELETE /api/agent/upload-avatar` | G | — |
-| `POST /api/agent/upload-avatar` | G | — |
+| `DELETE /api/agent/upload-avatar` | R | `preview_change_personal_settings` `change_personal_settings` |
+| `POST /api/agent/upload-avatar` | H | Choose a local image in Profile in TSP |
 | `POST /api/agent/upload-property-photo` | G | — |
 | `GET /api/agent/verified-emails` | R | `get_personal_settings` |
 | `DELETE /api/agent/verified-emails/[id]` | R | `preview_change_personal_settings` `change_personal_settings` |
@@ -2510,6 +2516,7 @@ After branch review and staging approval, use two separate disposable sales and 
 | “Show me the buyer conversation on this file. Leave it unread.” | Compare both sides with the staff pilot. Approve marking one side read separately. Approve a staff reply, try again after replacing the buyer and removing access. No client notification or chase. | — | — |
 | “Which details do I still need to check against my memorandum?” | Check one draft as its author. Approve only one detail. Compare another revision. The document still needs separate approval before sharing. | — | — |
 | “Could we start Exchange Day today and are both sides ready?” | Check UK working day, agreed completion date and the control on the file. Compare a previous buyer, one side ready and enquiries not required. Never assume authority or start an exchange. | — | — |
+| “Am I using a photo? Restore my default avatar.” | Check the picture in TSP without passing a link or its contents into chat. Choose a new photo before approval and check that the old request cannot clear it. Approve a fresh reset only once. | — | — |
 | “Test my sending address, then remove my other pending address.” | Check the signed-in person, each address and separate approvals. Try a colleague's entry and a revoked domain. Check the held test, the removed entry and refusal of the previous link and code. | — | — |
 | “Where do I add my memorandum and is there already a matching copy?” | Open the right sale in TSP. Compare category and size. Recheck after a signed-in upload. Never infer the contents from the filename. | — | — |
 | “Why hasn’t this chase gone out? What else needs attention across my files?” | Compare a paused sale with a missing address, queued notice, forecast and actual receipt. Never infer a platform job outcome from a schedule. | — | — |

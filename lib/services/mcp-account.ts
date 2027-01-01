@@ -77,9 +77,12 @@ export async function account(db: Tx, subject: Subject, tool: string, write: boo
 
 async function personal(db: Tx, id: string) {
   const row = await db.user.findUniqueOrThrow({ where: { id },
-    select: { name: true, jobTitle: true, phone: true, directMobile: true, agentPreferences: true, retentionEmailOptOut: true } });
+    select: { image:true, name: true, jobTitle: true, phone: true, directMobile: true, agentPreferences: true, retentionEmailOptOut: true } });
   const { name, jobTitle, phone, directMobile } = row;
-  return { profile: { name, jobTitle, phone, directMobile }, alerts: resolveNotificationPrefs(row),
+  const profilePhoto = { present: !!row.image,
+    version: row.image ? hashPayload({ id, image:row.image }) : null,
+    uploadInTsp: true, maxBytes: 5*1024*1024, formats: ["JPG","PNG","WebP"] };
+  return { profile: { name, jobTitle, phone, directMobile }, profilePhoto, alerts: resolveNotificationPrefs(row),
     careWorkingDays: settings(row.agentPreferences).interval ?? 5 };
 }
 
@@ -415,6 +418,23 @@ async function personalPlan(db: Tx, id: string, role: string, change: Exclude<Pe
         return { paths: [["/agent/focus"], ["/agent/hub"]] };
       } };
   }
+  if (change.operation === "removeProfilePhoto") {
+    const version = state.profilePhoto.version;
+    if (!version || change.version !== version) throw new Error();
+    return {
+      heading: "Remove your profile photo", state:{ version },
+      rows:[{ label:"Account", value:state.profile.name || "Your signed-in account" }],
+      bodyLabel:"Effect",
+      body:"Use the default avatar wherever TSP shows your profile photo. This clears the profile picture but leaves the stored file in place.",
+      apply:async()=>{
+        const row=await db.user.findUniqueOrThrow({ where:{ id }, select:{ image:true } });
+        if (!row.image || hashPayload({id,image:row.image})!==version) throw new Error();
+        const saved=await db.user.updateMany({ where:{ id, image:row.image }, data:{image:null} });
+        if (saved.count!==1) throw new Error();
+        return {paths:[["/agent","layout"]]};
+      },
+    };
+  }
   if (role === "sales_progressor" && !progressionBusinessesEnabled() && change.operation !== "profile") throw new Error();
   if (change.operation === "resetWritingStyle") return resetStylePlan(db, id, role === "sales_progressor");
   if (change.operation === "emailAlert" || change.operation === "phoneAlert") {
@@ -557,6 +577,8 @@ export async function reviewAccountChange(subject: Subject, request: AccountChan
         ? { crmReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
       ...(request.action === "change_personal_settings" && request.change.operation === "resetWritingStyle"
         ? { writingStyleReview: { snapshot: hashPayload(plan.state) } } : {}),
+      ...(request.action === "change_personal_settings" && request.change.operation === "removeProfilePhoto"
+        ? { photoReview: { version:request.change.version } } : {}),
       ...(request.action === "change_personal_settings" && (request.change.operation === "unfiledMail" || request.change.operation === "syncInbox" || request.change.operation === "stopSending" || request.change.operation === "personalSender")
         ? { mailReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
       ...(request.action === "change_personal_settings" && request.change.operation === "taskRequest"

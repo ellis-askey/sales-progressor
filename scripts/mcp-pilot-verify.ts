@@ -13848,6 +13848,51 @@ async function main() {
       const negotiator = await prisma.user.create({ data: { role: "negotiator", name: "Synthetic colleague",
         email: "script@example.invalid", agencyId: FIC.agencyA, mcpEnabled: true } });
       const colleague = (await login(negotiator.id, negotiator.sessionVersion, extraScope, ["personal:settings"])).access_token;
+      if(process.argv.includes("--personal-photo")){
+        const photo = async(token=readExtras.access_token)=>(await invoke(token,"get_personal_settings")).profilePhoto;
+        const action="change_personal_settings";
+        const sample="https://avatars.example.invalid/private-photo-reference";
+        const update=(image:string|null)=>prisma.user.update({where:{id},data:{image}});
+        const readImage=async(uid:string)=>(await prisma.user.findUniqueOrThrow({where:{id:uid},select:{image:true}})).image;
+        const original=await readImage(id);
+        const other=await readImage(negotiator.id);
+        await update(sample);
+        const seen=await photo();
+        const request={operation:"removeProfilePhoto",version:seen.version};
+        const first=await previewAccount(action,request);
+        const forged = await (await rpc("tools/call", { name: "preview_" + action,
+          arguments: { change: { ...request, userId: negotiator.id } } }, extras.access_token)).json();
+        const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+        const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+        const record = await loadApproval(prisma,first.approvalRef);
+        assert(record && await canReviewApproval(record,id) && !await canReviewApproval(record,negotiator.id));
+        check("Photo status and review never expose a storage URL, file, or another user",
+          seen.present && seen.uploadInTsp && seen.maxBytes===5242880 &&
+          !JSON.stringify([seen,first]).includes(sample) &&
+          await blocked(readExtras.access_token,"preview_"+action) &&
+          !(await invoke(colleague,"preview_"+action,{change:request})).approvalRef &&
+          (forged.error || forged.result?.isError || JSON.parse(forged.result.content[1].text).available===false) &&
+          !(await first.apply()).executed);
+        await update(sample+"?v=1");
+        check("Replacement closes the old signed-in review", !await canReviewApproval(record,id));
+        const fresh=await previewAccount(action,{...request,version:(await photo()).version});
+        await approve(fresh.approvalRef);
+        await update(sample+"?v=2");
+        check("Replacing a photo blocks the previous approval",
+          !(await fresh.apply()).executed && (await readImage(id))===sample+"?v=2");
+        const current={...request,version:(await photo()).version};
+        const remove=await previewAccount(action,current);
+        await approve(remove.approvalRef);
+        check("The owner cannot transfer a decision to a colleague or another connection",
+          !(await remove.apply(current,colleague)).executed &&
+          !(await remove.apply(current,grants.get("personal:settings")!)).executed &&
+          !(await remove.apply(request)).executed && await readImage(id)===sample+"?v=2");
+        const results=await Promise.all([remove.apply(),remove.apply()]);
+        check("Only the owner resets the selected photo once, leaving the other person unchanged",
+          results.filter(r=>r.executed).length===1 && !(await photo()).present && (await photo()).version===null &&
+          await readImage(id)===null && await readImage(negotiator.id)===other && !(await remove.apply()).executed);
+        await update(original);
+      }
       assert.deepEqual((await myScript(colleague)).points, teamInput.points);
       const privateList = (token: string, opts = {}) => invoke(token, "get_personal_settings", { section: "personalTasks", ...opts });
       const taskPlan = (task: object, token = extras.access_token) =>

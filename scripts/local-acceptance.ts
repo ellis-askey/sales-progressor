@@ -1303,6 +1303,13 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       AND source='jan04-exchange-readiness' AND ((guide='help.w040' AND version=5))`)).rows.length === 1 &&
       (await count()) === original + ids.length + 327 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
 
+    const profilePhotoProposal = migration("20270102021500_help_mcp_profile_photo");
+    await admin.query(profilePhotoProposal);
+    await admin.query(profilePhotoProposal);
+    check("Help: one personal profile photo reset", (await admin.query(`SELECT guide FROM "HelpRevision" WHERE decision='draft' AND actor IS NULL
+      AND source='jan04-profile-photo' AND ((guide='help.w077' AND version=6))`)).rows.length === 1 &&
+      (await count()) === original + ids.length + 328 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
+
     const { guides, validCopy } = await import("../lib/command/help/registry");
     const proposals = await admin.query(`SELECT * FROM (
       SELECT DISTINCT ON (guide) guide, copy, source FROM "HelpRevision" ORDER BY guide,version DESC
@@ -1319,6 +1326,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       /document/i.test(connection.copy.finish) && /separate approval/i.test(connection.copy.finish));
 
     await admin.query("ROLLBACK TO SAVEPOINT seeded");
+    newGuides.push("help.w077");
     newGuides.push("help.w040");
     newGuides.push("help.w087");
     newGuides.push("help.w033");
@@ -1608,6 +1616,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     await admin.query(documentCheckProposal);
     await admin.query(personalAddressProposal);
     await admin.query(exchangeReadinessProposal);
+    await admin.query(profilePhotoProposal);
     check("Help: edited or released assistant guidance is protected", (await count()) === protectedCount);
     check("Help: no changes to edited, released, rejected, stale or superseded guides",
       JSON.stringify(before) === JSON.stringify(await history()));
