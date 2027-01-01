@@ -86,6 +86,24 @@ it("tracks each distinct guide, each registered tool and separate verification c
   }
 });
 
+it("keeps the local coverage percentage, handoffs and evidence links in step with the checklist", () => {
+  const table = split(review.split("## Guide checklist")[1].split("## Additional")[0]);
+  const count = (s: string) => table.filter(row=>row[2]===s).length;
+  const direct = count("D"), active = table.length-count("X"), chat = active-count("T");
+  expect(review).toContain(`**${Math.round(direct*100/chat)}%** of the ${chat} chat workflows`);
+  expect(review).toContain(`${direct} of ${active} active workflows (${(direct*100/active).toFixed(1)}%)`);
+  const headings = new Set([...review.matchAll(/^#+ (.+)$/gm)].map(m=>
+    m[1].toLowerCase().replace(/[^a-z0-9 -]/g,"").replaceAll(" ","-")));
+  for (const row of table) {
+    const links = [...row[5].matchAll(/\]\(([^)]+)\)/g)].map(m=>m[1]);
+    if (row[2]==="D") expect(links.length).toBeGreaterThan(0);
+    for (const link of links) {
+      if (link.startsWith("#")) expect(headings).toContain(link.slice(1));
+      else expect(existsSync(posix.join("docs/active/connected-intelligence",link.split("#")[0]))).toBe(true);
+    }
+  }
+});
+
 it("flags new professional routes, action imports and API prefixes for review", () => {
   const pages = (readdirSync("app", { recursive: true }) as string[])
     .map(file => "app/" + file.replace(/\\/g, "/"))
