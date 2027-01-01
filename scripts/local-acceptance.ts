@@ -1317,6 +1317,13 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       AND source='jan04-agency-member' AND ((guide='help.w080' AND version=5) OR (guide='help.w114' AND version=56))`)).rows.length === 2 &&
       (await count()) === original + ids.length + 330 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
 
+    const cancelInviteProposal = migration("20270102024500_help_cancel_team_invitation");
+    await admin.query(cancelInviteProposal);
+    await admin.query(cancelInviteProposal);
+    check("Help: director cancellation of a pending invitation", (await admin.query(`SELECT guide FROM "HelpRevision" WHERE decision='draft' AND actor IS NULL
+      AND source='jan04-cancel-invitation' AND ((guide='help.w080' AND version=6))`)).rows.length === 1 &&
+      (await count()) === original + ids.length + 331 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
+
     const { guides, validCopy } = await import("../lib/command/help/registry");
     const proposals = await admin.query(`SELECT * FROM (
       SELECT DISTINCT ON (guide) guide, copy, source FROM "HelpRevision" ORDER BY guide,version DESC
@@ -1333,6 +1340,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       /document/i.test(connection.copy.finish) && /separate approval/i.test(connection.copy.finish));
 
     await admin.query("ROLLBACK TO SAVEPOINT seeded");
+    newGuides.push("help.w080");
     newGuides.push("help.w080", "help.w114");
     newGuides.push("help.w077");
     newGuides.push("help.w040");
@@ -1626,6 +1634,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     await admin.query(exchangeReadinessProposal);
     await admin.query(profilePhotoProposal);
     await admin.query(agencyMemberProposal);
+    await admin.query(cancelInviteProposal);
     check("Help: edited or released assistant guidance is protected", (await count()) === protectedCount);
     check("Help: no changes to edited, released, rejected, stale or superseded guides",
       JSON.stringify(before) === JSON.stringify(await history()));

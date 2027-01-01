@@ -277,6 +277,12 @@ export const emailDesign = z.object({
 export type DesignEdit = z.infer<typeof designEdit>;
 export type DesignChange = z.infer<typeof emailDesign>;
 
+export const cancelTeamInvite = z.object({
+  operation: z.literal("cancelTeamInvitation"),
+  role: z.enum(["director", "negotiator"]),
+  invitationRef: id,
+  version: id.describe("Read pendingInvitations immediately before proposing a cancellation."),
+}).strict();
 export const agencyMemberChange = z.object({
   operation:z.literal("agencyMember"),
   memberRef:id, version:id,
@@ -288,6 +294,7 @@ export const agencyMemberChange = z.object({
 }).strict();
 export const businessChange = z.discriminatedUnion("operation", [
   agencyMemberChange,
+  cancelTeamInvite,
   emailDesign,
   automatedWording,
   clientSignature,

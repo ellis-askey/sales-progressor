@@ -13848,6 +13848,57 @@ async function main() {
       const negotiator = await prisma.user.create({ data: { role: "negotiator", name: "Synthetic colleague",
         email: "script@example.invalid", agencyId: FIC.agencyA, mcpEnabled: true } });
       const colleague = (await login(negotiator.id, negotiator.sessionVersion, extraScope, ["personal:settings"])).access_token;
+      if(process.argv.includes("--cancel-invitation")) {
+        const action="change_business_settings";
+        const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+        const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+        const base = {agencyId:FIC.agencyA, invitedByUserId:id, expiresAt:new Date(Date.now()+86400000)};
+        const first = await prisma.directorInvitation.create({ data:{...base, directorName:"Invited director",
+          directorEmail:"director@example.invalid",token:"held-cancel-director"} });
+        const other = await prisma.negotiatorInvitation.create({ data:{...base, negotiatorName:"Invited colleague",
+          negotiatorEmail:"other@example.invalid",expiresAt:new Date(Date.now()-60000),token:"held-cancel-negotiator"} });
+        const accepted = await prisma.directorInvitation.create({ data:{...base, directorName:"Now registered",
+          directorEmail:"takes-seat@example.invalid",token:"held-cancel-accepted"} });
+        type Item={invitationRef:string;role:string;version:string};
+        const list=async():Promise<Item[]> => (await invoke(readExtras.access_token,"get_business_settings",{section:"pendingInvitations"})).pendingInvitations;
+        const proposal=async (invitationRef:string) => {
+          const entry=(await list()).find(x=>x.invitationRef===invitationRef);
+          assert(entry);
+          return {operation:"cancelTeamInvitation",invitationRef,role:entry.role,version:entry.version};
+        };
+        const request=await proposal(first.id);
+        const second=await proposal(other.id);
+        const refused=async (change:object) => !(await invoke(extras.access_token,"preview_"+action,{change})).approvalRef;
+        const cancel=await previewAccount(action,request);
+        check("Team cancellation needs the correct pending invitation, agency role and permission",
+          !JSON.stringify([await list(),cancel]).includes("held-cancel-") &&
+          await blocked(readExtras.access_token,"preview_"+action) && await blocked(colleague,"preview_"+action) &&
+          await refused({...request,invitationRef:other.id}) && await refused({...request,role:"negotiator"}) &&
+          await refused({...request,version:"changed"}) && !(await cancel.apply()).executed);
+        const proof=await loadApproval(prisma,cancel.approvalRef);
+        assert(proof && await canReviewApproval(proof,id));
+        await prisma.directorInvitation.update({where:{id:first.id},data:{expiresAt:new Date(Date.now()+2*86400000)}});
+        check("A changed invitation invalidates the pending decision", !await canReviewApproval(proof,id) && await refused(request));
+        const taken=await previewAccount(action,await proposal(accepted.id));
+        await approve(taken.approvalRef);
+        await prisma.directorInvitation.update({where:{id:accepted.id},data:{acceptedAt:new Date()}});
+        check("Acceptance wins over an earlier cancellation review", !(await taken.apply()).executed &&
+          !(await prisma.directorInvitation.findUniqueOrThrow({where:{id:accepted.id}})).cancelledAt);
+        const refreshed=await proposal(first.id);
+        const ready=await previewAccount(action,refreshed);
+        await approve(ready.approvalRef);
+        const outcomes=await Promise.all([ready.apply(),ready.apply()]);
+        check("Only one cancellation is recorded and the other role remains pending",
+          outcomes.filter(r=>r.executed).length===1 && await refused(refreshed) &&
+          !!(await prisma.directorInvitation.findUniqueOrThrow({where:{id:first.id}})).cancelledAt &&
+          (await list()).some(x=>x.invitationRef===other.id));
+        const expired=await previewAccount(action,second);
+        await approve(expired.approvalRef);
+        check("An expired invitation can be cleared without changing the account",
+          (await expired.apply()).executed && !(await expired.apply()).executed &&
+          !!(await prisma.negotiatorInvitation.findUniqueOrThrow({where:{id:other.id}})).cancelledAt &&
+          !(await list()).some(x=>x.invitationRef===other.id));
+      }
       if (process.argv.includes("--agency-member")) {
         const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
         const { canReviewApproval } = await import("@/lib/mcp/http/review-access");

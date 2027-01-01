@@ -185,6 +185,12 @@ Guide counts cannot establish a percentage of professional functionality. Use th
 - [x] **Help impact** W018 and W019 answer [private proposals](../../../prisma/migrations/20270102012000_help_mcp_saved_fields/migration.sql). No publication or change to audiences.
 - [ ] Compare the original in TSP with both hosted clients. Try a second author, a stale revision and one changed email address. Keep unreviewed solicitor information, files, custom invitations, removing attached drafts and final submission in TSP.
 
+### Cancel an agency invitation
+
+- [x] W080. Same agency and director checks as [Team for directors](../../../app/actions/invite-director.ts) and [Team for negotiators](../../../app/actions/invite-negotiator.ts). List pending invitations, including expired ones. Check the role, named email, issue date and status. Repeat the check when opening and using the signed-in approval. A changed, accepted or cancelled invitation blocks an old decision. Do not read or return the private link. No email or change to membership.
+- [x] [Appointment audit](https://github.com/ellis-askey/sales-progressor/commit/ff1cdbd7) and [agency controls](https://github.com/ellis-askey/sales-progressor/commit/9b820865) matched GitHub. The isolated cancellation run passed 473 connector checks and 143 team and assignment checks, 232 local acceptance checks, 1,256 tests across 150 suites and TypeScript. Confirmed role, permission, change of expiry, concurrent requests and acceptance before execution. Help impact W080 finish. The account and review paths only add agency invitation cancellation. The [private draft](../../../prisma/migrations/20270102024500_help_cancel_team_invitation/migration.sql) and review files record this.
+- [ ] Recheck both clients on the reviewed staging build. Try an invitation accepted during review and confirm that TSP keeps the member.
+
 ### Agency negotiators
 
 - [x] W080. Follow [Team](../../../app/api/agent/team/route.ts), the [member route](../../../app/api/agent/team/%5Bid%5D/route.ts) and [member photo](../../../app/api/agent/team/%5Bid%5D/photo/route.ts). Only a director with Business administration may review one negotiator change. Match the active list to the director's agency and firm. The removed list is agency-wide. Do not include photo URLs, credentials or session versions. Reconnect an earlier director grant with optional scopes. No change to sales-only connections.
@@ -1900,7 +1906,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w077 | Maintain personal details | P | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Profile details and photo reset with review. Choose an image and change sign-in details in TSP | [Job title](../../../scripts/mcp-pilot-verify.ts) · [Personal connections and setup](#account-setup-and-connections) · [Signatures](#email-signatures-and-sign-offs) · [Photo](#your-profile-photo) | — | — |
 | help.w078 | Secure or recover access | T | `get_connection_info` | Password, two-factor and session management | [Directions only](#account-and-device-destinations) | — | — |
 | help.w079 | Request data or account changes | T | `get_connection_info` | Export personal data or request deletion | [Directions only](#account-and-device-destinations) | — | — |
-| help.w080 | Invite and manage colleagues | P | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Agency rename, file visibility, details, photo reset, removal and reinstatement. Invitations listed. Send or cancel in TSP | [Team scope](../../../scripts/mcp-pilot-verify.ts) · [Invitation list](#team-assignments) · [Membership](#agency-negotiators) | — | — |
+| help.w080 | Invite and manage colleagues | P | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Agency rename, file visibility, details, photo reset, removal and reinstatement. List and cancel invitations. Send or resend in TSP | [Team scope](../../../scripts/mcp-pilot-verify.ts) · [Invitation list](#team-assignments) · [Membership](#agency-negotiators) · [Cancel](#cancel-an-agency-invitation) | — | — |
 | help.w081 | Respond to a business connection | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Compare the Hub request and result, assigned access and rates in each client | [Director decision](#agency-requests) | — | — |
 | help.w082 | Manage agency billing | D | `get_billing` `get_business_settings` `get_sale_milestones` `preview_reply_to_exchange_fee` `reply_to_exchange_fee` | Compare totals, credit and separate fee responses in both hosted clients. Terms and payments stay in TSP | [Current month and credits](#agency-billing-and-invoice-records) · [Signed-in page](#signed-in-billing-pages) · [Fee and credit scenarios](#comparing-agency-charges-and-credits) | — | — |
 | help.w083 | Missing alerts | D | `get_notifications` `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Verify physical device settings and actual receipt separately. Test both hosted clients | [Independent choices](../../../e2e/mcp-auth-roundtrip.spec.ts) · [Missing alerts](#why-an-alert-may-be-missing) | — | — |
@@ -1952,9 +1958,9 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 301 | 84 |
+| R | 303 | 84 |
 | G | 4 | 19 |
-| H | 66 | 43 |
+| H | 64 | 43 |
 | X | 21 | 29 |
 
 - **R** has a related MCP operation to investigate. It can be a subset. For example, a chain can be created through MCP. Starting a chain and connecting its first neighbour atomically from the Hub needs a separate check.
@@ -2094,8 +2100,8 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [help (page)](../../../app/agent/help/actions.ts) | `helpSignal` `loadHelp` | — | `beginSupport` | `manage_support` `preview_manage_support` `search_help` |
 | [hub-cards](../../../app/actions/hub-cards.ts) | `dismissHubCardAction` | — | — | `get_work_queue` `manage_sale_activity` `preview_manage_sale_activity` |
 | [intro-call](../../../app/actions/intro-call.ts) | `completeIntroCallAction` `getIntroCallDataAction` `saveClientCostsAgentAction` `saveIntroCallNotesAction` `saveMoveInfoAgentAction` | — | — | `get_handover` `preview_record_handover` `record_handover` |
-| [invite-director](../../../app/actions/invite-director.ts) | — | — | `cancelDirectorInvitation` `inviteDirector` `resendInvitation` | — |
-| [invite-negotiator](../../../app/actions/invite-negotiator.ts) | — | — | `cancelNegotiatorInvitation` `inviteNegotiator` `resendNegotiatorInvitation` | — |
+| [invite-director](../../../app/actions/invite-director.ts) | `cancelDirectorInvitation` | — | `inviteDirector` `resendInvitation` | `preview_change_business_settings` `change_business_settings` |
+| [invite-negotiator](../../../app/actions/invite-negotiator.ts) | `cancelNegotiatorInvitation` | — | `inviteNegotiator` `resendNegotiatorInvitation` | `preview_change_business_settings` `change_business_settings` |
 | [join-requests](../../../app/actions/join-requests.ts) | — | — | `approveJoinRequestAction` `rejectJoinRequestAction` | — |
 | [manual-tasks](../../../app/actions/manual-tasks.ts) | `createFutureGlassManualTaskAction` `createManualTaskAction` `nudgeTaskAction` `updateFutureGlassManualTaskAction` `updateManualTaskAction` | — | `deleteManualTaskAction` | `amend_task` `change_personal_settings` `complete_task` `create_task` `get_personal_settings` `get_sale_tasks` `manage_task` `preview_change_personal_settings` `reschedule_task` | `dismissPossiblePromiseAction` `promotePossiblePromiseAction` |
 | [messaging](../../../app/actions/messaging.ts) | `fetchStaffSideAction` `markStaffConversationReadAction` `sendStaffMessageAction` | — | — | `get_sale_details` `manage_sale_activity` `preview_manage_sale_activity` |
