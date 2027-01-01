@@ -88,3 +88,6 @@ b154df3143f61e1cd5f1c61c28dccb7cca15c496:lib/command/help/decisions.jsonl:generi
 
 # Verified the review-access.ts checksum for owner invoice settings.
 31f596a97b952ba39c9e38b9665178d46b9a81f6:lib/command/help/decisions.jsonl:generic-api-key:237
+
+# Verified the review-access.ts checksum for support attachments.
+5373d58bbd087486794a8f13ccc8b153bd3dcc57:lib/command/help/decisions.jsonl:generic-api-key:241
