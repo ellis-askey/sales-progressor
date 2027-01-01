@@ -157,9 +157,13 @@ async function main() {
           await app.progressionBusinessClient.create({ data:{agencyId:FIC.agencyA,progressionBusinessId:office.id,
             feeModel:{type:"flat",pence:29500}} });
         }
-        await app.user.create({ data: { email: ownerEmail, name: "Pilot Owner", role: "sales_progressor",
+        const owner = await app.user.create({ data: { email: ownerEmail, name: "Pilot Owner", role: "sales_progressor",
           progressionBusinessId: office.id, progressionBusinessRole: "owner", mcpEnabled: true,
           password: await hash(password, 10), totpSecret, totpActivatedAt: new Date(), totpBackupCodes: [] } });
+        if (process.env.MCP_CHECK_TEAM_NOTE==="1") {
+          await app.propertyTransaction.create({data:{propertyAddress:"Synthetic team route",status:"active",
+            agencyId:FIC.agencyA,agentUserId:pilot.id,assignedUserId:owner.id,progressionBusinessId:office.id,serviceType:"outsourced"}});
+        }
         await app.propertyTransaction.create({data:{id:"fic-browser-return",agencyId:FIC.agencyB,progressionBusinessId:office.id,
           status:"active",isDemo:false,serviceType:"outsourced",progressedBy:"progressor",propertyAddress:"14 Handback Grove",
           businessPerSaleChargedAt:new Date(),outsourcedAt:new Date()}});

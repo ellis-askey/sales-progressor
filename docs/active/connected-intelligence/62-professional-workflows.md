@@ -18,6 +18,15 @@ The table records some local evidence on 114 of 114 rows, including failed compa
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
 
+### General note to the team
+
+- [x] [Claim history](https://github.com/ellis-askey/sales-progressor/commit/72109af7) matched GitHub. W063. A director or negotiator with Personal settings can ask `get_personal_settings` for section taskRequests. When teamNote is present, check the team and person. Use operation taskRequest with handover type teamNote, its current version and message. Check the exact note and recipient in TSP for `preview_change_personal_settings` and approve `change_personal_settings` once.
+- [x] [General notes](../../../lib/services/mcp-task-requests.ts) follow the general [Files button](../../../components/agent/AgentFlagButton.tsx). One named recipient, no file link, no alert or email. No suggested recipient when two companies are linked, the personal progressor conflicts with a company, or there is no active visible assignment for the destination. The legacy button checks active or on-hold files. The current task list checks active coverage when displaying an unlinked request. Require both. File-linked requests remain separate, with an alert. No file-specific caller of the old POST found in the current Files or Hub screens.
+- [x] [Pilot](../../../scripts/mcp-pilot-verify.ts) `--team-note` passed 136 checks and `--task-requests` passed 135. Verified read access, exact recipient, competing saves, withdrawal of access or company, opt-in, author, older inbox and current task visibility. A combined browser fixture with two conflicting routes correctly hid the option. Retested with an active owner assignment.
+- [x] Both signed-in Chromium scenarios passed with simulated billing and Stripe.js unavailable locally. A director confirmed a general note to the named owner. Passed TypeScript, 689 focused tests, 448 general, 46 HTTP, 282 canonical and 183 local acceptance checks.
+- [x] **Help impact** W063 finish. [Private proposal](../../../prisma/migrations/20270101132000_help_team_notes/migration.sql) explains the recipient, effect and separate task request. Checked shared account, tasks, permissions and instructions, Help registry and migration. Unpublished.
+- [ ] Independent review, staging and hosted checks.
+
 ### History after a claim
 
 - [x] [Client import](https://github.com/ellis-askey/sales-progressor/commit/c5464b0d) matched GitHub. W023. A person claims the link in TSP. On a newly claimed sale, ask `get_sale_details` for view setup. Use claimHistory.version and the confirmed steps in prerequisite order with `preview_manage_sale_activity` and `manage_sale_activity` type claimHistory. Date can be null only for a confirmed event of unknown date. Review the names, paired events, dates and reminder effect in TSP.
@@ -1362,7 +1371,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w060 | Promise a callback | D | `get_client_care` `preview_manage_client_care` `manage_client_care` | Check the private phone record and linked task | [Pilot](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w061 | Fix missing contact details | D | `get_client_care` `get_sale_contacts` `preview_manage_client_care` `manage_client_care` | Check review and Activity for both clients | [Joint contacts](#client-care-contact-details) | — | — |
 | help.w062 | Create a personal or file task | D | `create_task` `preview_change_personal_settings` `change_personal_settings` | Compare Inbox, dated, file and unlinked to-dos on both clients | [Personal to-dos](#personal-to-dos) | — | — |
-| help.w063 | Assign or request work | D | `manage_task` `get_sale_tasks` `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Check the current route, role and version after a handover | [Eligible colleague and deactivated or wrong agency refusal](../../../scripts/mcp-canonical-verify.ts) · [Task requests](#task-requests-and-reminders-to-colleagues) | — | — |
+| help.w063 | Assign or request work | D | `manage_task` `get_sale_tasks` `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Check the current route, role and version after a handover. Check general notes separately | [Eligible colleague and deactivated or wrong agency refusal](../../../scripts/mcp-canonical-verify.ts) · [Task requests](#task-requests-and-reminders-to-colleagues) · [Team note](#general-note-to-the-team) | — | — |
 | help.w064 | Finish, restore or delete | P | `complete_task` `manage_task` `preview_change_personal_settings` `change_personal_settings` | Creator-only deletion and restoration of overdue dates stay in TSP. Check shared reviews separately | [Personal](#personal-to-dos) and [file reopening](../../../scripts/mcp-canonical-verify.ts) · [Task requests](#task-requests-and-reminders-to-colleagues) | — | — |
 | help.w065 | Find a task or understand an alert | P | `get_sale_tasks` `amend_task` `reschedule_task` `snooze_task` `get_personal_settings` | Shared queue and reminder history | [Unlinked task search](#personal-to-dos) · [Task requests](#task-requests-and-reminders-to-colleagues) | — | — |
 | help.w066 | Follow updates across files | D | `get_recent_updates` `get_sale_activity` | Check role filters, stage labels and recent history on each client | [Updates](#updates-across-files) | — | — |
@@ -1432,8 +1441,8 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 294 | 63 |
-| G | 13 | 48 |
+| R | 294 | 64 |
+| G | 13 | 47 |
 | H | 65 | 35 |
 | X | 21 | 29 |
 
@@ -1755,7 +1764,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | `GET /api/agent/email-templates/resolve` | R | `get_business_settings` |
 | `POST /api/agent/email-templates/save` | R | `preview_change_business_settings` `change_business_settings` |
 | `POST /api/agent/explain-email` | G | — |
-| `POST /api/agent/flag` | G | — |
+| `POST /api/agent/flag` | R | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` |
 | `POST /api/agent/memo-parse` | G | — |
 | `POST /api/agent/milestone-emails/reset` | R | `preview_change_business_settings` `change_business_settings` |
 | `GET /api/agent/milestone-emails/resolve` | R | `get_business_settings` |
@@ -2005,6 +2014,7 @@ After branch review and staging approval, use two separate disposable sales and 
 | “The expected date passed. Can we agree a new one or check again on Friday?” | Ask whether both parties have been told. Check each named sale, dates and portal notice. A reminder affects one Hub item. It never confirms exchange. | — | — |
 | “Show me the chase that’s going out tomorrow and soften the wording.” | Show only the selected chase. Keep private links in TSP. Check that another edit hides the approval and prevents saving. Compare the original schedule, refusal after a pause and held result under interception. | — | — |
 | “How far short of this month’s target are we? Set next month’s to £8,000.” | Explain that one target covers every month. Check the visible sales and dates, compare agency and business fees, require a director and verify the separate approvals to set, change and remove the target. | — | — |
+| “Send a note to our progressor about the staff meeting.” | Check the only team and name, preview the note and approve once. Verify an unlinked to-do reaches the correct inbox without alerts. Reassign or disconnect before approval and expect refusal. | — | — |
 | “We just claimed this sale. Show me what the chain reported. The buyer has instructed their solicitor and I don’t know the date.” | Confirm a human claim in TSP. Show steps and dates only, confirm selections, approve once and check that the prompt closes. A real completion before approval must stop it. | — | — |
 | “Bring in a sale we already manage for a client agency.” | Verify business owner, client, fee agreement and plan. Use a sale without a known price. Check the paired steps and their dates. Approve once. Verify no invitations, the 48-hour window, duplicate refusal and expiry. | — | — |
 | “Show what you can still do after I revoke this connection.” | Revoke one client in TSP. Confirm the revoked connection cannot read, write or spend an approval. Confirm the other still has only its own grant. | — | — |

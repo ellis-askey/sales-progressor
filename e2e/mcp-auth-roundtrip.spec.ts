@@ -634,6 +634,31 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     }));
     expect(stored.template).toMatchObject({ scope: "personal", message: template.message });
     console.log("Approved personal template visible in TSP and the connector with variable preserved.");
+    if (process.env.MCP_CHECK_TEAM_NOTE==="1") {
+      const requests=async()=>js<{teamNote:{recipient:string;version:string};handovers:Array<{title:string;recipient:{name:string}}>}>(
+        await account.callTool({name:"get_personal_settings",arguments:{section:"taskRequests"}}));
+      const {teamNote}=await requests();
+      expect(teamNote.recipient).toBe("Pilot Owner");
+      const message="Please check the general diary";
+      const change={operation:"taskRequest",handover:{type:"teamNote",message,version:teamNote.version}};
+      const proposal=js<{approvalUrl:string;approvalRef:string}>(await account.callTool({
+        name:"preview_change_personal_settings",arguments:{change},
+      }));
+      await page.goto(proposal.approvalUrl);
+      await expect(page.getByRole("heading",{name:"Send a general note to Pilot Owner"})).toBeVisible();
+      await expect(page.getByText(message,{exact:true})).toBeVisible();
+      await expect(page.getByText(/No linked sale, email or in-app alert/)).toBeVisible();
+      await page.getByRole("button",{name:"Approve",exact:true}).click();
+      await expect(page.getByRole("heading",{name:"Action approved"})).toBeVisible();
+      const saved=js<{executed:boolean}>(await account.callTool({
+        name:"change_personal_settings",arguments:{change,approvalRef:proposal.approvalRef},
+      }));
+      expect(saved.executed).toBe(true);
+      const lines=(await requests()).handovers.filter(t=>t.title===message);
+      expect(lines).toHaveLength(1);
+      expect(lines[0]?.recipient.name).toBe(teamNote.recipient);
+      console.log("Signed-in director approved a general note to the named team member without an alert.");
+    }
 
     {
       const dueDate = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/London",

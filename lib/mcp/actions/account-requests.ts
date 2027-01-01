@@ -53,7 +53,10 @@ export const handover = z.discriminatedUnion("type", [
     notes: taskNote.nullable().optional(), dueDate: taskDay.nullable().optional(),
     status: z.enum(["open","done"]).optional(), progress: taskNote.nullable().optional() }).strict(),
 ]);
-export const taskRequest = z.object({ operation: z.literal("taskRequest"), handover }).strict();
+const teamNote = z.object({ type: z.literal("teamNote"), message: taskTitle,
+  version: id.describe("Current teamNote.version from get_personal_settings section taskRequests.") }).strict();
+export type TeamNote = z.infer<typeof teamNote>;
+export const taskRequest = z.object({ operation: z.literal("taskRequest"), handover: handover.or(teamNote) }).strict();
 export type Handover = z.infer<typeof handover>;
 
 export const unfiledMail = z.object({

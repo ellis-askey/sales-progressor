@@ -4819,6 +4819,108 @@ async function main() {
         console.log("CLIENT ONBOARDING CHECKS PASSED", passed);
         return;
       }
+      if (process.argv.includes("--team-note")) {
+        const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+        const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+        const { listProgressorInboxTasks } = await import("@/lib/services/manual-tasks");
+        const personal = (actor: {id:string;sessionVersion:number})=>login(actor.id,actor.sessionVersion,
+          "sales:read sales:write personal:settings",["personal:settings"]);
+        const token=(await personal({id,...user})).access_token;
+        const actor=await prisma.user.create({data:{agencyId:FIC.agencyA,name:"A member",role:"negotiator",mcpEnabled:true,
+          email:"notes-member@fic.example",canViewAllFiles:false}});
+        const member=(await personal(actor)).access_token;
+        const api=async(name:string,args:object,t=token)=>{
+          const res=await (await rpc("tools/call",{name,arguments:args},t)).json();
+          return JSON.parse(res.result?.content?.[1]?.text??"{}");
+        };
+        const inbox=(t?:string)=>api("get_personal_settings",{section:"taskRequests"},t);
+        const destination=async(t?:string)=>(await inbox(t)).teamNote;
+        const send=(handover:object,approvalRef?:string,t?:string)=>api(approvalRef?"change_personal_settings":"preview_change_personal_settings",
+          {change:{operation:"taskRequest",handover},approvalRef},t);
+        const message="Please check the office diary";
+        const input=(version:string)=>({type:"teamNote",message,version});
+        const notes=()=>prisma.manualTask.findMany({where:{title:message}});
+        const baseline={tasks:await notes(),alerts:await prisma.notification.count(),emails:await prisma.outboundMessage.count()};
+        const setProgressor=(progressorId:string|null)=>prisma.user.update({where:{id},data:{progressorId}});
+        const sale=(data:object)=>prisma.propertyTransaction.update({where:{id:FIC.saleA1},data});
+        check("Without a named recipient, general notes cannot go into an unassigned queue",
+          !await destination() && !(await send(input("unknown"))).approvalRef);
+        await setProgressor(FIC.userTspProgressor);
+        const tsp=await destination();
+        check("A live TSP assignment shows the one progressor without their email or any file details",
+          tsp && tsp.team==="TSP" && tsp.recipient==="Pat Progressor" && !tsp.alert &&
+          !JSON.stringify(tsp).includes("@") && !JSON.stringify(tsp).includes("Oak Avenue"));
+        const change=input(tsp.version);
+        check("General notes need Personal settings. Do not accept an arbitrary recipient, sale or URL",
+          !(await destination(first.access_token)) && !(await send(change,undefined,first.access_token)).approvalRef &&
+          !(await send({...change,recipientRef:id})).approvalRef && !(await send({...change,saleRef:FIC.saleB1})).approvalRef &&
+          !(await send({...change,message:"https://example.invalid/private"})).approvalRef &&
+          !(await send({...change,message:" "})).approvalRef && !(await send({...change,message:"x".repeat(401)})).approvalRef);
+        const proposed=await send(change);
+        const pending=await loadApproval(prisma,proposed.approvalRef);
+        assert(pending && await canReviewApproval(pending,id) && !await canReviewApproval(pending,actor.id));
+        check("Name, message and no-alert effect are shown before any change",
+          [tsp.recipient,message,"No linked sale"].every(s=>JSON.stringify(pending.display).includes(s)) &&
+          !(await send(change,pending.id)).executed && !(await notes()).length);
+        await sale({status:"on_hold"});
+        check("If no active assignment reaches both inboxes, withdraw the review",
+          !await canReviewApproval(pending,id) && !await destination());
+        await sale({status:"active"});
+        const live=await send(change);
+        assert(await simulateReview(live.approvalRef));
+        const company=await prisma.progressionBusiness.create({data:{name:"Example team",isTsp:false,mcpEnabled:true}});
+        const businessId=company.id;
+        const make=(role:"owner"|"progressor")=>prisma.user.create({data:{role:"sales_progressor",name:"Note "+role,
+          progressionBusinessId:businessId,progressionBusinessRole:role,email:role+"-notes@fic.example",mcpEnabled:true}});
+        const owner=await make("owner"),staff=await make("progressor");
+        const recipient=(await personal(owner)).access_token, other=(await personal(staff)).access_token;
+        const link=await prisma.progressionBusinessClient.create({data:{progressionBusinessId:businessId,agencyId:FIC.agencyA}});
+        check("Conflicting personal and external team routes stop an approved note",
+          !await destination() && !(await send(change,live.approvalRef)).executed && !(await notes()).length);
+        await setProgressor(null);
+        await sale({progressionBusinessId:businessId,assignedUserId:staff.id,agentUserId:id});
+        check("No owner route through a staff-only assignment or hidden sale",!await destination() && !await destination(member));
+        await sale({assignedUserId:owner.id});
+        const target=await destination();
+        check("Only eligible users see the linked team's owner and never a recipient on the wrong account",
+          target && target.team===company.name && target.recipient===owner.name && !await destination(member) && !await destination(recipient));
+        process.env.PROGRESSION_BUSINESSES_ENABLED="false";
+        try { check("Closing the business feature hides the owner destination",!await destination()); }
+        finally { process.env.PROGRESSION_BUSINESSES_ENABLED="true"; }
+        const second=await prisma.progressionBusiness.create({data:{name:"Second progression team",isTsp:false}});
+        const another=await prisma.progressionBusinessClient.create({data:{progressionBusinessId:second.id,agencyId:FIC.agencyA}});
+        check("Two progressors suppress the option. Never select the earliest link",!await destination() && !(await send(input(target.version))).approvalRef);
+        await prisma.progressionBusinessClient.update({where:{id:another.id},data:{removedAt:new Date()}});
+        const current=input((await destination()).version);
+        const proposedAgain=await send(current);
+        assert(await simulateReview(proposedAgain.approvalRef));
+        await prisma.progressionBusinessClient.update({where:{id:link.id},data:{removedAt:new Date()}});
+        check("Disconnection invalidates consent and leaves no task",!await destination() &&
+          !(await send(current,proposedAgain.approvalRef)).executed && !(await notes()).length);
+        await prisma.progressionBusinessClient.update({where:{id:link.id},data:{removedAt:null}});
+        await sale({agentUserId:actor.id});
+        const request=input((await destination(member)).version);
+        const approved=await send(request,undefined,member);
+        assert(await activatePersistentApproval((sql,params)=>prisma.$queryRawUnsafe(sql,...params),approved.approvalRef,actor.id));
+        check("Evidence binds exact note, person and grant",
+          !(await send({...request,message:"Changed"},approved.approvalRef,member)).executed &&
+          !(await send(request,approved.approvalRef)).executed && !(await notes()).length);
+        const result=await Promise.all([1,2].map(()=>send(request,approved.approvalRef,member)));
+        const created=await notes();
+        const row=created[0];
+        check("Concurrent approval creates one open unlinked note with no date or notifications",
+          result.filter(r=>r.executed).length===1 && baseline.tasks.length===0 && created.length===1 && row.isAgentRequest &&
+          row.status==="open" && row.assignedToId===owner.id && row.createdById===actor.id && row.agencyId===FIC.agencyA &&
+          !row.transactionId && !row.dueDate && !row.notes && await prisma.notification.count()===baseline.alerts &&
+          await prisma.outboundMessage.count()===baseline.emails);
+        const visible=async(t:string)=>(await inbox(t)).handovers.some((n:{taskRef:string})=>n.taskRef===row.id);
+        const native=async(viewer:string)=>(await listProgressorInboxTasks(viewer,{kind:"business",businessId})).some(n=>n.id===row.id);
+        check("Correct owner and author can see the note. Both progressor inboxes exclude the other team member",
+          await visible(recipient) && await native(owner.id) && await visible(member) &&
+          !await visible(other) && !await native(staff.id) && !await visible(token));
+        console.log("TEAM NOTE CHECKS PASSED",passed);
+        return;
+      }
       if (process.argv.includes("--task-requests")) {
         const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
         const { loadApproval } = await import("@/lib/mcp/http/confirm-page");

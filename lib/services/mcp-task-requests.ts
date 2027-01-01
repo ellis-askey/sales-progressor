@@ -5,9 +5,11 @@ import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
 import { toUKDateStr } from "@/lib/utils";
 import { scopeFromIdentity, sessionForIdentity, type McpIdentityRow } from "@/lib/mcp/oauth/identity";
-import { handover, type Handover, type AccountPlan } from "@/lib/mcp/actions/account-requests";
+import { handover, type Handover, type TeamNote, type AccountPlan } from "@/lib/mcp/actions/account-requests";
+import { hashPayload } from "@/lib/mcp/actions/persistence";
+import { safeActivityInput } from "@/lib/mcp/secure-copy";
 import { fileReply, FileRefusal } from "@/lib/mcp/actions/reviewed-file";
-import type { AccessScope } from "@/lib/security/access-scope";
+import { scopeTransactionWhere, type AccessScope } from "@/lib/security/access-scope";
 import { nudgeWindow } from "@/lib/task-handover";
 import { currentSale, reviewSaleChange, reviewedState, type SaleDb, type SaleReview, type SaleClient } from "./mcp-reviewed-sale";
 import { createManualTask, type ManualTaskWithRelations as Task } from "./manual-tasks";
@@ -95,9 +97,56 @@ async function list(db: SaleDb, viewer: Viewer, opts: { taskRef?: string; offset
   };
 }
 
+// AgentFlagButton sends a general note from Files, with no sale or alert.
+// Apply both the displayed single-team rule and the live personal inbox
+// route. Never guess a destination or let a supplied id override the owner.
+async function teamDestination(db: SaleDb, viewer: Viewer) {
+  const { identity, scope, saleId } = viewer;
+  const { id, agencyId, role } = identity;
+  if (saleId || !agencyId || scope.kind !== "agency" || (role !== "director" && role !== "negotiator")) return null;
+  const sender = await db.user.findFirst({ where: { id, agencyId, role, deactivatedAt: null, isDemo: false },
+    select: { progressorId: true } });
+  if (!sender) return null;
+  const links = await db.progressionBusinessClient.findMany({ where: { agencyId, removedAt: null }, take: 2,
+    select: { id: true, progressionBusinessId: true, progressionBusiness: { select: { name: true, isTsp: true } } } });
+  if (links.length > 1) return null;
+  const link = links[0];
+  const business = link?.progressionBusiness;
+  if (!sender.progressorId && !link) return null;
+  if (business && !business.isTsp) {
+    const { progressionBusinessesEnabled } = await import("@/lib/progression/flags");
+    if (!progressionBusinessesEnabled()) return null;
+  }
+  const people = await db.user.findMany({
+    where: sender.progressorId ? { id: sender.progressorId }
+      : { progressionBusinessId: link!.progressionBusinessId, progressionBusinessRole: "owner" },
+    select: { id: true, role: true, progressionBusinessId: true, deactivatedAt: true, isDemo: true }, take: 2,
+  });
+  const person = people[0];
+  if (people.length !== 1 || person?.role !== "sales_progressor" || person.deactivatedAt || person.isDemo ||
+      person.id === id || (business && !business.isTsp && sender.progressorId)) return null;
+  const recipient = (await choices(db, viewer)).find(p => p.ref === person.id);
+  if (!recipient) return null;
+  const file = await db.propertyTransaction.findFirst({
+    where: { agencyId, isDemo: false, serviceType: "outsourced", status: "active", assignedUserId: person.id,
+      AND: [scopeTransactionWhere(scope), ...(person.progressionBusinessId ? [{ progressionBusinessId: person.progressionBusinessId }] : []),
+        business && !business.isTsp
+        ? { progressionBusinessId: link!.progressionBusinessId }
+        : { OR: [{ progressionBusinessId: null }, { progressionBusiness: { isTsp: true } }] }] },
+    select: { id: true },
+  });
+  const team = business?.name ?? "TSP";
+  if (!file || [recipient.name, team].some(t => !t || /[<>\r\n]/.test(t) || !safeActivityInput(t))) return null;
+  return { assignedToId: person.id, view: { recipient: recipient.name, team, alert: false,
+    version: hashPayload({ id, agencyId, recipient, link, sender }) } };
+}
+
 export async function readRequests(db: SaleDb, identity: McpIdentityRow,
   opts: { taskRef?: string; offset?: number; query?: string }) {
-  return list(db, general(identity), opts);
+  const viewer = general(identity);
+  const tasks = await list(db, viewer, opts);
+  const route = await teamDestination(db, viewer);
+  return { ...tasks, ...(route && { teamNote: route.view }) };
 }
 
 export async function readHandovers(ctx: SaleClient, saleId: string) {
@@ -209,8 +258,24 @@ async function plan(db: SaleDb, viewer: Viewer, change: Handover): Promise<Accou
   };
 }
 
-export async function requestPlan(db: SaleDb, identity: McpIdentityRow, change: Handover) {
-  return plan(db, general(identity), change);
+export async function requestPlan(db: SaleDb, identity: McpIdentityRow, change: Handover | TeamNote): Promise<AccountPlan> {
+  const viewer = general(identity);
+  if (change.type !== "teamNote") return plan(db, viewer, change);
+  const route = await teamDestination(db, viewer);
+  const target = route?.view;
+  const agencyId = identity.agencyId;
+  if (!route || !target || !agencyId || target.version !== change.version || !safeActivityInput(change.message)) throw refuse();
+  return {
+    heading: "Send a general note to " + target.recipient, state: { target, change, agencyId },
+    rows: [{ label: "Team", value: target.team }, { label: "Inbox", value: target.recipient },
+      { label: "Delivery", value: "One general to-do. No linked sale, email or in-app alert." }],
+    body: change.message, bodyLabel: "Note",
+    async apply() {
+      const task = await createManualTask({ agencyId, createdById: identity.id, isAgentRequest: true,
+        assignedToId: route.assignedToId, title: change.message }, db);
+      return { paths: [["/agent", "layout"]], personalTask: { taskRef: task.id, version: version(task) } };
+    },
+  };
 }
 
 async function prepare(db: SaleDb, ctx: SaleClient, input: TaskReview): Promise<SaleReview> {
