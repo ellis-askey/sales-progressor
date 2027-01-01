@@ -5420,6 +5420,78 @@ async function main() {
         check("Completing a general request updates the creator’s list and blocks stale versions",
           (await general(note,generalFinish.approvalRef,t2)).executed && (await requests()).handovers[0].status === "done" &&
           !(await general(note,undefined,t2)).approvalRef);
+        if (process.argv.includes("--task-date-undo")) {
+          const second = (await login(id, user.sessionVersion, scope, extras)).access_token;
+          const personal = (task: object, approvalRef?: string, token = t) => invoke(
+            approvalRef ? "change_personal_settings" : "preview_change_personal_settings",
+            { change: { operation:"personalTask", task }, approvalRef }, token);
+          const privateProposal = await personal({type:"create", title:"Personal deadline"});
+          await approval(privateProposal.approvalRef);
+          const created = (await personal({type:"create", title:"Personal deadline"},privateProposal.approvalRef)).personalTask;
+          const { restorationKey } = await import("@/lib/services/task-date-undo");
+          const { checkTaskDate, taskUndo } = await import("@/lib/services/mcp-task-date");
+          const prior = "2020-01-06";
+          for (const [label,taskRef,operation] of [
+            ["Personal", created.taskRef, personal],
+            ["General request", item.taskRef, general],
+            ["File request", task.taskRef, change],
+          ] as const) {
+            const where = {id:taskRef};
+            const original = await prisma.manualTask.update({where,data:{dueDate:new Date(prior)}});
+            const revision = original.updatedAt.toISOString();
+            const current = () => prisma.manualTask.findUniqueOrThrow({where});
+            const clear = {type:"update", taskRef, version:revision, dueDate:label==="File request"?"2090-08-20":null};
+            const data = (result:any) => label==="File request" ? result : result.personalTask;
+            check(label + ": no past day through ordinary editing", !(await operation({...clear,dueDate:prior})).approvalRef);
+            const first = await operation(clear);
+            await approval(first.approvalRef);
+            const result = await operation(clear,first.approvalRef);
+            const {version, restoreDateRef, previousDueDate} = data(result);
+            const native = restorationKey(taskRef,id,version,prior);
+            check(label + ": only a date change on the saved revision returns an undo reference",
+              result.executed && previousDueDate===prior && restoreDateRef && native &&
+              !JSON.stringify(result).includes(native) && !JSON.stringify(await operation(clear)).includes(restoreDateRef) &&
+              (await current()).updatedAt.toISOString()===version);
+            const undo = {type:"update",taskRef,version,dueDate:prior,restoreDateRef};
+            assert.throws(()=>checkTaskDate(undo,false,"unused",id));
+            assert.deepEqual(taskUndo(false,"unused",id,clear,version,original.dueDate),{});
+            check(label + ": exact date, connection and current revision only. No combined change",
+              !(await operation({...undo,dueDate:"2020-01-07"})).approvalRef &&
+              !(await operation({...undo,restoreDateRef:native})).approvalRef &&
+              !(await operation({...undo,version:revision})).approvalRef &&
+              !(await operation({...undo,status:"open"})).approvalRef &&
+              !(await operation({...undo,title:"Change something else"})).approvalRef &&
+              !(await operation(undo,undefined,second)).approvalRef &&
+              !(await operation(undo,undefined,t2)).approvalRef);
+            const review = await operation(undo);
+            const record = await loadApproval(prisma,review.approvalRef);
+            assert(record && JSON.stringify(record.display).includes("Restore the previous overdue date") &&
+              JSON.stringify(record.display).includes(prior));
+            check(label + ": preview and unsigned call leave the saved date alone",
+              !(await operation(undo,review.approvalRef)).executed && (await current()).updatedAt.toISOString()===version);
+            await approval(review.approvalRef);
+            const restored = await operation(undo,review.approvalRef);
+            const after = await current();
+            check(label + ": exact date restored once with status and progress intact",
+              restored.executed && !data(restored).restoreDateRef && after.dueDate?.toISOString().slice(0,10)===prior &&
+              original.status===after.status && original.progressorNote===after.progressorNote &&
+              !(await operation(undo,review.approvalRef)).executed && !(await operation(undo)).approvalRef);
+            const later = {...clear,version:after.updatedAt.toISOString()};
+            const move = await operation(later);
+            await approval(move.approvalRef);
+            const moved = data(await operation(later,move.approvalRef));
+            const staleChange = {...undo,version:moved.version,restoreDateRef:moved.restoreDateRef};
+            const pending = await operation(staleChange);
+            const oldReview = await loadApproval(prisma,pending.approvalRef);
+            assert(oldReview && await canReviewApproval(oldReview,id));
+            await approval(pending.approvalRef);
+            const latest = await prisma.manualTask.update({where,data:{notes:"Later edit"}});
+            check(label + ": newer edits invalidate review and save, including a substituted version",
+              !await canReviewApproval(oldReview,id) && !(await operation(staleChange,pending.approvalRef)).executed &&
+              !(await operation({...staleChange,version:latest.updatedAt.toISOString()})).approvalRef &&
+              (await current()).notes==="Later edit");
+          }
+        }
         console.log("TASK REQUEST CHECKS PASSED", passed);
         return;
       }

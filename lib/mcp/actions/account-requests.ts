@@ -31,12 +31,14 @@ export function isTemplateChange(change: PersonalChange | BusinessChange): chang
 const taskTitle = z.string().trim().min(1).max(400);
 const taskNote = z.string().trim().min(1).max(4000);
 const taskDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe("Today or later in the UK, YYYY-MM-DD.");
+const updateDay = taskDay.describe("Today or later in the UK, or the exact previousDueDate when restoring with restoreDateRef.");
+const restoreDateRef = id.optional().describe("Only to undo a date change. Use the last saved restoreDateRef, version and previousDueDate as dueDate. No other edits.");
 export const privateTask = z.object({
   operation: z.literal("personalTask"),
   task: z.discriminatedUnion("type", [
     z.object({ type: z.literal("create"), title: taskTitle, notes: taskNote.optional(), dueDate: taskDay.optional() }).strict(),
     z.object({ type: z.literal("update"), taskRef: id, version: z.string().datetime(), title: taskTitle.optional(),
-      notes: taskNote.nullable().optional(), dueDate: taskDay.nullable().optional(),
+      notes: taskNote.nullable().optional(), dueDate: updateDay.nullable().optional(), restoreDateRef,
       status: z.enum(["open", "done"]).optional(), progress: taskNote.nullable().optional() }).strict(),
   ]),
 }).strict();
@@ -50,7 +52,7 @@ export const handover = z.discriminatedUnion("type", [
     notes: taskNote.optional(), dueDate: taskDay.optional() }).strict(),
   z.object({ type: z.literal("nudge"), ...assignment, recipientRef: id }).strict(),
   z.object({ type: z.literal("update"), ...assignment, title: taskTitle.optional(),
-    notes: taskNote.nullable().optional(), dueDate: taskDay.nullable().optional(),
+    notes: taskNote.nullable().optional(), dueDate: updateDay.nullable().optional(), restoreDateRef,
     status: z.enum(["open","done"]).optional(), progress: taskNote.nullable().optional() }).strict(),
 ]);
 const teamNote = z.object({ type: z.literal("teamNote"), message: taskTitle,
@@ -359,7 +361,7 @@ export type AccountPlan = {
     newClient?: CreatedClient;
     draftLookup?: { live:boolean; snapshot:string };
     draft?: DraftResult;
-    personalTask?: { taskRef: string; version: string };
+    personalTask?: { taskRef: string; version: string; previousDueDate?: string; restoreDateRef?: string };
     conversationRef?: string;
     messageId?: string;
     paths?: [string, ("layout" | "page")?][];

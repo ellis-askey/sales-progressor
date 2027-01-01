@@ -432,8 +432,8 @@ export async function reviewAccountChange(subject: Subject, request: AccountChan
       : request.change.operation === "syncInbox" ? await syncPlan(db, subject.identity, request.change)
       : request.change.operation === "stopSending" ? await stopSendingPlan(db, subject.identity, request.change)
       : request.change.operation === "unfiledMail" ? await unfiledMailPlan(db, subject.identity, request.change)
-      : request.change.operation === "taskRequest" ? await requestPlan(db, subject.identity, request.change.handover)
-      : request.change.operation === "personalTask" ? await personalTaskPlan(db, me, request.change)
+      : request.change.operation === "taskRequest" ? await requestPlan(db, subject.identity, request.change.handover, grantId)
+      : request.change.operation === "personalTask" ? await personalTaskPlan(db, me, request.change, grantId)
       : request.change.operation === "signature" || request.change.operation === "clientSignature"
         ? await signaturePlan(db, me, request.change)
       : isTemplateChange(request.change)

@@ -924,6 +924,45 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
       expect(edited.personalTask).toMatchObject({ title: edit.task.title, notes: task.notes, dueDate: null });
       console.log("Separate approval showed both titles and moved the personal task back to Inbox.");
     }
+    if (process.env.MCP_CHECK_TASK_UNDO==="1") {
+      const title="Overdue diary example";
+      type Version={taskRef:string;version:string;dueDate:string|null;restoreDateRef?:string;previousDueDate?:string};
+      const retrieve=async()=>js<{personalTasks:Version[]}>(await account.callTool({
+        name:"get_personal_settings",arguments:{section:"personalTasks",query:title},
+      })).personalTasks[0];
+      const run=async(item:Version,restore:boolean)=>{
+        const change={operation:"personalTask",task:{
+          type:"update",taskRef:item.taskRef,version:item.version,dueDate:restore?item.previousDueDate:null,
+          ...(restore?{restoreDateRef:item.restoreDateRef}:{}),
+        }};
+        const pending=js<{approvalRef:string;approvalUrl:string}>(await account.callTool({
+          name:"preview_change_personal_settings",arguments:{change},
+        }));
+        await page.goto(pending.approvalUrl);
+        await expect(page.getByRole("heading",{name:restore?"Restore the previous overdue date":"Change your personal to-do"})).toBeVisible();
+        await expect(page.getByText(title,{exact:true}).first()).toBeVisible();
+        await expect(page.getByText("2020-01-06",{exact:true}).first()).toBeVisible();
+        const save=async()=>js<{executed:boolean;personalTask:Version}>(await account.callTool({
+          name:"change_personal_settings",arguments:{change,approvalRef:pending.approvalRef},
+        }));
+        expect((await save()).executed).not.toBe(true);
+        await page.getByRole("button",{name:"Approve",exact:true}).click();
+        await expect(page.getByRole("heading",{name:"Action approved"})).toBeVisible();
+        const confirmed=await save();
+        expect(confirmed.executed).toBe(true);
+        expect((await save()).executed).not.toBe(true);
+        return confirmed.personalTask;
+      };
+      const original=await retrieve();
+      expect(original.dueDate).toBe("2020-01-06");
+      const cleared=await run(original,false);
+      expect(cleared.restoreDateRef).toBeTruthy();
+      expect(cleared.previousDueDate).toBe(original.dueDate);
+      expect((await retrieve()).dueDate).toBeNull();
+      await run(cleared,true);
+      expect((await retrieve()).dueDate).toBe(original.dueDate);
+      console.log("Signed-in director cleared a personal date, then restored the same overdue date with separate approval.");
+    }
 
     const older=js<{drafts:{draftRef:string;address:string}[]}>(await account.callTool({
       name:"get_sale_drafts",arguments:{earlier:true},

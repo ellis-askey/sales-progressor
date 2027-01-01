@@ -19,6 +19,7 @@ import { eligibleTaskAssignees, requestRecipients, resolveTaskRoutes } from "./t
 import { checkTaskChange, validateTaskDay } from "./task-change";
 import { relations, sendTaskNudge, taskAlert } from "./task-alerts";
 import { withHandovers } from "./task-handover";
+import { checkTaskDate, taskUndo, taskUndoAvailable } from "./mcp-task-date";
 
 const schema = z.object({ saleRef: z.string().min(1), handover }).strict();
 export type TaskReview = z.infer<typeof schema>;
@@ -34,18 +35,6 @@ function describe(t: Task, viewer: string, available: boolean) {
     recipient: person(t.assignedTo), routingIssue: !!t.routingIssue, canNudge: !!window && window.ready,
     lastNudge: window && window.last ? new Date(window.last).toISOString() : null,
     nextNudge: window && !window.ready ? new Date(window.next).toISOString() : null };
-}
-
-// MCP never has a view-as identity. Apply the same account and rollout
-// switches as requireFutureGlassTaskSession, using the connected user.
-async function available(db: SaleDb, id: string) {
-  const { FG_CORE_UNIVERSAL, HUB_FG_CUTOVER, EXPERIMENTAL_APPEARANCE_PREF_KEY, resolveAuthorizedUserIds } =
-    await import("@/lib/agent/experimental-appearance");
-  if (FG_CORE_UNIVERSAL) return true;
-  if (!(await resolveAuthorizedUserIds()).has(id)) return false;
-  if (HUB_FG_CUTOVER) return true;
-  const me = await db.user.findUniqueOrThrow({ where: {id}, select: {agentPreferences: true} });
-  return (me.agentPreferences as Record<string, unknown> | null)?.[EXPERIMENTAL_APPEARANCE_PREF_KEY] === true;
 }
 
 function general(identity: McpIdentityRow): Viewer {
@@ -84,7 +73,7 @@ async function list(db: SaleDb, viewer: Viewer, opts: { taskRef?: string; offset
     include: relations, orderBy: [{status: "asc"}, {createdAt: "desc"}, {id: "asc"}],
     ...(allowedIds ? {} : {skip: offset, take: 26}) });
   const shown = allowedIds ? rows : rows.slice(0,25);
-  const ready = await available(db, viewer.identity.id);
+  const ready = await taskUndoAvailable(db, viewer.identity.id);
   const routed = await resolveTaskRoutes(shown, viewer.scope, viewer.identity.id, db);
   if (taskRef && !routed.length) throw refuse();
   const tasks = await withHandovers(routed, db);
@@ -159,12 +148,12 @@ export async function readHandovers(ctx: SaleClient, saleId: string) {
   } catch { return null; }
 }
 
-async function plan(db: SaleDb, viewer: Viewer, change: Handover): Promise<AccountPlan> {
+async function plan(db: SaleDb, viewer: Viewer, change: Handover, grantId: string): Promise<AccountPlan> {
   const { identity, scope, saleId } = viewer;
   const id = identity.id;
   const session = sessionForIdentity(identity);
   const paths: [string, "layout"][] = [["/agent", "layout"]];
-  const ready = await available(db, id);
+  const ready = await taskUndoAvailable(db, id);
   if (change.type === "request") {
     if (!ready || !identity.agencyId || scope.kind !== "agency") throw refuse();
     if (change.dueDate) validateTaskDay(change.dueDate);
@@ -209,7 +198,7 @@ async function plan(db: SaleDb, viewer: Viewer, change: Handover): Promise<Accou
     };
   }
 
-  if (change.dueDate) validateTaskDay(change.dueDate);
+  checkTaskDate(change, ready, grantId, id);
   const { title, notes, progress, status, dueDate } = change;
   if (task.routingIssue || (task.isAgentRequest && !task.assignedTo)) throw refuse();
   checkTaskChange(task, id, { title, notes, progressorNote: progress, status, dueDate });
@@ -237,7 +226,7 @@ async function plan(db: SaleDb, viewer: Viewer, change: Handover): Promise<Accou
     rows.push({label: "In-app alerts", value: "Tell " + task.createdBy.name + " about each progress or status change."});
   }
   return {
-    heading: "Update this to-do", rows, state,
+    heading: change.restoreDateRef ? "Restore the previous overdue date" : "Update this to-do", rows, state,
     async apply() {
       const at = new Date();
       const saved = await db.manualTask.updateMany({
@@ -253,14 +242,16 @@ async function plan(db: SaleDb, viewer: Viewer, change: Handover): Promise<Accou
       if (changedProgress) await taskAlert(db, session, task, task.createdBy.id, progress ? "task_progress" : "task_cleared", at);
       if (changedStatus) await taskAlert(db, session, task, task.createdBy.id, status === "done" ? "task_completed" : "task_reopened", at);
       const savedTask = await db.manualTask.findFirstOrThrow({ where: {id: task.id}, select: {updatedAt: true} });
-      return {paths, personalTask: { taskRef: task.id, version: savedTask.updatedAt.toISOString() }};
+      const savedVersion = savedTask.updatedAt.toISOString();
+      return { paths, personalTask: { taskRef: task.id, version: savedVersion,
+        ...taskUndo(ready, grantId, id, change, savedVersion, stored.dueDate) } };
     },
   };
 }
 
-export async function requestPlan(db: SaleDb, identity: McpIdentityRow, change: Handover | TeamNote): Promise<AccountPlan> {
+export async function requestPlan(db: SaleDb, identity: McpIdentityRow, change: Handover | TeamNote, grantId: string): Promise<AccountPlan> {
   const viewer = general(identity);
-  if (change.type !== "teamNote") return plan(db, viewer, change);
+  if (change.type !== "teamNote") return plan(db, viewer, change, grantId);
   const route = await teamDestination(db, viewer);
   const target = route?.view;
   const agencyId = identity.agencyId;
@@ -288,7 +279,8 @@ async function prepare(db: SaleDb, ctx: SaleClient, input: TaskReview): Promise<
     }));
     if (!ok) throw refuse();
   }
-  const p = await plan(db, { identity: who, scope: ctx.scope, saleId: sale.id }, change);
+  if (!ctx.actor.grantId) throw refuse();
+  const p = await plan(db, { identity: who, scope: ctx.scope, saleId: sale.id }, change, ctx.actor.grantId);
   return {
     heading: p.heading, rows: [{label: "Sale", value: sale.propertyAddress}, ...p.rows],
     body: p.body ?? "Save this change in TSP.", bodyLabel: p.bodyLabel ?? "What will change",

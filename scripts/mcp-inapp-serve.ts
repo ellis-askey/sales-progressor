@@ -96,6 +96,10 @@ async function main() {
         await app.propertyTransaction.update({where:{id:file.id},data:{activeBuyerRoundId:round.id,chainLinkId:link.id}});
       }
       fixtureId = pilot.id;
+      if (process.env.MCP_CHECK_TASK_UNDO==="1") {
+        await app.manualTask.create({ data:{ agencyId:FIC.agencyA,createdById:pilot.id,
+          title:"Overdue diary example",dueDate:new Date("2020-01-06") } });
+      }
       const earlier=await app.propertyTransaction.create({data:{agencyId:FIC.agencyA,agentUserId:pilot.id,status:"draft",
         serviceType:"self_managed",progressedBy:"agent",propertyAddress:"4 Earlier Lane",purchasePrice:18500000}});
       const earlierRound=await app.buyerRound.create({data:{transactionId:earlier.id,roundNumber:1,purchasePrice:18500000}});

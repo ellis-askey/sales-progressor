@@ -293,7 +293,7 @@ export function registerCanonicalChaseTools(server: McpServer, scope: AccessScop
     {
       title: "Assign, request or update a to-do",
       description:
-        "Use action handover with saleRef and handover.type request, nudge or update. Get recipientRef, taskRef and version from get_sale_tasks view handovers. Requests follow the sale. A nudge alerts the current assignee once in 24 hours. Only the person responsible can change progress. Omit approvalRef for a review, then repeat the exact handover with its separate TSP approvalRef. " +
+        "Use action handover with saleRef and handover.type request, nudge or update. Get recipientRef, taskRef and version from get_sale_tasks view handovers. Requests follow the sale. Only a returned restoreDateRef allows undo of a previous overdue date. Repeat the saved version with previousDueDate as dueDate and no other edits. A nudge alerts the current assignee once in 24 hours. Only the person responsible can change progress. Omit approvalRef for a review, then repeat the exact handover with its separate TSP approvalRef. " +
         "For an existing internal task: assign / reassign (hand the task to a colleague - pass assigneeUserId; the assignee must be an ACTIVE member who already works files in your scope); " +
         "reopen (a completed task back to open). Use create_task / complete_task / amend_task / reschedule_task / snooze_task for the other task operations. There is no task delete - tasks are never hard-removed. " +
         "Use taskId for assign, reassign and reopen only.",

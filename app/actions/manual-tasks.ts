@@ -11,7 +11,8 @@
 // Appearance controls the entry point only.
 
 import type {Prisma} from "@prisma/client";
-import {createHash, createHmac} from "node:crypto";
+import {createHash} from "node:crypto";
+import { restorationKey } from "@/lib/services/task-date-undo";
 import {sendTaskNudge, taskAlert} from "@/lib/services/task-alerts";
 import {withHandovers} from "@/lib/services/task-handover";
 import {eligibleTaskAssignees,resolveTaskRoutes,requestRecipients,taskPerson} from "@/lib/services/task-routing";
@@ -309,11 +310,6 @@ export async function createFutureGlassManualTaskAction(input: CreateManualTaskI
 function validDay(value:string){
   const date=new Date(value);
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0,10)===value;
-}
-// Undo can restore an overdue date only on that exact saved revision.
-function restorationKey(id:string,user:string,version:string,day:string){
-  const key=process.env.NEXTAUTH_SECRET;
-  return key ? createHmac("sha256",key).update(JSON.stringify(["task-date-undo",id,user,version,day])).digest("base64url") : undefined;
 }
 export async function updateFutureGlassManualTaskAction(id:string,data:UpdateManualTaskData,version?:string,restore?:string){
   return saveExistingTask(await requireFutureGlassTaskSession(),id,data,version,restore);

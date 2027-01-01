@@ -5,6 +5,7 @@ import type { Membership } from "@/lib/mcp/oauth/permissions";
 import type { AccountPlan, PrivateTaskChange } from "@/lib/mcp/actions/account-requests";
 import { progressionBusinessesEnabled } from "@/lib/progression/flags";
 import { checkTaskChange, validateTaskDay } from "./task-change";
+import { checkTaskDate, taskUndo, taskUndoAvailable } from "./mcp-task-date";
 import { manualTaskData } from "./manual-tasks";
 
 type Tx = Prisma.TransactionClient;
@@ -56,12 +57,12 @@ export async function readPersonalTasks(db: Tx, me: Member,
   };
 }
 
-export async function personalTaskPlan(db: Tx, me: Member, change: PrivateTaskChange): Promise<AccountPlan> {
+export async function personalTaskPlan(db: Tx, me: Member, change: PrivateTaskChange, grantId: string): Promise<AccountPlan> {
   const where = personalWhere(me);
   const task = change.task;
-  if (task.dueDate) validateTaskDay(task.dueDate);
   const paths: [string, "layout"][] = [["/agent", "layout"]];
   if (task.type === "create") {
+    if (task.dueDate) validateTaskDay(task.dueDate);
     const data = manualTaskData({ agencyId: me.agencyId, createdById: me.id, isInternalSelfAssigned: !me.agencyId,
       title: task.title, notes: task.notes, dueDate: task.dueDate });
     return {
@@ -78,6 +79,8 @@ export async function personalTaskPlan(db: Tx, me: Member, change: PrivateTaskCh
 
   const old = await db.manualTask.findFirstOrThrow({ where: { ...where, id: task.taskRef }, select });
   if (old.updatedAt.toISOString() !== task.version) throw new Error();
+  const ready = (task.dueDate !== undefined || task.restoreDateRef !== undefined) && await taskUndoAvailable(db, me.id);
+  checkTaskDate(task, ready, grantId, me.id);
   const { title, notes, status, dueDate, progress } = task;
   checkTaskChange({ createdBy: { id: me.id }, assignedTo: null, status: old.status }, me.id,
     { title, notes, status, dueDate, progressorNote: progress });
@@ -95,7 +98,7 @@ export async function personalTaskPlan(db: Tx, me: Member, change: PrivateTaskCh
   changed("Status", old.status, status);
   if (!changes.length) throw new Error();
   return {
-    heading: "Change your personal to-do", state: old,
+    heading: task.restoreDateRef ? "Restore the previous overdue date" : "Change your personal to-do", state: old,
     rows: [{ label: "To-do", value: old.title }, { label: "Last saved", value: task.version }, ...changes],
     async apply() {
       const at = new Date();
@@ -110,7 +113,7 @@ export async function personalTaskPlan(db: Tx, me: Member, change: PrivateTaskCh
       });
       if (saved.count !== 1) throw new Error();
       const current = await db.manualTask.findFirstOrThrow({ where: { ...where, id: old.id }, select });
-      return { paths, personalTask: describe(current) };
+      return { paths, personalTask: { ...describe(current), ...taskUndo(ready, grantId, me.id, task, current.updatedAt.toISOString(), old.dueDate) } };
     },
   };
 }
