@@ -4,17 +4,17 @@ Live review for 4 January 2027 • opened 30 December 2026 • **release on hold
 
 Use the [pilot evidence](61-january-pilot.md) for the earlier local run. Every row is open until the outcome and relevant refusals have been checked on the intended revision. A named tool is a starting point for testing. Several rows share tools.
 
-**87%** of the 100 chat workflows have a direct operation for the main step. That is 87 of 113 active workflows (77.0%) when including the 13 signed-in or device steps. The other 13 chat workflows have partial coverage. Both hosted columns are still empty. These counts measure which actions are available locally. The amount of work varies between workflows. A release still needs separate testing and approval.
+**89%** of the 100 chat workflows have a direct operation for the main step. That is 89 of 113 active workflows (78.8%) when including the 13 signed-in or device steps. The other 11 chat workflows have partial coverage. Both hosted columns are still empty. These counts measure which actions are available locally. The amount of work varies between workflows. A release still needs separate testing and approval.
 
 | Current assessment | Guides |
 | --- | ---: |
-| D · Direct operation available for the principal step, variants need verification | 87 |
-| P · Partial support or adjacent evidence only | 13 |
+| D · Direct operation available for the principal step, variants need verification | 89 |
+| P · Partial support or adjacent evidence only | 11 |
 | G · No matching implementation identified | 0 |
 | T · Current signed-in TSP, identity provider or device step | 13 |
 | X · Retired professional workflow, separate from coverage | 1 |
 
-Five [additional appointment guides](#open-decisions-and-remaining-work) on staging are outside the original 100. Comparing stable guide IDs at `57cfde22` and [staging `522da54c`](https://github.com/ellis-askey/sales-progressor/blob/522da54c/lib/command/help/registry.ts) gives 119 distinct guides, including the retired workflow. Of those guides, 87 of 118 (73.7%) now have their main action in the local connector. This comparison includes signed-in steps and the five [pilot appointment guides](https://github.com/ellis-askey/sales-progressor/blob/522da54c/lib/services/appointments/README.md).
+Five [additional appointment guides](#open-decisions-and-remaining-work) on staging are outside the original 100. Comparing stable guide IDs at `57cfde22` and [staging `522da54c`](https://github.com/ellis-askey/sales-progressor/blob/522da54c/lib/command/help/registry.ts) gives 119 distinct guides, including the retired workflow. Of those guides, 89 of 118 (75.4%) now have their main action in the local connector. This comparison includes signed-in steps and the five [pilot appointment guides](https://github.com/ellis-askey/sales-progressor/blob/522da54c/lib/services/appointments/README.md).
 
 The table records some local evidence on 114 of 114 rows, including failed comparisons. Verified in hosted Claude on 0 rows and in ChatGPT on 0 rows. A link can describe only one step and does not certify the guide.
 
@@ -167,6 +167,15 @@ Guide counts cannot establish a percentage of professional functionality. Use th
 - [x] Local checks passed. The first local browser run saw HTTP 404 at client registration. Repeat registration on an isolated server and all three signed-in Chromium scenarios passed, including one separately approved staff message and refusal of a repeat. Recheck registration at startup on staging. Stripe.js stayed offline. Also 46 HTTP, 448 general, 284 database integration, 225 acceptance checks, 1,248 tests in 149 suites and TypeScript. Counts overlap.
 - [x] **Help impact** W034 start has a [private proposal](../../../prisma/migrations/20270102011000_help_mcp_file_messages/migration.sql). No change to other file tabs or publication.
 - [ ] Check each hosted assistant with approved staff and synthetic pilot files. Repeat outside pilot, after reassignment and after a buyer change. Check the signed-in route and displayed participants. Do not activate client messaging.
+
+### Confirming a saved memorandum detail
+
+- [x] [Staff pilot](https://github.com/ellis-askey/sales-progressor/commit/e9a2db20) matched GitHub. W018 and W019. The [draft service](../../../lib/services/mcp-sale-drafts.ts) uses [New sale checks](../../../components/add-sale/file-model.js) for saved fields. Check pending and memoChecks on your own draft. Unrecognised fields show only a request to use TSP. Check the original with the author. Never treat a filename or extracted detail as confirmation.
+- [x] Use confirmMemoDetail through `preview_change_sale_draft` and `change_sale_draft`. Check the old and new value, tenure effects or invitation change in TSP. Approve a single detail on the current revision. Separate approval still applies to reading each attachment. The field check does not fetch a file, send an invitation or submit a sale.
+- [x] The [New sale gateway](../../../components/add-sale/gateway.js), migration, replacement and previous sale forms pass uploads or intake keys to the [TSP memorandum reader](../../../app/api/agent/memo-parse/route.ts). That endpoint can read private bytes, call a separate provider and store a file. It stays in the signed-in app. Chat uses saved fields only unless the user approves sharing a specific attachment.
+- [x] Local checks passed. 453 general and saved draft checks and 133 earlier draft checks. The author approved one postcode correction and kept a separate price check open. First runs failed at CRM registration and the outgoing message privilege check. Reruns without changes to either path passed, including a database permission refusal. Those first failures remain unexplained. The invoice test then ran out of disk saving its screenshot. A separate local server exited during login. The isolated invoice run then passed. The harness now supports separate groups and fails when the server exits or local resources run low. The shared editor validator also needed a Jest transformation, now covered by a draft test. Also 46 HTTP, 284 database integration, 226 acceptance checks, 1,249 tests in 149 suites, TypeScript and three signed-in Chromium scenarios across two runs. Counts overlap. No hosted run.
+- [x] **Help impact** W018 and W019 answer [private proposals](../../../prisma/migrations/20270102012000_help_mcp_saved_fields/migration.sql). No publication or change to audiences.
+- [ ] Compare the original in TSP with both hosted clients. Try a second author, a stale revision and one changed email address. Keep unreviewed solicitor information, files, custom invitations, removing attached drafts and final submission in TSP.
 
 ### Approved corrections on 1 January
 
@@ -1763,8 +1772,8 @@ Record a test reference in the relevant column only after checking the business 
 | help.w015 | Find recent changes | D | `get_recent_updates` `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Audience-filtered updates and separate mark seen | [Pilot](../../../scripts/mcp-pilot-verify.ts) agency and business | — | — |
 | help.w016 | Add a sale | D | `preview_create_sale` `create_sale` | Compare assignment, intake options, duplicates and downstream setup | [Joint parties, duplicate checks, price, replay and incomplete setup](../../../scripts/local-acceptance.ts) | — | — |
 | help.w017 | Start work for a client | D | `list_client_agencies` `preview_create_sale` `create_sale` | Client connection and any billing intervention | [Outsourced file ownership, one fee entry and held introduction](../../../scripts/local-acceptance.ts) | — | — |
-| help.w018 | Resume or abandon a draft | P | `get_sale_drafts` `preview_change_sale_draft` `change_sale_draft` `preview_replace_buyer` `replace_buyer` | Check earlier drafts separately. Removal with papers and promotion remain in TSP | [Author and revision checks](#private-new-sale-drafts) · [Earlier drafts](#earlier-agency-drafts) · [Price history and EPC](#property-information) · [Saved draft transfer](#joint-buyers-and-memorandum) | — | — |
-| help.w019 | Use a memorandum of sale | P | `get_sale_drafts` `preview_read_draft_memo` `read_draft_memo` `preview_replace_buyer` `replace_buyer` | Upload, extraction, standalone attachment and new file submission stay in TSP | [Current draft only](#draft-memorandum) · [Saved draft transfer](#joint-buyers-and-memorandum) | — | — |
+| help.w018 | Resume or abandon a draft | D | `get_sale_drafts` `preview_change_sale_draft` `change_sale_draft` `preview_replace_buyer` `replace_buyer` | Author can resume and discard a plain draft. Check earlier drafts separately. Removal with papers and promotion remain in TSP | [Author and revision checks](#private-new-sale-drafts) · [Earlier drafts](#earlier-agency-drafts) · [Price history and EPC](#property-information) · [Saved draft transfer](#joint-buyers-and-memorandum) · [Saved checks](#confirming-a-saved-memorandum-detail) | — | — |
+| help.w019 | Use a memorandum of sale | D | `get_sale_drafts` `preview_read_draft_memo` `read_draft_memo` `preview_change_sale_draft` `change_sale_draft` `preview_replace_buyer` `replace_buyer` | Saved checks and separate consent for contents. Upload, extraction, standalone attachment and new file submission stay in TSP | [Current draft only](#draft-memorandum) · [Saved draft transfer](#joint-buyers-and-memorandum) · [Confirm one field](#confirming-a-saved-memorandum-detail) | — | — |
 | help.w020 | Bring in an existing sale | D | `get_import_steps` `preview_import_existing_sale` `import_existing_sale` | Enabled agencies only. See [client import](#client-sale-import) for the separate owner route. Self-managed history. Other agents, documents, fees, chain and professional contacts stay in TSP at import | [Existing sale import](#existing-sale-import) | — | — |
 | files.find | Find and open a file | D | `list_sales` `search_sales` `get_sale_details` | Check on a changing portfolio in both clients | [File search](#finding-sales-across-pages) and [access](#file-access-release-check) | — | — |
 | help.w022 | Understand the property file | D | `get_sale_details` `get_sale_activity` `get_portal_engagement` `preview_manage_sale_activity` `manage_sale_activity` `get_sale_milestones` `get_evidence_log` `get_chain_checkins` `preview_grow_chain` `grow_chain` `prepare_email` `preview_email` `send_email` | Compare role-specific panels, badges and file history in both hosted assistants | [File overview](#property-and-personal-details) and [linked properties](#linked-sale-reports) · [Client reminders](#linked-move-reminders) · [Discussions](#file-activity-discussions) · [Activity privacy](#activity-privacy-on-a-shared-sale) · [Reply alerts](#activity-reply-alerts) · [Client sharing](#sharing-a-conversation-with-clients) · [Saved updates](#saved-client-updates) · [Summary](#file-summary) · [Property and district](#property-information) · [File sections](#sections-on-a-property-file) · [Direct updates](#direct-client-updates) · [Street lines](#street-lines-for-both-properties) | — | — |
@@ -1880,8 +1889,8 @@ The guide list covers professional goals. This second view counts code reference
 | Status | Action names | API methods |
 | --- | ---: | ---: |
 | R | 301 | 78 |
-| G | 4 | 26 |
-| H | 66 | 42 |
+| G | 4 | 25 |
+| H | 66 | 43 |
 | X | 21 | 29 |
 
 - **R** has a related MCP operation to investigate. It can be a subset. For example, a chain can be created through MCP. Starting a chain and connecting its first neighbour atomically from the Hub needs a separate check.
@@ -2203,7 +2212,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | `POST /api/agent/email-templates/save` | R | `preview_change_business_settings` `change_business_settings` |
 | `POST /api/agent/explain-email` | G | — |
 | `POST /api/agent/flag` | R | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` |
-| `POST /api/agent/memo-parse` | G | — |
+| `POST /api/agent/memo-parse` | H | — |
 | `POST /api/agent/milestone-emails/reset` | R | `preview_change_business_settings` `change_business_settings` |
 | `GET /api/agent/milestone-emails/resolve` | R | `get_business_settings` |
 | `POST /api/agent/milestone-emails/save` | R | `preview_change_business_settings` `change_business_settings` |
@@ -2469,6 +2478,7 @@ After branch review and staging approval, use two separate disposable sales and 
 | “I phoned the agent above us today. Log the chase. Are they ready?” | Check the agent, time and private record. No message or note. Ask separately to mark the link ready, confirm the nine steps and check the sale has not exchanged. | — | — |
 | “Finish the file review. I’ve changed my mind. Please put it back.” | Check the date and the author’s alert after each change. Repeat the old request and compare against the open list. Leave the hold in place. | — | — |
 | “Show me the buyer conversation on this file. Leave it unread.” | Compare both sides with the staff pilot. Approve marking one side read separately. Approve a staff reply, try again after replacing the buyer and removing access. No client notification or chase. | — | — |
+| “Which details do I still need to check against my memorandum?” | Check one draft as its author. Approve only one detail. Compare another revision. The document still needs separate approval before sharing. | — | — |
 | “Why hasn’t this chase gone out? What else needs attention across my files?” | Compare a paused sale with a missing address, queued notice, forecast and actual receipt. Never infer a platform job outcome from a schedule. | — | — |
 | “Is this month’s agency total final? Did that credit come off?” | Check the live UK month, credit and issued items with a director. Retry without Business administration, as a negotiator and as a progression owner. Keep payment details inside TSP. | — | — |
 | “Why is there still a fee after reversing exchange? Can I reply to TSP?” | Match Steps. Check the amount, reason, question and proposed reply. Refuse a different question, removed access or duplicate response. The charge can only be decided by TSP. | — | — |

@@ -1220,7 +1220,7 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     await page.goto(BASE + "/agent/transactions/new", { timeout: 180000 });
     const resume = page.getByRole("button", { name: /17 Example Grove/ });
     await expect(resume).toBeVisible({ timeout: 90000 });
-    await page.getByRole("button",{name:/Drafts · 2/}).click();
+    await page.getByRole("button",{name:process.env.MCP_CHECK_MEMO_FIELDS==="1"?/Drafts · 3/:/Drafts · 2/}).click();
     const draftPicker=page.getByRole("dialog",{name:"Your drafts"});
     const resumeRows=draftPicker.locator("button.p4-row");
     await expect(resumeRows.filter({hasText:"8 Earlier Lane"})).toBeVisible();
@@ -1233,6 +1233,29 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
       name: "get_sale_drafts", arguments: { draftRef: savedDraft.draft.draftRef },
     }));
     expect(listedDraft.draft).toMatchObject({ street: draftInput.street, pricePounds: draftInput.pricePounds });
+    if (process.env.MCP_CHECK_MEMO_FIELDS==="1") {
+      const draftRef="b8bdaf8f-03d8-45a1-b80b-471a4b28dd81";
+      const detail=async()=>js<{draft:{revision:number;postcode:string;memoChecks:{field:string}[]}}>(
+        await account.callTool({name:"get_sale_drafts",arguments:{draftRef}})).draft;
+      const first=await detail();
+      expect(first.memoChecks.map(m=>m.field)).toEqual(["pc","price"]);
+      const change={operation:"confirmMemoDetail",draftRef,revision:first.revision,field:"pc",value:"ab1 2ab"};
+      const review=js<{approvalRef:string;approvalUrl:string}>(
+        await account.callTool({name:"preview_change_sale_draft",arguments:{change}}));
+      await page.goto(review.approvalUrl);
+      await expect(page.getByRole("heading",{name:"Check one memorandum detail"})).toBeVisible();
+      await expect(page.getByText("AB1 2AB",{exact:true})).toBeVisible();
+      await expect(page.getByText("AB1 9CD",{exact:true})).toBeVisible();
+      await expect(page.getByText(/Clear this check only/)).toBeVisible();
+      await page.getByRole("button",{name:"Approve",exact:true}).click();
+      await expect(page.getByRole("heading",{name:"Action approved"})).toBeVisible();
+      expect(js(await account.callTool({name:"change_sale_draft",arguments:{change,approvalRef:review.approvalRef}})))
+        .toMatchObject({executed:true});
+      const revised=await detail();
+      expect(revised.postcode).toBe("AB1 2AB");
+      expect(revised.memoChecks.map(m=>m.field)).toEqual(["price"]);
+      console.log("Signed-in director confirmed one draft postcode and left a separate price check. No file sharing.");
+    }
     console.log("A separately approved private draft reopened in New sale with the same property and price.");
 
     const draftSearch = {change:{ operation:"propertyInformation",...savedDraft.draft }};

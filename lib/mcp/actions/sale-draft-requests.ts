@@ -37,6 +37,7 @@ export const draftChange = z.discriminatedUnion("operation", [
   z.object({ operation: z.literal("property"), ...target, ...details }).strict(),
   z.object({ operation: z.literal("person"), ...target, person: slot }).strict(),
   z.object({ operation: z.literal("propertyInformation"), ...target }).strict(),
+  z.object({ operation:z.literal("confirmMemoDetail"), ...target, field:text.min(1), value:text.min(1) }).strict(),
   z.object({ operation: z.literal("discard"), ...target }).strict(),
 ]);
 export type DraftChange = z.infer<typeof draftChange>;

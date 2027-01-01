@@ -2,6 +2,8 @@
 // Run in a dedicated checkout with node --import tsx scripts/mcp-inapp-serve.ts.
 // Only the browser worker receives the temporary login, never a file or build log.
 import { randomBytes } from "node:crypto";
+import { statfsSync } from "node:fs";
+import { freemem } from "node:os";
 import { spawn, execFileSync, type ChildProcess } from "node:child_process";
 import { createServer } from "node:net";
 import { createInterface } from "node:readline/promises";
@@ -56,6 +58,20 @@ async function main() {
   };
   process.once("SIGINT", shutdown);
   process.once("SIGTERM", shutdown);
+  // Keep a local browser run from filling the volume during compilation
+  // or screenshots. A stop is a failed test, never a successful skip.
+  let lowMemory = 0;
+  const reserve = setInterval(() => {
+    if (interrupted) return;
+    const fs = statfsSync(process.cwd());
+    lowMemory = freemem() < 512 * 1024 ** 2 ? lowMemory + 1 : 0;
+    if (fs.bavail * fs.bsize < 1024 ** 3 || lowMemory >= 4) {
+      console.error("Local browser checks stopped to protect disk space or memory.");
+      process.exitCode = 1;
+      shutdown();
+    }
+  }, 1500);
+  reserve.unref();
   try {
     assert([pg.appUrl, pg.superuserUrl, pg.mcpUrl].every(x => new URL(x).hostname === host));
     const port = await freePort();
@@ -93,6 +109,14 @@ async function main() {
         process.env.MESSAGES_PILOT_STAFF_IDS=pilot.id;
         process.env.MESSAGES_PILOT_TRANSACTION_IDS=pilotFile.id;
         process.env.MESSAGES_CLIENT_ACTIVE_TX_IDS="";
+      }
+      if (process.env.MCP_CHECK_MEMO_FIELDS==="1") {
+        const draft="b8bdaf8f-03d8-45a1-b80b-471a4b28dd81";
+        await app.saleIntake.create({data:{id:draft,authorId:pilot.id,agencyId:FIC.agencyA,workspace:"agency:"+FIC.agencyA,
+          payload:{d:{id:"typed",street:"30 Trial Row",town:"Example",pc:"AB1 9CD",price:"188000",tenure:"Freehold",
+            checks:["pc","price"],memo:{name:"paper.pdf",type:"application/pdf",size:100,
+              path:"intake/"+pilot.id+"/"+draft+"/540541c5-3410-4b95-a052-eb8ebc7d4a2c.pdf"}},
+            entry:"new",agencyId:FIC.agencyA,mail:{copies:{}},fund:"Cash",out:false}}});
       }
       if (process.env.MCP_CHECK_FIRST_SALE === "1") {
         const starter = await app.agency.create({ data: { name: "Example starter agency", mcpEnabled: true } });
@@ -357,6 +381,13 @@ async function main() {
         if (progress && !/secret|token|credential|postgres|code=/i.test(line)) console.log(progress[0].slice(0, 140));
       }
     };
+    dev.once("exit", () => {
+      if (!interrupted && browser && browser.exitCode === null) {
+        console.error("Local Next exited before the browser finished.");
+        process.exitCode = 1;
+        shutdown();
+      }
+    });
     dev.stdout?.on("data", report);
     dev.stderr?.on("data", report);
     for (let i = 0; i < 180; i++) {
@@ -367,12 +398,19 @@ async function main() {
 
     do {
       console.log("Running the isolated browser connection and approval test.");
+      // A fresh server for the owner can keep local memory usage down. By
+      // default every scenario still runs. A split run needs both reports.
+      const group = process.env.MCP_BROWSER_GROUP;
+      if (group && group !== "owner" && group !== "agency") throw new Error("Unknown browser group");
+      if (group === "owner" && process.env.MCP_CHECK_INVOICES !== "1") throw new Error("Missing owner fixture");
+      const filter = group ? [group === "owner" ? "--grep" : "--grep-invert", "owner ledger keeps"] : [];
       browser = spawn(process.execPath, [require.resolve("@playwright/test/cli"), "test",
-        "e2e/mcp-auth-roundtrip.spec.ts", "--project=chromium", "--reporter=line", "--workers=1"], {
+        "e2e/mcp-auth-roundtrip.spec.ts", "--project=chromium", "--reporter=line", "--workers=1", ...filter], {
         windowsHide: true, stdio: ["ignore", "inherit", "inherit"],
         env: { ...env, MCP_BROWSER_FIXTURE: JSON.stringify({ email, ownerEmail, password, totpSecret, baseUrl, compareNotice, quoteRef, claimRef, stepRef, saleRef: FIC.saleX1, hubRef: FIC.saleX2, replacementRef: FIC.saleA2 }) },
       });
       const code = await new Promise<number | null>((ok, fail) => browser!.once("exit", ok).once("error", fail));
+      if (interrupted) throw new Error("Local browser checks interrupted");
       if (process.env.MCP_COMPARE_IMPORT_PRICE==="1" && code===0) {
         try {
           const saved=await app.propertyTransaction.findFirstOrThrow({where:{agencyId:FIC.agencyA,isMigrated:true,
@@ -417,6 +455,7 @@ async function main() {
       if ((await input.question("Press Enter to retry or type stop to close. ")).trim() === "stop") { process.exitCode = 1; break; }
     } while (!interrupted);
   } finally {
+    clearInterval(reserve);
     process.off("SIGINT", shutdown);
     process.off("SIGTERM", shutdown);
     try { shutdown(); } finally { await pg.stop(); }

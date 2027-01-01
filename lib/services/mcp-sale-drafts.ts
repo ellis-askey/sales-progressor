@@ -1,6 +1,9 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
+import { checkFile, fieldTitle, memoFlags, validateEmail, validatePhone } from "@/components/add-sale/file-model";
+import { hashPayload } from "@/lib/mcp/actions/persistence";
+import { safeActivityInput } from "@/lib/mcp/secure-copy";
 import { agencyOutsourcesToTsp } from "@/lib/agency/default-progressed-by";
 import { findContactConflict, phoneToCanonicalDigits } from "@/lib/contacts/dedupe";
 import { looksLikeBusiness } from "@/lib/contacts/business";
@@ -54,6 +57,84 @@ function record(row: Pick<Row, "id" | "payload">) {
   return { payload, d, attached, legacy };
 }
 
+// Use New sale's saved-field checks only. The live editor also checks
+// unfinished edits, chain, recipients and charges before submission.
+const canCheck = /^(?:street|town|pc|price|tenure|(?:buyer|seller)[2-4]?(?:Email|Phone|Rep)?)$/;
+const contactField = /^(buyer|seller)([2-4]?)(Email|Phone|Rep)?$/;
+function flags(d: Data): string[] {
+  if (d.checks!=null && (!Array.isArray(d.checks) || d.checks.some(k => typeof k!=="string"))) throw new Error();
+  return memoFlags(d) as string[];
+}
+function draftChecks(d: Data, payload: Data, legacy: boolean) {
+  const issues: unknown[][] = checkFile(d, payload.fund, payload.out === true);
+  const marked = flags(d);
+  const memoChecks = marked.map(key => canCheck.test(key) && Object.hasOwn(d,key) && !legacy && !!d.memo
+    ? { field:key, label:fieldTitle(key) } : { inTsp:true });
+  // Never return arbitrary field keys, invitation text or source material.
+  const pending = issues.flatMap(([key]) => {
+    if (typeof key !== "string" || key.startsWith("verify:")) return [];
+    if (key==="property" || key==="fund" || key==="tenure") return [key];
+    if (roles.includes(key)) return [key+"Details"];
+    if (/^(buyer|seller)(Law|Broker)$/.test(key)) return [key];
+    return ["inTsp"];
+  });
+  return { memoChecks, pending, finalReview:"Check any unfinished edits, invitations, links and charges in New sale before submitting." };
+}
+
+function confirmDetail(d: Data, payload: Data, key: string, raw: string,
+  rows: {label:string; value:string}[], author: string, id: string) {
+  const marked = flags(d);
+  if (!canCheck.test(key) || (typeof d[key]!=="string" && typeof d[key]!=="number") || !Object.hasOwn(d,key) || !marked.includes(key) ||
+      String(d[key]).length>350 || !safeActivityInput(raw) || !safeActivityInput(value(d[key])) || /[<>]/.test(raw+value(d[key]))) throw new Error();
+  const memo=attachment.parse(d.memo);
+  if (!ownsObject(author,id,memo.path) || memo.path!==memo.path.trim() || !memo.path.endsWith("."+
+      (memo.type==="application/pdf"?"pdf":memo.type.slice(6)))) throw new Error();
+  let next = raw.trim();
+  if (!next || (key==="street" && next.length<3) || (key.endsWith("Email") && !validateEmail(next)) ||
+      (key.endsWith("Phone") && !validatePhone(next))) throw new Error();
+  if (key==="price") {
+    const price=next.replace(/^(?:GBP|£)\s*/i,"");
+    if (!/^(?:\d{1,10}|\d{1,3}(?:,\d{3}){1,3})(?:\.\d{1,2})?$/.test(price)) throw new Error();
+    const amount=Number(price.replaceAll(",",""));
+    if (amount<=0 || amount>=1e10) throw new Error();
+    next=String(amount);
+  }
+  if (key==="pc") {
+    if (!/^[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}$/i.test(next)) throw new Error();
+    next=next.toUpperCase().replace(/\s*(\d[A-Z]{2})$/," $1");
+  }
+  if (key==="tenure") {
+    if (next!=="Leasehold" && next!=="Freehold") throw new Error();
+    if (next==="Freehold") {
+      if (d.share || d.sharedOwnership) rows.push({label:"Tenure",value:"Clear share of freehold and shared ownership."});
+      d.share=false; d.sharedOwnership=false;
+    } else {
+      if (d.managed) rows.push({label:"Tenure",value:"Clear the managed freehold setting."});
+      d.managed=false;
+    }
+  }
+  const changed = next!==value(d[key]);
+  const contact=contactField.exec(key);
+  if (changed && contact) {
+    const slot=contact[1]+contact[2];
+    const copies=object(payload.mail) && object(payload.mail.copies) ? payload.mail.copies : {};
+    if (object(payload.edits) && Object.hasOwn(payload.edits,slot)) throw new Error();
+    if ((!contact[3] || contact[3]==="Email") && Object.keys(copies).some(k=>k.startsWith(slot+"|"))) throw new Error();
+    if (contact[3]==="Email") {
+      if (d[slot+"Invite"]) rows.push({label:"Invitation",value:"Turn off the invitation for this person. Check the new address in TSP."});
+      d[slot+"Invite"]=false;
+    } else if (!contact[3] && d[slot+"Invite"]) throw new Error();
+  }
+  // Clearing a saved photo is a separate decision in the notebook.
+  if (changed && ["pc","street","town"].includes(key) && (d.picture || d.photo || d.photoBlob)) throw new Error();
+  const label = fieldTitle(key) + (key==="price" ? " (£)" : "");
+  rows.push({label:"Check against the memorandum",value:label},{label:"Saved value",value:value(d[key])},
+    {label:"Confirm",value:next},{label:"Effect",value:"Clear this check only. The document stays private."});
+  d[key]=next;
+  if (contact) personChecks(d,contact[1]+contact[2]);
+  d.checks=marked.filter(k=>k!==key);
+}
+
 export function draftSummary(row: Row, detail: boolean) {
   const { payload, d, attached, legacy } = record(row);
   // Project explicit scalar fields only. The notebook also stores memo text,
@@ -62,7 +143,7 @@ export function draftSummary(row: Row, detail: boolean) {
     clientRef: row.agencyId, agency: row.agency.name, street: value(d.street), town: value(d.town), postcode: value(d.pc),
     hasAttachments: attached, hasMemorandum: !legacy && !!d.memo, canDiscard: !attached && !legacy, finishInTsp: true };
   if (!detail) return summary;
-  return { ...summary, pricePounds: value(d.price), tenure: value(d.tenure), funding: value(payload.fund),
+  return { ...summary, ...draftChecks(d,payload,legacy), pricePounds: value(d.price), tenure: value(d.tenure), funding: value(payload.fund),
     people: roles.flatMap(k => {
       const name = value(d[k]), phone = value(d[k + "Phone"]), email = value(d[k + "Email"]);
       const representative = value(d[k + "Rep"]);
@@ -194,7 +275,8 @@ export async function saleDraftPlan(db: Tx, user: Author, change: DraftChange): 
   const link = links?.find(l => l.agencyId === agencyId);
   const state = { ...owner, agencyId, ref: existing?.id, revision: existing?.revision ?? 0,
     link: link?.id, relationshipChanged: link?.updatedAt.getTime(),
-    updated: existing?.updatedAt.getTime(), provider: value(d.provider), out: payload.out === true };
+    updated: existing?.updatedAt.getTime(), provider: value(d.provider), out: payload.out === true,
+    ...(change.operation==="confirmMemoDetail" && saved && { checked:hashPayload(saved.payload) }) };
   const rows = [{ label: "Agency", value: existing?.agency.name ?? fresh!.agencyName }];
   const where = { ...owner, agencyId, id: existing?.id, saleId: null, revision: existing?.revision };
   if (existing) {
@@ -205,7 +287,7 @@ export async function saleDraftPlan(db: Tx, user: Author, change: DraftChange): 
     if (!existing || !saved || saved.legacy) throw new Error();
     const { locationForLookup, lookupRows } = await import("./mcp-property-information");
     const { isMcpDeliveryLive } = await import("./mcp-controls");
-    const { hashPayload } = await import("@/lib/mcp/actions/persistence");
+    // Bind to the current draft and lookup setting.
     const place = locationForLookup(value(d.street)+", "+value(d.pc));
     const live = await isMcpDeliveryLive();
     const version = { ...state, place, live };
@@ -236,7 +318,12 @@ export async function saleDraftPlan(db: Tx, user: Author, change: DraftChange): 
     target[key] = next;
     edits++;
   };
-  if (change.operation === "person") {
+  const confirmation=change.operation==="confirmMemoDetail";
+  if (confirmation) {
+    if (!saved || !existing || saved.legacy) throw new Error();
+    confirmDetail(d,payload,change.field,change.value,rows,owner.authorId,existing.id);
+    edits++;
+  } else if (change.operation === "person") {
     const p = change.person;
     const key = p.side + (p.position === 1 ? "" : p.position);
     const title = (p.side === "buyer" ? "Buyer " : "Seller ") + p.position;
@@ -269,7 +356,7 @@ export async function saleDraftPlan(db: Tx, user: Author, change: DraftChange): 
   if (JSON.stringify(input).length > 600000) throw new Error();
   const content = payload as Prisma.InputJsonObject;
   rows.push({ label: "Private draft", value: "Only you can reopen it. No live sale, messages or charges." });
-  return { heading: creating ? "Start a private sale draft" : "Update a private sale draft", rows, state, apply: async () => {
+  return { heading: creating ? "Start a private sale draft" : confirmation ? "Check one memorandum detail" : "Update a private sale draft", rows, state, apply: async () => {
     if (creating) {
       const row = await db.saleIntake.create({ data: { ...owner, agencyId, id: randomUUID(), payload: content },
         select: { id: true, revision: true } });

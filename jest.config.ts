@@ -3,6 +3,8 @@ import type { Config } from "jest";
 const config: Config = {
   testEnvironment: "jsdom",
   transform: {
+    // Draft checks use the same ES module as the New sale editor.
+    "[\\\\/]components[\\\\/]add-sale[\\\\/]file-model\\.js$": ["ts-jest", { tsconfig: { allowJs: true } }],
     "^.+\\.tsx?$": [
       "ts-jest",
       {

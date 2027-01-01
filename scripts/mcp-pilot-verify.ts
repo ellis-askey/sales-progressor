@@ -13961,6 +13961,65 @@ async function main() {
         await prisma.saleIntake.update({ where: { id: draftRef }, data: { payload, revision: { increment: 1 } } });
         const paper = await details();
         const rev = paper.revision;
+        if (process.argv.includes("--draft-checks")) {
+          const checkRef = randomUUID();
+          const paperRef = "intake/"+id+"/"+checkRef+"/"+randomUUID()+".pdf";
+          const memo = {...payload.d.memo,path:paperRef};
+          const flagged = {...payload,d:{...payload.d,memo,checks:["pc","price","buyer2Email","tenure","bFirm","note"],
+            buyer2Invite:true,sharedOwnership:true,share:true,bFirm:"Example firm"}};
+          await prisma.saleIntake.create({data:{id:checkRef,authorId:id,agencyId:FIC.agencyA,
+            workspace:"agency:"+FIC.agencyA,payload:flagged}});
+          const readChecked = async()=> (await list(view,{draftRef:checkRef})).draft;
+          const verify = (revision:number,field:string,value:string) =>
+            ({operation:"confirmMemoDetail",draftRef:checkRef,revision,field,value});
+          const update = async (revision:number,key:string,input:string) => {
+            const review=await previewDraft(verify(revision,key,input));
+            await approve(review.approvalRef);
+            const saved=await review.apply();
+            assert.equal(saved.draft.revision,revision+1);
+            return readChecked();
+          };
+          try {
+            const start=await readChecked();
+            const { checkFile }=await import("@/components/add-sale/file-model");
+            const issues=checkFile(flagged.d,flagged.fund,!!flagged.out);
+            check("Only known saved fields can be reviewed. No underlying source, links, paths or arbitrary keys",
+              start.revision===1 && start.memoChecks.length===6 &&
+              start.memoChecks.filter((m:{inTsp?:boolean})=>m.inTsp).length===2 &&
+              issues.length===start.memoChecks.length+start.pending.length &&
+              !/Example firm|synthetic.pdf|intake\/|private memo|private invitation|unrelated editor|bFirm/.test(JSON.stringify(start)));
+            const correct=verify(1,"pc","ab12ef");
+            check("Only the author can request this exact flagged field. No missing, forged or invalid detail",
+              await deniedDraft(correct,colleague) && await deniedDraft(verify(1,"pc","nowhere")) &&
+              await deniedDraft(verify(1,"price","-1")) && await deniedDraft(verify(1,"street","Wrong street")) &&
+              await deniedDraft(verify(1,"buyer2Email",person.email)) && await deniedDraft(verify(1,"note","unavailable")) &&
+              await deniedDraft(verify(1,"buyer2Email","invalid")));
+            const stale=await previewDraft(verify(1,"price","£300,000"));
+            const accepted=await previewDraft(correct);
+            await approve(stale.approvalRef);
+            await approve(accepted.approvalRef);
+            const tamper=await invoke(token,"change_sale_draft",{change:{...correct,value:"AB1 4XX"},approvalRef:accepted.approvalRef});
+            check("A postcode correction confirms exactly one field. A changed value, stale review and replay fail",
+              !tamper.executed && (await accepted.apply()).executed && !(await accepted.apply()).executed &&
+              !(await stale.apply()).executed && (await readChecked()).postcode==="AB1 2EF" &&
+              (await readChecked()).memoChecks.length===5 && await deniedDraft(verify(2,"pc","AB1 2EF")));
+            const amount=await update(2,"price","£300,120.40");
+            check("Confirming an unchanged price as pounds clears only its check",amount.pricePounds==="300120.4" &&
+              !amount.memoChecks.some((m:{field?:string})=>m.field==="price") && amount.memoChecks.length===4);
+            const mail=await update(3,"buyer2Email","confirmed@agency.example.invalid");
+            const freehold=await update(4,"tenure","Freehold");
+            const savedRow=await prisma.saleIntake.findUniqueOrThrow({where:{id:checkRef}});
+            const stored=JSON.parse(JSON.stringify(savedRow.payload));
+            check("Only the corrected email loses its invitation. Freehold clears share settings, preserving other checks and private data",
+              mail.memoChecks.length===3 && freehold.memoChecks.length===2 && !stored.d.buyer2Invite &&
+              !stored.d.sharedOwnership && !stored.d.share && stored.d.buyer2Email==="confirmed@agency.example.invalid" &&
+              stored.d.checks.join(",")==="bFirm,note" && stored.d.memo.path===paperRef &&
+              stored.d.note===flagged.d.note && !stored.review && JSON.stringify(stored.mail)===JSON.stringify(flagged.mail) &&
+              JSON.stringify(await before())===JSON.stringify(counts));
+          } finally {
+            await prisma.saleIntake.delete({where:{id:checkRef}});
+          }
+        }
         {
           const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
           const { canReviewApproval } = await import("@/lib/mcp/http/review-access");

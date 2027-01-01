@@ -40,6 +40,18 @@ it("leaves out memo, private message, upload and unrecognised fields even on det
   expect(JSON.stringify(detail)).not.toContain("hidden");
 });
 
+it("shows a saved memorandum check only in detail and keeps unsupported fields private", () => {
+  const row = { ...base, payload: { d: { memo: { name: "private-file.pdf" }, checks: ["pc", "rawPrivateKey"],
+    pc: "AB1 2CD", rawPrivateKey: "private-value" } } };
+  expect(draftSummary(row, false)).not.toHaveProperty("memoChecks");
+  const detail = draftSummary(row, true);
+  expect(detail).toMatchObject({ memoChecks: [{ field: "pc" }, { inTsp: true }] });
+  expect(JSON.stringify(detail)).not.toMatch(/rawPrivateKey|private-value|private-file/);
+  const change = { operation: "confirmMemoDetail", draftRef: id, revision: 1, field: "pc", value: "AB1 2CD" };
+  expect(draftChange.safeParse(change).success).toBe(true);
+  expect(draftChange.safeParse({ ...change, document: "unexpected" }).success).toBe(false);
+});
+
 it("keeps removal of attached or older drafts in the original notebook", () => {
   expect(draftSummary({ ...base, payload: { d: {} } }, false).canDiscard).toBe(true);
   expect(draftSummary({ ...base, id: "legacy-123456789123456", payload: { d: {} } }, false).canDiscard).toBe(false);
