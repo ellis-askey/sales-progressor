@@ -68,6 +68,13 @@ async function main() {
       fixtureId = pilot.id;
       // Give the signed-in professional a self-managed file in their own Hub.
       await app.propertyTransaction.update({ where: { id: FIC.saleX1 }, data: { agentUserId: pilot.id } });
+      const from = "pilot.correspondence@example.invalid";
+      await app.outboundMessage.create({ data: {
+        transactionId: FIC.saleX1, agencyId: FIC.agencyA, type: "inbound", method: "email", recipientEmail: from,
+        contactIds: [], subject: "Local appointment question", content: "Could we speak about the keys?",
+        providerWebhookData: { direction: "inbound", from, receivedDateTime: new Date().toISOString(),
+          read: { suggestions: [{ kind: "todo", title: "Check the collection time", reason: "Asked for a call" }] } },
+      } });
       // The shared seed supplies an active PM5 reminder but deliberately
       // leaves this file without steps. The Chase tab correctly filters out
       // active reminders for unavailable steps. Seed the corresponding step.

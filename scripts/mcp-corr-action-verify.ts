@@ -23,12 +23,9 @@
 
 // The chain check-in WRITE services (lib/services/chain-intel.ts) run on the ORDINARY app Prisma
 // client (@/lib/prisma, the BYPASSRLS analogue of the live app role) — exactly as the UI does. So
-// point DATABASE_URL at the embedded cluster's tsp_app role on the harness's fixed port BEFORE any
-// import (the client connects lazily, after startCanonicalPg boots the cluster below). The read /
-// ledger paths use the SEPARATE restricted McpPrisma client on pg.mcpUrl.
-const PG_PORT = 5457;
-process.env.DATABASE_URL ??= `postgresql://tsp_app:tsp_app_pw@127.0.0.1:${PG_PORT}/postgres`;
-process.env.DIRECT_URL ??= process.env.DATABASE_URL;
+// Never inherit a developer database URL. Use the isolated app role before
+// loading the services and a separate restricted connection for MCP.
+process.env.DATABASE_URL = process.env.DIRECT_URL = "postgresql://synthetic@127.0.0.1:5999/synthetic";
 process.env.NEXTAUTH_SECRET ??= "synthetic-dev-only";
 process.env.NODE_ENV ??= "development";
 
@@ -38,6 +35,21 @@ const say = (s: string) => process.stdout.write(s + "\n");
 
 async function main(): Promise<void> {
   const { startCanonicalPg } = await import("@/lib/mcp/db/canonical-harness");
+  say("\nBringing up the isolated dev DB (real TSP schema, embedded-postgres)...");
+  const pg = await startCanonicalPg({ log: (s) => say("  " + s) });
+  try {
+    if (![pg.appUrl, pg.mcpUrl, pg.prismaAppUrl].every(url => new URL(url).hostname === "127.0.0.1")) {
+      throw new Error("Expected local test databases only.");
+    }
+    process.env.DATABASE_URL = process.env.DIRECT_URL = pg.prismaAppUrl;
+    process.env.MCP_DATABASE_URL = pg.mcpUrl;
+    await verify(pg);
+  } finally {
+    await pg.stop();
+  }
+}
+
+async function verify(pg: import("@/lib/mcp/db/canonical-harness").CanonicalPg) {
   const { McpPrisma } = await import("@/lib/mcp/db/canonical-client");
   const { registerCanonicalChainTools } = await import("@/lib/mcp/chain-tools-canonical");
   const { registerCanonicalCorrespondenceTools } = await import("@/lib/mcp/correspondence-tools-canonical");
@@ -61,8 +73,6 @@ async function main(): Promise<void> {
   };
   const text = (r: ToolResult) => r.content.map((c) => c.text).join("\n");
 
-  say("\nBringing up the isolated dev DB (real TSP schema, embedded-postgres)...");
-  const pg = await startCanonicalPg({ port: PG_PORT, log: (s) => say("  " + s) });
   const mcp = new McpPrisma(pg.mcpUrl);
   const admin = new Client({ connectionString: pg.superuserUrl });
   await admin.connect();
@@ -627,14 +637,15 @@ async function main(): Promise<void> {
 
     say(`\n${failures === 0 ? "ALL D3+D4 CHECKS PASSED" : `${failures} CHECK(S) FAILED`}`);
   } finally {
+    const { prisma } = await import("@/lib/prisma");
+    await prisma.$disconnect();
     await admin.end();
     await mcp.end();
-    await pg.stop();
   }
-  process.exit(failures === 0 ? 0 : 1);
+  process.exitCode = failures === 0 ? 0 : 1;
 }
 
 main().catch((err) => {
   process.stderr.write(`corr-action-verify fatal: ${(err as Error).stack ?? err}\n`);
-  process.exit(1);
+  process.exitCode = 1;
 });

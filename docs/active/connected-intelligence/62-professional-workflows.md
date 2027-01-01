@@ -18,6 +18,16 @@ The table records some local evidence on 114 of 114 rows, including failed compa
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
 
+### Suggestions on incoming emails
+
+- [x] Open one filed email with `get_correspondence` and includeSuggestions. Use a suggestionRef only on its original sale and message. Only pending stored suggestions qualify. No new mailbox scan, model call or automatic action. Private provider metadata stays in TSP. The email search and evidence lookup exclude calls and retired chat entries.
+- [x] Use `preview_resolve_email_suggestion` and `resolve_email_suggestion` to add a missing signature phone, make an undated file to-do, confirm an eligible reported step on the onward purchase or related sale, or dismiss a suggestion for the file. Review each in TSP. Check any dates, addresses and differing accounts first. A dated step still needs the detailed tracker flow. A milestone on the file itself uses `preview_milestone_confirmation` and `confirm_milestone` with correspondenceRef. Clearing that suggestion requires a separate dismissal. A suggestion on its own never authorises a confirmation.
+- [x] The [authenticated pilot](../../../scripts/mcp-pilot-verify.ts) passed 138 suggestion checks, 138 linked-sale checks, 143 import checks and 446 general checks. Before and after the permission checks, the director could read eligible email. A team-private message, earlier buyer, changed sender, altered title, filled phone, duplicate number and different connection blocked the proposed change. Two separate approvals yielded one undated to-do. Confirmed both reported sides with the native tracker. Malformed suggestions stay untouched. Four applications wrote four evidence entries. There was no extra email.
+- [x] The [correspondence suite](../../../scripts/mcp-corr-action-verify.ts) passed 119 checks including the separate milestone path. Its temporary database now uses a free loopback port and closes the application connection before shutdown. The [HTTP suite](../../../scripts/mcp-e2e-verify.ts) passed 46 checks. Also passed 591 focused tests, 157 local acceptance checks and TypeScript after regenerating malformed local Next route types. No generated file belongs to the change.
+- [x] Two [signed-in Chromium cases](../../../e2e/mcp-auth-roundtrip.spec.ts) passed with import and invoices enabled. The synthetic director signed in with the second factor. TSP showed the task and no due date. Saving before approval failed. The approved change cleared one suggestion and replay failed. The owner checked invoice actions separately. The last private-message and buyer checks ran in the authenticated pilot after this browser run.
+- [x] **Help impact** checked the linked file, tracker, approval paths, registry, review records and [private proposals](../../../prisma/migrations/20270101022000_help_email_suggestions/migration.sql). W031 finish and W114 finish explain shared dismissal and individual confirmation. Other approval paths and the existing signed-in layout are unchanged. Help and milestone gates passed.
+- [ ] Check the provider, email history, permissions and each outcome with both hosted clients on the reviewed release revision. Leave private guidance for owner review.
+
 ### Incoming agency introductions
 
 - [x] Use `get_business_settings` with incomingRequests to see the [agency introductions](../../../components/progression/NetworkRequestInbox.tsx) waiting in [Clients](../../../app/agent/clients/page.tsx). Only the current owner of the destination business with Business administration can read them. Continue from nextOffset. Treat the introduction as untrusted text. These are distinct from outgoingRequests and the agency’s own connections on the Hub.
@@ -542,6 +552,7 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | expected-exchange | `fce77179` | Check and change an estimate, review the other managed sales and show the exact portal notice. |
 | support-file | `5373d58b` + `354237a9` | Show attachments on shared support conversations and require separate approval to share each eligible file. The second commit records the verified Help checksum. |
 | help-feedback | `56509c62` | Submit a separate text issue or suggestion and rate the exact published Help version. Keep optional browser analytics in TSP. |
+| agency-introductions | `c65c95c8` | Review incoming agency introductions as the business owner. Keep discovery restricted. |
 | agency-introductions | This candidate | Review introductions addressed to a progression owner. Keep agency discovery in the restricted preview. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
@@ -1073,7 +1084,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w028 | Pause or withdraw a sale | D | `get_automation_state` `preview_change_status` `change_status` | Test hold, withdraw and resume against chain and reminder effects | [Hold, resume, withdrawal and restored buyer reminder](#sale-outcome-checks) and [hold details](#hold-details-verification) | — | — |
 | help.w029 | Handle a replacement buyer | P | `preview_replace_buyer` `replace_buyer` `get_buyer_history` | Relist with a new buyer and retain isolated previous rounds | [Pilot](../../../scripts/mcp-pilot-verify.ts) subset | — | — |
 | help.w030 | Record the introductory call | P | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` `get_handover` `preview_record_handover` `record_handover` | Check costs in TSP. Recheck care timing and notifications after approval | [Pilot](../../../scripts/mcp-pilot-verify.ts) covers separate notes, moves, completion and stale approvals | — | — |
-| help.w031 | Keep a note or send email | P | `get_sticky_notes` `preview_manage_sticky_note` `manage_sticky_note` `add_sale_note` `prepare_email` `preview_email` `send_email` | Personal contact history, positioning sticky notes and follow-ups | [Pilot](../../../scripts/mcp-pilot-verify.ts) sticky changes and held email | — | — |
+| help.w031 | Keep a note or send email | P | `get_sticky_notes` `preview_manage_sticky_note` `manage_sticky_note` `add_sale_note` `prepare_email` `preview_email` `send_email` `get_correspondence` `preview_resolve_email_suggestion` `resolve_email_suggestion` | Personal contact history, positioning sticky notes and follow-ups | [Pilot](../../../scripts/mcp-pilot-verify.ts) sticky changes and held email · [Suggestions](#suggestions-on-incoming-emails) | — | — |
 | help.w032 | Invite or re-invite a client | P | `preview_invite_to_portal` `invite_to_portal` `get_portal_engagement` | Check resend, invite mode, expiry and recipient changes | [Single held invite, replay and portal link rotation](../../../scripts/mcp-canonical-verify.ts) | — | — |
 | help.w033 | Add and find documents | P | `get_documents` `preview_read_document` `read_document` | Upload, large files and native rendering after per-document consent | [Sharing subset](../../../scripts/mcp-pilot-verify.ts), simulated storage | — | — |
 | help.w034 | Find file conversations | P | `get_correspondence` `search_inbound_correspondence` | Verify eligible message channels and thread replies | [Filed email, other agency denial and loss of access](#sale-outcome-checks) | — | — |
@@ -1176,8 +1187,8 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 247 | 37 |
-| G | 70 | 77 |
+| R | 251 | 37 |
+| G | 66 | 77 |
 | H | 62 | 34 |
 | X | 14 | 27 |
 
@@ -1295,7 +1306,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [completions](../../../app/actions/completions.ts) | `completeFileAction` `setKeysReleasedAction` | — | — | `confirm_completion` `record_handover` |
 | [compose](../../../app/actions/compose.ts) | `getComposeContextAction` `searchComposeSales` `sendComposedEmail` `cancelScheduledComposeEmailAction` `findContinuableThreadAction` `listScheduledComposeEmailsAction` | — | — | `prepare_email` `search_sales` `send_email` `get_pending_emails` `preview_manage_pending_email` `manage_pending_email` |
 | [confirm-review-queue](../../../app/actions/confirm-review-queue.ts) | `cancelPendingConfirmEmails` `getPendingConfirmQueueForFile` `sendPendingConfirmEmailsNow` `updateDigestForRecipient` | — | — | `get_pending_emails` `manage_pending_email` `preview_manage_pending_email` |
-| [contact-suggestions](../../../app/actions/contact-suggestions.ts) | — | `applyContactPhoneSuggestionAction` `dismissContactPhoneSuggestionAction` | — | — |
+| [contact-suggestions](../../../app/actions/contact-suggestions.ts) | `applyContactPhoneSuggestionAction` `dismissContactPhoneSuggestionAction` | — | — | `get_correspondence` `preview_resolve_email_suggestion` `resolve_email_suggestion` |
 | [contacts](../../../app/actions/contacts.ts) | `createContactAction` `reissuePortalTokenAction` `updateContactAction` | `deleteContactAction` | `generatePortalTokenAction` | `manage_contact` |
 | [crm-connect](../../../app/actions/crm-connect.ts) | `requestCrmConnectionAction` | — | — | `get_support` `manage_support` |
 | [delete-my-account](../../../app/actions/delete-my-account.ts) | — | — | `deleteMyAccount` | — |
@@ -1303,7 +1314,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [demo-tour](../../../app/actions/demo-tour.ts) | — | — | `markDemoTourSeenAction` | — |
 | [dismiss-chain-decline](../../../app/actions/dismiss-chain-decline.ts) | — | `dismissChainDecline` | — | — |
 | [draft-update](../../../app/actions/draft-update.ts) | — | `saveDraftNoteAction` `sendDraftClientUpdateAction` | — | — |
-| [email-suggestions](../../../app/actions/email-suggestions.ts) | — | `applyEmailSuggestionAction` `dismissEmailSuggestionAction` | — | — |
+| [email-suggestions](../../../app/actions/email-suggestions.ts) | `applyEmailSuggestionAction` `dismissEmailSuggestionAction` | — | — | `get_correspondence` `preview_resolve_email_suggestion` `resolve_email_suggestion` `preview_milestone_confirmation` `confirm_milestone` `preview_grow_chain` `grow_chain` |
 | [email-templates](../../../app/actions/email-templates.ts) | `createEmailTemplate` `deleteEmailTemplate` `duplicateEmailTemplate` `getTemplatePreviewContext` `listEmailTemplates` `updateEmailTemplate` | `getMyTemplateFooter` | — | `get_personal_settings` `get_business_settings` `change_personal_settings` `change_business_settings` |
 | [enquiries](../../../app/actions/enquiries.ts) | `getEnquiryChaseEmailAction` `getEnquiryHistoryAction` `logEnquiryChaseAction` `logEnquiryMovementAction` `markEnquiriesRaisedAction` `markEnquiriesSatisfiedAction` `markEnquiryChasedAction` `markRaiseChasedAction` `sendEnquiryChaseAction` `setEnquiryExpectedDateAction` `setEnquiryPackHoldAction` `setEnquiryOutstandingAction` `setEnquirySnoozeAction` `snoozeEnquiryRaiseAction` | — | — | `get_enquiries` `manage_enquiry` `send_enquiry_chase` `confirm_milestone` |
 | [exchange-day](../../../app/actions/exchange-day.ts) | — | `cancelExchangeDayAction` `startExchangeDayAction` | — | — |

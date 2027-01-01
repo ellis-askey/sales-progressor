@@ -15,6 +15,11 @@ import { extractPostcodes, firstLineAppears, matchByAddress, type AddressEntry }
 const MAX_RESULTS = 50;
 const MAX_SCOPE_IDS = 5000; // bound the id pre-list for non-agency scopes
 
+// Some historic email imports have a channel but no explicit method.
+// A phone or chat entry can also be inbound. It is never email evidence.
+const emailOnly = (scope: AccessScope) => ({ channel: "email" as const, OR: [{ method: "email" as const }, { method: null }],
+  ...(scope.kind === "agency" ? { businessOnly: false } : {}) });
+
 type Row = {
   id: string;
   transactionId: string | null;
@@ -60,7 +65,7 @@ export async function searchInboundCorrespondence(mcp: McpPrisma, scope: AccessS
     const before = opts.cursor ? new Date(opts.cursor) : null;
     const whereWithCursor = before && !isNaN(before.getTime()) ? { ...where, createdAt: { gte: since, lt: before } } : where;
     const rows = (await tx.outboundMessage.findMany({
-      where: whereWithCursor,
+      where: { ...whereWithCursor, ...emailOnly(scope) },
       select: { id: true, transactionId: true, subject: true, content: true, recipientEmail: true, recipientName: true, createdAt: true, providerWebhookData: true, transaction: { select: { propertyAddress: true } } },
       orderBy: { createdAt: "desc" },
       take: MAX_RESULTS + 1,
@@ -111,7 +116,7 @@ export async function getCorrespondence(mcp: McpPrisma, scope: AccessScope, corr
   return mcp.withScope(scope, async (tx) => {
     // Scope-checked server-side: RLS admits the row only if its parent sale is in the actor's scope.
     const rows = (await tx.outboundMessage.findMany({
-      where: { id: correspondenceRef, type: "inbound" },
+      where: { id: correspondenceRef, type: "inbound", ...emailOnly(scope) },
       select: { id: true, transactionId: true, subject: true, content: true, recipientEmail: true, recipientName: true, createdAt: true, providerWebhookData: true, transaction: { select: { propertyAddress: true } } },
       take: 1,
     })) as Row[];

@@ -176,7 +176,7 @@ export function buildApp(baseUrl: string, deps?: CanonicalDeps, opts?: { publicH
         registerCanonicalWriteTools(server, scope, actor, deps.mcpDb, base.href);
         registerCanonicalCommsTools(server, scope, actor, deps.mcpDb, base.href);
         registerCanonicalChainTools(server, scope, actor, deps.mcpDb);
-        registerCanonicalCorrespondenceTools(server, scope, actor, deps.mcpDb);
+        registerCanonicalCorrespondenceTools(server, scope, actor, deps.mcpDb, base.href);
         registerCanonicalMilestoneReverseTools(server, scope, actor, deps.mcpDb, base.href); // Phase 4 Batch 4A
         registerCanonicalExchangeTools(server, scope, actor, deps.mcpDb, base.href); // Phase 4 Batch 4B
         registerCanonicalBookingTools(server, scope, actor, deps.mcpDb, base.href); // Phase 4 Batch 4C

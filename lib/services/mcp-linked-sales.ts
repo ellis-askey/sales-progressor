@@ -94,6 +94,11 @@ export async function readReport(ctx: SaleClient, saleRef: string, side: Side) {
   }
 }
 
+export function prepareSuggestedStep(db: SaleDb, ctx: SaleClient, saleRef: string,
+  side: "onward_purchase" | "related_sale", step: string) {
+  return prepare(db, ctx, request.parse({ saleRef, action: "track", report: { side, change: { type: "confirm", code: step } } }));
+}
+
 async function prepare(db: SaleDb, ctx: SaleClient, input: Request): Promise<SaleReview> {
   const { saleRef, report: { side, change: op } } = input;
   const snapshot = await inspectReport(db, ctx, saleRef, side);

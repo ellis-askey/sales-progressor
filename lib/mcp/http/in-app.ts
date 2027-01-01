@@ -122,7 +122,7 @@ export async function handleMcpRequest(
   registerCanonicalWriteTools(server, scope, actor, mcpDb, baseUrl);
   registerCanonicalCommsTools(server, scope, actor, mcpDb, baseUrl, authInfo.scopes);
   registerCanonicalChainTools(server, scope, actor, mcpDb, baseUrl);
-  registerCanonicalCorrespondenceTools(server, scope, actor, mcpDb);
+  registerCanonicalCorrespondenceTools(server, scope, actor, mcpDb, baseUrl);
 
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   await server.connect(transport);

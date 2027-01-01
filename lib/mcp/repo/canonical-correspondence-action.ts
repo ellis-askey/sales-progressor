@@ -63,7 +63,9 @@ export async function loadEvidenceSource(mcp: McpPrisma, scope: AccessScope, cor
   return mcp.withScope(scope, async (tx) => {
     const rows = await tx.$queryRaw<Array<{ id: string; recipientEmail: string | null; recipientName: string | null; subject: string | null; providerWebhookData: unknown }>>`
       SELECT id, "recipientEmail", "recipientName", subject, "providerWebhookData"
-      FROM "OutboundMessage" WHERE id = ${correspondenceRef} AND type::text = 'inbound' LIMIT 1`;
+      FROM "OutboundMessage" WHERE id = ${correspondenceRef} AND type::text = 'inbound'
+        AND (${scope.kind !== "agency"} OR NOT "businessOnly")
+        AND channel::text = 'email' AND (method IS NULL OR method::text = 'email') LIMIT 1`;
     const r = rows[0];
     if (!r) return null;
     const received = (r.providerWebhookData as { receivedDateTime?: string } | null)?.receivedDateTime;
@@ -115,6 +117,10 @@ export interface EvidenceLogItem {
 // Translate the deterministic actionKey into a readable phrase describing what the email ASSERTED
 // (never implying the mutation succeeded — obs #1), minimising internal codes.
 function describeActionKey(actionKey: string): string {
+  if (actionKey === "suggestion:phone") return "Added a missing contact number from the signature";
+  if (actionKey.startsWith("suggestion:todo:")) return "Created an undated file to-do from a suggestion";
+  if (actionKey.startsWith("suggestion:onward_step:")) return "Recorded a step on the seller's onward purchase";
+  if (actionKey.startsWith("suggestion:related_step:")) return "Recorded a step on the buyer's related sale";
   if (actionKey === "chain_entry") return "A chain check-in note recorded from this email";
   if (actionKey.startsWith("chain_ready:")) return actionKey.endsWith(":on") ? "Email asserts the chain node is ready to exchange" : "Email asserts the chain node is not ready to exchange";
   if (actionKey.startsWith("chain_step:")) {
@@ -131,8 +137,9 @@ function describeActionKey(actionKey: string): string {
 
 // obs #1: the honest gloss for a ledger status. 'executed' is an EVIDENCE-recording outcome, never
 // proof the mutation applied — a contradiction can be recorded ('executed') yet HELD, not applied.
-function outcomeGloss(status: string, targetKind: string): string {
+function outcomeGloss(status: string, targetKind: string, action: string): string {
   if (status !== "executed") return status;
+  if (action.startsWith("suggestion:")) return "Saved with the approved change. Check the current file for later edits.";
   const where = targetKind === "transaction" ? "get_sale_milestones" : "get_chain_checkins (decisionLog / unresolvedConflicts)";
   return `evidence recorded (this email was captured; NOT proof the step or milestone actually changed. The authoritative outcome, applied or held, is in ${where})`;
 }
@@ -144,13 +151,15 @@ export async function readEvidenceLog(mcp: McpPrisma, scope: AccessScope, saleId
       FROM "CorrespondenceAction" ca
       JOIN "OutboundMessage" o ON o.id = ca."correspondenceId"
       WHERE o."transactionId" = ${saleId}
+        AND (${scope.kind !== "agency"} OR NOT o."businessOnly")
+        AND o.type::text = 'inbound' AND o.channel::text = 'email' AND (o.method IS NULL OR o.method::text = 'email')
       ORDER BY ca."createdAt" DESC
       LIMIT ${limit}`;
     return rows.map((r) => ({
       action: describeActionKey(r.actionKey),
       actionKey: r.actionKey,
       status: r.status,
-      outcome: outcomeGloss(r.status, r.targetKind),
+      outcome: outcomeGloss(r.status, r.targetKind, r.actionKey),
       target: r.targetKind === "transaction" ? "this sale" : "a chain node",
       from: r.sourceSender,
       subject: r.sourceSubject,

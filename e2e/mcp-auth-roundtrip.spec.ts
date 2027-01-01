@@ -279,7 +279,7 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
   expect(complete.scope).toBe("sales:read sales:write" + options);
   const account = await mcpClient(complete.access_token);
   try {
-    expect((await account.listTools()).tools).toHaveLength(withImport ? 143 : 140);
+    expect((await account.listTools()).tools).toHaveLength(withImport ? 145 : 142);
     const totals = js<{ agencyBilling: { month: string; current: { beforeCreditPence: number; pendingCreditPence: number; afterCreditPence: number } } }>(
       await account.callTool({ name: "get_business_settings", arguments: { section: "agencyBilling" } }));
     expect(totals.agencyBilling.month).toMatch(/^\d{4}-\d{2}$/);
@@ -520,8 +520,8 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
   // ── Bearer MCP call via the SDK (genuine resource request) ──
   const client = await mcpClient(tok.access_token);
   try {
-    expect((await client.listTools()).tools).toHaveLength(withImport ? 127 : 124);
-    console.log("Write client listed", withImport ? 127 : 124, "tools");
+    expect((await client.listTools()).tools).toHaveLength(withImport ? 129 : 126);
+    console.log("Write client listed", withImport ? 129 : 126, "tools");
     type FilePage = { sales: Array<{ saleRef: string; address: string; status: string }>; nextCursor: string | null };
     const sales = js<FilePage>(await client.callTool({ name: "list_sales", arguments: {} }));
     const baseline = sales.sales.find(file => file.saleRef === env.saleRef);
@@ -578,6 +578,33 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     expect(sent.delivered).toBe(false);
     expect(sent.sentExternally).toBe(false);
     expect((js<{ status: string }>(await client.callTool({ name: "check_approval_status", arguments: { approvalRef: prev.approvalRef } }))).status).toBe("executed");
+    const inbox = js<{ items: { subject: string; correspondenceRef: string }[] }>(await client.callTool({
+      name: "search_inbound_correspondence", arguments: { saleRef: env.saleRef },
+    }));
+    const correspondenceRef = inbox.items.find(m => m.subject === "Local appointment question")?.correspondenceRef;
+    expect(correspondenceRef).toBeTruthy();
+    const pending = async () => js<{ suggestions: { suggestionRef: string }[] }>(await client.callTool({
+      name: "get_correspondence", arguments: { correspondenceRef, includeSuggestions: true },
+    })).suggestions;
+    const suggestion = { saleRef: env.saleRef, correspondenceRef, suggestionRef: (await pending())[0].suggestionRef,
+      decision: "apply" };
+    const proposedTask = js<{ approvalUrl: string; approvalRef: string }>(await client.callTool({
+      name: "preview_resolve_email_suggestion", arguments: suggestion,
+    }));
+    expect(new URL(proposedTask.approvalUrl).origin).toBe(BASE);
+    const recordTask = async () => js<{ executed: boolean; taskRef?: string }>(await client.callTool({
+      name: "resolve_email_suggestion", arguments: { ...suggestion, approvalRef: proposedTask.approvalRef },
+    }));
+    expect((await recordTask()).executed).toBe(false);
+    await page.goto(proposedTask.approvalUrl);
+    await expect(page.getByText("Check the collection time", { exact: true })).toBeVisible();
+    await expect(page.getByText(/without a due date or a handover/)).toBeVisible();
+    await page.getByRole("button", { name: "Approve", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Action approved" })).toBeVisible();
+    expect((await recordTask()).taskRef).toBeTruthy();
+    expect(await pending()).toHaveLength(0);
+    expect((await recordTask()).executed).toBe(false);
+    console.log("One stored email suggestion approved in the signed-in browser, saved and cleared once.");
     // Use a separate withdrawn property for a real, independent buyer approval.
     const replacement = { saleRef: env.replacementRef, buyer: { name: "Incoming Example" },
       purchaseType: "mortgage", pricePounds: 312500 };
