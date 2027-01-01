@@ -273,6 +273,28 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     expect(listed.tools.some(t => /whatsapp/i.test(t.name))).toBe(false);
     expect(listed.tools.some(tool => tool.name === "get_import_steps")).toBe(withImport);
     expect(listed.tools.some(tool => tool.name === "preview_email")).toBe(false);
+    if (process.env.MCP_CHECK_ANALYTICS==="1") {
+      const report=js<{available:boolean;openInTsp:string;current:{submitted:number;exchanged:number;completed:number}}>(
+        await reader.callTool({name:"get_reporting",arguments:{view:"analytics",period:"all"}}));
+      expect(report.available).toBe(true);
+      expect(report.openInTsp).toBe(BASE+"/agent/analytics?period=all");
+      const response=await page.request.get(BASE+"/api/agent/analytics-export?period=all",{timeout:180000});
+      expect(response.status()).toBe(200);
+      const rows=(await response.text()).split(/\r?\n/);
+      expect(rows).toContain("Files submitted,"+report.current.submitted);
+      expect(rows).toContain("Exchanged,"+report.current.exchanged);
+      expect(rows).toContain("Completed,"+report.current.completed);
+      // Keep the Analytics bell request separate from the Partners navigation
+      // below. Navigating away mid-response discards its body in Chromium.
+      const analytics=await page.context().newPage();
+      try {
+        await analytics.goto(report.openInTsp,{timeout:180000});
+        await expect(analytics.getByRole("link",{name:"Export CSV"}).first()).toHaveAttribute("href","/api/agent/analytics-export?period=all",{timeout:60000});
+      } finally {
+        await analytics.close();
+      }
+      console.log("Signed-in Analytics and export match submission, exchange and completion results.");
+    }
     const notices = async () => js<{ unread: number; notifications: { sentence: string }[] }>(
       await reader.callTool({ name: "get_notifications", arguments: {} }));
     const message = "Synthetic solicitor confirmation for the bell";
@@ -1419,10 +1441,15 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
         page.on("request", request => {
           if (request.headers()["next-action"] || /\/business\/invoices\//.test(request.url())) calls.push(request.method());
         });
-        await open("INV-001").click();
-        await expect(page.getByText("Download PDF", { exact: true }).last()).toBeVisible();
+        // Hydration may replace the example ledger after the button becomes
+        // visible. Only retry opening its menu, never an invoice action.
+        const download = page.getByRole("menuitem", { name: "Download PDF", exact: true });
+        await expect(async () => {
+          if (!await download.isVisible()) await open("INV-001").click({ timeout: 5000 });
+          await expect(download).toBeVisible({ timeout: 5000 });
+        }).toPass({ timeout: 45000, intervals: [500, 1500, 3000] });
         await expect(page.getByText(/^Mark as (un)?paid$/).filter({ visible: true })).toHaveCount(0);
-        await page.getByText("Download PDF", { exact: true }).last().click();
+        await download.click();
         await expect(ledger.getByText("Example PDF for INV-001")).toBeVisible();
         await open("INV-002").click();
         await page.getByText("Mark as paid", { exact: true }).last().click();
@@ -1506,6 +1533,18 @@ test("owner ledger keeps cancelled invoices for history and restricts payment ch
   const account = await mcpClient(grant.access_token);
   try {
     if (process.env.MCP_CHECK_EMAIL_DESIGN==="1") await checkEmailDesign(page,account,true);
+    if (process.env.MCP_CHECK_ANALYTICS==="1") {
+      const report=js<{available:boolean;current:{submitted:number};exportInstructions?:unknown}>(
+        await account.callTool({name:"get_reporting",arguments:{view:"analytics",period:"all"}}));
+      expect(report.available).toBe(true);
+      expect(report.exportInstructions).toBeUndefined();
+      expect(report.current).not.toHaveProperty("feesIncludingVat");
+      const denied=js<{available:boolean}>(await account.callTool({name:"get_reporting",arguments:{view:"brokerReferrals"}}));
+      expect(denied.available).toBe(false);
+      const blocked=await page.request.get(BASE+"/api/agent/analytics-export?period=all",{timeout:180000});
+      expect(blocked.status()).toBe(403);
+      console.log("Business owner saw performance, without agency referral reports or director CSV.");
+    }
     const readLedger = async () => js<{ ledger: { invoices: Array<{ invoiceRef: string; number: string; status: string }> } }>(
       await account.callTool({ name: "get_business_settings", arguments: { section: "invoices" } })).ledger;
     const restricted = js<{ agencyBilling?: unknown }>(

@@ -4,12 +4,12 @@ Live review for 4 January 2027 • opened 30 December 2026 • **release on hold
 
 Use the [pilot evidence](61-january-pilot.md) for the earlier local run. Every row is open until the outcome and relevant refusals have been checked on the intended revision. A named tool is a starting point for testing. Several rows share tools.
 
-**70%** of the 100 chat workflows have a direct operation for the main step. That is 70 of 113 active workflows (61.9%) when including the 13 signed-in or device steps. The other 30 chat workflows have partial coverage. Both hosted columns are still empty. These counts measure which actions are available locally. The amount of work varies between workflows. A release still needs separate testing and approval.
+**71%** of the 100 chat workflows have a direct operation for the main step. That is 71 of 113 active workflows (62.8%) when including the 13 signed-in or device steps. The other 29 chat workflows have partial coverage. Both hosted columns are still empty. These counts measure which actions are available locally. The amount of work varies between workflows. A release still needs separate testing and approval.
 
 | Current assessment | Guides |
 | --- | ---: |
-| D · Direct operation available for the principal step, variants need verification | 70 |
-| P · Partial support or adjacent evidence only | 30 |
+| D · Direct operation available for the principal step, variants need verification | 71 |
+| P · Partial support or adjacent evidence only | 29 |
 | G · No matching implementation identified | 0 |
 | T · Current signed-in TSP, identity provider or device step | 13 |
 | X · Retired professional workflow, separate from coverage | 1 |
@@ -19,6 +19,15 @@ The table records some local evidence on 114 of 114 rows, including failed compa
 **Zero unmatched guides does not mean full coverage.** For example, an assistant can request a memorandum from a draft. Upload, extraction and submission still happen in TSP. See the [implementation review](#implementation-review) for other open actions and API methods.
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
+
+### Reporting periods and team figures
+
+- [x] [Email designs](https://github.com/ellis-askey/sales-progressor/commit/cbc69a09) matched GitHub. W076. Ask `get_reporting` for view analytics and week, month, year or all. [Analytics](../../../components/agent/AnalyticsClientShell.tsx) and [the connector](../../../lib/services/mcp-analytics.ts) group sales by submission date and count their current outcomes. An exchange in January on a December submission contributes to January’s average speed. The forecast follows expected exchanges this month. A missing price or fee stays separate from a recorded zero. Times use UK calendar dates.
+- [x] Use salesTeam for the person agreeing each file, progressionTeam for the person assigned. Choose month, year or all separately. One person alone does not make a board. Only the sales board provides the member filter for Analytics. Active or pipeline figures stay independent of the board period. Agency fee figures include VAT. The new Analytics view withholds agency fees for progressors. Review the earlier [fee comparison](#completion-diary-and-performance) separately.
+- [x] Only agency directors can ask for solicitorReferrals and brokerReferrals. [Both reports](../../../lib/services/analytics.ts) show expected and received income excluding VAT. Buyer and onward broker referrals for the same firm combine. The connector narrows each set of files by the current grant, TSP view and live access. Changing a role or assignment can remove a file from a total. Use the signed-in Analytics page for [Export CSV](../../../app/api/agent/analytics-export/route.ts). No file or download credentials in chat.
+- [x] [Database pilot](../../../scripts/mcp-pilot-verify.ts) passed 130 checks with `--analytics`. Both signed-in Chromium scenarios passed, including comparison with the director’s Analytics export and refusal of the same referral and export access for an owner. First runs lost a bell response during navigation and then missed a menu while Canonical reloaded. Isolated the Analytics page and allowed reopening just the simulated invoice menu. The successful rerun still logged a cancelled request and unavailable Stripe.js. External services stayed off. The 914 tests in 108 suites, 46 HTTP, 448 pilot, 282 canonical and 191 acceptance checks passed. TypeScript passed after regenerating a damaged development route file.
+- [x] **Help impact** W076 start. [Private proposal](../../../prisma/migrations/20270101170000_help_mcp_analytics/migration.sql) explains dates, missing values, team boards, the director audience and export. No change to native screens or the Files forecast. Reviewed overlapping W043, W075 and W114 instructions, registry and migration.
+- [ ] Compare with integrated Analytics, including smaller panels and chart intervals, on the same view. Verify membership, personal view, period, VAT and missing data in both hosted assistants. Owner review remains outstanding.
 
 ### Email Studio designs
 
@@ -1484,7 +1493,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w073 | Understand background activity | P | `get_automation_state` `get_email_activity` | Check schedule and actual file outcome separately. Keep the job ledger restricted | [Coverage and schedule](#automatic-email-activity-and-coverage) | — | — |
 | help.w074 | Find a solicitor or broker | D | `find_solicitor` `find_broker` | Verify directory results under both scopes | [Director and negotiator, demo people and firms excluded](#sale-outcome-checks) | — | — |
 | help.w075 | Maintain a preferred partner | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` `find_solicitor` | Verify shared contact, file visibility, fee agreements and partner profiles in each client | [Director checks](#preferred-partners) | — | — |
-| help.w076 | Understand performance and time periods | P | `get_reporting` `get_business_settings` `preview_change_business_settings` `change_business_settings` | Verify team, period and referral statistics and the fee audience | [Performance periods and fee comparison](#completion-diary-and-performance) · [Forecast](#monthly-fee-target) | — | — |
+| help.w076 | Understand performance and time periods | D | `get_reporting` `get_business_settings` `preview_change_business_settings` `change_business_settings` | Check remaining panels, fee audience and integrated charts | [Performance periods and fee comparison](#completion-diary-and-performance) · [Forecast](#monthly-fee-target) · [Analytics](#reporting-periods-and-team-figures) | — | — |
 | help.w077 | Maintain personal details | P | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Profile fields with review. Sign-in address and photos stay in TSP | [Job title](../../../scripts/mcp-pilot-verify.ts) · [Personal connections and setup](#account-setup-and-connections) · [Signatures](#email-signatures-and-sign-offs) | — | — |
 | help.w078 | Secure or recover access | T | `get_connection_info` | Password, two-factor and session management | [Directions only](#account-and-device-destinations) | — | — |
 | help.w079 | Request data or account changes | T | `get_connection_info` | Export personal data or request deletion | [Directions only](#account-and-device-destinations) | — | — |
@@ -1541,8 +1550,8 @@ The guide list covers professional goals. This second view counts code reference
 | Status | Action names | API methods |
 | --- | ---: | ---: |
 | R | 298 | 72 |
-| G | 8 | 34 |
-| H | 66 | 40 |
+| G | 8 | 33 |
+| H | 66 | 41 |
 | X | 21 | 29 |
 
 - **R** has a related MCP operation to investigate. It can be a subset. For example, a chain can be created through MCP. Starting a chain and connecting its first neighbour atomically from the Hub needs a separate check.
@@ -1839,7 +1848,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | `DELETE /api/agent/agency-logo` | G | — |
 | `PATCH /api/agent/agency-logo` | R | `get_business_settings` `preview_change_business_settings` `change_business_settings` |
 | `POST /api/agent/agency-logo` | G | — |
-| `GET /api/agent/analytics-export` | G | — |
+| `GET /api/agent/analytics-export` | H | — |
 | `GET /api/agent/automated-emails/export` | G | — |
 | `DELETE /api/agent/business/invoice-logo` | G | — |
 | `POST /api/agent/business/invoice-logo` | G | — |
@@ -2110,6 +2119,7 @@ After branch review and staging approval, use two separate disposable sales and 
 | “Check my work inbox now.” | Review one specific address and the effect on filing. Cancel, approve and try to reuse the approval. Confirm a hold uses no provider. With designated test providers and separate approval, check counts, repeated mail, matching, Needs filing, revoked file access and no text or attachment in the result. | — | — |
 | “What would a buyer chase for this step say?” | Compare the subject, example recipient and wording with Chasing. Try a seller, custom agency wording, a different business and a step turned off. Verify no link, sale details, task or message. | — | — |
 | “Try another look on client emails. Send an example to me before saving.” | Check both the managed client and independent agency, the business default, a changed account email, an old logo and a stale approval. A held test sends and saves nothing. Separately confirm a save and compare the exact settings in Email Studio. | — | — |
+| “Why is my January exchange missing from January submissions?” | Start a file in December and exchange in January. Compare Analytics, the team period, speed and director export. Repeat with narrower file access and one missing fee. | — | — |
 | “Why hasn’t this chase gone out? What else needs attention across my files?” | Compare a paused sale with a missing address, queued notice, forecast and actual receipt. Never infer a platform job outcome from a schedule. | — | — |
 | “Is this month’s agency total final? Did that credit come off?” | Check the live UK month, credit and issued items with a director. Retry without Business administration, as a negotiator and as a progression owner. Keep payment details inside TSP. | — | — |
 | “Why is there still a fee after reversing exchange? Can I reply to TSP?” | Match Steps. Check the amount, reason, question and proposed reply. Refuse a different question, removed access or duplicate response. The charge can only be decided by TSP. | — | — |

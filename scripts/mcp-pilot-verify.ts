@@ -9001,7 +9001,7 @@ async function main() {
         console.log("SALE SEARCH CHECKS PASSED", passed);
         return;
       }
-      if (process.argv.includes("--completion-diary")) {
+      if (process.argv.includes("--completion-diary") || process.argv.includes("--analytics")) {
         const { toUKDateStr } = await import("@/lib/utils");
         const { getAgentCompletions, getCompletionsMomentum, resolveAgentVisibility } = await import("@/lib/services/agent");
         const agency = await prisma.agency.create({ data: { name: "Diary office", mcpEnabled: true } });
@@ -9039,6 +9039,69 @@ async function main() {
           if (!options.completed && options.exchanged !== false) await step(file.id, ex);
           return file;
         };
+        if (process.argv.includes("--analytics")) {
+          const read=(args:Record<string,unknown>={},access=director)=>report("analytics",{period:"all",...args},access);
+          const empty=await read();
+          check("No visible submissions gives a zero count and an unknown average",
+            empty.current.submitted===0 && empty.current.feesIncludingVat.averagePence===null);
+          const firm=await prisma.solicitorFirm.create({data:{name:"Fictional Analytics Firm"}});
+          const broker=await prisma.brokerFirm.create({data:{name:"Fictional Analytics Broker"}});
+          const one=await sale("Member",day(1),{worker:manager.id});
+          const two=await sale("Director",day(1),{owner:manager.id,exchanged:false});
+          const assigned=await sale("In house",null,{owner:manager.id,worker:member.id,exchanged:false});
+          const unavailable=await sale("Not in the book",null);
+          const edit=(id:string,data:object)=>prisma.propertyTransaction.update({where:{id},data});
+          await edit(unavailable.id,{isDemo:true,referredFirmId:firm.id,referralFee:9911122});
+          await edit(one.id,{createdAt:day(-20),agentFeeIsVatInclusive:true,referredFirmId:firm.id,referralFee:12400,referralFeeReceived:true,
+            brokerFirmId:broker.id,brokerReferralFee:3200,onwardBrokerFirmId:broker.id,onwardBrokerReferralFee:7300,
+            brokerReferralFeeReceived:true,onwardBrokerReferralFeeReceived:false});
+          await edit(two.id,{agentFeeAmount:60000,agentFeeIsVatInclusive:false});
+          await edit(assigned.id,{agentFeeAmount:null,purchasePrice:null});
+          const draft=await sale("Private draft",null,{owner:member.id,exchanged:false});
+          await edit(draft.id,{status:"draft"});
+          const all=await read(), mine=await read({},token);
+          check("Only real files are counted. Fixed amounts, VAT, missing fees and the exchange sample are separate",
+            all.current.submitted===3 && all.current.exchanged===1 && all.current.percentExchanged===33 &&
+            all.current.feesIncludingVat.totalPence===123115 && all.current.feesIncludingVat.missing===1 && all.activeMissingFee===1 &&
+            all.current.exchangedFeesIncludingVat.totalPence===51115 && all.speedToExchange.count===1 && all.speedToExchange.averageDays===13);
+          check("Assigned and owned files contribute once. A negotiator cannot read the director filter, referral totals or export",
+            mine.current.submitted===2 && mine.current.feesIncludingVat.totalPence===51115 && !mine.exportInstructions &&
+            (await read({memberRef:manager.id},token)).available===false && (await report("salesTeam")).available===false &&
+            (await report("solicitorReferrals")).available===false && (await report("brokerReferrals")).available===false);
+          const sales=await report("salesTeam",{limit:1},director);
+          const more=await report("salesTeam",{offset:sales.nextOffset},director);
+          const bySales=[...sales.rows,...more.rows].find((person:{memberRef:string})=>person.memberRef===member.id);
+          const progress=await report("progressionTeam",{},director);
+          const inHouse=progress.rows.find((person:{memberRef:string})=>person.memberRef===member.id);
+          check("Crediting a sale and progressing it use independent boards. Pipeline is independent of the period",
+            sales.total===2 && sales.nextOffset===1 && more.nextOffset===null && bySales.submitted===1 &&
+            bySales.exchanged===1 && bySales.conversionPercent===100 && inHouse.progressing===1 && inHouse.successPercent===null);
+          const filtered=await read({memberRef:member.id});
+          check("A board member filter includes assignments. A foreign or conflicting filter never becomes an unfiltered report",
+            filtered.current.submitted===2 && new URL(filtered.openInTsp).searchParams.get("user")===member.id &&
+            (await read({memberRef:"unknown"})).available===false && (await read({address:"member"})).available===false &&
+            (await report("salesTeam",{period:"week"},director)).available===false &&
+            (await report("completionDiary",{period:"year"},director)).available===false &&
+            (await report("solicitorReferrals",{period:"month"},director)).available===false);
+          const [legal,mortgage]=await Promise.all(["solicitorReferrals","brokerReferrals"].map(v=>report(v,{},director)));
+          const {getReferralStats,getBrokerReferralStats}=await import("@/lib/services/analytics");
+          const raw=await getReferralStats(agency.id);
+          const native=await getBrokerReferralStats(agency.id);
+          check("Referral totals exclude demo files. The broker report combines the two sides and keeps receipts separate",
+            legal.rows[0].referralCount===1 && legal.rows[0].feeReceivedPence===raw[0].feeReceivedPence && legal.rows[0].pendingCount===0 &&
+            mortgage.rows[0].referralCount===2 && mortgage.rows[0].pendingCount===1 &&
+            mortgage.rows[0].feeReceivedPence===native[0].feeReceivedPence && mortgage.rows[0].feeExpectedPence===native[0].feeExpectedPence);
+          await edit(assigned.id,{assignedUserId:null});
+          check("Removing an assignment immediately narrows the same connected account",
+            (await read({},token)).current.submitted===1 && !(await report("progressionTeam")).available);
+          await edit(one.id,{assignedUserId:null});
+          await prisma.user.update({where:{id:manager.id},data:{agentPreferences:{fileViewMode:"mine"}}});
+          check("A director’s Mine setting narrows the report, referrals and the team drill-down",
+            (await read()).current.submitted===2 && (await read({memberRef:member.id})).current.submitted===0 &&
+            (await report("solicitorReferrals",{},director)).total===0);
+          console.log("ANALYTICS CHECKS PASSED",passed);
+          return;
+        }
         const empty = await performance();
         check("Empty diary and missing performance samples are explicit", (await diary()).total === 0 &&
           empty.performance.onTimePct === null && empty.performance.avgExchangeToCompletionDays === null);

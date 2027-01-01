@@ -127,7 +127,10 @@ function txWhere(vis: AgentVisibility): Prisma.PropertyTransactionWhereInput {
   return { agencyId: vis.agencyId, OR: [{ agentUserId: vis.userId }, { assignedUserId: vis.userId }] };
 }
 
-export async function getAgentTransactions(vis: AgentVisibility) {
+export async function getAgentTransactions(vis: AgentVisibility, restriction?: Prisma.PropertyTransactionWhereInput) {
+  // An assistant grant can only narrow the page's own visibility. Apply the
+  // intersection to both the file query and the current buyer round lookup.
+  const visible=completionFileWhere(vis,restriction);
   const defs = await prisma.milestoneDefinition.findMany({
     where: { blocksExchange: true },
     select: { id: true },
@@ -146,7 +149,7 @@ export async function getAgentTransactions(vis: AgentVisibility) {
   const completionIds = new Set(completionDefs.map((d) => d.id));
 
   const transactions = await prisma.propertyTransaction.findMany({
-    where: { ...txWhere(vis), status: { not: DRAFT } },
+    where: { ...visible, status: { not: DRAFT } },
     orderBy: { createdAt: "desc" },
     include: {
       assignedUser: { select: { id: true, name: true, role: true } },
@@ -156,7 +159,7 @@ export async function getAgentTransactions(vis: AgentVisibility) {
       // round PMs no longer inflate milestonePercent or hasExchanged on
       // a relisted file.
       milestoneCompletions: {
-        where: { state: "complete", OR: roundScopedOR(await loadActiveRoundIds({ ...txWhere(vis), status: { not: DRAFT } })) },
+        where: { state: "complete", OR: roundScopedOR(await loadActiveRoundIds({ ...visible, status: { not: DRAFT } })) },
         select: { milestoneDefinitionId: true, completedAt: true },
       },
     },

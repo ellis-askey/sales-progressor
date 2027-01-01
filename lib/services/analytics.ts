@@ -244,7 +244,7 @@ export async function getReferralStatsForScope(scope: AccessScope): Promise<Refe
   return referralStatsFromWhere(scopeTransactionWhere(scope));
 }
 
-async function referralStatsFromWhere(base: Prisma.PropertyTransactionWhereInput): Promise<ReferralStat[]> {
+export async function referralStatsFromWhere(base: Prisma.PropertyTransactionWhereInput): Promise<ReferralStat[]> {
   const rows = await prisma.propertyTransaction.findMany({
     where: { ...base, referredFirmId: { not: null }, status: { not: "draft" } },
     select: {
@@ -298,7 +298,7 @@ export async function getBrokerReferralStatsForScope(scope: AccessScope): Promis
   return brokerReferralStatsFromWhere(scopeTransactionWhere(scope));
 }
 
-async function brokerReferralStatsFromWhere(base: Prisma.PropertyTransactionWhereInput): Promise<BrokerReferralStat[]> {
+export async function brokerReferralStatsFromWhere(base: Prisma.PropertyTransactionWhereInput, requireResult=false): Promise<BrokerReferralStat[]> {
   // Both the buyer's mortgage broker AND the seller's onward broker count as
   // broker referral income (Phase 2). They're MERGED per firm — a firm can be a
   // buyer-broker on one file and an onward-broker on another, and both roll into
@@ -315,7 +315,10 @@ async function brokerReferralStatsFromWhere(base: Prisma.PropertyTransactionWher
       onwardBrokerReferralFeeReceived: true,
       onwardBrokerFirm: { select: { id: true, name: true } },
     },
-  }).catch(() => []);
+  }).catch((error) => {
+    if (requireResult) throw error;
+    return [];
+  });
 
   const map = new Map<string, BrokerReferralStat>();
   const add = (firm: { id: string; name: string } | null, fee: number | null, vat: FeeVatTreatment, received: boolean) => {
