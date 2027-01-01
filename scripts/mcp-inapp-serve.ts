@@ -86,6 +86,14 @@ async function main() {
         agentPreferences: { agentBellClearedAt: new Date().toISOString(), notifications: { morningDigest: false, clientConfirmationEmails: true,
           push: { clientConfirmation: true, fileAssigned: false } } },
         totpActivatedAt: new Date(), totpBackupCodes: [] } });
+      if (process.env.MCP_CHECK_FILE_MESSAGES==="1") {
+        const pilotFile=await app.propertyTransaction.create({data:{id:"fic-browser-file-messages",
+          agencyId:FIC.agencyA,agentUserId:pilot.id,status:"active",serviceType:"self_managed",
+          propertyAddress:"8 Practice Passage"}});
+        process.env.MESSAGES_PILOT_STAFF_IDS=pilot.id;
+        process.env.MESSAGES_PILOT_TRANSACTION_IDS=pilotFile.id;
+        process.env.MESSAGES_CLIENT_ACTIVE_TX_IDS="";
+      }
       if (process.env.MCP_CHECK_FIRST_SALE === "1") {
         const starter = await app.agency.create({ data: { name: "Example starter agency", mcpEnabled: true } });
         await app.user.create({ data: { email: "pilot.starter@fic.example", name: "First sale pilot",

@@ -993,6 +993,32 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
       expect(edited.personalTask).toMatchObject({ title: edit.task.title, notes: task.notes, dueDate: null });
       console.log("Separate approval showed both titles and moved the personal task back to Inbox.");
     }
+    if (process.env.MCP_CHECK_FILE_MESSAGES==="1") {
+      const saleRef="fic-browser-file-messages";
+      const messages = async(messageSide:string)=>js<{version:string;messages:Array<{text:string;mine:boolean}>}>(
+        await account.callTool({name:"get_sale_details",arguments:{saleRef,view:"fileMessages",messageSide}}));
+      const side="seller";
+      const before=await messages(side);
+      expect(before.messages).toEqual([]);
+      const text="Please check the appointment time with the office.";
+      const draft={saleRef,change:{type:"fileMessage",content:text,side,version:before.version}};
+      const review=js<{approvalUrl:string;approvalRef:string}>(await account.callTool({name:"preview_manage_sale_activity",arguments:draft}));
+      await page.goto(review.approvalUrl);
+      await expect(page.getByRole("heading",{name:"Save a message in the staff pilot"})).toBeVisible();
+      await expect(page.getByText("8 Practice Passage",{exact:true})).toBeVisible();
+      await expect(page.getByText("Seller",{exact:true})).toBeVisible();
+      await expect(page.getByText(/No client notification, email or chase/)).toBeVisible();
+      await expect(page.getByText(text,{exact:true})).toBeVisible();
+      await page.getByRole("button",{name:"Approve",exact:true}).click();
+      await expect(page.getByRole("heading",{name:"Action approved"})).toBeVisible();
+      const save = async()=>js<{executed?:boolean}>(await account.callTool({name:"manage_sale_activity",
+        arguments:{...draft,approvalRef:review.approvalRef}}));
+      expect(await save()).toMatchObject({executed:true,side,saved:true,markedRead:true,notified:false,sent:false});
+      expect((await save()).executed).not.toBe(true);
+      expect((await messages("buyer")).messages).toEqual([]);
+      expect((await messages(side)).messages).toEqual([expect.objectContaining({mine:true,text})]);
+      console.log("Signed-in director approved one seller-side staff pilot message separately. No client delivery.");
+    }
     if (process.env.MCP_CHECK_SECTIONS === "1") {
       const saleRef = env.stepRef;
       expect(saleRef).toBeTruthy();

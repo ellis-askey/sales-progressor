@@ -10752,6 +10752,135 @@ async function main() {
         check("Only a pilot user on an eligible file sees the Messages link, before Client portal",
           pilot.at(-2)?.url === page + "/messages" && pilot.at(-1)?.key === "client-portal" &&
           !has(await read(token), "messages"));
+        if (process.argv.includes("--file-messages")) {
+          const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+          const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+          const { getStaffFileMessaging } = await import("@/lib/services/messaging/read");
+          const run = async (tool:string, values:object, access=first.access_token) =>
+            JSON.parse((await call(tool,values,access))[1]?.text ?? "{}");
+          const saleRef=transactionId;
+          const sideRead = async (messageSide="buyer", messageOffset=0, access=readonly.access_token, ref=saleRef) =>
+            run("get_sale_details",{saleRef:ref,view:"fileMessages",messageSide,messageOffset},access);
+          const preview = (change:object) => run("preview_manage_sale_activity",{saleRef,change});
+          const write = (change:object,approvalRef:string) => run("manage_sale_activity",{saleRef,change,approvalRef});
+          const visible = async (ref:string, user=id) => {
+            const review = await loadApproval(prisma,ref);
+            return !!review && await canReviewApproval(review,user);
+          };
+          const allow = async (ref:string) => {
+            assert(await visible(ref) && !await visible(ref,colleague.id));
+            assert(await activatePersistentApproval((sql,params)=>prisma.$queryRawUnsafe(sql,...params),ref,id));
+          };
+          const initiator = (name:string, buyerRoundId:string|null, roleType:"vendor"|"purchaser", portalEligible=true) =>
+            prisma.contact.create({data:{propertyTransactionId:saleRef,name,roleType,isPrincipal:true,portalEligible,buyerRoundId}});
+          const buyer=await initiator("Current Buyer",current.id,"purchaser");
+          await initiator("Second Buyer",current.id,"purchaser");
+          const oldBuyer=await initiator("Earlier Buyer",old.id,"purchaser");
+          await initiator("No Access",current.id,"purchaser",false);
+          await initiator("Current Seller",null,"vendor");
+          const sendCount=async()=>[await prisma.outboundEmailQueue.count(),await prisma.outboundMessage.count(),
+            await prisma.notification.count(),await prisma.chaseTask.count(),await prisma.manualTask.count()].join("/");
+          const counts=await sendCount();
+          const conversations=()=>prisma.conversation.count({where:{transactionId}});
+          const lastCount=await conversations();
+          const empty=await sideRead();
+          check("Pilot and file access are both required. Reading an empty side creates nothing",
+            empty.version && empty.markedRead===false && !empty.messages.length && await conversations()===lastCount &&
+            !(await sideRead("buyer",0,token)).version && !(await sideRead("buyer",0,readonly.access_token,FIC.saleB1)).version &&
+            !(await run("get_sale_details",{saleRef,view:"fileMessages"})).version &&
+            !(await run("get_sale_details",{saleRef,view:"sections",messageSide:"buyer"})).sections);
+          const stale=await prisma.conversation.create({data:{transactionId,side:"buyer",buyerRoundId:old.id}});
+          const live=await prisma.conversation.create({data:{transactionId,side:"buyer",buyerRoundId:current.id}});
+          const received=(conversationId:string,senderContactId:string,body:string,n:number,deleted=false)=>
+            prisma.message.create({data:{conversationId,body,senderContactId,senderKind:"client",
+              clientMsgId:"message-"+n,createdAt:new Date(Date.now()-(100-n)*1000),deletedAt:deleted?new Date():null}});
+          await received(stale.id,oldBuyer.id,"Earlier file details",1);
+          await received(live.id,buyer.id,"Removed text",1,true);
+          for (let i=2;i<=9;i++) await received(live.id,buyer.id,i===7?"verification code 123456":
+            i===8?"See https://test.invalid/private":"Question "+i,i);
+          const opened=await sideRead();
+          const older=await sideRead("buyer",opened.nextOffset);
+          const seller=await sideRead("seller");
+          const forbidden=/Earlier|No Access|Removed text|123456|test\.invalid|clientMsgId|senderContactId|conversationId|storagePath/;
+          const compare=async()=>(await getStaffFileMessaging(transactionId,id)).sides.find(row=>row.side==="buyer")!;
+          const native=await compare();
+          check("Buyer and seller are separate. Match eligible joint buyers, latest text and unread count to TSP",
+            native.unread===8 && opened.unread===native.unread && opened.messages.length===6 && older.messages.length===2 &&
+            opened.messages[0].text===native.messages.at(-1)?.body && older.messages.at(-1).text==="Question 2" &&
+            !older.nextOffset && opened.version===older.version && !forbidden.test(JSON.stringify([opened,older,seller])) &&
+            opened.participants.length===2 && !opened.participants.includes("Current Seller") && !seller.messages.length &&
+            seller.participants.length===1 && seller.participants[0]==="Current Seller" &&
+            !await prisma.messageReceipt.count({where:{conversationId:live.id}}));
+          const unscoped=await initiator("Unconfirmed Buyer",null,"purchaser");
+          check("An unassigned legacy name stays out of a replacement buyer conversation",
+            (await sideRead()).participants.join("/")===opened.participants.join("/"));
+          const incorrect=await received(live.id,unscoped.id,"Unexpected client",11);
+          check("An unconfirmed sender closes the buyer thread and leaves the seller side available",
+            !(await sideRead()).version && !!(await sideRead("seller")).version);
+          await prisma.message.update({where:{id:incorrect.id},data:{deletedAt:new Date()}});
+          await prisma.propertyTransaction.update({where,data:{activeBuyerRoundId:null}});
+          check("A missing active buyer after relisting does not reopen a previous conversation",
+            !(await sideRead()).version && !!(await sideRead("seller")).version);
+          await prisma.propertyTransaction.update({where,data:{activeBuyerRoundId:current.id}});
+          await prisma.buyerRound.update({where:{id:current.id},data:{status:"withdrawn"}});
+          check("A withdrawn buyer cannot appear even if the file still points to that round", !(await sideRead()).version);
+          await prisma.buyerRound.update({where:{id:current.id},data:{status:"active"}});
+          const mark={type:"fileMessagesRead",side:"buyer",version:opened.version};
+          const staleMark=await preview(mark);
+          await allow(staleMark.approvalRef);
+          await received(live.id,buyer.id,"Later question",10);
+          check("A new message stops the earlier mark-read approval and leaves the new message unread",
+            !(await visible(staleMark.approvalRef)) && !(await write(mark,staleMark.approvalRef)).executed &&
+            (await compare()).unread===9);
+          const freshMark={...mark,version:(await sideRead()).version};
+          const review=await preview(freshMark);
+          await allow(review.approvalRef);
+          const marked=await write(freshMark,review.approvalRef);
+          check("Explicit approval clears one person's unread count once without creating a message",
+            marked.executed && marked.markedRead && !marked.saved && !marked.sent && (await compare()).unread===0 &&
+            !(await write(freshMark,review.approvalRef)).executed &&
+            !await prisma.messageReceipt.count({where:{conversationId:live.id,participantUserId:colleague.id}}) &&
+            await prisma.message.count({where:{conversationId:live.id,senderKind:"staff"}})===0);
+          const plan={type:"fileMessage",side:"buyer",version:(await sideRead()).version,content:"Check the date tomorrow."};
+          check("A side mix-up, link or private details cannot create an approval",
+            !(await preview({...plan,side:"seller"})).approvalRef &&
+            !(await preview({...plan,content:"See https://test.invalid/link"})).approvalRef &&
+            !(await preview({...plan,content:"account number 123456"})).approvalRef);
+          const oldPlan=await preview(plan);
+          await allow(oldPlan.approvalRef);
+          await prisma.propertyTransaction.update({where,data:{activeBuyerRoundId:old.id}});
+          check("Replacing the buyer after approval closes the review and prevents a stale reply",
+            !(await visible(oldPlan.approvalRef)) && !(await write(plan,oldPlan.approvalRef)).executed &&
+            !(await prisma.message.count({where:{conversationId:live.id,senderKind:"staff"}})));
+          await prisma.propertyTransaction.update({where,data:{activeBuyerRoundId:current.id}});
+          const reply={...plan,side:"seller",version:(await sideRead("seller")).version};
+          const post=await preview(reply);
+          await allow(post.approvalRef);
+          delete process.env.MESSAGES_PILOT_STAFF_IDS;
+          check("Losing pilot access closes the thread and a saved approval even with a valid file grant",
+            !(await visible(post.approvalRef)) && !(await write(reply,post.approvalRef)).executed && !(await sideRead()).version);
+          process.env.MESSAGES_PILOT_STAFF_IDS=id;
+          process.env.MESSAGES_CLIENT_ACTIVE_TX_IDS=transactionId;
+          check("Staff pilot approval is never permission for a client-facing send",
+            !(await visible(post.approvalRef)) && !(await write(reply,post.approvalRef)).executed &&
+            !(await preview(reply)).approvalRef && !(await sideRead()).version);
+          delete process.env.MESSAGES_CLIENT_ACTIVE_TX_IDS;
+          const exact=await preview(reply);
+          await allow(exact.approvalRef);
+          check("The approved words cannot be changed",!(await write({...reply,content:"Another reply."},exact.approvalRef)).executed);
+          const saves=await Promise.all([write(reply,exact.approvalRef),write(reply,exact.approvalRef)]);
+          const actual=(await getStaffFileMessaging(transactionId,id)).sides.find(row=>row.side==="seller")!;
+          check("One exact staff message on the seller side. No email, chase, task, notification or change on the buyer side",
+            saves.filter(r=>r.executed&&r.saved&&r.markedRead&&!r.sent&&!r.notified).length===1 &&
+            actual.messages.length===1 && actual.messages[0].body===reply.content && actual.messages[0].mine &&
+            (await sideRead("seller")).messages[0].text===reply.content && (await compare()).messages.length===9 &&
+            await sendCount()===counts);
+          process.env.MESSAGES_PILOT_STAFF_IDS=colleague.id;
+          check("A pilot colleague can read while assigned", (await sideRead("seller",0,token)).messages.length===1);
+          await prisma.propertyTransaction.update({where,data:{assignedUserId:null}});
+          check("Losing the assignment removes a previously visible conversation", !(await sideRead("seller",0,token)).version);
+          await prisma.propertyTransaction.update({where,data:{assignedUserId:colleague.id}});
+        }
         delete process.env.MESSAGES_PILOT_TRANSACTION_IDS;
         delete process.env.MESSAGES_PILOT_STAFF_IDS;
         const business = await prisma.progressionBusiness.create({ data: { name: "Example sections", mcpEnabled: true, isTsp: false } });

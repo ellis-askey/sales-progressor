@@ -65,6 +65,7 @@ export interface SaleReader {
   getContacts(ref: string): Promise<unknown | null>;
   getAutomationState(ref: string): Promise<unknown | null>;
   getSections?(ref: string): Promise<unknown | null>;
+  getFileMessages?(ref: string, side: "buyer" | "seller", offset: number): Promise<unknown | null>;
   getFileSummary?(ref: string): Promise<unknown | null>;
   getInformation?(ref: string, view: import("@/lib/services/mcp-property-information").FileInformation, months?: number): Promise<unknown | null>;
   getSetup?(ref: string): Promise<unknown | null>;
@@ -283,6 +284,13 @@ export class CanonicalSaleReader implements SaleReader {
     return readLinkedHistory({ mcp: this.db, scope: this.scope, actor: {
       userId: this.actor, scopeKind: this.scope.kind, agency: this.scope.kind === "agency" ? this.scope.agencyIds[0] : "(TSP internal)",
     } }, ref, taskId);
+  }
+  async getFileMessages(ref: string, side: "buyer" | "seller", offset: number) {
+    if (!this.actor) return null;
+    const { readFileMessages } = await import("@/lib/services/mcp-file-messages");
+    return readFileMessages({mcp:this.db,scope:this.scope,actor:{
+      userId:this.actor,scopeKind:this.scope.kind,agency:this.scope.kind==="agency"?this.scope.agencyIds[0]:"(TSP internal)",
+    }},ref,side,offset);
   }
   async getSections(ref: string) {
     if (!this.actor || !this.baseUrl) return null;
