@@ -288,7 +288,7 @@ export async function logEnquiryMovement(args: {
   mode?: EnquiryMovementMode;
   // Event type for the triage page's pills + history. Defaults to "update".
   kind?: EnquiryMovementKind;
-}, db: InjectableDb = prisma): Promise<boolean> {
+}, db: InjectableDb = prisma, options?: { deferReminders: true }): Promise<boolean> {
   const tracker = await db.enquiryTracker.findUnique({
     where: { transactionId: args.transactionId },
     select: { id: true, closedAt: true, openedAt: true },
@@ -373,6 +373,13 @@ export async function logEnquiryMovement(args: {
   } else {
     await db.enquiryMovement.create({ data: movementData });
     await db.enquiryTracker.update({ where: { id: tracker.id }, data: trackerData });
+  }
+
+  // Reviewed portal changes commit the activity clock with the movement.
+  // The caller re-evaluates reminders only after the transaction succeeds.
+  if (options?.deferReminders) {
+    await db.propertyTransaction.update({ where: { id: args.transactionId }, data: { lastActivityAt: now } });
+    return true;
   }
 
   // A court flip changes whether the PM20 "enquiries satisfied" chase may run

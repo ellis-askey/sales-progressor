@@ -1226,6 +1226,22 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     expect(await alertReply()).toMatchObject({ executed: true, bellAlerts: 1, deviceAlerts: "held" });
     expect((await alertReply()).duplicate).toBe(true);
     console.log("Signed-in reply approved one named colleague. Device alert held and replay stopped.");
+    if (process.env.MCP_CHECK_ENQUIRY_PROGRESS === "1") {
+      const progress = { action: "log_movement", transactionId: env.saleRef, kind: "partial_replies" };
+      const plan = js<{ approvalRef: string; approvalUrl: string }>(await client.callTool({ name: "manage_enquiry", arguments: progress }));
+      await page.goto(plan.approvalUrl);
+      await expect(page.getByRole("heading", { name: "Record partial replies" })).toBeVisible();
+      await expect(page.getByText(/Portal updates and device alerts are held/)).toBeVisible();
+      await expect(page.getByText(/with more to follow/).first()).toBeVisible();
+      await expect(page.getByText("Seller’s solicitor", { exact: true })).toHaveCount(2);
+      await page.getByRole("button", { name: "Approve", exact: true }).click();
+      await expect(page.getByRole("heading", { name: "Action approved" })).toBeVisible();
+      const apply = async () => js<{ saved?: boolean }>(await client.callTool({ name: "manage_enquiry",
+        arguments: { ...progress, approvalRef: plan.approvalRef } }));
+      expect(await apply()).toMatchObject({ saved: true, delivery: "intercepted_held", currentlyWith: "seller_solicitor", portalUpdates: 0 });
+      expect((await apply()).saved).not.toBe(true);
+      console.log("Reviewed both enquiry updates. One partial reply recorded. Client updates held and side unchanged.");
+    }
     if (process.env.MCP_CHECK_REFERRALS === "1") {
       const fee = { saleRef: env.saleRef, kind: "onward_broker", feeInPounds: 245.12 };
       const plan = js<{ approvalUrl: string; approvalRef: string }>(

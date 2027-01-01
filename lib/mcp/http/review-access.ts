@@ -116,6 +116,21 @@ export async function canReviewApproval(a: ApprovalRecord, uid: string): Promise
       const plan = await preparePortalInvite({ saleId, contactId, action }, scope, origin, await isMcpDeliveryLive());
       return !!plan && isDeepStrictEqual(plan.display, a.display);
     }
+    if (a.display?.enquiryProgress) {
+      const { request } = a.display.enquiryProgress;
+      if (live.action !== "manage_enquiry" || request.saleRef !== live.saleId) return false;
+      const { currentEnquiryProgress } = await import("@/lib/services/mcp-enquiry-progress");
+      const fresh = await currentEnquiryProgress({ mcp, scope, actor: { ...actor, grantId: a.grant_id } }, request);
+      return isDeepStrictEqual(fresh, a.display);
+    }
+    if (a.display?.enquiryClose) {
+      const { code, snapshot } = a.display.enquiryClose;
+      const sale = live.saleId;
+      if (live.action !== "confirm_milestone" || !sale) return false;
+      const { enquiryCloseState } = await import("../repo/canonical-write");
+      const current = await mcp.withScope(scope, tx => enquiryCloseState(tx, scope, sale, code));
+      return !!current && current.snapshot === snapshot;
+    }
     if (live.action === "amend_referral_fee") {
       const selection = a.display?.referralEdit;
       if (!selection || selection.request.saleRef !== live.saleId) return false;

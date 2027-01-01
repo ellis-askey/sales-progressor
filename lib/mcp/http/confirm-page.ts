@@ -63,6 +63,8 @@ export interface ApprovalDisplay {
   portalInvitation?: import("@/lib/services/mcp-invite").InviteSelection & { stateVersion: string };
   replacementReview?: {request:import("../replacement-tools-canonical").ReplacementRequest;snapshot:string};
   partyEdit?: { request: import("../actions/sale-parties").PartyRequest; snapshot: string };
+  enquiryProgress?: { request: import("@/lib/services/mcp-enquiry-progress").EnquiryProgress; snapshot: string };
+  enquiryClose?: { code: string; snapshot: string };
   referralEdit?: { request: import("@/lib/services/mcp-referral-fees").ReferralChange; snapshot: string };
   professionalEdit?: { request: import("../actions/professional-directory").ProfessionalRequest; snapshot: string };
   contactRemoval?: { request: import("../actions/sale-parties").RemovalRequest; snapshot: string };

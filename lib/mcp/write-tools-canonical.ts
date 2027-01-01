@@ -18,7 +18,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { AccessScope } from "@/lib/security/access-scope";
 import type { McpActor } from "@/lib/mcp/audit";
 import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
-import { canonicalAddNote, canonicalCreateTask, canonicalMilestonePreview, canonicalUpdateTask } from "@/lib/mcp/repo/canonical-write";
+import { canonicalAddNote, canonicalCreateTask, canonicalMilestonePreview, enquiryCloseState, canonicalUpdateTask } from "@/lib/mcp/repo/canonical-write";
 import { canonicalMilestones } from "@/lib/mcp/repo/canonical-detail";
 import { consumeAndExecute, recordPersistentAudit } from "@/lib/mcp/actions/persistence";
 import { confirmationHash, selectReminder, lockReminder, finishReminder } from "@/lib/mcp/repo/reminder-confirmation";
@@ -267,9 +267,12 @@ export function registerCanonicalWriteTools(server: McpServer, scope: AccessScop
       // status) carries a stale seq and is refused below with a re-preview prompt. Two independently approved
       // requests for the same transition can't both land — the first advances the seq, the second is stale.
       const { milestoneConfirmStateVersion } = await import("@/lib/services/milestone-transition");
-      const stateVersion = await mcp.withScope(scope, (tx) =>
+      const authority = await mcp.withScope(scope, (tx) =>
         milestoneConfirmStateVersion(tx, { agencyId, side, transactionId: saleId, code, status: entry.status }),
       );
+      const closing = code === "PM20" || code === "VM21" ? await mcp.withScope(scope, tx =>
+        enquiryCloseState(tx, scope, saleId, code)) : null;
+      const stateVersion = closing ? authority + ":" + closing.snapshot : authority;
       const lookup = await mcp.withScope(scope, tx => selectReminder(tx, scope, saleId, code, a));
       if ("error" in lookup) return out(lookup.error, { executed: false });
       const { selected } = lookup;
@@ -304,6 +307,8 @@ export function registerCanonicalWriteTools(server: McpServer, scope: AccessScop
         // We AWAIT the canonical execution for its effects; the counterpart + enquiry-loop outcomes
         // reported below are derived from canonical before/after state (not this return value).
         await consumeAndExecute(mcp, scope, actor.userId, { ref: String(a.approvalRef), expected: binding, idempotencyKey: confirmationKey, executingGrantId: actor.grantId }, async (tx) => {
+          if (closing && (await enquiryCloseState(tx, scope, saleId, code, true))?.snapshot !== closing.snapshot)
+            throw new Error("Enquiries changed. Review the latest replies before confirming.");
           const def = await tx.milestoneDefinition.findFirst({ where: { code }, select: { id: true } });
           if (!def) throw new Error(`milestone ${code} not found`);
           // Pass the VALIDATED evidence key so the canonical milestone decision records basisKind='evidence'

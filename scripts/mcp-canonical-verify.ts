@@ -897,13 +897,15 @@ async function main(): Promise<void> {
     const enqChaseCount2 = (await admin.query(`SELECT "chaseCount" c FROM "EnquiryTracker" WHERE id='fic-et2-a1'`)).rows[0].c as number;
     check("manage_enquiry record_chase: idempotent (same key, no double-apply)", enqChaseCount2 === 1 && /already recorded/i.test(recEnqDup));
 
-    // ── log_movement: internal (update, no echo) + replies-in (echo HELD on staging) ──
+    // Only internal events can be saved without the signed-in review context.
     const mvInternal = txt(await manageEnq({ action: "log_movement", transactionId: FIC.saleA1, kind: "update", note: "Spoke to the solicitor, chasing outstanding items" }));
     const mvInternalRow = (await admin.query(`SELECT count(*)::int n FROM "EnquiryMovement" WHERE "trackerId"='fic-et2-a1' AND kind='update'`)).rows[0].n as number;
     check("manage_enquiry log_movement (update): movement recorded, no client mirror", mvInternalRow === 1 && /Client portal mirror: none/.test(mvInternal));
     const mvReplies = txt(await manageEnq({ action: "log_movement", transactionId: FIC.saleA1, kind: "replies_sent", flipsCourtTo: "buyer_solicitor", note: "Replies received, now with the buyer's solicitor" }));
     const courtAfter = (await admin.query(`SELECT "currentlyWith" c FROM "EnquiryTracker" WHERE id='fic-et2-a1'`)).rows[0].c as string;
-    check("manage_enquiry log_movement (replies_sent): court flipped + client mirror HELD on staging", courtAfter === "buyer_solicitor" && /HELD on this environment/.test(mvReplies));
+    check("manage_enquiry: client-facing replies need a connected review. No change without it", courtAfter === "seller_solicitor" && /review the client update/i.test(mvReplies));
+    await manageEnq({ action: "log_movement", transactionId: FIC.saleA1, kind: "correction", flipsCourtTo: "buyer_solicitor" });
+    check("manage_enquiry: a correction only relabels the responsible side", (await admin.query(`SELECT "currentlyWith" c FROM "EnquiryTracker" WHERE id='fic-et2-a1'`)).rows[0].c === "buyer_solicitor");
 
     // ── touch (soft signal; lastTouchAt set; no court flip; no echo) ──
     await manageEnq({ action: "touch", transactionId: FIC.saleA1 });

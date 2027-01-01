@@ -153,13 +153,22 @@ export async function reviewChase(ctx: SaleClient, input: Record<string, unknown
     revalidatePath("/agent/work-queue");
     revalidatePath("/agent/transactions/" + review.sale.id);
   } catch { /* No Next cache on the isolated server. */ }
-  // The signed portal entries committed with the chase. As in TSP, optional
+  await pushReviewedUpdates(ctx, review.sale, review.updates);
+  return response;
+}
+
+export async function pushReviewedUpdates(
+  ctx: SaleClient,
+  reviewedSale: Awaited<ReturnType<typeof currentSale>>["sale"],
+  updates: Array<{ update: Parameters<typeof pushSignedUpdate>[0]; contacts: Array<{ id: string; portalToken: string | null }> }>,
+) {
+  // The signed portal entries committed with the reviewed change. As in TSP, optional
   // device pushes are best-effort. Never use a newer buyer or device link.
-  for (const { update, contacts } of review.updates) {
+  for (const { update, contacts } of updates) {
     try {
       const fresh = await liveWriter(ctx.mcp, ctx.actor.userId, ctx.actor.grantId!);
-      const { sale } = await currentSale(prisma, fresh, review.sale.id);
-      if (snapshot(sale) !== snapshot(review.sale) || !await isMcpDeliveryLive()) break;
+      const { sale } = await currentSale(prisma, fresh, reviewedSale.id);
+      if (snapshot(sale) !== snapshot(reviewedSale) || !await isMcpDeliveryLive()) break;
       const recipients = await prisma.contact.findMany({
         where: { propertyTransactionId: sale.id, roleType: update.side, id: { in: contacts.map(c => c.id) },
           ...(update.side === "purchaser" ? { buyerRoundId: sale.activeBuyerRoundId } : {}) },
@@ -168,5 +177,4 @@ export async function reviewChase(ctx: SaleClient, input: Record<string, unknown
       pushSignedUpdate(update, recipients.filter(c => contacts.some(t => t.id === c.id && t.portalToken === c.portalToken)));
     } catch { break; }
   }
-  return response;
 }

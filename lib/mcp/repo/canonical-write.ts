@@ -12,6 +12,8 @@
 // canonical rules the engine uses, and tags each guaranteed / conditional / undetermined.
 
 import type { Prisma } from "@prisma/client";
+import { scopeOwnershipWhere } from "@/lib/security/access-scope";
+import { hashPayload } from "@/lib/mcp/actions/persistence";
 import { liveContacts } from "./current-buyer";
 import type { AccessScope } from "@/lib/security/access-scope";
 import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
@@ -115,6 +117,34 @@ export async function canonicalUpdateTask(
 }
 
 type Certainty = "guaranteed" | "conditional" | "undetermined";
+
+// PM20 and VM21 close the same enquiry loop. A fresh reply, outstanding
+// note, changed buyer or promise matters even when the milestone is still available.
+export async function enquiryCloseState(tx: Prisma.TransactionClient, scope: AccessScope,
+  saleId: string, code: string, lock = false) {
+  if (code !== "PM20" && code !== "VM21") return null;
+  if (lock) {
+    await tx.$queryRaw`SELECT id FROM "PropertyTransaction" WHERE id = ${saleId} FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM "EnquiryTracker" WHERE "transactionId" = ${saleId} FOR UPDATE`;
+  }
+  const sale = await tx.propertyTransaction.findFirst({
+    where: scopeOwnershipWhere(scope, saleId),
+    select: { id: true, activeBuyerRoundId: true, status: true, propertyAddress: true, agentUserId: true, assignedUserId: true },
+  });
+  if (!sale) throw new Error("Check the sale and file access.");
+  const tracker = await tx.enquiryTracker.findUnique({ where: { transactionId: saleId },
+    select: { id: true, currentlyWith: true, openedAt: true, closedAt: true, updatedAt: true, lastMovementAt: true,
+      outstandingNote: true, partialRepliesAt: true, snoozedUntil: true, awaitingPackAt: true, chaseClaimedAt: true,
+      movements: { orderBy: [{ occurredAt: "desc" }, { id: "desc" }], take: 1, select: { id: true, status: true } } } });
+  const snapshot = hashPayload({ sale, tracker, code });
+  const rows = !tracker || tracker.closedAt ? [] : [
+    { label: "Waiting for", value: tracker.currentlyWith === "buyer_solicitor" ? "Buyer’s solicitor" : "Seller’s solicitor" },
+    ...(tracker.partialRepliesAt ? [{ label: "Replies", value: "Partial replies recorded. Check every question before closing." }] : []),
+    ...(tracker.outstandingNote ? [{ label: "Outstanding", value: "An outstanding note remains. Check it on the file first." }] : []),
+    ...(tracker.awaitingPackAt ? [{ label: "Management pack", value: "Check the pack hold before closing." }] : []),
+  ];
+  return { snapshot, rows };
+}
 
 export interface MilestonePreview {
   found: boolean;
@@ -337,7 +367,12 @@ export async function canonicalMilestonePreview(
   }
   const { selected } = lookup;
   // Real consequences, computed from the canonical rules (nothing executed).
-  const consequences = await mcp.withScope(scope, (tx) => buildConsequences(tx as unknown as Prisma.TransactionClient, args.saleId, args.milestoneCode, args.eventDate, checklist));
+  const { consequences, closing } = await mcp.withScope(scope, async tx => {
+    const db = tx as unknown as Prisma.TransactionClient;
+    const closing = await enquiryCloseState(db, scope, args.saleId, args.milestoneCode);
+    const consequences = await buildConsequences(db, args.saleId, args.milestoneCode, args.eventDate, checklist);
+    return { consequences, closing };
+  });
 
   if (selected) {
     consequences.reminders.selected = { name: selected.name, due: selected.due, confirmationDate: selected.confirmationDate };
@@ -352,9 +387,10 @@ export async function canonicalMilestonePreview(
   // a confirm→reverse carries a HIGHER seq, so an approval minted earlier no longer matches and must be
   // re-previewed. Computed by the SAME helper the execute path uses, so preview and execute always agree.
   const side: "vendor" | "purchaser" = checklist.vendor.some((m) => m.code === args.milestoneCode) ? "vendor" : "purchaser";
-  const stateVersion = await mcp.withScope(scope, (tx) =>
+  const authority = await mcp.withScope(scope, (tx) =>
     milestoneConfirmStateVersion(tx, { agencyId, side, transactionId: args.saleId, code: args.milestoneCode, status: entry.status }),
   );
+  const stateVersion = closing ? authority + ":" + closing.snapshot : authority;
   const address = await mcp.withScope(scope, async (tx) => {
     const rows = await tx.$queryRaw<Array<{ a: string }>>`SELECT "propertyAddress" AS a FROM "PropertyTransaction" WHERE id = ${args.saleId}`;
     return rows[0]?.a ?? args.saleId;
@@ -363,6 +399,7 @@ export async function canonicalMilestonePreview(
   // IMMUTABLE display for the approval page — customer-facing: milestone NAMES, no internal codes.
   const display = {
     kind: "milestone" as const,
+    ...(closing ? { enquiryClose: { code: args.milestoneCode, snapshot: closing.snapshot } } : {}),
     propertyAddress: address,
     heading: `Confirm: ${entry.title}`,
     rows: [
@@ -374,6 +411,7 @@ export async function canonicalMilestonePreview(
       ] : []),
       { label: "Side", value: entry.side === "vendor" ? "Seller" : "Buyer" },
       { label: "Change", value: `Mark complete${args.eventDate ? ` (dated ${args.eventDate})` : ""}` },
+      ...(closing?.rows ?? []),
       ...(consequences.counterpart ? [{ label: "Also completes", value: consequences.counterpart.name }] : []),
       ...(consequences.chainExchangeCompletionBilling.applies ? [{ label: "Note", value: consequences.chainExchangeCompletionBilling.summary }] : []),
       // Bound evidence shown on the approval page so the human sees what grounds the action.

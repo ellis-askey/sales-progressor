@@ -149,6 +149,9 @@ async function main() {
       });
       await app.contact.updateMany({ where: { propertyTransactionId: FIC.saleX1, roleType: "purchaser", buyerRoundId: FIC.roundX1 },
         data: { portalEligible: true, portalToken: secret() } });
+      if (process.env.MCP_CHECK_ENQUIRY_PROGRESS === "1" && !compareNotice) {
+        await app.enquiryTracker.create({ data: { transactionId: FIC.saleX1, currentlyWith: "seller_solicitor", openedAt: new Date(Date.now() - 86400000) } });
+      }
       if (process.env.MCP_CHECK_REFERRALS === "1") {
         const broker = await app.brokerFirm.create({ data: { name: "Synthetic Onward Advice" } });
         const adviser = await app.brokerContact.create({ data: { firmId: broker.id, name: "Test Adviser" } });

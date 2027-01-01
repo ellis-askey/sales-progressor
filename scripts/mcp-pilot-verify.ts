@@ -5683,6 +5683,167 @@ async function main() {
         console.log("ACCOUNT SETUP CHECKS PASSED",passed);
         return;
       }
+      if (process.argv.includes("--enquiry-progress")) {
+        const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+        const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+        const day = (offset: number) => new Date(Date.now() + offset * 86400000);
+        const sale = await prisma.propertyTransaction.create({ data: { propertyAddress: "Fictitious Enquiry Lane", agentUserId: id,
+          agencyId: FIC.agencyA, status: "active", serviceType: "self_managed", tenure: "freehold", purchaseType: "mortgage" } });
+        const saleRef = sale.id;
+        const past = await prisma.buyerRound.create({ data: { transactionId: saleRef, roundNumber: 1 } });
+        const buyer = await prisma.buyerRound.create({ data: { transactionId: saleRef, roundNumber: 2 } });
+        const setBuyer = (activeBuyerRoundId: string) => prisma.propertyTransaction.update({ where: { id: saleRef }, data: { activeBuyerRoundId } });
+        await setBuyer(buyer.id);
+        const person = (name: string, buyerRoundId: string | null) => prisma.contact.create({ data: {
+          name, roleType: buyerRoundId ? "purchaser" : "vendor", buyerRoundId, propertyTransactionId: saleRef,
+          portalEligible: true, portalToken: "synthetic-key-" + randomUUID(), email: randomUUID() + "@enquiries.example",
+        } });
+        const seller = await person("Seller Example", null);
+        await person("New Example", buyer.id);
+        await person("Former Example", past.id);
+        const due = day(3);
+        const last = day(-9);
+        const escalated = day(-7);
+        const loop = await prisma.enquiryTracker.create({ data: { transactionId: saleRef, currentlyWith: "seller_solicitor",
+          openedAt: day(-30), lastMovementAt: last, snoozedUntil: due, escalatedAt: escalated, outstandingNote: "Boundary issue" } });
+        const where = { id: loop.id };
+        const tracker = () => prisma.enquiryTracker.findUniqueOrThrow({ where });
+        const moves = () => prisma.enquiryMovement.findMany({ where: { trackerId: loop.id }, orderBy: { occurredAt: "asc" } });
+        const invoke = async (name: string, input: object, token?: string) => {
+          const content = await call(name, { ...input }, token);
+          return { text: content[0].text, ...JSON.parse(content[1]?.text ?? "{}") };
+        };
+        const change = (details: object = {}, token?: string) =>
+          invoke("manage_enquiry", { transactionId: saleRef, action: "log_movement", ...details }, token);
+        const proposal = async (details: object) => {
+          const p = await change(details);
+          assert(p.approvalRef, p.text);
+          const a = await loadApproval(prisma, p.approvalRef);
+          assert(a && await canReviewApproval(a, id) && !await canReviewApproval(a, FIC.userBDirector));
+          return { ref: a.id, a, shown: JSON.stringify(a.display) };
+        };
+        const partial = { kind: "partial_replies", occurredAt: day(-2).toISOString().slice(0, 10), note: "One item in" };
+        const full = { kind: "replies_sent", flipsCourtTo: "buyer_solicitor" };
+        const more = { kind: "raised", flipsCourtTo: "seller_solicitor" };
+        const queue = await prisma.outboundEmailQueue.count();
+        check("Read-only, foreign, invalid date, wrong side and private links cannot record an enquiry",
+          !allowed.some(t => t.name === "manage_enquiry") && !(await change({ ...partial, transactionId: FIC.saleB1 })).approvalRef &&
+          !(await change({ ...partial, flipsCourtTo: "buyer_solicitor" })).approvalRef && !(await change(more)).approvalRef &&
+          !(await change({ ...partial, occurredAt: "2026-02-30" })).approvalRef &&
+          !(await change({ ...partial, note: "https://fake.invalid/portal/private-example" })).approvalRef && !(await moves()).length);
+        const initial = await proposal(partial);
+        check("Review lists both current sides, the held updates and promised date. No token or former buyer",
+          initial.shown.includes("Seller Example") && initial.shown.includes("New Example") &&
+          !/synthetic-key|Former Example/.test(initial.shown) && /held for testing/.test(initial.shown) &&
+          /with more to follow/.test(initial.shown) && initial.shown.includes("Keep ") && !(await moves()).length);
+        const signed = await proposal(partial);
+        assert(await simulateReview(signed.ref));
+        await prisma.contact.update({ where: { id: seller.id }, data: { name: "Another Seller" } });
+        check("A changed client stops review and execution",
+          !await canReviewApproval(initial.a, id) && !(await change({ ...partial, approvalRef: signed.ref })).executed && !(await moves()).length);
+        const swap = await proposal(partial);
+        await setBuyer(past.id);
+        check("A buyer change cannot carry an approval to an older round", !await canReviewApproval(swap.a, id));
+        await setBuyer(buyer.id);
+        const sign = async (input: object) => {
+          const r = await proposal(input);
+          assert(await simulateReview(r.ref));
+          return { ...input, approvalRef: r.ref };
+        };
+        const reviewed = await sign(partial);
+        check("Approval binds the event, note, date and connection",
+          !(await change({ ...full, approvalRef: reviewed.approvalRef })).executed &&
+          !(await change({ ...reviewed, note: "Different item" })).executed &&
+          !(await change({ ...reviewed, occurredAt: day(-1).toISOString().slice(0, 10) })).executed &&
+          !(await change(reviewed, other.access_token)).executed && !(await moves()).length);
+        const saved = await change(reviewed);
+        const part = await tracker();
+        check("Partial resets the clock, keeps the side and promise, clears escalation and never closes",
+          saved.saved && saved.delivery === "intercepted_held" && !part.closedAt && !part.escalatedAt &&
+          part.currentlyWith === "seller_solicitor" && part.snoozedUntil?.getTime() === due.getTime() &&
+          part.partialRepliesAt?.getTime() === Date.parse(partial.occurredAt) && part.lastMovementAt?.getTime() === Date.parse(partial.occurredAt));
+        check("Reusing one approval cannot add a second partial or send anything",
+          !(await change(reviewed)).saved && (await moves()).length === 1 && (await moves())[0].flipsCourtTo === null &&
+          !await prisma.outboundMessage.count({ where: { transactionId: saleRef, visibleToClient: true } }));
+        await prisma.enquiryTracker.update({ where, data: { escalatedAt: escalated } });
+        await change({ kind: "correction", flipsCourtTo: "buyer_solicitor" });
+        const fixed = await tracker();
+        check("Correcting the side preserves the promised date, last actual reply, escalation and partial marker",
+          fixed.currentlyWith === "buyer_solicitor" && fixed.snoozedUntil?.getTime() === due.getTime() &&
+          fixed.partialRepliesAt?.getTime() === part.partialRepliesAt?.getTime() && fixed.escalatedAt?.getTime() === escalated.getTime() &&
+          fixed.lastMovementAt?.getTime() === part.lastMovementAt?.getTime());
+        await change({ kind: "correction", flipsCourtTo: "seller_solicitor" });
+        const yesterday = day(-1).toISOString().slice(0, 10);
+        await change({ action: "touch", kind: "update", occurredAt: yesterday, note: "Awaiting answers" });
+        const soft = await tracker();
+        check("Backdated contact is a soft touch. It does not reset the escalation clock",
+          soft.lastTouchAt?.getTime() === Date.parse(yesterday) && soft.escalatedAt?.getTime() === escalated.getTime() &&
+          soft.currentlyWith === "seller_solicitor" && soft.lastMovementAt?.getTime() === part.lastMovementAt?.getTime());
+        const expected = await sign(full);
+        await prisma.enquiryTracker.update({ where, data: { snoozedUntil: day(5) } });
+        check("An intervening promise invalidates an approval", !(await change(expected)).saved && !!(await tracker()).partialRepliesAt);
+        const complete = await change(await sign(full));
+        const handed = await tracker();
+        check("Full replies move to the buyer, clear the date and partial marker and leave the step open",
+          complete.saved && !handed.partialRepliesAt && !handed.closedAt && !handed.lastTouchAt &&
+          !handed.snoozedUntil && !handed.escalatedAt && handed.currentlyWith === "buyer_solicitor");
+        check("Further enquiries return to the seller. No held client update queued an email",
+          (await change(await sign(more))).saved && (await tracker()).currentlyWith === "seller_solicitor" &&
+          (await prisma.outboundEmailQueue.count()) === queue);
+        const movementCount = (await moves()).length;
+        const defs = await prisma.milestoneDefinition.findMany();
+        const step = async (code: string, done: boolean) => prisma.milestoneCompletion.create({ data: {
+          transactionId: saleRef, buyerRoundId: code.startsWith("P") ? buyer.id : null, milestoneDefinitionId: defs.find(d => d.code === code)!.id,
+          state: done ? "complete" : "available", completedAt: done ? day(-1) : null,
+        } });
+        const buyerStep = await step("PM20", false);
+        const sellerStep = await step("VM21", false);
+        const close = { saleRef, milestoneCode: "PM20" };
+        const preview = (args = close) => invoke("preview_milestone_confirmation", args);
+        const confirm = (approvalRef: string, token?: string) => invoke("confirm_milestone", { ...close, approvalRef }, token);
+        const isDone = async (step: { id: string }) =>
+          (await prisma.milestoneCompletion.findUniqueOrThrow({ where: { id: step.id } })).state === "complete";
+        const missing = await preview();
+        if (missing.approvalRef) {
+          assert(await simulateReview(missing.approvalRef));
+          check("Missing PM14 cannot bypass the native prerequisite at save",
+            !(await confirm(missing.approvalRef)).executed && !(await isDone(buyerStep)) && !(await tracker()).closedAt);
+        } else check("Missing PM14 cannot bypass the native prerequisite at review", !missing.confirmable);
+        await step("PM14", true);
+        await step("VM10", true);
+        const firstClose = await preview();
+        assert(firstClose.approvalRef, firstClose.text);
+        const open = await loadApproval(prisma, firstClose.approvalRef);
+        assert(open && await canReviewApproval(open, id));
+        const stale = await preview();
+        assert(await simulateReview(stale.approvalRef));
+        const sellerSide = await preview({ saleRef, milestoneCode: "VM21" });
+        assert(sellerSide.approvalRef, sellerSide.text);
+        const sellerOpen = await loadApproval(prisma, sellerSide.approvalRef);
+        assert(sellerOpen && await canReviewApproval(sellerOpen, id));
+        await change(await sign(partial));
+        check("A later partial reply invalidates both sides of a pending closure and the approved action",
+          !(await canReviewApproval(open, id)) && !(await canReviewApproval(sellerOpen, id)) &&
+          !(await confirm(stale.approvalRef)).executed && !await isDone(buyerStep) && !(await tracker()).closedAt);
+        const latest = await preview();
+        assert(latest.approvalRef, latest.text);
+        const decision = await loadApproval(prisma, latest.approvalRef);
+        check("Closure is a separate review disclosing current partial replies, outstanding note, mirror and tracker effect",
+          !!decision && await canReviewApproval(decision, id) && /Partial replies recorded/.test(JSON.stringify(decision.display)) &&
+          /outstanding note/.test(JSON.stringify(decision.display)) && latest.consequences?.enquiryLoop?.closes &&
+          !!latest.consequences?.counterpart && !(await confirm(latest.approvalRef)).executed);
+        assert(await simulateReview(latest.approvalRef));
+        check("Another connection cannot close enquiries", !(await confirm(latest.approvalRef, other.access_token)).executed);
+        const done = await confirm(latest.approvalRef);
+        assert(done.executed, done.text);
+        check("Confirmed satisfaction closes the tracker, completes both mirrors and preserves every movement",
+          done.enquiryLoop === "closed" && await isDone(buyerStep) && await isDone(sellerStep) &&
+          !!(await tracker()).closedAt && (await moves()).length === movementCount + 1);
+        check("Closed enquiries refuse another partial reply or satisfaction", !(await change(partial)).approvalRef &&
+          !(await confirm(latest.approvalRef)).executed && !(await preview()).approvalRef);
+        console.log("ENQUIRY PROGRESS CHECKS PASSED", passed);
+        return;
+      }
       if (process.argv.includes("--referral-fees")) {
         const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
         const { canReviewApproval } = await import("@/lib/mcp/http/review-access");

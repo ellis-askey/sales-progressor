@@ -106,6 +106,56 @@ afterEach(() => {
   expect(sendChainEmail).not.toHaveBeenCalled();
 });
 
+it.each(["partial_replies", "replies_sent", "raised"] as const)(
+  "binds %s to the current clients, matches the signed TSP portal copy and never forwards the internal note", async kind => {
+    const { reviewEnquiryProgress } = await import("@/lib/services/mcp-enquiry-progress");
+    const { postEnquiryEcho } = await import("@/lib/services/chase-echo");
+    const ui = await setup("visible-native-" + kind, "PM20", false);
+    const v = await setup("visible-review-" + kind, "PM20", false);
+    await postEnquiryEcho({ transactionId: ui.saleRef, actorUserId: actorId, kind });
+    const expected = await ui.updates();
+    expect(expected).toHaveLength(2);
+    jest.mocked(pushToContact).mockClear();
+    const ctx = { ...await liveWriter(mockDb, actorId, grantId), baseUrl: "https://example.invalid/" };
+    const tracker = await prisma.enquiryTracker.create({ data: { transactionId: v.saleRef,
+      currentlyWith: kind === "raised" ? "buyer_solicitor" : "seller_solicitor", openedAt: new Date(), lastMovementAt: new Date() } });
+    const run = async (approvalRef?: string) => {
+      const result = await reviewEnquiryProgress(ctx, { transactionId: v.saleRef, action: "log_movement",
+        kind, note: "Private discussion with the firm", approvalRef });
+      return { note: result.content[0].text, ...JSON.parse(result.content[1].text) };
+    };
+    const approve = async () => {
+      const preview = await run();
+      if (!preview.approvalRef) throw new Error(preview.note);
+      expect(await activatePersistentApproval((sql, params) => prisma.$queryRawUnsafe(sql, ...params),
+        preview.approvalRef, actorId)).toBe(true);
+      return preview.approvalRef as string;
+    };
+    const movements = () => prisma.enquiryMovement.count({ where: { trackerId: tracker.id } });
+    const stale = await approve();
+    await prisma.contact.update({ where: { id: v.buyer.id }, data: { portalToken: "changed-test-only-" + kind } });
+    expect((await run(stale)).saved).toBeFalsy();
+    expect(await movements()).toBe(0);
+    expect(await v.updates()).toHaveLength(0);
+    expect(pushToContact).not.toHaveBeenCalled();
+
+    const fresh = await approve();
+    const pair = await Promise.all([run(fresh), run(fresh)]);
+    expect(pair.filter(r => r.saved)).toHaveLength(1);
+    expect(pair.find(r => r.saved)).toMatchObject({ portalUpdates: 2, delivery: "portal" });
+    expect((await run(fresh)).saved).toBeFalsy();
+    expect(await movements()).toBe(1);
+    const updates = await v.updates();
+    expect(updates.map(r => r.content)).toEqual(expected.map(r => r.content));
+    expect(updates.find(r => r.buyerRoundId === v.current.id)).toMatchObject({ contactIds: [v.buyer.id], createdById: actorId });
+    expect(updates.find(r => !r.buyerRoundId)).toMatchObject({ contactIds: [v.seller.id], createdById: actorId });
+    const alerts = jest.mocked(pushToContact).mock.calls;
+    expect(alerts.map(([id]) => id).sort()).toEqual([v.seller.id, v.buyer.id].sort());
+    expect(JSON.stringify([updates, alerts])).not.toContain(v.previous.id);
+    expect(JSON.stringify([updates, alerts])).not.toContain("Private discussion");
+  },
+);
+
 it("starts a snoozed buyer task once with the same round, assignee and due time as TSP", async () => {
   const ui = await setup("early-ui", "PM3", false);
   const v = await setup("early", "PM3", false);

@@ -1,11 +1,8 @@
 // lib/mcp/repo/canonical-enquiry.ts
 //
-// Phase 2 Batch 2B write tool — the INTERNAL (class-D) enquiry reply-loop operations,
-// run on the restricted tsp_mcp role through the SAME canonical tracker services the UI
-// uses (made injectable in commit 1), never reimplemented.
-//
-//   manage_enquiry: log_movement · touch · record_chase · set_expected · pack_hold (class D)
-//   Plus separately reviewed note and reminder actions (class C).
+// Enquiry reply loop. Internal actions use the restricted role and tracker.
+// Client-visible movements require review of the event, people and wording.
+// Notes and reminder actions have their own signed-in review.
 //
 // NOT here (by design, same discipline as Batch 2A's chase_now):
 //   - raise (PM14) / satisfy (PM20): these ARE milestone confirmations. markEnquiriesRaisedAction
@@ -19,10 +16,11 @@
 // (deliver=false -> HELD); no new queue/worker/subsystem, no new RLS grant (the send + downstream run
 // post-commit on the privileged client, exactly like send_email's recorder).
 //
-// The ONLY client-facing effect in the class-D ops is the portal "echo" for replies-in movements; it
-// runs AFTER commit and honours the staging delivery intercept (held, never sent), reported honestly.
+// Signed client updates follow the same approval rule as first-chase portal updates.
 
 import { z } from "zod";
+import { toUKDateStr } from "@/lib/utils";
+import { safeActivityInput } from "../secure-copy";
 import type { FileContext } from "@/lib/mcp/actions/reviewed-file";
 import { reviewActions, reviewEnquiry } from "./enquiry-changes";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -42,7 +40,6 @@ import {
   setEnquirySnooze,
   setEnquirySnoozeUntil,
   setEnquiryPackHold,
-  type EnquiryCourt,
   type EnquiryMovementKind,
 } from "@/lib/enquiries/tracker";
 
@@ -107,23 +104,22 @@ export function registerCanonicalEnquiryTools(server: McpServer, scope: AccessSc
   server.registerTool(
     "manage_enquiry",
     {
-      title: "Manage the enquiry reply loop (internal)",
+      title: "Manage enquiries and record replies",
       description:
-        "Perform an INTERNAL enquiry reply-loop operation on a sale in your scope. Actions: " +
-        "log_movement (record that the ball moved - pass kind: replies_sent | replies_received | partial_replies | update | correction, and flipsCourtTo: seller_solicitor | buyer_solicitor when it changes hands; replies-in movements mirror to the client portal, held on staging); " +
-        "touch (a soft 'still with them / solicitors spoken' signal - a short breather, no court flip, no client mirror); " +
+        "Use log_movement with kind partial_replies (stay with the seller’s solicitor and keep the agreed date), replies_sent (full replies to the buyer) or raised (further questions for the seller). Each may update clients and alert installed devices. Call once, review the people and wording in TSP and repeat only the approved details with approvalRef. " +
+        "For an internal correction use log_movement with kind correction and flipsCourtTo. The reply clock stays unchanged. Use touch with kind update or solicitors_spoken for progress without replies. No side change or client update. " +
         "record_chase (log that you chased the solicitor, e.g. by phone - NO email sent); " +
         "set_expected (hold the chase until a date the solicitor promised replies by - pass dateISO; omit to clear); " +
         "pack_hold (held:true pauses the loop 'waiting on the management pack'; held:false lifts it, which records a 'Management pack received' movement, resets the quiet clock to 0 and restarts the chase cadence from now). " +
         "For set_outstanding (note or null to clear), snooze_replies (personal dateISO), wake_replies (personal only) or snooze_raise (delay the initial PM14 reminder to dateISO), call once to preview. Obtain approval in TSP and repeat only the same action and details with approvalRef. Each snooze can include reason. " +
         "To RAISE enquiries, confirm PM14; to mark enquiries SATISFIED, confirm PM20 - both via preview_milestone_confirmation then confirm_milestone (the approval-gated path, which fires the client email + exchange gate). To SEND a chase email to the court solicitor, that path is handled separately. " +
-        "Canonical write through the restricted role; idempotent via idempotencyKey; audited.",
+        "Use idempotencyKey for internal actions. An approved change runs once per approval.",
       inputSchema: {
         action: z.enum(ENQ_ACTIONS),
         transactionId: z.string().min(1).describe("The sale id"),
         note: z.string().nullable().optional().describe("Text for log_movement / record_chase / set_outstanding. Null clears the outstanding note."),
         reason: z.string().trim().min(1).max(500).optional().describe("Optional activity reason for a snooze"),
-        approvalRef: z.string().min(1).max(128).optional().describe("After separate approval for this same note or reminder change"),
+        approvalRef: z.string().min(1).max(128).optional().describe("After separate approval for this same movement, note or reminder change"),
         kind: z.enum(["replies_sent", "replies_received", "partial_replies", "solicitors_spoken", "update", "correction", "raised"]).optional().describe("Movement kind (log_movement)"),
         flipsCourtTo: z.enum(["seller_solicitor", "buyer_solicitor"]).optional().describe("Who now holds the ball (log_movement, when it changes hands)"),
         occurredAt: z.string().optional().describe("Backdate the movement (yyyy-mm-dd)"),
@@ -135,6 +131,11 @@ export function registerCanonicalEnquiryTools(server: McpServer, scope: AccessSc
     async (a) => {
       const action = a.action as EnqAction;
       if (reviewActions.some(item => item === action)) return reviewEnquiry(fileContext, a);
+      if (action === "log_movement" && a.kind && ECHO_KINDS.has(a.kind)) {
+        if (!fileContext) return out("Use a connected account and review the client update in TSP first.", { applicable: false });
+        const { reviewEnquiryProgress } = await import("@/lib/services/mcp-enquiry-progress");
+        return reviewEnquiryProgress(fileContext, a);
+      }
       if (a.approvalRef || a.reason || a.note === null) return out("Check the fields for this enquiry action.");
       const transactionId = String(a.transactionId);
       const idempotencyKey = a.idempotencyKey ? String(a.idempotencyKey) : undefined;
@@ -143,38 +144,37 @@ export function registerCanonicalEnquiryTools(server: McpServer, scope: AccessSc
       await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "manage_enquiry", action, saleId: transactionId, outcome: "attempted" }).catch(() => {});
       try {
         switch (action) {
-          case "log_movement": {
-            const kind = (a.kind as EnquiryMovementKind | undefined) ?? "update";
-            const flips = (a.flipsCourtTo as EnquiryCourt | undefined) ?? null;
-            const note = (a.note ? String(a.note) : "").trim() || (flips ? `Now with ${flips === "seller_solicitor" ? "the seller's solicitor" : "the buyer's solicitor"}` : "Enquiry update");
-            const { duplicate, result } = await executeIdempotentWrite(mcp, scope, actor.userId, { idempotencyKey, agencyId }, (tx) =>
-              logEnquiryMovement({ transactionId, note, flipsCourtTo: flips, mode: "handover", kind, occurredAt, createdByUserId: actor.userId }, tx),
-            );
-            if (result === false) return out("This enquiry loop isn't open (no tracker, or it's closed) - nothing recorded.");
-            // Client portal mirror for replies-in movements: post-commit, intercept-aware.
-            let echoOutcome = "none (internal movement)";
-            if (!duplicate && ECHO_KINDS.has(kind)) {
-              const { getMcpDeliveryMode } = await import("@/lib/services/mcp-controls");
-              const mode = await getMcpDeliveryMode().catch(() => "intercept");
-              if (mode === "live") {
-                const { postEnquiryEcho } = await import("@/lib/services/chase-echo");
-                await postEnquiryEcho({ transactionId, kind: kind as "replies_sent" | "partial_replies" | "raised", actorUserId: actor.userId }).catch(() => {});
-                echoOutcome = "mirrored to the client portal(s)";
-              } else {
-                echoOutcome = "HELD on this environment (client portal mirror not sent)";
-              }
-            }
-            await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "manage_enquiry", action, saleId: transactionId, outcome: "completed", resultSummary: duplicate ? "idempotent replay" : `movement ${kind}; echo ${echoOutcome}` }).catch(() => {});
-            return out(duplicate ? "That movement was already recorded - nothing changed." : `Recorded the movement (${kind}). Client portal mirror: ${echoOutcome}.`, { kind, echoOutcome, duplicate });
-          }
+          case "log_movement":
           case "touch": {
-            const note = (a.note ? String(a.note) : "").trim() || "They've been in touch, still with them";
-            const { duplicate, result } = await executeIdempotentWrite(mcp, scope, actor.userId, { idempotencyKey, agencyId }, (tx) =>
-              logEnquiryMovement({ transactionId, note, flipsCourtTo: null, mode: "touch", kind: "solicitors_spoken", createdByUserId: actor.userId }, tx),
-            );
-            if (result === false) return out("This enquiry loop isn't open - nothing recorded.");
-            await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "manage_enquiry", action, saleId: transactionId, outcome: "completed", resultSummary: duplicate ? "idempotent replay" : "touch" }).catch(() => {});
-            return out(duplicate ? "Already recorded - nothing changed." : "Recorded a soft touch (solicitors_spoken). This schedules a SOONER follow-up than a formal chase (a short breather, not the full chase interval), so the next-chase date may move EARLIER; the escalation clock is untouched and there's no client mirror.", { duplicate });
+            const kind = a.kind ?? (action === "touch" ? "solicitors_spoken" : "update");
+            const flips = a.flipsCourtTo ?? null;
+            const correction = kind === "correction";
+            const soft = action === "touch" || kind === "solicitors_spoken";
+            const note = a.note?.trim() || (correction ? "Corrected who is due to reply" :
+              kind === "solicitors_spoken" ? "The solicitors have been in contact, no replies yet" :
+              soft ? "They've been in touch, still with them" : "Enquiry update");
+            if (ECHO_KINDS.has(kind) || !safeActivityInput(note) || note.length > 4000 || a.held !== undefined || a.dateISO ||
+              (correction && (!flips || a.occurredAt)) || (soft && (flips || !["update", "solicitors_spoken"].includes(kind))) ||
+              (a.occurredAt !== undefined && !z.string().date().safeParse(a.occurredAt).success))
+              return out("Check the event, date and side. A correction changes only who needs to reply.");
+            const { duplicate, result } = await executeIdempotentWrite(mcp, scope, actor.userId, { idempotencyKey, agencyId }, async tx => {
+              const sale = await tx.propertyTransaction.findFirst({ where: { AND: [scopeOwnershipWhere(scope, transactionId),
+                { isDemo: false, status: "active" }] }, select: { id: true } });
+              if (!sale) return false;
+              const current = await tx.enquiryTracker.findFirst({ where: { transactionId, closedAt: null },
+                select: { id: true, currentlyWith: true, openedAt: true } });
+              if (!current || (correction && current.currentlyWith === flips) ||
+                (a.occurredAt && (a.occurredAt > toUKDateStr(new Date()) || a.occurredAt < toUKDateStr(current.openedAt)))) return false;
+              return logEnquiryMovement({ transactionId, note, flipsCourtTo: flips,
+                mode: correction ? "relabel" : soft ? "touch" : "handover", kind, occurredAt, createdByUserId: actor.userId }, tx);
+            });
+            if (result === false) return out("Check the open enquiry, current side and event date. Nothing recorded.");
+            await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "manage_enquiry", action,
+              saleId: transactionId, outcome: "completed", resultSummary: duplicate ? "idempotent replay" : kind }).catch(() => {});
+            const outcome = correction ? "Corrected the side. The reply clock and escalation are unchanged." :
+              soft ? "Recorded contact without moving the file or resetting the escalation clock." : "Recorded the enquiry movement.";
+            return out(duplicate ? "Already recorded. Nothing changed." : outcome + " Client portal mirror: none. No email sent.",
+              { kind, duplicate, echoOutcome: "none (internal movement)" });
           }
           case "record_chase": {
             const { duplicate, result } = await executeIdempotentWrite(mcp, scope, actor.userId, { idempotencyKey, agencyId }, (tx) =>
