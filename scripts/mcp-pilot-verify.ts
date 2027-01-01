@@ -2719,17 +2719,39 @@ async function main() {
           await prisma.propertyTransaction.update({where:{id:external.id},data:{activeBuyerRoundId:round.id}});
           return round;
         };
-        await buyerRound(1,"Former buyer");
+        const round1 = await buyerRound(1,"Former buyer");
         const round2 = await buyerRound(2,"Current buyer");
         await flag(external.id,"long_silence");
+        const trace = (transactionId:string, more:object={}) => prisma.enquiryTracker.create({data:{
+          transactionId, openedAt:day(-45), currentlyWith:"seller_solicitor",outstandingNote:"Private follow up",...more }});
+        const parked = await make("Waiting for pack");
+        const promised = await make("Waiting for promised date");
+        const chasing = await make("Chased last month");
+        await trace(quiet.id);
+        await trace(chasing.id,{currentlyWith:"buyer_solicitor",lastChasedAt:day(-19),chaseCount:3});
+        await trace(parked.id,{awaitingPackAt:day(-4)});
+        await trace(promised.id,{snoozedUntil:day(3)});
+        await trace(wrong.id);
+        await trace(demo.id);
+        await trace(oldSale.id);
+        await trace(external.id);
+        await trace(unassigned.id);
+        const search = async (transactionId:string, code:string, days:number, buyerRoundId:string|null=null) =>
+          prisma.milestoneCompletion.create({data:{transactionId,milestoneDefinitionId:await milestone(code),
+            state:"complete",eventDate:day(-days),completedAt:day(-days),buyerRoundId}});
+        const order = await search(external.id,"PM8",20,round2.id);
+        await search(external.id,"PM13",50,round1.id);
+        await search(unassigned.id,"PM8",27);
+        await search(quiet.id,"PM8",22);
         const assigned = (await login(staff.id,staff.sessionVersion)).access_token;
         const wide = (await login(owner.id,owner.sessionVersion)).access_token;
         type Entry = { saleRef:string; card:string; label:string; change?:{action:string;version:string};
+          quietDays?:number; currentlyWith?:string; chaseCount?:number; daysWaiting?:number;
           approximate?:boolean;expiry?:string;currentBuyers?:string[] };
         const token = first.access_token;
         const get = async (who=token,options:object={}) => {
           const r = await call("get_work_queue",{lens:"hub",...options},who);
-          return JSON.parse(r[1].text) as { items:Entry[];totalItems:number;nextOffset:number|null };
+          return JSON.parse(r[1].text) as { items:Entry[];checks:{enquiries:string;searches:string};totalItems:number;nextOffset:number|null };
         };
         const card = async (saleRef:string,kind:string,who=token) => {
           const item = (await get(who,{saleRef})).items.find(r=>r.card===kind);
@@ -2773,6 +2795,75 @@ async function main() {
           !JSON.stringify(agent).includes("Former buyer") &&
           (await hub.getHubRelistsToAcknowledge(resolveInternalVisibility(staff.id,staff.role,false,business.id,"progressor",false)))
             .some(row=>row.roundId===round2.id));
+        const loop = visible.items.find(r=>r.card==="enquiry" && r.saleRef===quiet.id);
+        const chase = visible.items.find(r=>r.card==="enquiry" && r.saleRef===chasing.id);
+        const native = await hub.getStalledEnquiries(vis);
+        check("Hub and assistant distinguish a quiet enquiry from an elapsed chase without addresses or notes from the loop",
+          visible.checks.enquiries==="checked" && loop?.label==="Gone quiet" && loop.quietDays===45 &&
+          chase?.label==="Chase again" && chase.currentlyWith==="buyer_solicitor" && chase.chaseCount===3 &&
+          native.some(i=>i.transactionId===chasing.id && i.kind==="chase_again") &&
+          native.some(i=>i.transactionId===quiet.id && i.kind==="stalled") && !loop.change && !chase.change &&
+          !JSON.stringify(visible).includes("Private follow up"));
+        check("Promises, pack pauses, different agencies, historic and outsourced files do not offer an agency enquiry",
+          [parked,promised,wrong,demo,oldSale,external,unassigned].every(s=>!has(s.id,"enquiry")));
+        check("Progressor enquiries respect assignments, owners see the business book",
+          agent.items.some(r=>r.card==="enquiry" && r.saleRef===external.id) &&
+          all.items.some(r=>r.card==="enquiry" && r.saleRef===unassigned.id) &&
+          !agent.items.some(r=>r.saleRef===unassigned.id));
+        check("The agency Hub never offers the search panel", visible.checks.searches==="notShown" &&
+          !visible.items.some(i=>i.card==="searches"));
+        const previousIds = process.env.FUTUREGLASS_AUTHORIZED_USER_ID;
+        try {
+          process.env.FUTUREGLASS_AUTHORIZED_USER_ID = owner.id;
+          check("The search card respects rollout as well as file visibility",
+            (await get(assigned)).checks.searches==="notShown" &&
+            (await get(wide)).items.some(r=>r.saleRef===unassigned.id && r.card==="searches" && r.daysWaiting===27));
+          process.env.FUTUREGLASS_AUTHORIZED_USER_ID = staff.id+","+owner.id;
+          const early = await get(assigned);
+          check("Just under the search threshold and unrelated unassigned orders stay off the list",
+            early.checks.searches==="checked" && !early.items.some(i=>i.card==="searches"));
+          await prisma.milestoneCompletion.update({where:{id:order.id},data:{eventDate:day(-21)}});
+          const atThreshold = (await get(assigned,{saleRef:external.id})).items.find(i=>i.card==="searches");
+          const focus = await import("@/lib/services/focus");
+          const nativeSearch = await focus.getSearchesOutstanding(resolveInternalVisibility(staff.id,staff.role,false,business.id,"progressor",false));
+          check("At the threshold a former buyer’s results cannot hide current searches. Use the order date, never send or snooze",
+            atThreshold?.daysWaiting===21 && !atThreshold.change &&
+            nativeSearch.some(row=>row.transactionId===external.id && row.daysAgo===atThreshold.daysWaiting));
+          await search(external.id,"PM13",1,round2.id);
+          check("The current buyer’s search results clear that warning", !(await get(assigned)).items.some(i=>i.card==="searches"));
+          // Simulate one source failing in this isolated pilot. A blank panel
+          // cannot tell the user that there is no work left.
+          const find = prisma.enquiryTracker.findMany;
+          try {
+            prisma.enquiryTracker.findMany = () => { throw new Error("Synthetic panel failure"); };
+            const incomplete = await get(wide);
+            check("A failed enquiry check stays unavailable, preserves searches and exposes no internal error",
+              incomplete.checks.enquiries==="unavailable" && incomplete.checks.searches==="checked" &&
+              incomplete.items.some(row=>row.card==="searches") && !incomplete.items.some(row=>row.card==="enquiry") &&
+              !JSON.stringify(incomplete).includes("Synthetic panel failure"));
+          } finally { prisma.enquiryTracker.findMany = find; }
+          check("A recovered enquiry check returns to the same list", (await get(wide)).checks.enquiries==="checked");
+        } finally {
+          if(previousIds===undefined) delete process.env.FUTUREGLASS_AUTHORIZED_USER_ID;
+          else process.env.FUTUREGLASS_AUTHORIZED_USER_ID=previousIds;
+        }
+        const { clientCareSummary } = await import("@/components/hub/client-care-summary");
+        const { readCareBook } = await import("@/lib/services/client-care");
+        const expectedCare = clientCareSummary(await readCareBook({userId:staff.id,agency:false,
+          where:{...hub.buildTxWhere(resolveInternalVisibility(staff.id,staff.role,false,business.id,"progressor",false)),
+            isDemo:false,status:"active"}},{summary:true}));
+        const careFor = async (view:string) => JSON.parse((await call("get_client_care",{view},assigned))[1].text);
+        const everyone = await careFor("Everyone");
+        const dueNow = await careFor("Due");
+        check("Compare Client Care separately with the same Hub audience and current buyer",
+          expectedCare.total>0 && everyone.totalSides===expectedCare.total &&
+          dueNow.totalSides===expectedCare.items.length && !JSON.stringify(everyone).includes("Former buyer") &&
+          everyone.items.every((i:{saleRef:string})=>i.saleRef===external.id));
+        const reviews = JSON.parse((await call("get_work_queue",{lens:"todos",section:"reviews"},assigned))[1].text);
+        check("No invented review or personal filing access from an overdue enquiry",
+          reviews.total===0 && reviews.dueTodayOrOverdue===0 &&
+          /disabled|not found/i.test(JSON.stringify(await (await rpc("tools/call", {
+            name:"get_personal_settings",arguments:{section:"unfiledMail"} }, assigned)).json())));
         const buyer = visible.items.find(row=>row.saleRef===expiry.id && row.approximate);
         const seller = visible.items.find(row=>row.saleRef===expiry.id && row.approximate===false);
         assert(buyer?.change && seller?.change);

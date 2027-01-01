@@ -667,6 +667,17 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     const hubRows = async (saleRef = env.hubRef) => js<{ items: Array<{ card: string; change?: object }> }>(
       await account.callTool({ name: "get_work_queue", arguments: { lens: "hub", saleRef } })).items;
     expect((await hubRows(env.saleRef)).some(row => row.card === "attention")).toBe(true);
+    if (process.env.MCP_CHECK_HUB_OPERATIONS === "1") {
+      expect(env.stepRef).toBeTruthy();
+      const rows = await hubRows(env.stepRef);
+      const item = rows.find(row => row.card === "enquiry");
+      expect(item).toMatchObject({ label: "Gone quiet", currentlyWith: "buyer_solicitor", quietDays: 45 });
+      expect(item?.change).toBeUndefined();
+      expect(JSON.stringify(rows)).not.toContain("Private follow up");
+      expect(rows.some(row => row.card === "searches")).toBe(false);
+      expect((await hubRows(env.stepRef)).find(row => row.card === "enquiry")).toEqual(item);
+      console.log("Director read the same outstanding enquiry twice. No private note, progressor searches or dismissal.");
+    }
     const offerWarning = (await hubRows()).find(row => row.card === "mortgage_expiry");
     expect(offerWarning?.change).toBeDefined();
     const dismissWarning = { saleRef: env.hubRef, change: offerWarning!.change };

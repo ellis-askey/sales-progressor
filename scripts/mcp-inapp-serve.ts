@@ -109,6 +109,10 @@ async function main() {
           progressedBy:"agent",serviceType:"self_managed",tenure:"freehold",purchaseType:"mortgage",
         }});
         stepRef=sample.id;
+        if (process.env.MCP_CHECK_HUB_OPERATIONS === "1") {
+          await app.enquiryTracker.create({ data: { transactionId: sample.id, currentlyWith: "buyer_solicitor",
+            openedAt: new Date(Date.now() - 45 * 86400000), outstandingNote: "Private follow up" } });
+        }
         if (process.env.MCP_CHECK_ALERT_STATUS === "1") {
           await app.agentPushSubscription.create({ data: {
             userId: pilot.id, endpoint: "https://example.invalid/unused/" + secret(), auth: secret(), p256dh: secret(),
