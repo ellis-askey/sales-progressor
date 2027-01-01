@@ -3259,7 +3259,7 @@ const KEY_MILESTONE_CODES = new Set(["VM12", "PM16", "VM13", "PM17"]);
 //
 // Vendor timeline:
 //   - completions: ALL rounds (full file history)        → allRoundsForAudit()
-//   - messages:    all visibleToClient on the file       (no round filter)
+//   - messages:    named audience per contact, legacy seller entries by side
 //
 // Purchaser timeline:
 //   - completions: vendor file-level VMs + OWN round PMs → forRound(ownRound, txId)
@@ -3414,8 +3414,9 @@ export async function getPortalTimeline(
           // branch — replies are internal, this keeps the feed top-level only.
           parentNoteId: null,
           OR: [
-            // New model — explicitly shared with any seller contact.
-            { sharedWithContactIds: { hasSome: vendorContactIds } },
+            // A named update is personal, including on a joint sale. Keep
+            // the historic side-wide rule only for an empty audience below.
+            { sharedWithContactIds: { hasSome: vendorContactIds.filter(id => id === contactId) } },
             // Legacy fallback — file-wide broadcast or addressed to a seller.
             {
               AND: [

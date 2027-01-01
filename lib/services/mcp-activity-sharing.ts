@@ -47,10 +47,9 @@ function address(c: Clients[number], people: Clients) {
 
 export async function clientChoices(db: SaleDb, sale: File) {
   const clients = await audienceFor(db, sale);
-  const vendors = clients.filter(p => p.roleType === "vendor");
-  return clients.filter(p => visible(p) && (p.roleType !== "vendor" || vendors.every(visible)))
+  return clients.filter(visible)
     .map(p => ({ contactRef: p.id, name: p.name, role: p.roleType, emailAvailable: !!address(p, clients),
-      allSellersRequired: p.roleType === "vendor" && vendors.length > 1 }));
+      allSellersRequired: false }));
 }
 
 async function plan(db: SaleDb, ctx: SaleClient, sale: File, a: Sharing) {
@@ -62,12 +61,6 @@ async function plan(db: SaleDb, ctx: SaleClient, sale: File, a: Sharing) {
     if (!c || !visible(c)) throw refused();
     return c;
   });
-  // TSP currently checks any seller on the file for a seller portal entry.
-  // Never expand the request to cover the other sellers without permission.
-  if (selected.some(c => c.roleType === "vendor") &&
-      people.some(c => c.roleType === "vendor" && !a.shareWithRefs.includes(c.id))) {
-    throw new FileRefusal("All sellers can currently see a seller update. Do not share with just one. No update was saved.");
-  }
   const file = await db.propertyTransaction.findFirst({
     where: { AND: [scopeOwnershipWhere(ctx.scope, sale.id), { activeBuyerRoundId: sale.activeBuyerRoundId,
       agencyId: sale.agencyId, progressionBusinessId: sale.progressionBusinessId }] },
@@ -151,7 +144,7 @@ export async function reviewSharedActivity(db: SaleDb, ctx: SaleClient, sale: Fi
     { label: "Portal audience", value: p.recipients.map(c => c.name + " (" + c.role + ")").join(", ") },
     { label: "Effect", value: "Visible in the selected client portals and in file Activity immediately. No change to reminders." },
   ];
-  if (p.recipients.some(c => c.role === "vendor")) rows.push({ label: "Seller access", value: "All sellers with portal access on this file can see the update." });
+  if (p.recipients.some(c => c.role === "vendor")) rows.push({ label: "Seller access", value: "Only the named sellers can see this update in their portals." });
   const sameSide = (side: string, person: Participant) => person.role === side || person.role === side + " solicitor";
   if (p.recipients.some(c => participants.some(person => !sameSide(c.role, person)))) rows.push({
     label: "Check both sides", value: "Someone outside the original conversation could see this. Check every name and the wording.",

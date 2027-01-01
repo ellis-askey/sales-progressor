@@ -3770,7 +3770,12 @@ async function main() {
         const otherSeller = (await portal("vendor", second.id)).includes(fixture.id);
         const buyerSees = (await portal("purchaser", buyer.id, FIC.roundX1)).includes(fixture.id);
         console.log("Audience probe on native portal. First seller, other seller, buyer", firstSeller, otherSeller, buyerSees);
-        check("The named seller sees the update and the buyer cannot", firstSeller && !buyerSees);
+        check("Only the selected seller can read an existing named entry", firstSeller && !otherSeller && !buyerSees);
+        const legacy = await prisma.outboundMessage.create({ data: { transactionId: saleRef, createdById: id,
+          type: "outbound", method: "phone", contactIds: [vendor.id], visibleToClient: true, content: "Historic side entry" } });
+        check("An older seller-side log without a named audience keeps its original readers",
+          (await portal("vendor", vendor.id)).includes(legacy.id) && (await portal("vendor", second.id)).includes(legacy.id) &&
+          !(await portal("purchaser", buyer.id, FIC.roundX1)).includes(legacy.id));
         const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
         const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
         const { activityChange } = await import("@/lib/mcp/actions/activity-entry");
@@ -3802,7 +3807,7 @@ async function main() {
         check("Current audience names include both sellers and buyers without credentials or email addresses",
           [vendor.id, second.id, buyer.id, secondBuyer.id].every(ref => raw.includes(ref)) &&
           !/portal-local|seller-local|@/.test(raw) &&
-          choice.portalChoices.filter((p: { allSellersRequired: boolean }) => p.allSellersRequired).length === 2);
+          choice.portalChoices.filter((p: { allSellersRequired: boolean }) => p.allSellersRequired).length === 0);
         const update = { type: "shareLog", direction: "outbound", method: "phone", content: "The office is checking the time.",
           contactRefs: [vendor.id], shareWithRefs: [buyer.id] };
         const protectedEntry = await prisma.outboundMessage.create({ data: { transactionId: saleRef, type: "internal_note",
@@ -3816,17 +3821,17 @@ async function main() {
           !(await preview({ type: "note", content: "/portal/sample-link", audience: "file" })).approvalRef &&
           JSON.stringify(await call("add_sale_note", { saleRef, content: "Account number SAMPLE-ONLY" })).includes("payment details"));
         const audience = (...refs: string[]) => ({ ...update, shareWithRefs: refs });
-        check("Partial seller, unknown and repeated recipients are refused. There is no legacy broadcast or hidden audience",
-          !(await preview(audience(vendor.id))).approvalRef && !(await preview(audience("other-sale"))).approvalRef &&
+        check("Unknown and repeated recipients are refused. There is no legacy broadcast or hidden audience",
+          !(await preview(audience("other-sale"))).approvalRef &&
           !(await preview(audience(buyer.id, buyer.id))).approvalRef &&
           !activityChange.safeParse({ saleRef, change: audience() }).success &&
           !activityChange.safeParse({ saleRef, change: { ...update, visibleToClient: false } }).success &&
           !activityChange.safeParse({ saleRef, change: { ...update, content: "<b>New wording</b>" } }).success &&
           !(await preview({ ...update, content: "Use /portal/private" })).approvalRef);
         await changeContact(second.id, { portalEligible: false });
-        check("Removing a portal keeps ineligible people off the list and prevents a partial seller share",
-          !(await options()).portalChoices.some((p: { role: string }) => p.role === "vendor") &&
-          !(await preview(audience(vendor.id, second.id))).approvalRef);
+        check("An ineligible joint seller does not block an eligible one or join the approval",
+          (await options()).portalChoices.filter((p:{role:string})=>p.role==="vendor").length===1 &&
+          (await preview(audience(vendor.id))).approvalRef && !(await preview(audience(vendor.id,second.id))).approvalRef);
         await changeContact(second.id, { portalEligible: true });
         const held = await review(update);
         check("Separate participant and audience disclosures include the cross-side warning, held delivery and no usable portal link",
@@ -3867,12 +3872,26 @@ async function main() {
           (await portal("purchaser", buyer.id, FIC.roundX1)).includes(savedId) &&
           !(await portal("purchaser", secondBuyer.id, FIC.roundX1)).includes(savedId) &&
           !(await portal("vendor", second.id)).includes(savedId) && !(await portal("vendor", vendor.id)).includes(savedId));
+        const oneSeller = { ...audience(second.id), content:"For the second seller only." };
+        const named = await review(oneSeller);
+        assert(await simulateReview(named.ref));
+        check("Approval for the second seller cannot be changed to include both",
+          !(await apply({...oneSeller,shareWithRefs:[second.id,vendor.id]},named.ref)).executed);
+        const reviewed = await review(oneSeller);
+        assert(await simulateReview(reviewed.ref));
+        const result = await apply(oneSeller,reviewed.ref);
+        const onlyId = result.activityRef.slice(8);
+        check("One named seller sees the post and the other participant has no portal entry or alert",
+          reviewed.display.includes("Only the named sellers") && result.audienceCount===1 && result.heldEmails===1 &&
+          (await portal("vendor",second.id)).includes(onlyId) && !(await portal("vendor",vendor.id)).includes(onlyId) &&
+          !(await portal("purchaser",buyer.id,FIC.roundX1)).includes(onlyId) &&
+          !(await portal("purchaser",secondBuyer.id,FIC.roundX1)).includes(onlyId));
         const sellers = audience(vendor.id, second.id);
         const all = await review(sellers);
         assert(await simulateReview(all.ref));
         const sent = await apply(sellers, all.ref);
         check("Both named sellers see their shared update. The buyer does not",
-          all.display.includes("All sellers") && sent.heldEmails === 2 &&
+          all.display.includes("Only the named sellers") && sent.heldEmails === 2 &&
           (await portal("vendor", vendor.id)).includes(sent.activityRef.slice(8)) &&
           (await portal("vendor", second.id)).includes(sent.activityRef.slice(8)) &&
           !(await portal("purchaser", buyer.id, FIC.roundX1)).includes(sent.activityRef.slice(8)));
