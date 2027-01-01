@@ -1212,6 +1212,13 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       AND source='jan04-chain-client-copies' AND ((guide='help.w048' AND version=9))`)).rows.length === 1 &&
       (await count()) === original + ids.length + 310 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
 
+    const chainReplyDecision = migration("20270102010440_help_chain_responses_guard");
+    await admin.query(chainReplyDecision);
+    await admin.query(chainReplyDecision);
+    check("Help: withdraw too and onward purchase holds", (await admin.query(`SELECT guide FROM "HelpRevision" WHERE decision='draft' AND actor IS NULL
+      AND source='jan04-chain-replies' AND ((guide='help.w028' AND version=8) OR (guide='help.w046' AND version=6))`)).rows.length === 2 &&
+      (await count()) === original + ids.length + 312 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
+
     const { guides, validCopy } = await import("../lib/command/help/registry");
     const proposals = await admin.query(`SELECT * FROM (
       SELECT DISTINCT ON (guide) guide, copy, source FROM "HelpRevision" ORDER BY guide,version DESC
@@ -1228,6 +1235,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       /document/i.test(connection.copy.finish) && /separate approval/i.test(connection.copy.finish));
 
     await admin.query("ROLLBACK TO SAVEPOINT seeded");
+    newGuides.push("help.w028", "help.w046");
     newGuides.push("help.w048");
     newGuides.push("help.w012");
     newGuides.push("help.w022");
@@ -1491,6 +1499,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     await admin.query(summaryStreetProposal);
     await admin.query(hubDiaryDecision);
     await admin.query(chainCopyDecision);
+    await admin.query(chainReplyDecision);
     check("Help: edited or released assistant guidance is protected", (await count()) === protectedCount);
     check("Help: no changes to edited, released, rejected, stale or superseded guides",
       JSON.stringify(before) === JSON.stringify(await history()));

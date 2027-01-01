@@ -1,133 +1,81 @@
+import { revalidatePath } from "next/cache";
 import { NextRequest, NextResponse } from "next/server";
-import { requireSession } from "@/lib/session";
+import { forbidViewer, requireSession } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
-import { cascadeChainWithdrawal, cascadeChainRemarketing } from "@/lib/chain/withdrawal";
-import { putFileOnHold } from "@/app/actions/automation";
-import { VALID_STATUSES, VALID_RESPONSES_BY_TYPE, statusToLinkStatus, type ResponseStatus } from "@/lib/chain/response-options";
+import { getAccessScope, scopeOwnershipWhere } from "@/lib/security/access-scope";
+import { canAgentAccessFile } from "@/lib/security/agent-file-access";
+import { chainResponseOptions, ChainReplyConflict, prepareChainResponse } from "@/lib/chain/respond";
+import { VALID_STATUSES, VALID_RESPONSES_BY_TYPE, type ResponseStatus } from "@/lib/chain/response-options";
+import { fireChainCascadeNotifications } from "@/lib/email/chainNotifications";
 
 export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ notificationId: string }> },
 ) {
   const session = await requireSession();
+  const blocked = forbidViewer(session);
+  if (blocked) return blocked;
   const { notificationId } = await params;
-
-  const body = (await req.json().catch(() => ({}))) as { status?: string; reviewDate?: string };
-  const status = body.status as ResponseStatus | undefined;
-  // Optional "come back to this on" date sent with a WAITING response — drives
-  // the on-hold planned end date so the file resurfaces on the hub for review.
-  const reviewDate = typeof body.reviewDate === "string" ? body.reviewDate : null;
-  if (!status || !VALID_STATUSES.includes(status as ResponseStatus)) {
+  const body = await req.json().catch(() => null);
+  const status = body?.status as ResponseStatus | undefined;
+  if (!status || !VALID_STATUSES.includes(status)) {
     return NextResponse.json({ error: "Invalid status" }, { status: 400 });
   }
-
-  const notification = await prisma.chainNotificationQueue.findUnique({
-    where: { id: notificationId },
-    select: {
-      id: true,
-      recipientUserId: true,
-      recipientLinkId: true,
-      type: true,
-      direction: true,
-      response: true,
-      recipientLink: { select: { transactionId: true } },
-    },
-  });
-
-  if (!notification) {
-    return NextResponse.json({ error: "Notification not found" }, { status: 404 });
+  // TSP also supports an undated wait without a hold. A supplied review date
+  // must be a real future day. A malformed date must not consume the warning.
+  const date = body.reviewDate;
+  const plan = typeof date === "string" ? new Date(date) : null;
+  if (date != null && (status !== "WAITING" || !plan || !Number.isFinite(+plan) ||
+      plan.toISOString().slice(0, 10) !== date || +plan <= Date.now())) {
+    return NextResponse.json({ error: "Choose a future review date for a wait." }, { status: 400 });
   }
-  if (notification.recipientUserId !== session.user.id) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
-  if (notification.response) {
-    return NextResponse.json(
-      { error: "This notification has already been responded to — please reload" },
-      { status: 400 },
-    );
-  }
-  if (!VALID_RESPONSES_BY_TYPE[notification.type].includes(status)) {
-    return NextResponse.json(
-      { error: "That option isn't valid for this notification" },
-      { status: 400 },
-    );
-  }
-
-  const now = new Date();
-
-  // Mark the notification responded
-  await prisma.chainNotificationQueue.update({
-    where: { id: notificationId },
-    data: { response: statusToLinkStatus(status), respondedAt: now },
-  });
-
-  // Denormalised link state for badge rendering
-  await prisma.chainLink.update({
-    where: { id: notification.recipientLinkId },
-    data: {
-      withdrawalStatus: statusToLinkStatus(status),
-      withdrawalRespondedAt: now,
-    },
-  });
-
-  // WITHDRAW: also mark the recipient's transaction withdrawn + fire fresh cascade.
-  // The transaction-side update happens before the cascade so the cascade's
-  // "find next claimed link" walk sees the new WITHDRAWN state correctly.
-  if (status === "WITHDRAW") {
-    if (notification.recipientLink.transactionId) {
-      await prisma.propertyTransaction.update({
-        where: { id: notification.recipientLink.transactionId },
-        data: { status: "withdrawn" },
-      });
-    }
-    cascadeChainWithdrawal(notification.recipientLinkId).catch(console.error);
-  } else if (status === "REMARKETING") {
-    cascadeChainRemarketing(notification.recipientLinkId, notification.direction).catch(console.error);
-    // No buyer to chase while back on the market — pause the responder's own
-    // file indefinitely. It returns to Active on its own when they relist with
-    // a new buyer (leaving on_hold closes the open hold period). Best-effort:
-    // a hold failure (e.g. file not active) must never block the response.
-    await holdRespondersFile(
-      notification.recipientLink.transactionId,
-      null,
-      "Back on the market after the buyer below withdrew",
-    );
-  } else if (status === "WAITING") {
-    // Waiting for the chain to reform — pause the file until the chosen review
-    // date, when the hub's expired-holds card resurfaces it to decide: wait on,
-    // remarket, or withdraw. Skipped (file left as-is) if no date was supplied.
-    if (reviewDate) {
-      await holdRespondersFile(
-        notification.recipientLink.transactionId,
-        reviewDate,
-        "Waiting for the chain to reform",
-      );
-    }
-  }
-  // BREAK_CHAIN → no cascade, no hold
-
-  return NextResponse.json({ ok: true });
-}
-
-/**
- * Put the responder's own file on hold as a side-effect of a chain response.
- * Reuses the canonical putFileOnHold action (scope-checked, opens a hold period
- * with the planned end date + reason, revalidates the hub). Best-effort: any
- * failure — file not active, not found, past date — is swallowed so the chain
- * response the agent actually clicked always succeeds.
- */
-async function holdRespondersFile(
-  transactionId: string | null,
-  plannedEndAt: string | null,
-  reason: string,
-): Promise<void> {
-  if (!transactionId) return;
   try {
-    const result = await putFileOnHold(transactionId, plannedEndAt, reason);
-    if (!result.ok) {
-      console.warn(`[chain-response hold] skipped for tx=${transactionId}: ${result.error}`);
+    const saved = await prisma.$transaction(async db => {
+      const who = await db.user.findUnique({
+        where: { id: session.user.id },
+        select: { id: true, role: true, email: true, agencyId: true, deactivatedAt: true,
+          progressionBusinessId: true, progressionBusinessRole: true, canViewAllFiles: true },
+      });
+      if (!who || who.deactivatedAt || who.role === "viewer" || who.role !== session.user.role) {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      }
+      const scope = getAccessScope({ ...session, user: { ...session.user, ...who, agencyId: who.agencyId ?? "" } });
+      const notice = await db.chainNotificationQueue.findFirst({
+        where: { id: notificationId, recipientUserId: who.id },
+        select: { type: true, recipientLink: { select: { transactionId: true } } },
+      });
+      const id = notice?.recipientLink.transactionId;
+      if (!notice || !id) return NextResponse.json({ error: "Notification not found" }, { status: 404 });
+      if (!VALID_RESPONSES_BY_TYPE[notice.type].includes(status)) {
+        return NextResponse.json({ error: "That option isn't valid for this notification" }, { status: 400 });
+      }
+
+      const sale = await db.propertyTransaction.findFirst({
+        where: scopeOwnershipWhere(scope, id),
+        select: { id: true, agentUserId: true, assignedUserId: true, status: true, activeBuyerRoundId: true,
+          activeBuyerRound: { select: { transactionId: true, createdAt: true } } },
+      });
+      if (!sale || !await canAgentAccessFile({ user: who }, sale)) {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      }
+      const current = await chainResponseOptions(db, sale, who);
+      const response = await prepareChainResponse(db, scope, sale, who, current, notificationId, status, plan, true);
+      return { id, finalize: await response.save(), notify: response.recipients.length > 0 };
+    }, { isolationLevel: "Serializable" });
+    if (saved instanceof NextResponse) return saved;
+
+    // Never dispatch while the transaction can still roll back. As before,
+    // the scheduled drain can pick up a committed notification after a failure.
+    if (saved.finalize) await saved.finalize().catch(() => console.error("[chain-response] Audit follow-up failed"));
+    if (saved.notify) await fireChainCascadeNotifications().catch(() => console.error("[chain-response] Delivery deferred"));
+    revalidatePath(`/agent/transactions/${saved.id}`);
+    revalidatePath(`/transactions/${saved.id}`);
+    revalidatePath("/agent/hub");
+    return NextResponse.json({ ok: true });
+  } catch (error) {
+    if (error instanceof ChainReplyConflict || (error as { code?: string })?.code === "P2034") {
+      return NextResponse.json({ error: "This notice or sale has changed. Reload before replying." }, { status: 409 });
     }
-  } catch (err) {
-    console.error(`[chain-response hold] failed for tx=${transactionId}:`, err);
+    throw error;
   }
 }

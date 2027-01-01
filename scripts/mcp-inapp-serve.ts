@@ -171,14 +171,21 @@ async function main() {
         triggeringLinkId:lostPurchase.id,recipientLinkId:chainHome.id,recipientUserId:pilot.id,recipientEmail:email,emailSentAt:new Date()}});
       if (process.env.MCP_COMPARE_CHAIN_WITHDRAWAL === "1") {
         compareNotice=chainNotice.id;
+        await app.chainNotificationQueue.create({data:{id:"fic-stale-purchase",chainId:chainHome.chainId,type:"LOST_PURCHASE",
+          direction:"DOWNWARD",triggeringLinkId:lostPurchase.id,recipientLinkId:chainHome.id,
+          recipientUserId:pilot.id,recipientEmail:email,emailSentAt:new Date(),createdAt:new Date(chainNotice.createdAt.getTime()-1)}});
         const transactionId=FIC.saleX1;
         await app.propertyTransaction.update({where:{id:transactionId},data:{status:"on_hold"}});
         await app.transactionHoldPeriod.create({data:{transactionId,startedAt:new Date(),startedById:pilot.id}});
         await app.enquiryTracker.create({data:{transactionId}});
-        const rule=await app.reminderRule.create({data:{name:"Comparison",targetMilestoneCode:"PM3"}});
-        const log=await app.reminderLog.create({data:{transactionId,reminderRuleId:rule.id,buyerRoundId:FIC.roundX1,
-          status:"active",nextDueDate:new Date()}});
-        await app.chaseTask.create({data:{transactionId,reminderLogId:log.id,dueDate:new Date()}});
+        // The canonical seed also supplies one legacy PM5 log with no buyer.
+        // Ordinary withdrawal cancels only this buyer's PM reminders.
+        for (const code of ["PM3","PM4"]) {
+          const rule=await app.reminderRule.create({data:{name:"Comparison "+code,targetMilestoneCode:code}});
+          const log=await app.reminderLog.create({data:{transactionId,reminderRuleId:rule.id,buyerRoundId:FIC.roundX1,
+            status:"active",nextDueDate:new Date()}});
+          await app.chaseTask.create({data:{transactionId,reminderLogId:log.id,dueDate:new Date()}});
+        }
       }
       await app.propertyTransaction.update({ where: { id: FIC.saleX2 }, data: { agentUserId: pilot.id, chainLinkId:"fic-link-x2",
         propertyAddress:"2 Onward Street, Alderford, ZZ2 2BB",isSharedOwnership:true,housingAssociationName:"Alder Homes" } });
@@ -356,12 +363,30 @@ async function main() {
         try {
           const transactionId=FIC.saleX1;
           const sale=await app.propertyTransaction.findUniqueOrThrow({where:{id:transactionId}});
-          console.log("TSP chain withdrawal status, timestamp, open holds, enquiries, buyer reminders, tasks and queued emails",
-            sale.status,!!sale.withdrawnAt,await app.transactionHoldPeriod.count({where:{transactionId,endedAt:null}}),
-            await app.enquiryTracker.count({where:{transactionId,closedAt:null}}),
-            await app.reminderLog.count({where:{transactionId,status:"active"}}),
-            await app.chaseTask.count({where:{transactionId,status:"pending"}}),
-            await app.chainNotificationQueue.count({where:{emailSentAt:null}}));
+          const warning=await app.chainNotificationQueue.findUniqueOrThrow({where:{id:compareNotice}});
+          const remaining=await Promise.all([
+            app.transactionHoldPeriod.count({where:{transactionId,endedAt:null}}),
+            app.enquiryTracker.count({where:{transactionId,closedAt:null}}),
+            app.reminderLog.count({where:{transactionId,buyerRoundId:FIC.roundX1,status:"active"}}),
+            app.chaseTask.count({where:{transactionId,reminderLog:{buyerRoundId:FIC.roundX1},status:"pending"}}),
+            app.chainNotificationQueue.count({where:{emailSentAt:null}}),
+          ]);
+          console.log("TSP withdrawal status, timestamp, open holds, enquiries, buyer reminders, tasks and queued emails",
+            sale.status,!!sale.withdrawnAt,...remaining);
+          assert.equal(sale.status,"withdrawn");
+          assert(sale.withdrawnAt && warning.respondedAt && warning.response==="WITHDRAWN");
+          assert.deepEqual(remaining,[0,0,0,0,0]);
+          const logs=await app.reminderLog.findMany({where:{transactionId},select:{
+            buyerRoundId:true,status:true,chaseTasks:{select:{status:true}},
+          }});
+          assert.equal(logs.length,3);
+          assert.equal(logs.filter(l=>l.buyerRoundId===FIC.roundX1 && l.status==="cancelled" &&
+            l.chaseTasks.length===1 && l.chaseTasks[0].status==="cancelled").length,2);
+          assert.equal(logs.filter(l=>!l.buyerRoundId && l.status==="active" &&
+            l.chaseTasks.length===1 && l.chaseTasks[0].status==="pending").length,1);
+          console.log("Two current reminders and tasks cancelled. The unassigned legacy pair stayed untouched.");
+          assert((await app.buyerRound.findUniqueOrThrow({where:{id:FIC.roundX1}})).chainSnapshot);
+          assert.equal((await app.chainNotificationQueue.findUniqueOrThrow({where:{id:"fic-stale-purchase"}})).response,null);
         } finally { await app.$disconnect(); }
       }
       if (code === 0 || interrupted || !input) { process.exitCode = code ?? 1; break; }

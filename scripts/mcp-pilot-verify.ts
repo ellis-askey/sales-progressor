@@ -2066,13 +2066,22 @@ async function main() {
         const outgoing=()=>prisma.chainNotificationQueue.count({where:{triggeringLinkId:link.id}});
         check("Two attempts cause one response, one indefinite hold and no pending external notifications",
           pair.filter(r=>r.response==="REMARKETING" && r.saleStatus==="on_hold").length===1 && (await holds()).length===1 &&
-          !(await holds())[0].plannedEndAt && !await outgoing() && !await notice(newer.id));
+          !(await holds())[0].plannedEndAt && (await holds())[0].reason?.includes("buyer below") && !await outgoing() && !await notice(newer.id));
         const reset = async()=>{
           await prisma.transactionHoldPeriod.updateMany({where:{transactionId:saleRef,endedAt:null},data:{endedAt:new Date(),endedById:id}});
           await file({status:"active"});
         };
         await reset();
         await set(top.id,{withdrawalStatus:"WITHDRAWN"});
+        const search = await create("LOST_PURCHASE",false);
+        const onward = await review(await change(search.id,"REMARKETING"));
+        check("Find a new purchase explains the lost purchase before saving without blaming the buyer",
+          onward.display.includes("onward purchase fell through") && !onward.display.includes("buyer below"));
+        assert(await onward.approve());
+        check("A new search keeps the purchase reason on the single undated hold without a chase",
+          (await onward.execute()).saleStatus==="on_hold" && (await holds()).length===1 &&
+          (await holds())[0].reason?.includes("onward purchase fell through") && !(await holds())[0].plannedEndAt && !await outgoing());
+        await reset();
         const purchase=await create("LOST_PURCHASE",false);
         const proceed=await review(await change(purchase.id,"BREAK_CHAIN"));
         assert(await proceed.approve());

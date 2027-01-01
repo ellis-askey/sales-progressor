@@ -280,10 +280,15 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
 
   console.log("Authenticated with password and second factor");
   if (env.compareNotice) {
-    const response=await page.request.post(BASE + "/api/chains/notifications/" + encodeURIComponent(env.compareNotice) + "/respond",
-      { headers:{ Origin: BASE }, data:{status:"WITHDRAW"} });
-    expect(response.status()).toBe(200);
-    expect(await response.json()).toMatchObject({ok:true});
+    const post=(id:string,status="WITHDRAW")=>page.request.post(BASE + "/api/chains/notifications/" + encodeURIComponent(id) + "/respond",
+      { headers:{ Origin: BASE }, data:{status} });
+    expect((await post(env.compareNotice,"WAITING")).status()).toBe(400);
+    expect((await post("fic-stale-purchase")).status()).toBe(409);
+    const attempts=await Promise.all([post(env.compareNotice),post(env.compareNotice)]);
+    expect(attempts.map(r=>r.status()).sort()).toEqual([200,409]);
+    expect(await attempts.find(r=>r.ok())!.json()).toMatchObject({ok:true});
+    expect((await post(env.compareNotice)).status()).toBe(409);
+    console.log("Signed-in TSP refused a stale warning, one simultaneous withdrawal and a later repeat.");
     return;
   }
   await consent("sales:read sales:write", false);

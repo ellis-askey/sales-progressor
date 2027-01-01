@@ -1,19 +1,16 @@
 import "server-only";
 import type { ChainNotificationType } from "@prisma/client";
-import { canViewChain } from "@/lib/chain/permissions";
+import { chainResponseOptions, prepareChainResponse, ChainReplyConflict } from "@/lib/chain/respond";
 import { displayChainPosition } from "@/lib/chain/positions";
-import { statusToLinkStatus, VALID_RESPONSES_BY_TYPE, type ResponseStatus } from "@/lib/chain/response-options";
-import { cascadeChainRemarketing, findNearestClaimedLink } from "@/lib/chain/withdrawal";
+import type { ResponseStatus } from "@/lib/chain/response-options";
 import type { ActivityChange } from "@/lib/mcp/actions/activity-entry";
 import { hashPayload } from "@/lib/mcp/actions/persistence";
 import { FileRefusal, fileReply } from "@/lib/mcp/actions/reviewed-file";
 import { activityCopy, safeActivityInput } from "@/lib/mcp/secure-copy";
 import { prisma } from "@/lib/prisma";
-import { forRound, milestoneScopeWhere } from "./milestone-scope";
 import { isMcpDeliveryLive } from "./mcp-controls";
 import { currentSale, type SaleClient, type SaleDb, type SaleReview } from "./mcp-reviewed-sale";
 import { inspectResponseWithdrawal } from "./mcp-status";
-import { changeStatusFlow } from "./sale-status";
 
 const refuse = () => new FileRefusal("Check the sale and your current chain notices in TSP. Read the notice again before replying.");
 const meaning: Record<ChainNotificationType, string> = {
@@ -46,57 +43,22 @@ async function banner(db: SaleDb, id: string, chainId: string) {
   return { address, at, version: hashPayload({ id, address, at, matches }) };
 }
 
+function handleChainConflict(error: unknown): never {
+  if (error instanceof ChainReplyConflict) throw refuse();
+  throw error;
+}
+
 async function inspect(db: SaleDb, ctx: SaleClient, saleRef: string) {
   const { sale, who } = await currentSale(db, ctx, saleRef);
-  const file = await db.propertyTransaction.findUnique({ where: { id: saleRef },
-    select: { chainLink: { select: { id: true, chainId: true, transactionId: true } }, exchangedAt: true,
-      activeBuyerRound: { select: { status: true } } } });
-  if (!file?.chainLink || file.chainLink.transactionId !== saleRef) throw refuse();
-  const { chainId } = file.chainLink;
-  const links = await db.chainLink.findMany({ where: { chainId }, orderBy: [{ position: "asc" }, { id: "asc" }],
-    select: { id: true, chainId: true, position: true, branchKey: true, claimedByUserId: true, claimedAt: true, createdByUserId: true,
-      transactionId: true, withdrawalStatus: true, withdrawalRespondedAt: true,
-      transaction: { select: { agencyId: true, chainLinkId: true, isDemo: true } } } });
-  const home = links.find(l => l.id === file.chainLink!.id);
-  if (!home || !canViewChain(links.map(l => ({ ...l, txAgencyId: l.transaction?.agencyId })), who.id, who.role, who.agencyId)) throw refuse();
-
-  const declined = await banner(db, who.id, chainId);
-  const notices = await db.chainNotificationQueue.findMany({
-    where: { chainId, recipientUserId: who.id, recipientLinkId: home.id },
-    select: { id: true, type: true, direction: true, triggeringLinkId: true, createdAt: true,
-      response: true, respondedAt: true, recipientEmail: true, nudgeSentAt: true },
-    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-  });
-  const holds = await db.transactionHoldPeriod.findMany({ where: { transactionId: saleRef, endedAt: null },
-    select: { id: true, startedAt: true, plannedEndAt: true }, orderBy: { id: "asc" } });
-  const round = sale.activeBuyerRound;
-  const eligible = !!round && round.transactionId === saleRef && file.activeBuyerRound?.status === "active" &&
-    home.claimedByUserId === who.id && home.withdrawalStatus !== "WITHDRAWN" &&
-    links.every((l,i) => l.position === i && !l.branchKey) &&
-    (sale.status === "active" ? !holds.length : sale.status === "on_hold" && holds.length === 1) &&
-    !file.exchangedAt && !await db.milestoneCompletion.count({ where: { transactionId: saleRef, state: "complete",
-      ...milestoneScopeWhere(forRound(sale.activeBuyerRoundId, saleRef)),
-      milestoneDefinition: { code: { in: ["VM19","PM26","VM20","PM27"] } } } });
-  const current = notices.filter(n => !n.response && !n.respondedAt && (!round || n.createdAt >= round.createdAt) &&
-    (!home.claimedAt || n.createdAt >= home.claimedAt));
-  const items = current.map(n => {
-    const trigger = links.find(l => l.id === n.triggeringLinkId);
-    const upward = n.direction === "UPWARD";
-    // Each direction has an independent response. A newer recovery or split
-    // must not leave the earlier withdrawal actionable, even on an old preview.
-    const latest = !notices.some(m => m.id !== n.id && m.createdAt >= n.createdAt &&
-      (m.direction === n.direction || m.type === "CHAIN_DETACHED"));
-    const actionable = eligible && latest && trigger && !trigger.transaction?.isDemo &&
-      (upward ? trigger.position > home.position : trigger.position < home.position) &&
-      (n.type === "ASKED_TO_WAIT" ? trigger.withdrawalStatus === "REMARKETING" :
-        trigger.withdrawalStatus === "WITHDRAWN" && n.type === (upward ? "LOST_BUYER" : "LOST_PURCHASE"));
-    const options = actionable ? VALID_RESPONSES_BY_TYPE[n.type].filter(s => s !== "WAITING" ||
-      (!n.nudgeSentAt && who.email.trim().toLowerCase() === n.recipientEmail.trim().toLowerCase())) : [];
+  const context = await chainResponseOptions(db, sale, who).catch(handleChainConflict);
+  const { file, home, links, holds } = context;
+  const declined = await banner(db, who.id, home.chainId);
+  const items = context.items.map(({ notice: n, options }) => {
     const version = hashPayload({ sale, file, links, holds, n, options, user: who.id });
     return { notificationRef: n.id, type: n.type, direction: n.direction, received: n.createdAt.toISOString(),
       message: meaning[n.type], version, options: options.map(status => ({ status, label: describe(n.type, status) })) };
   });
-  return { sale, who, home, links, declined, items, holds };
+  return { sale, who, home, context, declined, items, holds };
 }
 
 export async function readChainNotices(ctx: SaleClient, saleRef: string) {
@@ -111,7 +73,7 @@ export async function readChainNotices(ctx: SaleClient, saleRef: string) {
 
 export async function reviewChainResponse(db: SaleDb, ctx: SaleClient, request: ActivityChange): Promise<SaleReview> {
   const a = request.change;
-  const { sale, who, home, links, declined, items, holds } = await inspect(db, ctx, request.saleRef);
+  const { sale, who, home, context, declined, items, holds } = await inspect(db, ctx, request.saleRef);
   const rows = [{ label: "Your sale", value: sale.propertyAddress }];
   if (a.type === "dismissChainDecline") {
     if (!declined || a.version !== declined.version) throw refuse();
@@ -135,24 +97,9 @@ export async function reviewChainResponse(db: SaleDb, ctx: SaleClient, request: 
   }
   if (!waiting && a.reviewDate) throw new FileRefusal("Only a wait needs a review date.");
   const live = await isMcpDeliveryLive();
-  const directions = withdraw ? (["UPWARD","DOWNWARD"] as const) : marketing ? [n.direction] : [];
-  const recipients = [];
-  for (const direction of directions) {
-    const target = await findNearestClaimedLink(home.chainId, home.position, direction, db);
-    if (!target) continue;
-    const next = links.find(l => l.id === target.id);
-    if (!next || next.transaction?.chainLinkId !== next.id || next.transaction.isDemo ||
-        !await db.user.count({ where: { id: target.claimedByUserId, email: target.claimedByEmail, deactivatedAt: null, isDemo: false } })) {
-      throw new FileRefusal("Check the next agent’s link and account in TSP before sending a chain update.");
-    }
-    recipients.push({ ...target, direction });
-  }
-
-  const response = statusToLinkStatus(a.status);
-  const pause = (waiting || marketing) && sale.status === "active";
-  // Show the exact existing TSP reason before it can be saved. The separate
-  // wording for a lost purchase is awaiting a decision for the app as well.
-  const holdReason = waiting ? "Waiting for the chain to reform" : "Back on the market after the buyer below withdrew";
+  const reply = await prepareChainResponse(db, ctx.scope, sale, who, context, n.notificationRef, a.status, plan, live)
+    .catch(handleChainConflict);
+  const { recipients, response, pause, holdReason } = reply;
   const withdrawal = withdraw ? await inspectResponseWithdrawal(db, ctx.scope, sale.id, live) : null;
   rows.push({ label: "Notice", value: n.message }, { label: "Received", value: n.received },
     { label: "Your response", value: describe(n.type, a.status) });
@@ -173,7 +120,7 @@ export async function reviewChainResponse(db: SaleDb, ctx: SaleClient, request: 
       " Delivery is paused. No reminder email will follow.";
   } else body += "Keep the sale and chain links in place. No hold or email.";
   if (marketing || withdraw) {
-    const positions = recipients.map(r => displayChainPosition(r.position, links.length)).join(", ");
+    const positions = recipients.map(r => displayChainPosition(r.position, context.links.length)).join(", ");
     rows.push({ label: marketing ? "Ask to wait" : "Notify of withdrawal", value: !positions ? "No eligible neighbour" :
       live ? "Queue for chain position " + positions : "Delivery paused. No messages queued for position " + positions });
   }
@@ -181,27 +128,8 @@ export async function reviewChainResponse(db: SaleDb, ctx: SaleClient, request: 
   return { activityChange: request, heading: describe(n.type, a.status), rows, body,
     state: { version: n.version, recipients, live, withdrawal: withdrawal?.binding },
     save: async () => {
-      const now = new Date();
-      const saved = await db.chainNotificationQueue.updateMany({ where: { id: n.notificationRef, chainId: home.chainId,
-        recipientLinkId: home.id, recipientUserId: who.id, response: null, respondedAt: null, type: n.type, direction: n.direction },
-        // TSP's nudge drain also uses this terminal marker for suppressed reminders.
-        data: { response, respondedAt: now, ...(waiting && !live ? { nudgeSentAt: now } : {}) } });
-      if (saved.count !== 1) throw refuse();
-      let afterCommit: (() => Promise<Record<string, unknown>>) | undefined;
-      if (withdraw) {
-        // Snapshot the pre-withdrawal chain before the badge changes. The ordinary
-        // status flow handles cancellation, closing holds and both directions once.
-        await changeStatusFlow({ user: who, scope: ctx.scope }, { transactionId: sale.id, status: "withdrawn" }, {
-          live, approvedTx: db, onCommit: run => { afterCommit = async () => { await run(); return {}; }; },
-        });
-      }
-      await db.chainLink.update({ where: { id: home.id }, data: { withdrawalStatus: response, withdrawalRespondedAt: now } });
-      if (pause) {
-        await db.propertyTransaction.update({ where: { id: sale.id }, data: { status: "on_hold" } });
-        await db.transactionHoldPeriod.create({ data: { transactionId: sale.id, startedById: who.id, startedAt: now,
-          plannedEndAt: plan, reason: holdReason } });
-      }
-      if (marketing) await cascadeChainRemarketing(home.id, n.direction, { tx: db, notify: live });
+      const finalize = await reply.save().catch(handleChainConflict);
+      const afterCommit = finalize && (async () => { await finalize(); return {}; });
       return { note: "Chain response saved. Check the updated sale status. This does not confirm email delivery.",
         result: { response, saleStatus: withdraw ? "withdrawn" : pause ? "on_hold" : sale.status,
           neighbourNotificationsQueued: live ? recipients.length : 0 }, afterCommit };
