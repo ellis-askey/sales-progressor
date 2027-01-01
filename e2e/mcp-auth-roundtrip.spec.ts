@@ -20,7 +20,7 @@ test.skip(!process.env.MCP_BROWSER_FIXTURE, "Run the isolated local MCP browser 
 const env = JSON.parse(process.env.MCP_BROWSER_FIXTURE || "{}") as {
   compareNotice?: string;
   quoteRef?: string;
-  email: string; ownerEmail: string; password: string; totpSecret: string; baseUrl: string; saleRef: string; hubRef: string; replacementRef: string; claimRef?: string;
+  email: string; ownerEmail: string; password: string; totpSecret: string; baseUrl: string; saleRef: string; hubRef: string; replacementRef: string; claimRef?: string; stepRef?: string;
 };
 const BASE = env.baseUrl;
 const withImport = process.env.MCP_CHECK_IMPORT === "1";
@@ -923,6 +923,40 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
       }));
       expect(edited.personalTask).toMatchObject({ title: edit.task.title, notes: task.notes, dueDate: null });
       console.log("Separate approval showed both titles and moved the personal task back to Inbox.");
+    }
+    if (process.env.MCP_CHECK_CORRECTION==="1") {
+      const saleRef=env.stepRef;
+      expect(saleRef).toBeTruthy();
+      const review=async (name:string,reason:string)=>{
+        const args={saleRef,milestoneCode:"PM9",reason};
+        const proposal=js<{approvalRef:string;approvalUrl:string}>(await account.callTool({
+          name:"preview_"+name,arguments:args,
+        }));
+        await page.goto(proposal.approvalUrl);
+        await expect(page.getByText("17 Example Survey Lane",{exact:true})).toBeVisible();
+        await expect(page.getByText("Avery Example",{exact:true})).toBeVisible();
+        await expect(page.getByText(reason,{exact:true}).first()).toBeVisible();
+        await expect(page.getByText(name==="set_not_required"?"Also not required":"Reinstates",{exact:true})).toBeVisible();
+        await page.getByRole("button",{name:"Approve",exact:true}).click();
+        await expect(page.getByRole("heading",{name:"Action approved"})).toBeVisible();
+        const apply=async()=>js<{executed:boolean}>(await account.callTool({
+          name,arguments:{...args,approvalRef:proposal.approvalRef},
+        }));
+        expect((await apply()).executed).toBe(true);
+        expect((await apply()).executed).not.toBe(true);
+      };
+      const pair=async()=>js<{purchaser:Array<{code:string;status:string}>}>(await account.callTool({
+        name:"get_sale_milestones",arguments:{saleRef},
+      })).purchaser.filter(row=>["PM9","PM10"].includes(row.code));
+      await review("set_not_required","The buyer has declined the survey");
+      const skipped=await pair();
+      expect(skipped).toHaveLength(2);
+      expect(skipped.every(row=>row.status==="not_required")).toBe(true);
+      await review("reverse_milestone","The buyer has requested a survey after all");
+      const restored=await pair();
+      expect(restored).toHaveLength(2);
+      expect(restored.every(row=>row.status!=="not_required")).toBe(true);
+      console.log("Director reviewed the property and survey consequences, then restored both steps with a fresh approval.");
     }
     if (process.env.MCP_CHECK_TASK_UNDO==="1") {
       const title="Overdue diary example";

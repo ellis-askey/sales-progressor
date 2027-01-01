@@ -123,6 +123,13 @@ export async function canReviewApproval(a: ApprovalRecord, uid: string): Promise
       const fresh = await currentEnquiryProgress({ mcp, scope, actor: { ...actor, grantId: a.grant_id } }, request);
       return isDeepStrictEqual(fresh, a.display);
     }
+    if (a.display?.stepReview) {
+      const saleId = live.saleId;
+      if (!live.action || !saleId || !["set_not_required", "reverse_milestone", "undo_milestone"].includes(live.action)) return false;
+      const { stepReview } = await import("@/lib/services/mcp-step-review");
+      const current = await mcp.withScope(scope, tx => stepReview(tx, scope, saleId));
+      return !!current && current.snapshot === a.display.stepReview.snapshot;
+    }
     if (a.display?.enquiryClose) {
       const { code, snapshot } = a.display.enquiryClose;
       const sale = live.saleId;

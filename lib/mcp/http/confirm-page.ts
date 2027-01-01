@@ -60,6 +60,7 @@ interface ApprovalDisplayRow { label: string; value: string }
 // received date. `role` distinguishes them ("Original" / "Correction" / "Evidence").
 interface ApprovalEvidenceItem { role: string; from: string | null; subject: string | null; receivedAt: string | null }
 export interface ApprovalDisplay {
+  stepReview?: { snapshot: string };
   portalInvitation?: import("@/lib/services/mcp-invite").InviteSelection & { stateVersion: string };
   replacementReview?: {request:import("../replacement-tools-canonical").ReplacementRequest;snapshot:string};
   partyEdit?: { request: import("../actions/sale-parties").PartyRequest; snapshot: string };

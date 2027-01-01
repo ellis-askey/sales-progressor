@@ -65,6 +65,7 @@ async function main() {
     const email = "pilot.totp@fic.example";
     let fixtureId: string;
     let claimRef: string | undefined;
+    let stepRef: string | undefined;
     let quoteRef: string | undefined;
     let compareNotice: string | undefined;
     const ownerEmail = "pilot.owner@fic.example";
@@ -96,6 +97,22 @@ async function main() {
         await app.propertyTransaction.update({where:{id:file.id},data:{activeBuyerRoundId:round.id,chainLinkId:link.id}});
       }
       fixtureId = pilot.id;
+      if (process.env.MCP_CHECK_CORRECTION==="1") {
+        const sample=await app.propertyTransaction.create({data:{
+          agencyId:FIC.agencyA,agentUserId:pilot.id,propertyAddress:"17 Example Survey Lane",status:"active",
+          progressedBy:"agent",serviceType:"self_managed",tenure:"freehold",purchaseType:"mortgage",
+        }});
+        stepRef=sample.id;
+        const round=await app.buyerRound.create({data:{transactionId:sample.id,roundNumber:1}});
+        await app.propertyTransaction.update({where:{id:sample.id},data:{activeBuyerRoundId:round.id}});
+        await app.contact.create({data:{propertyTransactionId:sample.id,buyerRoundId:round.id,
+          name:"Avery Example",roleType:"purchaser",isPrincipal:true}});
+        for (const code of ["PM9","PM10"]) {
+          const def=await app.milestoneDefinition.findFirstOrThrow({where:{code}});
+          await app.milestoneCompletion.create({data:{transactionId:sample.id,buyerRoundId:round.id,
+            milestoneDefinitionId:def.id,state:code==="PM9"?"available":"locked"}});
+        }
+      }
       if (process.env.MCP_CHECK_TODOS==="1") {
         const fields={agencyId:FIC.agencyA,createdById:pilot.id,transactionId:FIC.saleX1,dueDate:new Date("2020-03-03")};
         await app.manualTask.createMany({data:[
@@ -306,7 +323,7 @@ async function main() {
       browser = spawn(process.execPath, [require.resolve("@playwright/test/cli"), "test",
         "e2e/mcp-auth-roundtrip.spec.ts", "--project=chromium", "--reporter=line", "--workers=1"], {
         windowsHide: true, stdio: ["ignore", "inherit", "inherit"],
-        env: { ...env, MCP_BROWSER_FIXTURE: JSON.stringify({ email, ownerEmail, password, totpSecret, baseUrl, compareNotice, quoteRef, claimRef, saleRef: FIC.saleX1, hubRef: FIC.saleX2, replacementRef: FIC.saleA2 }) },
+        env: { ...env, MCP_BROWSER_FIXTURE: JSON.stringify({ email, ownerEmail, password, totpSecret, baseUrl, compareNotice, quoteRef, claimRef, stepRef, saleRef: FIC.saleX1, hubRef: FIC.saleX2, replacementRef: FIC.saleA2 }) },
       });
       const code = await new Promise<number | null>((ok, fail) => browser!.once("exit", ok).once("error", fail));
       if (process.env.MCP_COMPARE_IMPORT_PRICE==="1" && code===0) {

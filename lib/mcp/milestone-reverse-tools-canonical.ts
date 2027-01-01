@@ -25,6 +25,7 @@ import { canonicalMilestones } from "@/lib/mcp/repo/canonical-detail";
 import { createPersistentApproval, hashPayload, recordPersistentAudit } from "@/lib/mcp/actions/persistence";
 import { reverseMilestoneDisclosure, undoMilestoneDisclosure, notRequiredDisclosure } from "@/lib/mcp/preview-disclosure";
 import { NR_CASCADE } from "@/lib/milestone-nr-cascade";
+import { stepReview } from "@/lib/services/mcp-step-review";
 
 type MRow = { code: string; status: string; title: string; side: string; prerequisites: string[] };
 type Checklist = { vendor: MRow[]; purchaser: MRow[] };
@@ -104,6 +105,7 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
   // binds the MATERIAL consequences shown at preview (bilateral partner position, cascade/reinstate
   // set) so a change to them after approval makes the approval stale, not just the target's own seq.
   const svWith = (base: string, extras: string[]): string => [base, ...extras].join("|");
+  const reviewFile = (saleId: string) => mcp.withScope(scope, tx => stepReview(tx, scope, saleId));
 
   server.registerTool(
     "preview_reverse_milestone",
@@ -119,6 +121,8 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
         return reviewMortgage({ mcp, scope, actor, baseUrl }, a, false);
       }
       const saleId = String(a.saleRef);
+      const file = await reviewFile(saleId);
+      if (!file) return out("Check the selected sale and your access in TSP.", { executed: false });
       const code = String(a.milestoneCode);
       // complete -> un-complete; not_required -> REINSTATE (the same canonical reversal clears the
       // not-required marking and makes the step required again; its NR_CASCADE dependants reinstate too).
@@ -181,16 +185,22 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
       const baseSv = await mcp.withScope(scope, (tx) =>
         milestoneConfirmStateVersion(tx, { agencyId, side, transactionId: saleId, code, status: entry.status }),
       );
-      const stateVersion = svWith(baseSv, [`r:${hashPayload({ reinstated: reinstated.map((m) => m.code).sort() }).slice(0, 12)}`, ...(reverseBillingFp ? [`b:${reverseBillingFp}`] : [])]);
+      const stateVersion = svWith(baseSv, ["steps:" + file.snapshot, `r:${hashPayload({ reinstated: reinstated.map((m) => m.code).sort() }).slice(0, 12)}`, ...(reverseBillingFp ? [`b:${reverseBillingFp}`] : [])]);
       const payloadHash = hashPayload({ code, reason: a.reason ? String(a.reason) : null });
       const binding = { action: "reverse_milestone", agencyId, saleId, payloadHash, stateVersion };
+      if ((await reviewFile(saleId))?.snapshot !== file.snapshot) {
+        return out("The file changed. Check the current buyer and steps before requesting approval.");
+      }
       const display = {
+        stepReview: { snapshot: file.snapshot },
         kind: "generic" as const,
         heading: `Reverse "${entry.title}"`,
         rows: [
+          { label: "Property", value: file.address },
+          ...(file.buyer ? [{ label: "Current buyer", value: file.buyer }] : []),
           { label: "Milestone", value: entry.title },
           { label: "Side", value: side === "vendor" ? "seller" : "buyer" },
-          ...(reinstated.length ? [{ label: "Reinstates", value: `${reinstated.length} not-required step(s)` }] : []),
+          ...(reinstated.length ? [{ label: "Reinstates", value: reinstated.map(m => m.title).join(", ") }] : []),
           ...(reverseBilling ? [{ label: "Billing", value: reverseBilling.note }] : []),
           ...(reasonStr ? [{ label: "Reason", value: reasonStr }] : []),
           ...(COMPLETION_CODES.has(code) ? [{ label: "File", value: "reopens from completed to active" }] : []),
@@ -221,6 +231,8 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
         return reviewMortgage({ mcp, scope, actor, baseUrl }, a, true);
       }
       const saleId = String(a.saleRef);
+      const file = await reviewFile(saleId);
+      if (!file) return out("Check the selected sale and your access in TSP.", { executed: false });
       const code = String(a.milestoneCode);
       const approvalRef = String(a.approvalRef);
       const r = await resolve(saleId, code, ["complete", "not_required"]);
@@ -244,7 +256,7 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
       const baseSv = await mcp.withScope(scope, (tx) =>
         milestoneConfirmStateVersion(tx, { agencyId, side, transactionId: saleId, code, status: entry.status }),
       );
-      const stateVersion = svWith(baseSv, [`r:${hashPayload({ reinstated: reinstatedX.map((m) => m.code).sort() }).slice(0, 12)}`, ...(execReverseBillingFp ? [`b:${execReverseBillingFp}`] : [])]);
+      const stateVersion = svWith(baseSv, ["steps:" + file.snapshot, `r:${hashPayload({ reinstated: reinstatedX.map((m) => m.code).sort() }).slice(0, 12)}`, ...(execReverseBillingFp ? [`b:${execReverseBillingFp}`] : [])]);
       const payloadHash = hashPayload({ code, reason: a.reason ? String(a.reason) : null });
       const binding = { action: "reverse_milestone", agencyId, saleId, payloadHash, stateVersion };
       const actorName = (await mcp.readIdentity(actor.userId))?.name ?? "";
@@ -301,6 +313,8 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
     },
     async (a) => {
       const saleId = String(a.saleRef);
+      const file = await reviewFile(saleId);
+      if (!file) return out("Check the selected sale and your access in TSP.", { executed: false });
       const code = String(a.milestoneCode);
       const mode = String(a.mode) as "target_only" | "cascade";
       const reasonStr = a.reason ? String(a.reason).trim() : "";
@@ -383,19 +397,26 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
         const pSv = partnerEntry && partnerCode && partnerSide
           ? await milestoneConfirmStateVersion(tx, { agencyId, side: partnerSide, transactionId: saleId, code: partnerCode, status: partnerEntry.status })
           : "none";
-        return svWith(t, [`p:${pSv}`, `c:${hashPayload({ cascade: impact.cascade.map((x) => x.code).sort() }).slice(0, 12)}`, ...(undoBillingFp ? [`b:${undoBillingFp}`] : [])]);
+        return svWith(t, ["steps:" + file.snapshot, `p:${pSv}`, `c:${hashPayload({ cascade: impact.cascade.map((x) => x.code).sort() }).slice(0, 12)}`, ...(undoBillingFp ? [`b:${undoBillingFp}`] : [])]);
       });
       // D-8: bind the reason into the approval payload so a no-reason approval can NEVER be executed with
       // a reason (and vice-versa) — the exact reason the user confirmed is what execution must supply.
       const payloadHash = hashPayload({ code, mode, reason: reasonStr || null });
       const binding = { action: "undo_milestone", agencyId, saleId, payloadHash, stateVersion };
+      if ((await reviewFile(saleId))?.snapshot !== file.snapshot) {
+        return out("The file changed. Check the current buyer and steps before requesting approval.");
+      }
       const display = {
+        stepReview: { snapshot: file.snapshot },
         kind: "generic" as const,
         heading: `Undo "${entry.title}"${partnerName ? ` (+ "${partnerName}")` : ""}`,
         rows: [
+          { label: "Property", value: file.address },
+          ...(file.buyer ? [{ label: "Current buyer", value: file.buyer }] : []),
           { label: "Milestone", value: entry.title },
           ...(partnerName ? [{ label: "Bilateral partner", value: partnerName }] : []),
           { label: "Mode", value: mode === "cascade" ? `cascade (${impact.cascade.length} downstream reverse)` : `target-only (${impact.cascade.length} downstream flagged out-of-order)` },
+          ...(impact.cascade.length ? [{ label: mode === "cascade" ? "Also undo" : "Keep completed", value: impact.cascade.map(m => m.name).join(", ") }] : []),
           { label: "Progress", value: `${impact.currentPercent}% -> ${mode === "cascade" ? impact.cascadePercent : impact.targetOnlyPercent}%` },
           ...(undoBilling ? [{ label: "Billing", value: undoBilling.note }] : []),
           ...(reasonStr ? [{ label: "Reason", value: reasonStr }] : []),
@@ -423,6 +444,8 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
     },
     async (a) => {
       const saleId = String(a.saleRef);
+      const file = await reviewFile(saleId);
+      if (!file) return out("Check the selected sale and your access in TSP.", { executed: false });
       const code = String(a.milestoneCode);
       const mode = String(a.mode) as "target_only" | "cascade";
       const approvalRef = String(a.approvalRef);
@@ -458,7 +481,7 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
         const pSv = partnerEntryX && partnerCodeX && partnerSideX
           ? await milestoneConfirmStateVersion(tx, { agencyId, side: partnerSideX, transactionId: saleId, code: partnerCodeX, status: partnerEntryX.status })
           : "none";
-        return svWith(t, [`p:${pSv}`, `c:${hashPayload({ cascade: impactX.cascade.map((x) => x.code).sort() }).slice(0, 12)}`, ...(execUndoBillingFp ? [`b:${execUndoBillingFp}`] : [])]);
+        return svWith(t, ["steps:" + file.snapshot, `p:${pSv}`, `c:${hashPayload({ cascade: impactX.cascade.map((x) => x.code).sort() }).slice(0, 12)}`, ...(execUndoBillingFp ? [`b:${execUndoBillingFp}`] : [])]);
       });
       // Must MATCH the preview binding exactly (reason included), so a no-reason approval can never be
       // consumed by a reason-bearing execution — invalidating the two approvals minted under the old
@@ -511,6 +534,8 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
     },
     async (a) => {
       const saleId = String(a.saleRef);
+      const file = await reviewFile(saleId);
+      if (!file) return out("Check the selected sale and your access in TSP.", { executed: false });
       const code = String(a.milestoneCode);
       // Mandatory meaningful reason (founder decision 2026-12-13) — enforced here, at execution, AND
       // in the shared canonical service. The reason must come from the user; never invented.
@@ -550,17 +575,23 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
       const baseSv = await mcp.withScope(scope, (tx) =>
         milestoneConfirmStateVersion(tx, { agencyId, side, transactionId: saleId, code, status: entry.status }),
       );
-      const stateVersion = svWith(baseSv, [`c:${hashPayload({ cascaded: cascaded.map((m) => m.code).sort() }).slice(0, 12)}`]);
+      const stateVersion = svWith(baseSv, ["steps:" + file.snapshot, `c:${hashPayload({ cascaded: cascaded.map((m) => m.code).sort() }).slice(0, 12)}`]);
       const payloadHash = hashPayload({ code, reason: String(a.reason), newPurchaseType: (a.newPurchaseType as string | undefined) ?? null });
       const binding = { action: "set_not_required", agencyId, saleId, payloadHash, stateVersion };
+      if ((await reviewFile(saleId))?.snapshot !== file.snapshot) {
+        return out("The file changed. Check the current buyer and steps before requesting approval.");
+      }
       const display = {
+        stepReview: { snapshot: file.snapshot },
         kind: "generic" as const,
         heading: `Mark "${entry.title}" not required`,
         rows: [
+          { label: "Property", value: file.address },
+          ...(file.buyer ? [{ label: "Current buyer", value: file.buyer }] : []),
           { label: "Milestone", value: entry.title },
           { label: "Side", value: side === "vendor" ? "seller" : "buyer" },
           { label: "Reason", value: String(a.reason) },
-          ...(cascaded.length ? [{ label: "Also not required", value: `${cascaded.length} dependent step(s)` }] : []),
+          ...(cascaded.length ? [{ label: "Also not required", value: cascaded.map(m => m.title).join(", ") }] : []),
           ...(a.newPurchaseType ? [{ label: "Purchase method", value: String(a.newPurchaseType).replace(/_/g, " ") }] : []),
           { label: "Exchange gate", value: "may open (not-required counts as satisfied)" },
         ],
@@ -586,6 +617,8 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
     },
     async (a) => {
       const saleId = String(a.saleRef);
+      const file = await reviewFile(saleId);
+      if (!file) return out("Check the selected sale and your access in TSP.", { executed: false });
       const code = String(a.milestoneCode);
       const approvalRef = String(a.approvalRef);
       if (!String(a.reason ?? "").trim()) {
@@ -608,7 +641,7 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
       const baseSv = await mcp.withScope(scope, (tx) =>
         milestoneConfirmStateVersion(tx, { agencyId, side, transactionId: saleId, code, status: entry.status }),
       );
-      const stateVersion = svWith(baseSv, [`c:${hashPayload({ cascaded: cascadedN.map((m) => m.code).sort() }).slice(0, 12)}`]);
+      const stateVersion = svWith(baseSv, ["steps:" + file.snapshot, `c:${hashPayload({ cascaded: cascadedN.map((m) => m.code).sort() }).slice(0, 12)}`]);
       const payloadHash = hashPayload({ code, reason: String(a.reason), newPurchaseType: (a.newPurchaseType as string | undefined) ?? null });
       const binding = { action: "set_not_required", agencyId, saleId, payloadHash, stateVersion };
       // Snapshot reminder/chase counts BEFORE executing so the response reports the ACTUAL observed

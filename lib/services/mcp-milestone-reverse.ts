@@ -14,6 +14,7 @@
 //   • tenant isolation: re-apply scopeOwnershipWhere at execution (never trust the preview read);
 //   • bound approval: consumeApprovalOnTx revalidates action/agency/sale/payloadHash/status@seq
 //     (ABA) + connection grant, is single-use, and returns {replay} on an already-executed ref.
+import { checkStepReview } from "./mcp-step-review";
 import { prisma } from "@/lib/prisma";
 import type { Prisma, PurchaseType } from "@prisma/client";
 import { reverseMilestoneWithCascade, executeUndoMilestone, markNotRequiredWithCascade } from "@/lib/services/milestones";
@@ -78,6 +79,7 @@ export async function executeReverseMilestoneWithApproval(
       // status@seq ABA, connection-bound). The reversal mutation co-commits right after this hook.
       approvalHook: async (tx: Prisma.TransactionClient) => {
         const r = await guardAndConsume(tx, { ...params, transactionId: params.transactionId });
+        if (!r.replay) await checkStepReview(tx, params.scope, params.transactionId, params.expected.stateVersion);
         if (r.replay) replayed = true;
         return r;
       },
@@ -108,6 +110,7 @@ export async function executeMarkNotRequiredWithApproval(
       decisionApprovalRef: params.ref,
       approvalHook: async (tx: Prisma.TransactionClient) => {
         const r = await guardAndConsume(tx, { ...params, transactionId: params.transactionId });
+        if (!r.replay) await checkStepReview(tx, params.scope, params.transactionId, params.expected.stateVersion);
         if (r.replay) replayed = true;
         return r;
       },
@@ -133,6 +136,7 @@ export async function executeUndoMilestoneWithApproval(
       decisionApprovalRef: params.ref,
       approvalHook: async (tx: Prisma.TransactionClient) => {
         const r = await guardAndConsume(tx, { ...params, transactionId: params.transactionId });
+        if (!r.replay) await checkStepReview(tx, params.scope, params.transactionId, params.expected.stateVersion);
         if (r.replay) replayed = true;
         return r;
       },

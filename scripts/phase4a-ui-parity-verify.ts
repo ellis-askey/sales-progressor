@@ -164,11 +164,15 @@ async function main(): Promise<void> {
     const { executeReverseMilestoneWithApproval, executeMarkNotRequiredWithApproval } = await import("@/lib/services/mcp-milestone-reverse");
     const { milestoneConfirmStateVersion } = await import("@/lib/services/milestone-transition");
     const { hashPayload } = await import("@/lib/mcp/actions/persistence");
-    const scopeA = { kind: "agency", agencyIds: [FIC.agencyA] } as import("@/lib/security/access-scope").AccessScope;
+    const scopeA = { kind: "agency", agencyIds: [FIC.agencyA], mcpFile: { id: actor, owners: null } } as import("@/lib/security/access-scope").AccessScope;
     const approve = async (ref: string) => { await admin.query(`UPDATE "McpApproval" SET status='approved', confirmed_at=now(), confirmed_by_user_id=$1 WHERE id=$2 AND status='proposed'`, [actor, ref]); };
     const agencyA = FIC.agencyA;
+    const { stepReview } = await import("@/lib/services/mcp-step-review");
     const svFor = async (code: string, status: string) => {
-      return mcp.withScope(scopeA, (tx) => milestoneConfirmStateVersion(tx, { agencyId: agencyA, side: code.startsWith("V") ? "vendor" : "purchaser", transactionId: txId, code, status }));
+      const file = await mcp.withScope(scopeA, tx => stepReview(tx, scopeA, txId));
+      if (!file) throw new Error("Missing example sale");
+      const base = await mcp.withScope(scopeA, (tx) => milestoneConfirmStateVersion(tx, { agencyId: agencyA, side: code.startsWith("V") ? "vendor" : "purchaser", transactionId: txId, code, status }));
+      return base + "|steps:" + file.snapshot;
     };
 
     // Setup: VM1 complete again (it was undone in section 2).

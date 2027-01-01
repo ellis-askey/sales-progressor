@@ -8058,6 +8058,139 @@ async function main() {
           const r = await call(name, { ...args }, token);
           return { text: r[0].text, ...JSON.parse(r[1]?.text ?? "{}") };
         };
+        if (process.argv.includes("--step-corrections")) {
+          const selectRound = async (n: number, method: "mortgage"|"cash_buyer"="mortgage") => {
+            const round=await prisma.buyerRound.create({data:{transactionId:saleRef,roundNumber:n}});
+            await prisma.propertyTransaction.update({where:{id:saleRef},data:{activeBuyerRoundId:round.id,
+              purchaseType:method,status:"active",agentUserId:id}});
+            await prisma.contact.create({data:{propertyTransactionId:saleRef,buyerRoundId:round.id,
+              name:"Example buyer "+n,roleType:"purchaser",isPrincipal:true}});
+            for (const code of ["PM8","PM9","PM10","PM13","PM24"]) {
+              await prisma.milestoneCompletion.create({data:{transactionId:saleRef,buyerRoundId:round.id,
+                milestoneDefinitionId:codeId(code),state:code==="PM13"||code==="PM10"?"locked":"available"}});
+            }
+            return round.id;
+          };
+          const step = async (buyerRoundId:string,code:string)=>prisma.milestoneCompletion.findFirstOrThrow({
+            where:{transactionId:saleRef,buyerRoundId,milestoneDefinitionId:codeId(code)}});
+          const skip = {saleRef,milestoneCode:"PM9",reason:"The current buyer has declined a survey"};
+          const request = async (input:object=skip, action="set_not_required")=>invoke("preview_"+action,input);
+          const execute = async (input:object, approvalRef:string, action="set_not_required", token?:string)=>
+            invoke(action,{...input,approvalRef},token);
+          const accept = async (input:object=skip, action="set_not_required")=>{
+            const plan=await request(input,action);
+            assert(plan.approvalRef,plan.text);
+            const record=await loadApproval(prisma,plan.approvalRef);
+            assert(record && await canReviewApproval(record,id) && !await canReviewApproval(record,FIC.userBDirector));
+            assert(await simulateReview(record.id));
+            return record;
+          };
+          const old=await selectRound(21);
+          const accepted=await accept();
+          const original=await request();
+          const next=await selectRound(22);
+          const applied=await execute(skip,accepted.id);
+          const survey=await step(next,"PM9"), report=await step(next,"PM10");
+          console.log("Survey decision after buyer change",!!applied.executed,survey.state,report.state,(await step(old,"PM9")).state);
+          check("The same approval cannot skip the new buyer’s survey even when both buyers show the same step",
+            !applied.executed && survey.state==="available" && report.state==="locked" &&
+            (await step(old,"PM9")).state==="available");
+          const prior=await loadApproval(prisma,original.approvalRef);
+          check("The old review is unavailable after a buyer switch",prior && !await canReviewApproval(prior,id));
+          const requestRow=async(ref:string)=>prisma.mcpApproval.findUniqueOrThrow({where:{id:ref}});
+          const originalDecision=await requestRow(accepted.id);
+          const {executeMarkNotRequiredWithApproval}=await import("@/lib/services/mcp-milestone-reverse");
+          await assert.rejects(executeMarkNotRequiredWithApproval({
+            ref:accepted.id,expected:originalDecision,idempotencyKey:"approval-changed-during-save",
+            actorUserId:id,actorName:"Example director",grantId:originalDecision.grantId,
+            scope:{kind:"agency",agencyIds:[FIC.agencyA]},transactionId:saleRef,
+            milestoneDefinitionId:codeId("PM9"),reason:skip.reason,
+          }),/changed since review/);
+          check("A buyer switch between the last read and the database write rolls back the approval and both steps",
+            (await requestRow(accepted.id)).status==="approved" &&
+            (await step(next,"PM9")).state==="available" && (await step(next,"PM10")).state==="locked");
+          const property=(await prisma.propertyTransaction.findUniqueOrThrow({where:{id:saleRef}})).propertyAddress;
+          const name=(code:string)=>defs.find(d=>d.code===code)!.name;
+          check("Review identifies the sale and names the affected report. No buyer identifiers in the visible rows",
+            accepted.display?.rows?.some(r=>r.label==="Property" && r.value===property) &&
+            accepted.display?.rows?.some(r=>r.label==="Current buyer" && r.value==="Example buyer 21") &&
+            accepted.display?.rows?.some(r=>r.value===name("PM10")) && !JSON.stringify(accepted.display).includes(old));
+          check("No accidental switch to an unsupported step, empty reason, mortgage searches or a different agency",
+            !(await request({...skip,milestoneCode:"VM4"})).approvalRef && !(await request({...skip,reason:"  "})).approvalRef &&
+            !(await request({...skip,milestoneCode:"PM8"})).approvalRef && !(await request({...skip,saleRef:FIC.saleB1})).approvalRef);
+          const stale=await accept();
+          await prisma.contact.updateMany({where:{propertyTransactionId:saleRef,buyerRoundId:next},data:{name:"Corrected buyer"}});
+          check("A changed buyer name invalidates the decision even if the round is unchanged",
+            !(await execute(skip,stale.id)).executed);
+          const beforeStep=await accept();
+          await prisma.milestoneCompletion.update({where:{id:report.id},data:{state:"available"}});
+          check("The affected step changing from locked to available invalidates a skip even when its name is unchanged",
+            !(await execute(skip,beforeStep.id)).executed && (await step(next,"PM9")).state==="available");
+          const fresh=await accept();
+          check("Same reason and connection required. No change before an approved execution",
+            !(await execute({...skip,reason:"Changed reason"},fresh.id)).executed &&
+            !(await execute(skip,fresh.id,"set_not_required",other.access_token)).executed &&
+            (await step(next,"PM9")).state==="available");
+          const skipped=await execute(skip,fresh.id);
+          const skippedReport=await step(next,"PM10");
+          check("Survey skip changes the current survey and report once, keeping earlier work and recording two decisions",
+            skipped.executed && skipped.cascadedNotRequired.includes(name("PM10")) &&
+            (await step(next,"PM9")).state==="not_required" && skippedReport.state==="not_required" &&
+            (await step(old,"PM10")).state==="locked" && !(await execute(skip,fresh.id)).executed &&
+            await prisma.evidencePositionDecision.count({where:{approvalRef:fresh.id}})===2);
+          const restore={saleRef,milestoneCode:"PM9",reason:"The buyer now wants a survey"};
+          const pending=await accept(restore,"reverse_milestone");
+          await prisma.milestoneCompletion.update({where:{id:report.id},data:{notRequiredReason:"A later decision"}});
+          check("A later decision on the same report blocks an older reinstatement",
+            !(await execute(restore,pending.id,"reverse_milestone")).executed && (await step(next,"PM9")).state==="not_required");
+          const reinstate=await accept(restore,"reverse_milestone");
+          const restored=await execute(restore,reinstate.id,"reverse_milestone");
+          check("Reinstatement restores the two named steps and clears their old reasons",
+            restored.executed && (await step(next,"PM9")).state!=="not_required" &&
+            (await step(next,"PM10")).state!=="not_required" &&
+            !(await step(next,"PM9")).notRequiredReason && !(await step(next,"PM10")).notRequiredReason);
+          const deposit={...skip,milestoneCode:"PM24",reason:"The deposit comes from equity"};
+          const d=await accept(deposit);
+          check("A deposit decision has no survey cascade",
+            (await execute(deposit,d.id)).executed && (await step(next,"PM24")).state==="not_required" &&
+            (await step(next,"PM10")).state!=="not_required");
+          const cash=await selectRound(23,"cash_buyer");
+          const searches={...skip,milestoneCode:"PM8",reason:"Cash buyer declined searches"};
+          const s=await accept(searches);
+          check("A cash sale may omit searches. Only its current results change",
+            (await execute(searches,s.id)).executed && (await step(cash,"PM8")).state==="not_required" &&
+            (await step(cash,"PM13")).state==="not_required" && (await step(next,"PM8")).state!=="not_required");
+          const confirm = async (buyerRoundId:string,code:string)=>{
+            const target=await step(buyerRoundId,code);
+            await prisma.milestoneCompletion.update({where:{id:target.id},data:{state:"complete",completedAt:new Date(),completedById:id}});
+          };
+          const undo={saleRef,milestoneCode:"PM9",mode:"cascade",reason:"Survey booking recorded on the wrong day"};
+          await confirm(cash,"PM9");
+          await confirm(cash,"PM10");
+          const held=await accept(undo,"undo_milestone");
+          const replacement=await selectRound(24,"cash_buyer");
+          await confirm(replacement,"PM9");
+          await confirm(replacement,"PM10");
+          check("Both buyers have a completed survey and report. Undo is specific to the reviewed pair",
+            !(await execute(undo,held.id,"undo_milestone")).executed && (await step(replacement,"PM9")).state==="complete" &&
+            (await step(replacement,"PM10")).state==="complete");
+          const only={...undo,mode:"target_only"};
+          const leaveReport=await accept(only,"undo_milestone");
+          check("The selected mode is binding. Undo only the survey leaves its completed report intact",
+            !(await execute(undo,leaveReport.id,"undo_milestone")).executed &&
+            (await execute(only,leaveReport.id,"undo_milestone")).executed &&
+            (await step(replacement,"PM9")).state!=="complete" && (await step(replacement,"PM10")).state==="complete");
+          await confirm(replacement,"PM9");
+          const cascade=await accept(undo,"undo_milestone");
+          check("A reviewed cascade reverses both steps and leaves the previous buyer and sent mail alone",
+            (await execute(undo,cascade.id,"undo_milestone")).executed &&
+            (await step(replacement,"PM9")).state!=="complete" && (await step(replacement,"PM10")).state!=="complete" &&
+            (await step(cash,"PM9")).state==="complete" && (await step(cash,"PM10")).state==="complete" &&
+            await prisma.outboundEmailQueue.count()===originalMail &&
+            (await requestRow(held.id)).status==="approved");
+          console.log("STEP CORRECTION CHECKS PASSED",passed);
+          return;
+        }
         const args = (offerAlreadyReceived: boolean, milestoneCode = "PM5") =>
           ({ saleRef, milestoneCode, mortgage: { offerAlreadyReceived } });
         const preview = (a: object) => invoke("preview_reverse_milestone", a);
