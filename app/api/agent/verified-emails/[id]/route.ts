@@ -1,8 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireSession } from "@/lib/session";
-import { revokeVerifiedEmail } from "@/lib/services/verified-emails";
-import { sendEmail } from "@/lib/email";
-import { getVerifiedEmailForSending } from "@/lib/services/verified-emails";
+import { revokeVerifiedEmail, testVerifiedAddress } from "@/lib/services/verified-emails";
 
 // DELETE — revoke a verified email
 export async function DELETE(
@@ -11,7 +9,7 @@ export async function DELETE(
 ) {
   const session = await requireSession();
   const { id } = await params;
-  await revokeVerifiedEmail(session.user.id, id);
+  if (!await revokeVerifiedEmail(session.user.id, id)) return NextResponse.json({ ok: false }, { status: 404 });
   return NextResponse.json({ ok: true });
 }
 
@@ -23,17 +21,7 @@ export async function POST(
   const session = await requireSession();
   const { id } = await params;
 
-  const record = await getVerifiedEmailForSending(session.user.id, id);
-  if (!record || record.status !== "verified") {
-    return NextResponse.json({ error: "Address not verified" }, { status: 400 });
-  }
-
-  await sendEmail({
-    from: `${session.user.name} <${record.email}>`,
-    to: record.email,
-    subject: "Test email from Sales Progressor",
-    text: `This is a test email confirming that ${record.email} is working correctly as a sending address in Sales Progressor.`,
-  });
-
-  return NextResponse.json({ ok: true });
+  const delivery = await testVerifiedAddress(session.user.id, id, session.user.name);
+  return NextResponse.json({ ok: delivery === "accepted", delivery },
+    { status: delivery === "blocked" ? 400 : delivery === "unconfirmed" ? 502 : 200 });
 }

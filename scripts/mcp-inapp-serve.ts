@@ -135,6 +135,15 @@ async function main() {
         await app.propertyTransaction.update({where:{id:file.id},data:{activeBuyerRoundId:round.id,chainLinkId:link.id}});
       }
       fixtureId = pilot.id;
+      if (process.env.MCP_CHECK_ADDRESS_TEST === "1") {
+        const domain=await app.verifiedDomain.create({data:{agencyId:FIC.agencyA,domain:"sample-office.invalid",
+          status:"verified",createdByUserId:pilot.id,sendgridDomainId:909983451,cnameRecords:[]}});
+        await app.userVerifiedEmail.createMany({data:[
+          {userId:pilot.id,email:"agent@sample-office.invalid",verifiedDomainId:domain.id,status:"verified",verifiedAt:new Date()},
+          {userId:pilot.id,email:"pending@sample-office.invalid",verifiedDomainId:domain.id,status:"pending_inbox_check",
+            verificationExpiresAt:new Date(Date.now()+900_000)},
+        ]});
+      }
       if (process.env.MCP_CHECK_CORRECTION==="1" || process.env.MCP_CHECK_SECTIONS==="1" || process.env.MCP_CHECK_ALERT_STATUS==="1") {
         const sample=await app.propertyTransaction.create({data:{
           agencyId:FIC.agencyA,agentUserId:pilot.id,propertyAddress:"17 Example Survey Lane",status:"active",
@@ -424,9 +433,13 @@ async function main() {
       // A fresh server for the owner can keep local memory usage down. By
       // default every scenario still runs. A split run needs both reports.
       const group = process.env.MCP_BROWSER_GROUP;
-      if (group && group !== "owner" && group !== "agency") throw new Error("Unknown browser group");
+      if (group && !["owner","agency","address","address-example"].includes(group)) throw new Error("Unknown browser group");
+      if (group?.startsWith("address") && process.env.MCP_CHECK_ADDRESS_TEST !== "1") throw new Error("Missing address fixture");
+      if (group === "address-example" && process.env.MCP_CHECK_CANONICAL !== "1") throw new Error("Missing Canonical fixture");
       if (group === "owner" && process.env.MCP_CHECK_INVOICES !== "1") throw new Error("Missing owner fixture");
-      const filter = group ? [group === "owner" ? "--grep" : "--grep-invert", "owner ledger keeps"] : [];
+      const filter = group === "address" ? ["--grep","personal address approvals"]
+        : group === "address-example" ? ["--grep","personal address specimen"]
+        : group ? [group === "owner" ? "--grep" : "--grep-invert", "owner ledger keeps"] : [];
       browser = spawn(process.execPath, [require.resolve("@playwright/test/cli"), "test",
         "e2e/mcp-auth-roundtrip.spec.ts", "--project=chromium", "--reporter=line", "--workers=1", ...filter], {
         windowsHide: true, stdio: ["ignore", "inherit", "inherit"],

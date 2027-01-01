@@ -177,6 +177,18 @@ Guide counts cannot establish a percentage of professional functionality. Use th
 - [x] **Help impact** W018 and W019 answer [private proposals](../../../prisma/migrations/20270102012000_help_mcp_saved_fields/migration.sql). No publication or change to audiences.
 - [ ] Compare the original in TSP with both hosted clients. Try a second author, a stale revision and one changed email address. Keep unreviewed solicitor information, files, custom invitations, removing attached drafts and final submission in TSP.
 
+### Testing and removing an address
+
+- [x] [Document checks](https://github.com/ellis-askey/sales-progressor/commit/71759d70) matched GitHub. W087. In Account → Connections → Sending addresses, Test uses the signed-in person's address record. The address and domain must still be verified. Acceptance does not prove delivery. A held or blocked test sends nothing.
+- [x] Personal settings permission and a new signed-in review for each test or removal. No passwords, codes or verification links in chat. Removing a pending address cancels its outstanding challenges. Verification checks the current challenge again when saving. No change to previously saved records.
+- [x] Seven isolated tests of the TSP handlers and verification service passed, including another address, a revoked link, a cancelled code, simultaneous changes, suppression, rejection and mailbox acceptance.
+- [x] Local connector checks passed. 454 general and sender checks covered loss of domain verification, changed approvals, substitution, repeated requests, other users and held delivery. 145 mailbox checks, 46 HTTP checks, 284 database integration checks and 228 acceptance checks passed. No live delivery.
+- [x] Help impact W087 start. Reviewed nine source paths for the [private revision](../../../prisma/migrations/20270102014500_help_mcp_personal_address/migration.sql). The shared approval branches only add the personal address choice. The other unmatched changes are the Canonical example, registration, private proposal and review evidence. No publication.
+- [x] 1,256 tests in 150 suites passed. Signed-in Chromium with only the optional Personal settings permission checked both held results, both directions of removal and single-use approvals. Confirmed the message at 390 and 1,280 pixels. The card uses shared-action-buttons. The first full sign-in with a second factor passed these actions before memory pressure interrupted later unrelated pages.
+- [x] The browser checks are now separate for the real account and the local example. The focused cases authenticate through the credentials endpoint with a second factor and verify the session. Their first consent check expected three choices even when requesting one. Check the actual requested options. Wait for the real Test response, never repeat it.
+- [x] Canonical account-sending-address example passed in a separate signed-in browser. Tested the held status, removal and reset without requests to the address API. Wait for gallery hydration before testing the local example. The cookie panel covers the right side of the gallery capture. Reviewed the full controls and result on the signed-in phone and desktop page instead. The gallery also logged the blocked external Stripe script. No payment test or live provider call.
+- [x] Final TypeScript and Help checks passed. The example and signed-in page both ran separately in local Chromium. The local compiler adjustment was removed before final checks. Hosted Claude and ChatGPT checks remain open.
+
 ### Checking a document before and after upload
 
 - [x] [Saved fields](https://github.com/ellis-askey/sales-progressor/commit/c979917d) matched GitHub. W033. Ask for the categories and types in Add document using `get_documents` and uploadCheck on one sale. The [check](../../../lib/mcp/repo/document-check.ts) uses TSP’s category names and size and format rules. Follow the signed-in Documents link. A match on name, size, format and type cannot prove file contents or who added the file.
@@ -1853,7 +1865,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w084 | Install and enable notifications | T | `get_connection_info` | Install on device and grant notification permission | [Directions only](#account-and-device-destinations) | — | — |
 | help.w085 | Connect or repair a mailbox | P | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Check one personal inbox. Connect, repair and authorise a provider in TSP | [Personal connections and setup](#account-setup-and-connections) · [Reply inbox](#client-reply-inbox) · [Check now](#checking-a-connected-inbox) · [Personal sender](#choosing-a-personal-sender) | — | — |
 | help.w086 | Request a CRM connection | D | `get_support` `preview_manage_support` `manage_support` | Check listed and custom products, original requester and duplicate handling | [Interest only](#agency-requests) | — | — |
-| help.w087 | Set who sends emails | P | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Check the sender and turn off sending. Enable and verify in TSP | [Personal status](#personal-sending-addresses) · [Personal sender](#choosing-a-personal-sender) | — | — |
+| help.w087 | Set who sends emails | P | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Check, test or remove your own address. Enable and verify in TSP | [Personal status](#personal-sending-addresses) · [Personal sender](#choosing-a-personal-sender) · [Test and remove](#testing-and-removing-an-address) | — | — |
 | help.w088 | Edit or reset a template | D | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` `get_business_settings` `preview_change_business_settings` `change_business_settings` | Private copy, edit, remove and switch visibility. Rich formatting and automated copy remain open | [Template checks](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w089 | Set automatic chase rules | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Six agency switches and client timings. Check live delivery and welcome variants separately | [Switches, isolation and saved schedules](../../../scripts/mcp-pilot-verify.ts) · [Chase sample](#example-for-one-chase-step) · [Email design](#email-studio-designs) | — | — |
 | help.w090 | Configure the client experience | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` `get_automation_state` `preview_amend_sale_details` `amend_sale_details` | Check the managing organisation and file overrides in both clients | [Key dates](#client-settings-verification) · [Portal options](#portal-defaults-and-client-views) | — | — |
@@ -1898,9 +1910,9 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 301 | 78 |
+| R | 301 | 80 |
 | G | 4 | 23 |
-| H | 66 | 45 |
+| H | 66 | 43 |
 | X | 21 | 29 |
 
 - **R** has a related MCP operation to investigate. It can be a subset. For example, a chain can be created through MCP. Starting a chain and connecting its first neighbour atomically from the Hub needs a separate check.
@@ -2262,8 +2274,8 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | `POST /api/agent/upload-avatar` | G | — |
 | `POST /api/agent/upload-property-photo` | G | — |
 | `GET /api/agent/verified-emails` | R | `get_personal_settings` |
-| `DELETE /api/agent/verified-emails/[id]` | H | — |
-| `POST /api/agent/verified-emails/[id]` | H | — |
+| `DELETE /api/agent/verified-emails/[id]` | R | `preview_change_personal_settings` `change_personal_settings` |
+| `POST /api/agent/verified-emails/[id]` | R | `preview_change_personal_settings` `change_personal_settings` |
 | `POST /api/agent/verified-emails/detect-registrar` | H | — |
 | `POST /api/agent/verified-emails/domain` | H | — |
 | `POST /api/agent/verified-emails/domain/[id]/check` | H | — |
@@ -2489,6 +2501,7 @@ After branch review and staging approval, use two separate disposable sales and 
 | “Finish the file review. I’ve changed my mind. Please put it back.” | Check the date and the author’s alert after each change. Repeat the old request and compare against the open list. Leave the hold in place. | — | — |
 | “Show me the buyer conversation on this file. Leave it unread.” | Compare both sides with the staff pilot. Approve marking one side read separately. Approve a staff reply, try again after replacing the buyer and removing access. No client notification or chase. | — | — |
 | “Which details do I still need to check against my memorandum?” | Check one draft as its author. Approve only one detail. Compare another revision. The document still needs separate approval before sharing. | — | — |
+| “Test my sending address, then remove my other pending address.” | Check the signed-in person, each address and separate approvals. Try a colleague's entry and a revoked domain. Check the held test, the removed entry and refusal of the previous link and code. | — | — |
 | “Where do I add my memorandum and is there already a matching copy?” | Open the right sale in TSP. Compare category and size. Recheck after a signed-in upload. Never infer the contents from the filename. | — | — |
 | “Why hasn’t this chase gone out? What else needs attention across my files?” | Compare a paused sale with a missing address, queued notice, forecast and actual receipt. Never infer a platform job outcome from a schedule. | — | — |
 | “Is this month’s agency total final? Did that credit come off?” | Check the live UK month, credit and issued items with a director. Retry without Business administration, as a negotiator and as a progression owner. Keep payment details inside TSP. | — | — |

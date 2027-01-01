@@ -84,7 +84,7 @@ async function mcpClient(accessToken: string): Promise<Client> {
   return c;
 }
 
-async function signInForConsent(page: Page, email: string) {
+async function signInForConsent(page: Page, email: string, fixtureSession = false) {
   // DCR (public endpoint).
   const registration = await page.request.post(`${BASE}/api/mcp/oauth/register`, {
     timeout: 180000, data: { redirect_uris: [REDIRECT], client_name: "roundtrip" },
@@ -94,20 +94,34 @@ async function signInForConsent(page: Page, email: string) {
   const reg = await registration.json();
   expect(reg.client_id).toBeTruthy();
 
-  // ── GENUINE login via the real /login UI (password then TOTP) ──
-  await page.goto(`${BASE}/login`);
-  await page.fill('input[name="email"]', email);
-  await page.fill('input[name="password"]', env.password);
-  await page.getByRole("button", { name: /^Sign in$/ }).click();
-  // The heading can appear before the inputs are ready. Target each labelled
-  // box instead of assuming which control has focus during the transition.
-  const digits = page.getByRole("group", { name: "Authenticator code" }).getByRole("textbox");
-  await expect(digits).toHaveCount(6, { timeout: 120000 });
-  await expect(digits.first()).toBeEditable();
-  const otp = generateTotp(env.totpSecret);
-  for (let i = 0; i < 6; i++) await digits.nth(i).fill(otp[i]);
-  // On success the form does window.location.assign("/") — wait until we leave /login.
-  await page.waitForURL((u) => !u.toString().includes("/login"), { timeout: 180000 });
+  if (fixtureSession) {
+    // Isolated address scenarios use the same credentials endpoint as the
+    // Canonical acceptance suite. Validate a real second factor and session,
+    // without loading the unrelated Hub before the screen under test.
+    expect(BASE).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+    const { csrfToken }=await (await page.request.get(BASE+"/api/auth/csrf",{timeout:180000})).json();
+    await page.request.post(BASE+"/api/auth/callback/credentials",{
+      timeout:180000, form:{csrfToken,email,password:env.password,totp:generateTotp(env.totpSecret),
+        json:"true",callbackUrl:BASE+"/agent/account/connections"},
+    });
+    const session=await (await page.request.get(BASE+"/api/auth/session",{timeout:180000})).json();
+    expect(session.user?.email===email).toBe(true);
+  } else {
+    // ── GENUINE login via the real /login UI (password then TOTP) ──
+    await page.goto(`${BASE}/login`);
+    await page.fill('input[name="email"]', email);
+    await page.fill('input[name="password"]', env.password);
+    await page.getByRole("button", { name: /^Sign in$/ }).click();
+    // The heading can appear before the inputs are ready. Target each labelled
+    // box instead of assuming which control has focus during the transition.
+    const digits = page.getByRole("group", { name: "Authenticator code" }).getByRole("textbox");
+    await expect(digits).toHaveCount(6, { timeout: 120000 });
+    await expect(digits.first()).toBeEditable();
+    const otp = generateTotp(env.totpSecret);
+    for (let i = 0; i < 6; i++) await digits.nth(i).fill(otp[i]);
+    // On success the form does window.location.assign("/") — wait until we leave /login.
+    await page.waitForURL((u) => !u.toString().includes("/login"), { timeout: 180000 });
+  }
 
   async function consent(scope: string, allow = true, choices: string[] = []) {
     const verifier = b64url(randomBytes(32));
@@ -126,7 +140,7 @@ async function signInForConsent(page: Page, email: string) {
         await expect(box).not.toBeChecked();
         await box.check();
       }
-    } else if (scope.includes("personal:settings")) {
+    } else if (scope.includes("personal:settings") && scope.includes("business:admin") && scope.includes("support:messages")) {
       await expect(boxes).toHaveCount(3);
       await expect(page.getByText(/reminders, welcome call script, Hub weather postcode, sending addresses and personal and shared email templates/)).toBeVisible();
       await expect(page.getByText("Share the number of phone alert registrations and when a notification service last accepted an alert.", { exact: false })).toBeVisible();
@@ -156,13 +170,15 @@ async function signInForConsent(page: Page, email: string) {
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       const mode = choices.length === 3 ? "dark" : "light";
       await page.screenshot({ path: "../mcp-consent-" + mode + ".png", fullPage: true });
-    } else if (scope.includes("business:admin")) {
+    } else if (scope.includes("business:admin") || scope.includes("personal:settings")) {
       await expect(boxes).toHaveCount(1);
-      const business = page.getByRole("checkbox", { name: /Business administration/ });
-      await expect(business).not.toBeChecked();
-      await business.focus();
+      const choice = page.getByRole("checkbox", {
+        name: scope.includes("personal:settings") ? /Personal settings/i : /Business administration/,
+      });
+      await expect(choice).not.toBeChecked();
+      await choice.focus();
       await page.keyboard.press("Space");
-      await expect(business).toBeChecked();
+      await expect(choice).toBeChecked();
     } else await expect(boxes).toHaveCount(0);
     const response = page.waitForResponse(r => r.url() === BASE + "/api/mcp/oauth/authorize" && r.request().method() === "POST");
     await page.getByRole("button", { name: allow ? "Allow access" : "Cancel", exact: true }).click();
@@ -239,6 +255,107 @@ async function checkEmailDesign(page: import("@playwright/test").Page,account: A
     expect(response.status()).toBe(200);
     expect((await read()).theme).toEqual(first.theme);
     console.log("Signed-in agency applied Electric to its theme. TSP changed it back and the assistant saw the reset.");
+  }
+}
+
+if (process.env.MCP_CHECK_ADDRESS_TEST === "1") {
+  const prepare = async (page:Page) => {
+    expect(BASE).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+    page.setDefaultTimeout(180000);
+    await page.context().route("**/*", route => {
+      const origin = new URL(route.request().url()).origin;
+      return origin === BASE || origin === new URL(REDIRECT).origin ? route.continue() : route.abort();
+    });
+    return signInForConsent(page,env.email,true);
+  };
+
+  test("personal address approvals match the signed-in Connections page", async ({page})=>{
+    test.setTimeout(540000);
+    const consent=await prepare(page);
+    const grant=await consent("sales:read sales:write personal:settings",true,["Personal settings"]);
+    const account=await mcpClient(grant.access_token);
+    try {
+      const address="agent@sample-office.invalid";
+      type Row={address:string;addressRef:string;version:string;canTest:boolean};
+      const list=async()=>js<{sendingAddresses:{addresses:Row[]}}>(await account.callTool({
+        name:"get_personal_settings",arguments:{section:"sendingAddresses"}})).sendingAddresses.addresses;
+      const row=(await list()).find(r=>r.address===address)!;
+      expect(row.canTest).toBe(true);
+      const pending=(await list()).find(r=>r.address==="pending@sample-office.invalid")!;
+      expect(pending.canTest).toBe(false);
+      const open=async()=>{
+        await page.goto(BASE+"/agent/account/connections",{waitUntil:"load",timeout:180000});
+        await expect(page.getByText(address,{exact:true}).first()).toBeVisible({timeout:30000});
+      };
+      await open();
+      const test=page.getByRole("button",{name:"Test",exact:true});
+      await expect(test).toHaveCount(1);
+      const responseFor = (id:string,method:string) => page.waitForResponse(
+        r => new URL(r.url()).pathname === "/api/agent/verified-emails/" + id && r.request().method() === method,
+        { timeout: 90000 });
+      const testResponse = responseFor(row.addressRef,"POST");
+      await test.click();
+      expect(await (await testResponse).json()).toEqual({ok:false,delivery:"held"});
+      await expect(page.getByText("Test held. No email was sent.",{exact:true})).toBeVisible();
+      await page.setViewportSize({width:390,height:844});
+      const card=page.locator("div").filter({has:test}).filter({hasText:address}).filter({hasText:"Test held. No email was sent."}).last();
+      await card.screenshot({path:"../sender-phone.png"});
+      await page.setViewportSize({width:1280,height:960});
+      await card.screenshot({path:"../sender-desktop.png"});
+      const review=async(item:Row,choice:"test"|"remove")=>{
+        const change={operation:"personalSender",choice,addressRef:item.addressRef,version:item.version};
+        const p=js<{approvalUrl:string;approvalRef:string}>(await account.callTool({
+          name:"preview_change_personal_settings",arguments:{change}}));
+        const run=async()=>js<{executed:boolean;senderDelivery?:string}>(await account.callTool({
+          name:"change_personal_settings",arguments:{change,approvalRef:p.approvalRef}}));
+        expect((await run()).executed).not.toBe(true);
+        await page.goto(p.approvalUrl);
+        await expect(page.getByRole("heading",{name:choice==="test"?"Test your sending address":"Remove a personal sending address"})).toBeVisible();
+        await expect(page.getByText(item.address,{exact:true}).first()).toBeVisible();
+        await expect(page.getByText(choice==="test"?/No email will be sent/:/cancel any pending verification/).first()).toBeVisible();
+        await page.getByRole("button",{name:"Approve",exact:true}).click();
+        await expect(page.getByRole("heading",{name:"Action approved"})).toBeVisible();
+        const result=await run();
+        expect(result.executed).toBe(true);
+        if(choice==="test")expect(result.senderDelivery).toBe("held");
+        expect((await run()).executed).not.toBe(true);
+      };
+      await review(row,"test");
+      await review(pending,"remove");
+      await open();
+      await expect(page.getByText(pending.address,{exact:true})).toHaveCount(0);
+      const removed = responseFor(row.addressRef,"DELETE");
+      await page.getByRole("button",{name:"Remove "+address,exact:true}).click();
+      expect(await (await removed).json()).toEqual({ok:true});
+      await expect(page.getByText(address,{exact:true})).toHaveCount(0);
+      expect(await list()).toHaveLength(0);
+      console.log("One personal test held on each surface. Revocation updated both lists. Neither approval was reusable.");
+    } finally { await account.close(); }
+  });
+
+  if (process.env.MCP_CHECK_CANONICAL === "1") {
+    test("personal address specimen stays local in Canonical", async ({page})=>{
+      test.setTimeout(540000);
+      await prepare(page);
+      await page.goto(BASE+"/dev/canonical?view=components#account-sending-address",{timeout:240000});
+        const specimen = page.locator("#account-sending-address");
+        await expect(specimen.getByText("agent@sample-office.invalid")).toBeVisible({timeout:60000});
+        // The local example can be replaced during gallery hydration. Only
+        // this non-sending example may retry. The real test clicks once.
+        const testRequests:string[]=[];
+        page.on("request", r=>{
+          if(new URL(r.url()).pathname.startsWith("/api/agent/verified-emails"))testRequests.push(r.method());
+        });
+        await expect(async()=>{
+          await specimen.getByRole("button",{name:"Test",exact:true}).click({timeout:10000});
+          await expect(specimen.getByText("Test held. No email was sent.",{exact:true})).toBeVisible({timeout:5000});
+        }).toPass({timeout:120000,intervals:[800,2000,5000]});
+        await specimen.screenshot({path:"../sender-canonical.png"});
+        await specimen.getByRole("button",{name:"Remove agent@sample-office.invalid"}).click();
+        await specimen.getByRole("button",{name:"Reset example"}).click();
+        await expect(specimen.getByText("agent@sample-office.invalid")).toBeVisible();
+        expect(testRequests).toEqual([]);
+    });
   }
 }
 

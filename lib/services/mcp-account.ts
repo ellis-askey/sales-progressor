@@ -22,6 +22,9 @@ import { readUnfiledMail, unfiledMailPlan } from "./mcp-unfiled-mail";
 import { requestPlan, readRequests } from "./mcp-task-requests";
 import { personalTaskPlan, readPersonalTasks } from "./mcp-personal-tasks";
 import { crmInterestList, crmInterestPlan, incomingConnections } from "./mcp-agency-requests";
+import { safeActivityInput } from "@/lib/mcp/secure-copy";
+import { canTestSender, revokeVerifiedEmail, senderSelection, senderTestMessage, testVerifiedAddress,
+  type SenderSelection } from "./verified-emails";
 import { readSaleDrafts, saleDraftPlan } from "./mcp-sale-drafts";
 import { welcomeCallPlan, welcomeCallSettings } from "./mcp-welcome-call";
 import { hubPlan, hubPostcode, productUpdates } from "./mcp-hub-settings";
@@ -82,6 +85,46 @@ async function personal(db: Tx, id: string) {
 
 // The Sending addresses card belongs to the current person. The account
 // domain and each individual inbox have distinct verification states.
+function senderVersion(userId: string, row: SenderSelection) {
+  return hashPayload({ userId, row });
+}
+
+async function senderPlan(db: Tx, me: { id: string; agencyId: string | null },
+  change: import("@/lib/mcp/actions/account-requests").SenderAction): Promise<AccountPlan> {
+  if (!me.agencyId && !progressionBusinessesEnabled()) throw new Error();
+  const row = await db.userVerifiedEmail.findFirstOrThrow({
+    where: { id: change.addressRef, userId: me.id, status: { not: "revoked" } }, select: senderSelection,
+  });
+  if (senderVersion(me.id, row) !== change.version || !safeActivityInput(row.email)) throw new Error();
+  const address = { label: "Sending address", value: row.email };
+  if (change.choice === "remove") {
+    return {
+      heading: "Remove a personal sending address",
+      rows: [address, {label: "Effect", value: "Remove the entry and cancel any pending verification link or code."}],
+      bodyLabel: "What stays connected",
+      body: "Your login, inbox and any verified company domain stay in place. Check your sending options again after removal.",
+      state: row,
+      apply: async () => {
+        if (!await revokeVerifiedEmail(me.id, row.id, db)) throw new Error();
+        return { paths: [[me.agencyId ? "/agent/account/connections" : "/agent/settings/connections", "page"]] };
+      },
+    };
+  }
+  if (!canTestSender(row)) throw new Error();
+  const { name } = await db.user.findUniqueOrThrow({ where: {id:me.id}, select: {name:true} });
+  if (name && !safeActivityInput(name)) throw new Error();
+  const mail = senderTestMessage(name, row.email);
+  const live = process.env.VERCEL_ENV === "production" && await isMcpDeliveryLive();
+  const state = { row, mail, live };
+  return {
+    heading: "Test your sending address",
+    rows: [{label:"From", value:mail.from}, {label:"To",value:mail.to}, {label:"Subject",value:mail.subject},
+      {label:"Delivery",value:live ? "Send one test to your own address." : "Test held. No email will be sent."}],
+    bodyLabel: "Test message", body: mail.text, state,
+    apply: async () => ({ senderTest: { version: hashPayload(state), live, name } }),
+  };
+}
+
 // No provider identifiers, DNS records, links, codes or mailbox secrets.
 async function sendingAddresses(db: Tx, me: { id: string; agencyId: string | null }, offset = 0) {
   if (!me.agencyId && !progressionBusinessesEnabled()) throw new Error();
@@ -92,13 +135,14 @@ async function sendingAddresses(db: Tx, me: { id: string; agencyId: string | nul
   }) : null;
   const rows = await db.userVerifiedEmail.findMany({
     where: { userId: me.id, status: { not: "revoked" } },
-    select: { email: true, status: true, verifiedDomain: { select: { status: true } } },
+    select: senderSelection,
     orderBy: [{ createdAt: "asc" }, { id: "asc" }], skip: offset, take: 26,
   });
   return { sendingAddresses: {
     personalSending: await sendingRoute(db, me),
     workAddress: email, agencyDomainVerified: !!verified,
-    addresses: rows.slice(0, 25).map(r => ({ address: r.email, status: r.status, domainStatus: r.verifiedDomain?.status ?? null })),
+    addresses: rows.slice(0, 25).map(r => ({ addressRef: r.id, version: senderVersion(me.id, r),
+      canTest: canTestSender(r), address: r.email, status: r.status, domainStatus: r.verifiedDomain?.status ?? null })),
     nextOffset: rows.length > 25 ? offset + 25 : null, setupInTsp: true,
   } };
 }
@@ -351,7 +395,7 @@ export async function readAccount(subject: Subject, tool: "get_sale_drafts" | "g
   }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
 }
 
-async function personalPlan(db: Tx, id: string, role: string, change: Exclude<PersonalChange, TemplateChange | { operation: "signature" | "welcomeCall" | "personalTask" | "taskRequest" | "unfiledMail" | "syncInbox" | "stopSending" }>): Promise<AccountPlan> {
+async function personalPlan(db: Tx, id: string, role: string, change: Exclude<PersonalChange, TemplateChange | { operation: "signature" | "welcomeCall" | "personalTask" | "taskRequest" | "unfiledMail" | "syncInbox" | "stopSending" | "personalSender" }>): Promise<AccountPlan> {
   if (change.operation === "weatherPostcode" || change.operation === "markUpdatesSeen" || change.operation === "markBellRead") {
     return hubPlan(db, id, role === "sales_progressor", change);
   }
@@ -484,6 +528,7 @@ export async function reviewAccountChange(subject: Subject, request: AccountChan
         : request.change.operation === "rateGuide" || request.change.operation === "reportProblem" || request.change.operation === "suggestChange"
           ? await feedbackPlan(db, subject.identity, request.change) : await supportPlan(db, actor, request.change)
       : request.change.operation === "syncInbox" ? await syncPlan(db, subject.identity, request.change)
+      : request.change.operation === "personalSender" ? await senderPlan(db, me, request.change)
       : request.change.operation === "stopSending" ? await stopSendingPlan(db, subject.identity, request.change)
       : request.change.operation === "unfiledMail" ? await unfiledMailPlan(db, subject.identity, request.change)
       : request.change.operation === "taskRequest" ? await requestPlan(db, subject.identity, request.change.handover, grantId)
@@ -512,7 +557,7 @@ export async function reviewAccountChange(subject: Subject, request: AccountChan
         ? { crmReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
       ...(request.action === "change_personal_settings" && request.change.operation === "resetWritingStyle"
         ? { writingStyleReview: { snapshot: hashPayload(plan.state) } } : {}),
-      ...(request.action === "change_personal_settings" && (request.change.operation === "unfiledMail" || request.change.operation === "syncInbox" || request.change.operation === "stopSending")
+      ...(request.action === "change_personal_settings" && (request.change.operation === "unfiledMail" || request.change.operation === "syncInbox" || request.change.operation === "stopSending" || request.change.operation === "personalSender")
         ? { mailReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
       ...(request.action === "change_personal_settings" && request.change.operation === "taskRequest"
         ? { requestReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
@@ -545,6 +590,21 @@ export async function reviewAccountChange(subject: Subject, request: AccountChan
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
   if (!result.saved) return { binding: result.binding, display: result.display };
+  if (request.action === "change_personal_settings" && request.change.operation === "personalSender" && result.saved.senderTest) {
+    const expected = result.saved.senderTest;
+    const change = request.change;
+    if (!expected.live) return { executed:true as const, senderDelivery:"held" as const };
+    const senderDelivery = await testVerifiedAddress(subject.identity.id, change.addressRef, expected.name, async row => {
+      if (change.choice !== "test" || !await isMcpEnabledForUser(subject.identity.id) ||
+          senderVersion(subject.identity.id, row) !== change.version) return false;
+      return prisma.$transaction(async db => {
+        const {me} = await account(db, subject, request.action, true);
+        const plan = await senderPlan(db, me, change);
+        return hashPayload(plan.state) === expected.version;
+      });
+    }).catch(() => "unconfirmed" as const);
+    return { executed:true as const, senderDelivery };
+  }
   if (request.action === "change_personal_settings" && request.change.operation === "syncInbox" && result.saved.inboxCheck) {
     const mailboxSync = await finishSync(subject.identity,request.change,result.saved.inboxCheck,async()=>{
       if (!subject.permissions.includes(WRITE) || !await isMcpEnabledForUser(subject.identity.id)) throw new Error();

@@ -72,6 +72,13 @@ export const stopSending = z.object({
   syncRef: id.describe("One currently sending personal IMAP inbox from mailboxStatus. Leave sign-in and setup in TSP."),
 }).strict();
 export type StopSending = z.infer<typeof stopSending>;
+export const senderAction = z.object({
+  operation: z.literal("personalSender"),
+  choice: z.enum(["test", "remove"]),
+  addressRef: id.describe("Your own current sendingAddresses entry. Never submit an address, password, link or code."),
+  version: id,
+}).strict();
+export type SenderAction = z.infer<typeof senderAction>;
 export const unfiledMail = z.object({
   operation: z.literal("unfiledMail"),
   choice: z.discriminatedUnion("type", [
@@ -98,7 +105,7 @@ export type SignatureChange = z.infer<typeof signature> | z.infer<typeof clientS
 export const personalChange = z.discriminatedUnion("operation", [
   signature,
   z.object({ operation: z.literal("resetWritingStyle") }).strict(),
-  privateTask, taskRequest, unfiledMail, syncInbox, stopSending,
+  privateTask, taskRequest, unfiledMail, syncInbox, stopSending, senderAction,
   welcomeCall, saveTemplate, duplicateTemplate, removeTemplate,
   z.object({ operation: z.literal("weatherPostcode"), postcode: z.string().trim().max(32).nullable()
     .describe("Your UK postcode. Use null to clear this Hub setting.") }).strict(),
@@ -347,6 +354,7 @@ export type AccountPlan = {
   apply: (ref: string) => Promise<{
     signatureTest?: { version: string; live: boolean };
     designTest?: { version: string; live: boolean };
+    senderTest?: { version: string; live: boolean; name: string | null };
     inboxCheck?: { version: string; live: boolean };
     invoiceIssue?: { businessId: string; live: boolean };
     templateRef?: string;

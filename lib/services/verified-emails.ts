@@ -400,6 +400,7 @@ export async function confirmInboxCode(
 
   if (!record) return { error: "No pending verification found" };
   if (record.status === "verified") return { ok: true };
+  if (record.status !== "pending_inbox_check") return { error: "No pending verification found" };
   if (!record.verificationExpiresAt || record.verificationExpiresAt < new Date()) {
     return { error: "Verification code has expired" };
   }
@@ -407,18 +408,7 @@ export async function confirmInboxCode(
     return { error: "Incorrect code" };
   }
 
-  await prisma.userVerifiedEmail.update({
-    where: { userId_email: { userId, email } },
-    data: {
-      status: "verified",
-      verifiedAt: new Date(),
-      verificationCodeHash: null,
-      verificationToken: null,
-      verificationExpiresAt: null,
-    },
-  });
-
-  return { ok: true };
+  return finishInboxVerification(record);
 }
 
 export async function confirmInboxToken(
@@ -432,6 +422,7 @@ export async function confirmInboxToken(
 
   if (!record) return { error: "No pending verification found" };
   if (record.status === "verified") return { ok: true };
+  if (record.status !== "pending_inbox_check") return { error: "No pending verification found" };
   if (!record.verificationExpiresAt || record.verificationExpiresAt < new Date()) {
     return { error: "Verification link has expired" };
   }
@@ -439,23 +430,73 @@ export async function confirmInboxToken(
     return { error: "Invalid verification link" };
   }
 
-  await prisma.userVerifiedEmail.update({
-    where: { userId_email: { userId, email } },
-    data: {
-      status: "verified",
-      verifiedAt: new Date(),
-      verificationCodeHash: null,
-      verificationToken: null,
-      verificationExpiresAt: null,
-    },
-  });
-
-  return { ok: true };
+  return finishInboxVerification(record);
 }
 
-export async function revokeVerifiedEmail(userId: string, emailId: string) {
-  await prisma.userVerifiedEmail.updateMany({
-    where: { id: emailId, userId },
-    data: { status: "revoked" },
+// An address can be removed or re-issued between reading and confirming it.
+// Consume only the still-current challenge, whether the person used a code or link.
+async function finishInboxVerification(record: {
+  id: string; userId: string; email: string; verificationCodeHash: string | null; verificationToken: string | null;
+}) {
+  const now = new Date();
+  const { count } = await prisma.userVerifiedEmail.updateMany({
+    where: {
+      id: record.id, userId: record.userId, email: record.email, status: "pending_inbox_check",
+      verificationExpiresAt: { gte: now },
+      verificationCodeHash: record.verificationCodeHash, verificationToken: record.verificationToken,
+    },
+    data: { status: "verified", verifiedAt: now, ...clearVerification },
   });
+  return count === 1 ? { ok: true as const } : { error: "No pending verification found" };
+}
+
+const clearVerification = { verificationCodeHash: null, verificationToken: null, verificationExpiresAt: null };
+
+export async function revokeVerifiedEmail(userId: string, emailId: string,
+  db: import("@prisma/client").Prisma.TransactionClient = prisma) {
+  const { count } = await db.userVerifiedEmail.updateMany({
+    where: { id: emailId, userId, status: { not: "revoked" } },
+    data: { status: "revoked", ...clearVerification },
+  });
+  return count === 1;
+}
+
+// Fields safe for an ownership and status check. Never include verification material.
+export const senderSelection = {
+  id: true, email: true, status: true, createdAt: true, verifiedAt: true, verificationExpiresAt: true,
+  verifiedDomain: { select: { id: true, status: true } },
+} as const;
+export type SenderSelection = import("@prisma/client").Prisma.UserVerifiedEmailGetPayload<{select: typeof senderSelection}>;
+
+export function canTestSender(row: SenderSelection) {
+  return row.status === "verified" && row.verifiedDomain?.status === "verified" &&
+    /^[^\s<>,;@]+@[^\s<>,;@]+\.[^\s<>,;@]+$/.test(row.email);
+}
+
+export function senderTestMessage(name: string | null | undefined, email: string) {
+  const label = name?.replace(/[<>\r\n]/g, " ").trim();
+  return {
+    from: label ? label + " <" + email + ">" : email, to: email,
+    subject: "Test email from Sales Progressor",
+    text: "This is a test email confirming that " + email + " is working correctly as a sending address in Sales Progressor.",
+  };
+}
+
+export async function testVerifiedAddress(userId: string, id: string, name: string | null | undefined,
+  authorised?: (row: SenderSelection) => Promise<boolean>) {
+  const { isNonDeliverableRecipient, isSuppressed, sendEmail } = await import("@/lib/email");
+  const row = await prisma.userVerifiedEmail.findFirst({ where: { id, userId }, select: senderSelection });
+  if (!row || !canTestSender(row) || (authorised && !(await authorised(row)))) return "blocked" as const;
+  if (process.env.EMAIL_SANDBOX_MODE === "true" || process.env.DEV_EMAIL_REDIRECT?.trim()) return "held" as const;
+  if (isNonDeliverableRecipient(row.email)) return "blocked" as const;
+  try {
+    const result = await sendEmail(senderTestMessage(name, row.email));
+    if (isSuppressed(result)) return "suppressed" as const;
+    const accepted = Array.isArray(result)
+      ? result[0]?.statusCode >= 200 && result[0]?.statusCode < 300
+      : result && "sendRoute" in result && !!result.sendRoute;
+    return accepted ? "accepted" as const : "unconfirmed" as const;
+  } catch {
+    return "unconfirmed" as const;
+  }
 }

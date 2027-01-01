@@ -25,6 +25,18 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
       fixture: { source: "app/dev/canonical/IntroCallNotesSpecimen.tsx", exportName: "IntroCallNotesSpecimen" },
     },
   },
+  "account-sending-address": {
+    source:"components/verified-emails/AddressCard.tsx", exportName:"AddressCard",
+    variants:["Personal sending address"], states:["verified","test held","removed"],
+    ruleIds:["contract.components","contract.interaction"], dependencies:["shared-action-buttons"],
+    applicability:"shared", gallery:true,
+    replacementGuidance:"Keep the test result beside its address. Provider acceptance does not confirm receipt.",
+    composition: {
+      page:"/agent/account/connections", consumer:"components/verified-emails/SendingAddressesSection.tsx",
+      renderedIn:"app/(account)/agent/account/connections/page.tsx",
+      fixture:{source:"app/dev/canonical/SendingAddressSpecimen.tsx",exportName:"SendingAddressSpecimen"},
+    },
+  },
   "mcp-connection-review": {
     source: "lib/mcp/http/approval-shell.ts", exportName: "connectionReviewPage",
     variants: ["Read only", "Read and write", "Optional personal, business and support permissions"], states: ["pending", "staging", "production", "unchecked", "selected"],

@@ -83,6 +83,7 @@ import { CANONICAL_PAGE_VIEWS, type CanonicalView } from "./views";
 import { DesignRules } from "./DesignRules";
 import { IntroCallNotesSpecimen } from "./IntroCallNotesSpecimen";
 import { McpConsentSpecimen } from "./McpConsentSpecimen";
+import { SendingAddressSpecimen } from "./SendingAddressSpecimen";
 import { CANONICAL_INDEX } from "./discovery";
 import { CanonicalAcceptance, type CanonicalRegistration } from "./CanonicalAcceptance";
 
@@ -695,6 +696,7 @@ export default async function CanonicalPage({ searchParams }: {
       ...filesCards.map(({ id, title, Component }) => ({ id, title, example: <Component />, kind: "Complete card" as const })),
       {id: "client-care-workspace",title:"Client care",example:<ClientCareSpecimen/>,kind:"Complete card" as const},
       { id: "client-care-introduction-notes", title: "Introduction notes", example: <IntroCallNotesSpecimen />, kind: "Complete card" as const },
+      { id: "account-sending-address", title: "Sending addresses", example: <SendingAddressSpecimen />, kind: "Complete card" as const },
       { id: "mcp-connection-review", title: "MCP connection review", example: <McpConsentSpecimen />, kind: "Complete card" as const },
       ...analyticsCards.map(({ id, title, Component }) => ({ id, title, example: <Component />, kind: "Complete card" as const })),
       ...chainsCards.map(({ id, title, Component }) => ({ id, title, example: <Component />, kind: "Complete card" as const })),
@@ -778,6 +780,10 @@ function ComponentsView({ view }: { view: CanonicalView }) {
           </div>
         </section>
       ))}
+      <section id="account-sending-address" aria-labelledby="sender-example-title">
+        <h2 id="sender-example-title" className="mb-3 text-lg font-semibold">Account · Sending addresses</h2>
+        <SendingAddressSpecimen />
+      </section>
       <section id="mcp-connection-review" aria-labelledby="mcp-consent-title">
         <h2 id="mcp-consent-title" className="mb-3 text-lg font-semibold">MCP connection review</h2>
         <McpConsentSpecimen />

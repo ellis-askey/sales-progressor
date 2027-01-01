@@ -13895,6 +13895,54 @@ async function main() {
           mine.agencyDomainVerified && mine.addresses.length === 1 && mine.addresses[0].status === "pending_inbox_check" &&
           mine.addresses[0].domainStatus === "verified" && mine.addresses[0].address === saved.email &&
           !/hidden-provider|private-inbox|verificationToken|CodeHash|sendgrid|cname|removed-sender|password/i.test(JSON.stringify([mine, own])));
+        if (process.argv.includes("--sender-test")) {
+          const state = async () => (await addresses(colleague)).addresses.find((r:{address:string}) => r.address===saved.email);
+          const request = async (choice:"remove"|"test") => {
+            const {addressRef,version} = await state();
+            return {operation:"personalSender",choice,addressRef,version};
+          };
+          const action = "change_personal_settings";
+          const preview = async (choice:"remove"|"test") => previewAccount(action,await request(choice),colleague);
+          const denied = async (change:object, token=colleague) =>
+            !(await invoke(token,"preview_"+action,{change})).approvalRef;
+          const queued = await prisma.outboundEmailQueue.count();
+          const temp = await preview("remove");
+          await approve(temp.approvalRef,negotiator.id);
+          check("Pending address is removable by its owner but cannot send. Another director cannot act on it",
+            !mine.addresses[0].canTest && await denied(await request("test")) &&
+            await denied(await request("remove"),extras.access_token) &&
+            !(await temp.apply(await request("remove"),extras.access_token)).executed);
+          const where = {id:saved.id};
+          await prisma.userVerifiedEmail.update({where,data:{status:"verified",verifiedAt:new Date()}});
+          check("New verification invalidates an earlier removal",!(await temp.apply()).executed && (await state()).canTest);
+          const stale = await preview("test");
+          await approve(stale.approvalRef,negotiator.id);
+          await prisma.verifiedDomain.update({where:{id:domain.id},data:{status:"removed"}});
+          check("Domain loss blocks testing and closes an approved test",!(await stale.apply()).executed &&
+            !(await state()).canTest && await denied(await request("test")));
+          await prisma.verifiedDomain.update({where:{id:domain.id},data:{status:"verified"}});
+          const test = await preview("test");
+          check("Preview binds the address and shows no private settings",
+            !(await test.apply()).executed && !/hidden-provider|private-inbox|verificationToken|CodeHash|sendgrid/i.test(JSON.stringify(test)));
+          await approve(test.approvalRef,negotiator.id);
+          const wrong = await test.apply(await request("remove"));
+          const actual = await test.apply();
+          check("Test can only be used once. No substitution, external handoff or queue on hold",
+            !wrong.executed && actual.executed && actual.senderDelivery==="held" && !(await test.apply()).executed &&
+            await prisma.outboundEmailQueue.count()===queued);
+          await prisma.userVerifiedEmail.update({where,data:{status:"pending_inbox_check",verifiedAt:null,
+            verificationExpiresAt:new Date(Date.now()+900000)}});
+          const removal=await preview("remove");
+          await approve(removal.approvalRef,negotiator.id);
+          const applied=await removal.apply();
+          const closed=await prisma.userVerifiedEmail.findUniqueOrThrow({where});
+          check("Removal cancels the pending verification and leaves the separate domain in place",
+            applied.executed && !(await removal.apply()).executed && !await state() && closed.status==="revoked" &&
+            !closed.verificationCodeHash && !closed.verificationToken && !closed.verificationExpiresAt &&
+            (await addresses(colleague)).agencyDomainVerified && (await addresses(readExtras.access_token)).addresses.length===1);
+          // Restore the synthetic address for the independent expired-address and pagination checks below.
+          await prisma.userVerifiedEmail.update({where,data:{status:"pending_inbox_check"}});
+        }
         await prisma.verifiedDomain.update({ where: { id: domain.id }, data: { status: "removed" } });
         await prisma.userVerifiedEmail.update({ where: { id: saved.id }, data: { status: "expired" } });
         const expired = await addresses(colleague);

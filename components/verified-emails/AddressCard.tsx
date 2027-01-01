@@ -16,6 +16,7 @@ type VerifiedEmail = {
 
 type Props = {
   record: VerifiedEmail;
+  example?: boolean;
   onRevoke: (id: string) => void;
   onContinueVerify?: (email: string) => void;
 };
@@ -33,38 +34,57 @@ const STATUS_CONFIG: Record<string, { label: string; tone: BadgeTone }> = {
   expired:              { label: "Expired", tone: "danger" },
 };
 
-export function AddressCard({ record, onRevoke, onContinueVerify }: Props) {
+export function AddressCard({ record, onRevoke, onContinueVerify, example = false }: Props) {
   const [testing, setTesting] = useState(false);
-  const [tested, setTested] = useState(false);
+  const [message, setMessage] = useState("");
   const [revoking, setRevoking] = useState(false);
-
   const cfg = STATUS_CONFIG[record.status] ?? STATUS_CONFIG.pending_inbox_check;
 
   async function sendTest() {
+    if (testing || revoking) return;
+    if (example) { setMessage("Test held. No email was sent."); return; }
     setTesting(true);
-    await fetch(`/api/agent/verified-emails/${record.id}`, { method: "POST" });
-    setTesting(false);
-    setTested(true);
-    setTimeout(() => setTested(false), 4000);
+    setMessage("");
+    try {
+      const response = await fetch(`/api/agent/verified-emails/${record.id}`, { method: "POST" });
+      const { delivery } = await response.json();
+      if (response.ok && delivery === "accepted") setMessage("Your email service accepted the test. Check your inbox.");
+      else if (delivery === "held") setMessage("Test held. No email was sent.");
+      else if (delivery === "blocked" || delivery === "suppressed") setMessage("Test blocked. Check the address and domain.");
+      else setMessage("We couldn’t confirm the test. Check your inbox before trying again.");
+    } catch {
+      setMessage("We couldn’t confirm the test. Check your inbox before trying again.");
+    } finally {
+      setTesting(false);
+    }
   }
 
   async function revoke() {
+    if (testing || revoking) return;
+    if (example) { onRevoke(record.id); return; }
     setRevoking(true);
-    await fetch(`/api/agent/verified-emails/${record.id}`, { method: "DELETE" });
-    onRevoke(record.id);
+    setMessage("");
+    try {
+      const response = await fetch(`/api/agent/verified-emails/${record.id}`, { method: "DELETE" });
+      if (!response.ok || !(await response.json()).ok) throw new Error();
+      onRevoke(record.id);
+    } catch {
+      setMessage("We couldn’t confirm removal. Refresh before trying again.");
+    } finally {
+      setRevoking(false);
+    }
   }
 
   const domainWarning =
     record.status === "verified" &&
-    record.verifiedDomain &&
-    record.verifiedDomain.status !== "verified";
+    record.verifiedDomain?.status !== "verified";
 
   return (
     <div className="rounded-xl border border-gray-200 bg-white px-5 py-4">
-      <div className="flex items-start justify-between gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex items-center gap-2 flex-wrap mb-1">
-            <p className="text-sm font-semibold text-gray-900">{record.email}</p>
+            <p className="text-sm font-semibold break-all text-gray-900">{record.email}</p>
             <Badge tone={cfg.tone} caps={false}>{cfg.label}</Badge>
           </div>
           <div className="flex items-center gap-3 flex-wrap">
@@ -79,16 +99,16 @@ export function AddressCard({ record, onRevoke, onContinueVerify }: Props) {
           </div>
           {domainWarning && (
             <p className="text-xs text-[color:var(--agent-danger,#C73E3E)] mt-1">
-              Domain authentication issue: check DNS settings
+              Check the domain settings before testing this address.
             </p>
           )}
         </div>
 
         <div className="flex items-center gap-2 flex-shrink-0">
-          {record.status === "verified" && (
-            <Button variant="secondary" size="sm" onClick={sendTest} loading={testing} title="Send test email">
+          {record.status === "verified" && !domainWarning && (
+            <Button variant="secondary" size="sm" onClick={sendTest} loading={testing} disabled={revoking} title="Send test email">
               <PaperPlaneTilt className="w-3.5 h-3.5" />
-              {tested ? "Sent" : "Test"}
+              Test
             </Button>
           )}
           {record.status === "pending_inbox_check" && onContinueVerify && (
@@ -96,11 +116,12 @@ export function AddressCard({ record, onRevoke, onContinueVerify }: Props) {
               Enter code
             </Button>
           )}
-          <Button variant="ghost" size="sm" icon onClick={revoke} loading={revoking} title="Remove">
+          <Button variant="ghost" size="sm" icon onClick={revoke} loading={revoking} disabled={testing} title="Remove" aria-label={"Remove " + record.email}>
             <Trash className="w-4 h-4" />
           </Button>
         </div>
       </div>
+      <p role="status" className="text-xs mt-1 text-gray-600 empty:hidden">{message}</p>
     </div>
   );
 }
