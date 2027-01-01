@@ -112,3 +112,6 @@ e8f2a173a46105b6da7696954852a3e15308c6f1:lib/command/help/decisions.jsonl:generi
 
 # Verified the review-access.ts checksum for enquiry progress approvals.
 1971d5d7a6fc4fc7edea13055cfac7f4f1cdbe48:lib/command/help/decisions.jsonl:generic-api-key:346
+
+# Verified the review-access.ts checksum for portal defaults approvals.
+4b26fe1de60248785df438893eddd87b70379f62:lib/command/help/decisions.jsonl:generic-api-key:349
