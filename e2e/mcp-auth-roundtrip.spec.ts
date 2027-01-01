@@ -1123,6 +1123,25 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
         await page.goto(BASE + "/agent/to-do", { timeout: 180000 });
         await expect(page.getByText("Check file title",{exact:true}).first()).toBeVisible({timeout:60000});
         console.log("Signed-in director matched an overdue file task in To Do and kept personal, completed and review items separate.");
+        if (process.env.MCP_CHECK_REVIEW_STATUS==="1") {
+          const taskId=checks.find(t=>t.title==="Review file progress")!.taskRef;
+          const finish=()=>account.callTool({name:"complete_task",arguments:{taskId,idempotencyKey:"browser-review-finish"}});
+          const reopen=()=>account.callTool({name:"manage_task",
+            arguments:{taskId,action:"reopen",idempotencyKey:"browser-review-reopen"}});
+          expect(js(await finish())).toMatchObject({taskId,status:"done",duplicate:false});
+          expect((await tasks("reviews")).some(t=>t.taskRef===taskId)).toBe(false);
+          expect((await tasks("completedReviews")).some(t=>t.taskRef===taskId)).toBe(true);
+          expect(js(await reopen())).toMatchObject({taskId,status:"open",duplicate:false});
+          const oldFinish=await finish();
+          expect(js(oldFinish)).toMatchObject({duplicate:true});
+          expect(js(oldFinish)).not.toHaveProperty("status");
+          expect(oldFinish.content).toEqual(expect.arrayContaining([expect.objectContaining({
+            type:"text",text:expect.stringContaining("Check the current task"),
+          })]));
+          expect((await tasks("reviews")).some(t=>t.taskRef===taskId)).toBe(true);
+          expect((await tasks("completedReviews")).some(t=>t.taskRef===taskId)).toBe(false);
+          console.log("Signed-in director finished and reopened one shared review. An older completion did not claim it was done.");
+        }
       }
     }
 

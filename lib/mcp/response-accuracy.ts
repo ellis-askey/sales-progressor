@@ -7,6 +7,10 @@
 // DB (milestone states, tracker closedAt, gate milestone states, open-blocking-checkpoint flag) — these
 // helpers only PHRASE the already-determined outcome; they NEVER recompute the gate rule.
 
+// A repeated key returns no row. It cannot verify the task, date, assignee
+// or current status, even if this attempt supplied the same details.
+export const repeatedTaskRequest = "This attempt made no changes. Check the current task in To Do before trying again.";
+
 export type MilestoneStatus = "locked" | "available" | "complete" | "not_required" | string;
 
 // A milestone's automatic counterpart (e.g. PM14→VM10, PM20→VM21) derived from canonical before/after

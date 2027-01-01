@@ -27,6 +27,7 @@ import type { AccessScope } from "@/lib/security/access-scope";
 import type { McpActor } from "@/lib/mcp/audit";
 import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
 import { executeIdempotentWrite, recordPersistentAudit } from "@/lib/mcp/actions/persistence";
+import { repeatedTaskRequest } from "@/lib/mcp/response-accuracy";
 import {
   recordManualChase,
   escalateChaseTask,
@@ -295,14 +296,14 @@ export function registerCanonicalChaseTools(server: McpServer, scope: AccessScop
       description:
         "Use action handover with saleRef and handover.type request, nudge or update. Get recipientRef, taskRef and version from get_sale_tasks view handovers. Requests follow the sale. Only a returned restoreDateRef allows undo of a previous overdue date. Repeat the saved version with previousDueDate as dueDate and no other edits. A nudge alerts the current assignee once in 24 hours. Only the person responsible can change progress. Omit approvalRef for a review, then repeat the exact handover with its separate TSP approvalRef. " +
         "For an existing internal task: assign / reassign (hand the task to a colleague - pass assigneeUserId; the assignee must be an ACTIVE member who already works files in your scope); " +
-        "reopen (a completed task back to open). Use create_task / complete_task / amend_task / reschedule_task / snooze_task for the other task operations. There is no task delete - tasks are never hard-removed. " +
-        "Use taskId for assign, reassign and reopen only.",
+        "reopen (return a completed task or shared review to open, keeping its due date). Use create_task / complete_task / amend_task / reschedule_task / snooze_task for the other task operations. Only the creator can remove a task permanently in TSP. " +
+        "Use taskId for assign, reassign and reopen only. For a shared review, use its taskRef as taskId. A hold return date is separate.",
       inputSchema: {
         action: z.enum(["assign", "reassign", "reopen", "handover"]),
         saleRef: z.string().min(1).optional(),
         handover: handover.optional(),
         approvalRef: z.string().min(1).optional(),
-        taskId: z.string().min(1).optional().describe("The task id (from get_sale_tasks)"),
+        taskId: z.string().min(1).optional().describe("The task id from get_sale_tasks or taskRef from get_work_queue lens todos"),
         assigneeUserId: z.string().optional().describe("Who to assign to (assign / reassign). Must be an active teammate in your scope."),
         ...idem,
       },
@@ -326,7 +327,8 @@ export function registerCanonicalChaseTools(server: McpServer, scope: AccessScop
           );
           if (!duplicate && result) await notifyTaskChange(scope, actor.userId, result).catch(() => {});
           await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "manage_task", action, saleId: result?.transactionId ?? null, outcome: "completed", resultSummary: duplicate ? "idempotent replay" : "reopened" }).catch(() => {});
-          return out(duplicate ? "Already applied - nothing changed." : "Reopened the task.", { taskId, status: result?.status ?? "open", duplicate });
+          if (duplicate) return out(repeatedTaskRequest, { duplicate: true });
+          return out("Reopened the task.", { taskId, status: result?.status, duplicate });
         }
         // assign / reassign
         if (!a.assigneeUserId) return out(`${action} needs an assigneeUserId.`);
@@ -363,7 +365,8 @@ export function registerCanonicalChaseTools(server: McpServer, scope: AccessScop
         });
         if (!duplicate && result) await notifyTaskChange(scope, actor.userId, result).catch(() => {});
         await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "manage_task", action, saleId: result?.transactionId ?? null, outcome: "completed", resultSummary: duplicate ? "idempotent replay" : `assigned to ${assigneeId}` }).catch(() => {});
-        return out(duplicate ? "Already applied - nothing changed." : action === "assign" ? "Assigned the task." : "Reassigned the task.", { taskId, assignedToId: assigneeId, duplicate });
+        if (duplicate) return out(repeatedTaskRequest, { duplicate: true });
+        return out(action === "assign" ? "Assigned the task." : "Reassigned the task.", { taskId, assignedToId: assigneeId, duplicate });
       } catch (err) {
         await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "manage_task", action, outcome: "failed", resultSummary: taskError(err) }).catch(() => {});
         return out(`Could not ${action} that task: ${taskError(err)}`);

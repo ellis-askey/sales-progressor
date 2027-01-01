@@ -5582,6 +5582,35 @@ async function main() {
             !refreshed.completedAt && refreshed.title===shared.title && refreshed.dueDate?.getTime()===seed.dueDate.getTime() &&
             refreshed.createdById===p1.id && (await queue("reviews")).items[0].taskRef===shared.id &&
             await alerts("task_reopened",p1.id)===1 && (await queue("completedReviews")).total===1);
+          const oldFinish = await invoke("complete_task",finishCheck);
+          const wrongReview = await invoke("manage_task",{...reopen,taskId:doneReview.id});
+          check("A repeat after reopening never reports done or creates a second completion alert",
+            oldFinish.duplicate && !("status" in oldFinish) && (await queue("reviews")).items[0].taskRef===shared.id &&
+            await alerts("task_completed",p1.id)===1);
+          check("A reused request for a different review never reports it open",
+            wrongReview.duplicate && !("status" in wrongReview) && (await queue("completedReviews")).items[0].taskRef===doneReview.id);
+          const used = {taskId:own.id,idempotencyKey:finishCheck.idempotencyKey};
+          const repeated = [
+            await invoke("create_task",{saleRef,title:"Never created",idempotencyKey:finishCheck.idempotencyKey}),
+            await invoke("amend_task",{...used,title:"Never applied"}),
+            await invoke("reschedule_task",{...used,dueDate:""}),
+            await invoke("snooze_task",{...used,days:1}),
+            await invoke("manage_task",{...used,action:"assign",assigneeUserId:p2.id}),
+            await invoke("manage_task",{...used,action:"reassign",assigneeUserId:p2.id}),
+          ];
+          const unchangedOwn = await prisma.manualTask.findUniqueOrThrow({where:{id:own.id}});
+          check("Reused requests cannot report a new date, assignee or text as saved",
+            repeated.every(r=>r.duplicate && !("dueDate" in r) && !("assignedToId" in r) && !r.taskId) &&
+            unchangedOwn.title===own.title && !unchangedOwn.assignedToId && unchangedOwn.dueDate?.getTime()===own.dueDate?.getTime() &&
+            !(await prisma.manualTask.count({where:{transactionId:saleRef,title:"Never created"}})));
+          const again = await invoke("complete_task",{taskId:shared.id,idempotencyKey:"new-shared-completion"});
+          const oldRestore = await invoke("manage_task",reopen);
+          check("An older reopen cannot overwrite a later completion or claim the review is open",
+            again.status==="done" && oldRestore.duplicate && !("status" in oldRestore) &&
+            !(await queue("reviews")).total && await alerts("task_completed",p1.id)===2 && await alerts("task_reopened",p1.id)===1);
+          check("A new request reopens the same review with its original date",
+            (await invoke("manage_task",{...reopen,idempotencyKey:"new-shared-reopen"})).status==="open" &&
+            (await queue("reviews")).items[0].dueDate==="2020-10-01" && await alerts("task_reopened",p1.id)===2);
           const holdRow = await prisma.transactionHoldPeriod.create({data:{transactionId:saleRef,startedById:id,
             startedAt:new Date("2020-01-03"),plannedEndAt:new Date("2020-02-14"),reason:"Chain timing example"}});
           check("An active file does not show a stale hold as a review", (await queue("reviews")).total===1);

@@ -1149,6 +1149,13 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       AND source='jan04-chain-delivery' AND ((guide='help.w048' AND version=7))`)).rows.length === 1 &&
       (await count()) === original + ids.length + 299 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
 
+    const taskStatusProposal = migration("20270102004000_help_mcp_task_status");
+    await admin.query(taskStatusProposal);
+    await admin.query(taskStatusProposal);
+    check("Help: shared review status and repeat requests", (await admin.query(`SELECT guide FROM "HelpRevision" WHERE decision='draft' AND actor IS NULL
+      AND source='jan04-task-status' AND ((guide='help.w064' AND version=6))`)).rows.length === 1 &&
+      (await count()) === original + ids.length + 300 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
+
     const { guides, validCopy } = await import("../lib/command/help/registry");
     const proposals = await admin.query(`SELECT * FROM (
       SELECT DISTINCT ON (guide) guide, copy, source FROM "HelpRevision" ORDER BY guide,version DESC
@@ -1165,6 +1172,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       /document/i.test(connection.copy.finish) && /separate approval/i.test(connection.copy.finish));
 
     await admin.query("ROLLBACK TO SAVEPOINT seeded");
+    newGuides.push("help.w064");
     newGuides.push("help.w048");
     newGuides.push("help.w012");
     newGuides.push("help.w008");
@@ -1410,6 +1418,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     await admin.query(firstSaleProposal);
     await admin.query(hubChecksProposal);
     await admin.query(chainDeliveryProposal);
+    await admin.query(taskStatusProposal);
     check("Help: edited or released assistant guidance is protected", (await count()) === protectedCount);
     check("Help: no changes to edited, released, rejected, stale or superseded guides",
       JSON.stringify(before) === JSON.stringify(await history()));

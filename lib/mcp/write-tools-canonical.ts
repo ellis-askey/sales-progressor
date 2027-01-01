@@ -24,7 +24,7 @@ import { consumeAndExecute, recordPersistentAudit } from "@/lib/mcp/actions/pers
 import { confirmationHash, selectReminder, lockReminder, finishReminder } from "@/lib/mcp/repo/reminder-confirmation";
 import { loadEvidenceSource, insertMilestoneEvidenceInTx, attributionLine } from "@/lib/mcp/repo/canonical-correspondence-action";
 import { AUTO_COUNTERPART_OF } from "@/lib/services/exchange-completion-rules";
-import { milestoneCounterpartOutcome, enquiryLoopOutcome } from "@/lib/mcp/response-accuracy";
+import { milestoneCounterpartOutcome, enquiryLoopOutcome, repeatedTaskRequest } from "@/lib/mcp/response-accuracy";
 
 type MRow = { code: string; status: string; title: string; side: string; prerequisites: string[] };
 type ToolOutput = { content: Array<{ type: "text"; text: string }> };
@@ -108,23 +108,25 @@ export function registerCanonicalWriteTools(server: McpServer, scope: AccessScop
     async (a) => {
       const r = await canonicalCreateTask(mcp, scope, actor, { saleId: String(a.saleRef), title: String(a.title), dueDate: a.dueDate ? String(a.dueDate) : undefined, kind: (a.kind as "task" | "reminder") ?? "task", idempotencyKey: a.idempotencyKey ? String(a.idempotencyKey) : undefined });
       if (!r.ok) return out(`Could not create that: ${r.error}`);
-      return out(r.duplicate ? "An identical task was already created — not duplicated." : `Created on the file.`, { taskId: r.taskId ?? null, duplicate: !!r.duplicate });
+      if (r.duplicate) return out(repeatedTaskRequest, { duplicate: true });
+      return out(`Created on the file.`, { taskId: r.taskId ?? null, duplicate: false });
     },
   );
 
-  const taskRef = { taskId: z.string().min(1).describe("The id of an existing task (from get_sale_tasks)") };
+  const taskRef = { taskId: z.string().min(1).describe("The task id from get_sale_tasks or taskRef from get_work_queue lens todos") };
 
   server.registerTool(
     "complete_task",
     {
       title: "Mark a task complete",
-      description: "Mark an existing manual task complete (status → done). Canonical update through the restricted role; idempotent; audited. Only tasks on a sale within your permitted scope can be completed.",
+      description: "Finish a file task you are responsible for or a shared file review. Pass its taskRef as taskId. A hold return date has no task to complete. Use manage_task action reopen to put a completed item back. Check the current list after a repeat.",
       inputSchema: { ...taskRef, ...idem },
     },
     async (a) => {
       const r = await canonicalUpdateTask(mcp, scope, actor, { taskId: String(a.taskId), patch: { status: "done" }, opLabel: "complete_task", idempotencyKey: a.idempotencyKey ? String(a.idempotencyKey) : undefined });
       if (!r.ok) return out(`Could not complete that task: ${r.error}`);
-      return out(r.duplicate ? "That task was already completed — nothing changed." : "Marked the task complete.", { taskId: r.taskId, status: r.status ?? "done", duplicate: !!r.duplicate });
+      if (r.duplicate) return out(repeatedTaskRequest, { duplicate: true });
+      return out("Marked the task complete.", { taskId: r.taskId, status: r.status, duplicate: false });
     },
   );
 
@@ -142,7 +144,8 @@ export function registerCanonicalWriteTools(server: McpServer, scope: AccessScop
       if (a.notes !== undefined) patch.notes = String(a.notes);
       const r = await canonicalUpdateTask(mcp, scope, actor, { taskId: String(a.taskId), patch, opLabel: "amend_task", idempotencyKey: a.idempotencyKey ? String(a.idempotencyKey) : undefined });
       if (!r.ok) return out(`Could not amend that task: ${r.error}`);
-      return out(r.duplicate ? "An identical amendment was already applied — nothing changed." : "Updated the task.", { taskId: r.taskId, duplicate: !!r.duplicate });
+      if (r.duplicate) return out(repeatedTaskRequest, { duplicate: true });
+      return out("Updated the task.", { taskId: r.taskId, duplicate: false });
     },
   );
 
@@ -157,7 +160,8 @@ export function registerCanonicalWriteTools(server: McpServer, scope: AccessScop
       const dueDate = String(a.dueDate).trim() === "" ? null : String(a.dueDate);
       const r = await canonicalUpdateTask(mcp, scope, actor, { taskId: String(a.taskId), patch: { dueDate }, opLabel: "reschedule_task", idempotencyKey: a.idempotencyKey ? String(a.idempotencyKey) : undefined });
       if (!r.ok) return out(`Could not reschedule that task: ${r.error}`);
-      return out(dueDate ? `Rescheduled the task to ${dueDate}.` : "Cleared the task's due date.", { taskId: r.taskId, dueDate, duplicate: !!r.duplicate });
+      if (r.duplicate) return out(repeatedTaskRequest, { duplicate: true });
+      return out(dueDate ? `Rescheduled the task to ${dueDate}.` : "Cleared the task's due date.", { taskId: r.taskId, dueDate, duplicate: false });
     },
   );
 
@@ -175,7 +179,8 @@ export function registerCanonicalWriteTools(server: McpServer, scope: AccessScop
       const dueDate = due.toISOString().slice(0, 10);
       const r = await canonicalUpdateTask(mcp, scope, actor, { taskId: String(a.taskId), patch: { dueDate }, opLabel: "snooze_task", idempotencyKey: a.idempotencyKey ? String(a.idempotencyKey) : undefined });
       if (!r.ok) return out(`Could not snooze that task: ${r.error}`);
-      return out(`Snoozed the task ${days} day${days === 1 ? "" : "s"} (now due ${due.toISOString().slice(0, 10)}).`, { taskId: r.taskId, dueDate, duplicate: !!r.duplicate });
+      if (r.duplicate) return out(repeatedTaskRequest, { duplicate: true });
+      return out(`Snoozed the task ${days} day${days === 1 ? "" : "s"} (now due ${due.toISOString().slice(0, 10)}).`, { taskId: r.taskId, dueDate, duplicate: false });
     },
   );
 
