@@ -11,7 +11,7 @@
 // underlying query runs per request.
 
 import { prisma } from "@/lib/prisma";
-import { fileBucket } from "@/lib/email/audience-buckets";
+import { fileOffersTspProviders } from "@/lib/services/survey-providers";
 import { buildDueSteps } from "@/lib/chase/step-questions";
 import {
   getMilestonesCached,
@@ -427,7 +427,10 @@ export async function SidebarPanel({
         freeOnExchange: transaction.freeOnExchange ?? null,
         firstOutsourcedFree: transaction.firstOutsourcedFree ?? null,
       }}
-      offersTspProviders={fileBucket({ progressionBusinessId: transaction.progressionBusinessId ?? null, isTsp: transaction.progressionBusiness?.isTsp ?? false }) === "tsp_outsourced"}
+      offersTspProviders={!!transaction.serviceType && fileOffersTspProviders({
+        serviceType: transaction.serviceType, progressionBusinessId: transaction.progressionBusinessId ?? null,
+        isTsp: transaction.progressionBusiness?.isTsp ?? false,
+      })}
       recommendedFirms={recommendedFirms}
       checkIn={{
         transactionId: transaction.id,

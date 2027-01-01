@@ -5553,12 +5553,30 @@ async function main() {
         };
         const count=async()=>JSON.stringify([await prisma.outboundMessage.count(),await prisma.outboundEmailQueue.count()]);
         const noDelivery=await count();
+        const {planSurveyQuote}=await import("@/lib/services/survey-quote");
+        const agent=await prisma.user.findUniqueOrThrow({where:{id}});
+        const native=()=>planSurveyQuote(prisma,{kind:"agency",agencyIds:[FIC.agencyA]},agent,saleRef,null,false)
+          .catch(()=>null);
         await file({serviceType:"self_managed",progressionBusinessId:tsp.id});
-        check("No quotes on a self-managed sale",!(await preview()).approvalRef);
+        check("No quotes on a self-managed sale",!await native() && !(await preview()).approvalRef);
         await file({serviceType:"outsourced",progressionBusinessId:null});
-        check("No quote without the sidebar action",!(await preview()).approvalRef);
+        const legacy=await native();
+        check("An omitted sale reference cannot select the first accessible file",
+          !await planSurveyQuote(prisma,{kind:"agency",agencyIds:[FIC.agencyA]},agent,
+            undefined as unknown as string,null,false).catch(()=>null));
+        check("A viewer cannot send a quote link on an otherwise eligible sale",
+          !await planSurveyQuote(prisma,{kind:"agency",agencyIds:[FIC.agencyA]},
+            {...agent,role:"viewer"},saleRef,null,false).catch(()=>null));
+        check("Legacy TSP-managed sale offers the same current buyer and private form in TSP and chat",
+          legacy?.buyerId===buyer.id && legacy.route.audienceBucket==="tsp_outsourced" &&
+          !JSON.stringify(legacy).includes(key) && !!(await preview()).approvalRef);
+        const legacyApproval=await prepare();
+        await prisma.emailBucketToggle.upsert({where:{bucket:"tsp_outsourced"},
+          create:{bucket:"tsp_outsourced",enabled:false},update:{enabled:false}});
+        check("The TSP email switch covers older managed files as well",!await native() && !(await preview()).approvalRef);
+        await prisma.emailBucketToggle.update({where:{bucket:"tsp_outsourced"},data:{enabled:true}});
         await file({progressionBusinessId:external.id});
-        check("No TSP provider link for an external progression business",!(await preview()).approvalRef);
+        check("No TSP provider link for an external progression business",!await native() && !(await preview()).approvalRef && !(await save(legacyApproval)).executed);
         await file({progressionBusinessId:tsp.id,agentUserId:id});
         const listed=await invoke("get_sale_contacts",{saleRef});
         check("The eligible client reference comes from this sale, with no old buyer or private address",
@@ -5585,7 +5603,7 @@ async function main() {
           unsubscribedAt:new Date(),chasesPausedUntil:new Date("2099-01-01"),portalToken:null,email:null})) {
           const ref=await prepare();
           await contact({[field]:value});
-          check("Buyer protection "+field,!(await save(ref)).executed && !(await preview()).approvalRef);
+          check("Buyer protection "+field,!await native() && !(await save(ref)).executed && !(await preview()).approvalRef);
           await contact({[field]:field==="portalEligible"?true:field==="portalToken"?key:field==="email"?buyer.email:null});
         }
         const same=await prepare();
@@ -5593,26 +5611,26 @@ async function main() {
         check("Renewing the private link invalidates the old decision",!(await save(same)).executed);
         const original=await prepare();
         await file({activeBuyerRoundId:former.id});
-        check("A buyer change blocks the proposed recipient",!(await save(original)).executed && !(await preview()).approvalRef);
+        check("A buyer change blocks the proposed recipient",!await native() && !(await save(original)).executed && !(await preview()).approvalRef);
         await file({activeBuyerRoundId:FIC.roundX1});
         for (const [field,value] of Object.entries({clientEmailsPaused:true,purchaserEmailsPaused:true,status:"on_hold",exchangedAt:new Date()})){
           const approval=await prepare();
           await file({[field]:value});
-          check("File protection "+field,!(await save(approval)).executed && !(await preview()).approvalRef);
+          check("File protection "+field,!await native() && !(await save(approval)).executed && !(await preview()).approvalRef);
           await file({[field]:field==="status"?"active":field==="exchangedAt"?null:false});
         }
         const pending=await prepare();
         const joint=await prisma.contact.create({data:{propertyTransactionId:saleRef,buyerRoundId:FIC.roundX1,
           roleType:"purchaser",name:"Joint Buyer",email:"joint-quote@fic.example",portalToken:"joint-quote-private"}});
-        check("Never guess between two eligible buyers",!(await save(pending)).executed && !(await preview()).approvalRef);
+        check("Never guess between two eligible buyers",!await native() && !(await save(pending)).executed && !(await preview()).approvalRef);
         await prisma.contact.update({where:{id:joint.id},data:{portalToken:null,email:buyer.email}});
-        check("A shared address blocks the private form",!(await preview()).approvalRef);
+        check("A shared address blocks the private form",!await native() && !(await preview()).approvalRef);
         await prisma.contact.update({where:{id:joint.id},data:{email:null}});
         const proposal=await prepare();
         const toggle=(enabled:boolean)=>prisma.emailBucketToggle.upsert({where:{bucket:"tsp_outsourced"},
           create:{bucket:"tsp_outsourced",enabled},update:{enabled}});
         await toggle(false);
-        check("The platform email switch still applies after approval",!(await save(proposal)).executed && !(await preview()).approvalRef);
+        check("The platform email switch still applies after approval",!await native() && !(await save(proposal)).executed && !(await preview()).approvalRef);
         await toggle(true);
         const ref=await prepare();
         check("No redirected contact or scope change after signing",!(await save(ref,{contactRef:prior.id})).executed &&
