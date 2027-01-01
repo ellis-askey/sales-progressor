@@ -94,3 +94,6 @@ b154df3143f61e1cd5f1c61c28dccb7cca15c496:lib/command/help/decisions.jsonl:generi
 
 # Verified the review-access.ts checksum for filed email suggestions.
 4e7927bf98eefeb8fcfe99849d2061b86b71ea27:lib/command/help/decisions.jsonl:generic-api-key:250
+
+# Verified the review-access.ts checksum for automated client wording.
+cb608af283f1a23e9a1319db88fc3a05540373af:lib/command/help/decisions.jsonl:generic-api-key:278
