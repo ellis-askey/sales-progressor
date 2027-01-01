@@ -380,6 +380,167 @@ async function main() {
       check("The queue drain leaves one unsent email on hold with a correspondence record", drained.sent === 0 &&
         drained.skipped === 1 && row.sentAt === null && row.errorAt === null && !!row.outboundMessageId);
       const other = await login();
+      if (process.argv.includes("--service-handover")) {
+        const {loadApproval}=await import("@/lib/mcp/http/confirm-page");
+        const {canReviewApproval}=await import("@/lib/mcp/http/review-access");
+        const saleRef=FIC.saleX1;
+        const api=async(name:string,args:object,token=first.access_token)=>{
+          const result=await (await rpc("tools/call",{name,arguments:args},token)).json();
+          return JSON.parse(result.result?.content?.[1]?.text??"{}");
+        };
+        const read=(token?:string,extra:object={})=>api("get_sale_tasks",{saleRef,view:"serviceOptions",...extra},token);
+        const preview=(change:object,token?:string)=>api("preview_assign_file",change,token);
+        const execute=(change:object,approvalRef:string,token?:string)=>api("assign_file",{...change,approvalRef},token);
+        const accept=async(change:object,person:string=id,token?:string)=>{
+          const ref=(await preview(change,token)).approvalRef;
+          assert(ref,"Expected a private review");
+          const record=await loadApproval(prisma,ref);
+          assert(record && await canReviewApproval(record,person));
+          assert(await activatePersistentApproval((sql,p)=>prisma.$queryRawUnsafe(sql,...p),ref,person));
+          return {ref,display:JSON.stringify(record.display)};
+        };
+        const update=(data:object)=>prisma.propertyTransaction.update({where:{id:saleRef},data});
+        const state=()=>prisma.propertyTransaction.findUniqueOrThrow({where:{id:saleRef}});
+        const notes=()=>prisma.outboundMessage.count({where:{transactionId:saleRef,isAuditNote:true,content:{startsWith:"Progression service changed"}}});
+        const pending=()=>prisma.outboundEmailQueue.count();
+        const before=await pending();
+        const firm=await prisma.solicitorFirm.create({data:{name:"Fictitious Conveyancing"}});
+        const handler=await prisma.solicitorContact.create({data:{name:"Handler One",firmId:firm.id}});
+        const nextHandler=await prisma.solicitorContact.create({data:{name:"Handler Two",firmId:firm.id}});
+        const business=await prisma.progressionBusiness.create({data:{name:"Local Cedar Progression",isTsp:false,mcpEnabled:true}});
+        const second=await prisma.progressionBusiness.create({data:{name:"Second progression company",isTsp:false,mcpEnabled:true}});
+        const updateBusiness=(data:object)=>prisma.progressionBusiness.update({where:{id:business.id},data});
+        const make=(role:"owner"|"progressor")=>prisma.user.create({data:{role:"sales_progressor",progressionBusinessId:business.id,
+          progressionBusinessRole:role,mcpEnabled:true,name:"Local "+role,email:"handover-"+role+"@fic.example"}});
+        const owner=await make("owner"),member=await make("progressor");
+        const ownerToken=(await login(owner.id,owner.sessionVersion)).access_token;
+        const memberToken=(await login(member.id,member.sessionVersion)).access_token;
+        const negotiator=await prisma.user.create({data:{agencyId:FIC.agencyA,name:"Team Member",role:"negotiator",mcpEnabled:true,
+          email:"handover-agent@fic.example",canViewAllFiles:true}});
+        const negotiatorToken=(await login(negotiator.id,negotiator.sessionVersion)).access_token;
+        const price=38500000;
+        await update({agentUserId:id,assignedUserId:null,purchasePrice:price});
+        const terms={type:"flat",pence:25000};
+        const link=await prisma.progressionBusinessClient.create({data:{agencyId:FIC.agencyA,progressionBusinessId:business.id,feeModel:terms}});
+        const another=await prisma.progressionBusinessClient.create({data:{agencyId:FIC.agencyA,progressionBusinessId:second.id}});
+        const revise=(data:object)=>prisma.progressionBusinessClient.update({where:{id:link.id},data});
+        type Destination={name:string;blocked:string|null;selection:{saleRef:string;action:string;destinationRef:string;version:string}};
+        const selected=async()=>((await read()).destinations as Destination[]).find(x=>x.name===business.name)?.selection;
+        const partial=await read(readonly.access_token);
+        check("Directors see missing solicitors and a clash with an existing TSP file. No admission with a partial file",
+          partial.missing.length===2 && partial.destinations.length===2 && partial.destinations.every((r:Destination)=>r.blocked&&!r.selection));
+        check("No foreign file, negotiator, other business or mixed request can see service options",
+          !(await read(undefined,{saleRef:FIC.saleB1})).destinations && !(await read(negotiatorToken)).destinations &&
+          !(await read(ownerToken)).destinations && !(await read(undefined,{historyTaskId:"extra"})).destinations);
+        await prisma.propertyTransaction.update({where:{id:FIC.saleA1},data:{status:"completed"}});
+        await update({vendorSolicitorFirmId:firm.id,vendorSolicitorContactId:handler.id,purchaserSolicitorFirmId:firm.id,
+          purchaserSolicitorContactId:nextHandler.id});
+        const oldRound=await prisma.buyerRound.create({data:{transactionId:saleRef,roundNumber:2}});
+        await prisma.contact.create({data:{roleType:"purchaser",name:"Old buyer",email:"former-buyer@fic.example",buyerRoundId:oldRound.id,
+          propertyTransactionId:saleRef}});
+        const contact=await prisma.contact.update({where:{id:buyer.id},data:{phone:null,email:null}});
+        const gap=await read();
+        check("A previous buyer's details cannot qualify the current buyer. No client addresses returned",
+          gap.missing.length===1 && gap.missing[0].includes("Buyer") && !JSON.stringify(gap).includes("@") && !await selected());
+        await prisma.contact.update({where:{id:contact.id},data:{email:"new-buyer@fic.example"}});
+        await update({assignedUserId:negotiator.id});
+        check("Existing agency assignment needs separate review first",!await selected());
+        await update({assignedUserId:null});
+        await prisma.solicitorContact.update({where:{id:handler.id},data:{isDemo:true}});
+        check("No demo solicitor on handover",!await selected());
+        await prisma.solicitorContact.update({where:{id:handler.id},data:{isDemo:false}});
+        const cases=await read();
+        check("Explicit selection among companies. Missing fee on another company stays blocked",
+          cases.destinations.find((r:Destination)=>r.name===second.name).blocked?.includes("fee") &&
+          cases.destinations.find((r:Destination)=>r.name===business.name).estimatePence===25000);
+        const exact=(await selected())!;
+        check("Refuse mixed inputs, missing references, stale fee versions and guessed companies",
+          !(await preview({...exact,userRef:id})).approvalRef && !(await preview({...exact,destinationRef:undefined})).approvalRef &&
+          !(await preview({...exact,version:"old"})).approvalRef && !(await preview({...exact,destinationRef:another.id})).approvalRef &&
+          !(await preview(exact,negotiatorToken)).approvalRef);
+        const shown=(await preview(exact)).approvalRef;
+        const record=await loadApproval(prisma,shown);
+        assert(record && await canReviewApproval(record,id));
+        await revise({removedAt:new Date()});
+        check("Removing the chosen company closes the signed-in review",!await canReviewApproval(record,id) && !(await preview(exact)).approvalRef);
+        await revise({removedAt:null});
+        process.env.PROGRESSION_BILLING_COLLECT="true";
+        check("Collection without an active plan blocks the company and reveals no account details",!await selected() &&
+          !JSON.stringify(await read()).match(/stripe|card|subscription/i));
+        await updateBusiness({stripeSubscriptionId:"synthetic-only",paymentFailedAt:new Date(),newFileCreationBlockedAt:new Date()});
+        check("Overdue block prevents intake",!await selected());
+        await updateBusiness({newFileCreationBlockedAt:null});
+        check("A warning within the grace period does not block intake",!!await selected());
+        process.env.PROGRESSION_BILLING_COLLECT="false";
+        await prisma.reminderRule.create({data:{name:"Progression handover check",targetMilestoneCode:"VM5",graceDays:2}});
+        const rule=await prisma.businessChaseRuleOverride.create({data:{progressionBusinessId:business.id,milestoneCode:"VM5",
+          graceDays:8,repeatEveryDays:4}});
+        await prisma.agencyChaseRuleOverride.create({data:{agencyId:FIC.agencyA,milestoneCode:"VM5",graceDays:6,repeatEveryDays:2}});
+        const original=(await selected())!;
+        const base=await accept(original);
+        check("The review privately names the receiving company, rate and TSP charge",base.display.includes(business.name) &&
+          base.display.includes("£250.00") && base.display.includes("£5") && !base.display.includes("new-buyer"));
+        await revise({feeModel:{type:"percent",bps:25}});
+        check("Changing terms after approval invalidates the handover",!(await execute(original,base.ref)).executed &&
+          (await state()).serviceType==="self_managed" && await notes()===0);
+        const pct=(await selected())!;
+        const approval=await accept(pct);
+        check("Percentage estimated against current price",approval.display.includes("£962.50"));
+        await prisma.businessChaseRuleOverride.update({where:{id:rule.id},data:{graceDays:7}});
+        check("Changed chase settings invalidate the old review",!(await execute(pct,approval.ref)).executed);
+        const attempt=await accept(pct);
+        check("An installation missing the fee trigger rolls back the sale and audit together",
+          !(await execute(pct,attempt.ref)).executed && (await state()).progressionBusinessId===null && await notes()===0);
+        const {readFileSync}=await import("node:fs");
+        const {Client}=await import("pg");
+        const admin=new Client({connectionString:pg.superuserUrl});
+        await admin.connect();
+        try {await admin.query(readFileSync("prisma/migrations/20261216120000_client_assignment_terms/migration.sql","utf8"));}
+        finally {await admin.end();}
+        const live=await accept(pct);
+        check("Connection and target are bound to one approval",!(await execute(pct,live.ref,other.access_token)).executed &&
+          !(await execute({...pct,destinationRef:another.id},live.ref)).executed);
+        const results=await Promise.all([execute(pct,live.ref),execute(pct,live.ref)]);
+        const saved=await state();
+        const grace=(snapshot:unknown)=>(snapshot as {VM5:{graceDays:number}}).VM5.graceDays;
+        check("Two attempts create one handover, one audit note, a £5 accrual, captured terms and the chosen timetable",
+          results.filter(r=>r.executed).length===1 && saved.serviceType==="outsourced" && saved.progressedBy==="progressor" &&
+          saved.progressionBusinessId===business.id && !!saved.outsourcedAt && !!saved.businessPerSaleChargedAt &&
+          !saved.businessPerSaleInvoicedAt && (saved.clientFeeTerms as {bps:number}).bps===25 && grace(saved.chaseRuleSnapshot)===7 &&
+          await notes()===1 && await pending()===before);
+        await revise({feeModel:terms});
+        check("A later fee change leaves the agreed terms on this sale",((await state()).clientFeeTerms as {bps:number}).bps===25);
+        await update({assignedUserId:member.id,assignedAt:new Date()});
+        const handback=(await read(ownerToken)).destinations[0].selection;
+        check("Only the managing owner can hand the sale back",!(await read()).destinations && !(await read(memberToken)).destinations &&
+          !(await preview(handback,memberToken)).approvalRef && !(await preview(handback)).approvalRef);
+        const back=await accept(handback,owner.id,ownerToken);
+        const reply=await execute(handback,back.ref,ownerToken);
+        const returned=await state();
+        check("Handback revokes file access, clears assignment and terms, keeps accrued date and restores agency chase timings",
+          reply.executed && returned.serviceType==="self_managed" && returned.progressedBy==="agent" &&
+          !returned.progressionBusinessId && !returned.assignedUserId && !returned.assignedAt && !returned.outsourcedAt &&
+          returned.businessPerSaleChargedAt?.getTime()===saved.businessPerSaleChargedAt?.getTime() && !returned.clientFeeTerms &&
+          grace(returned.chaseRuleSnapshot)===6 && !(await read(ownerToken)).destinations && await pending()===before && await notes()===2);
+        await prisma.progressionBusinessClient.updateMany({where:{agencyId:FIC.agencyA},data:{removedAt:new Date()}});
+        await prisma.agency.update({where:{id:FIC.agencyA},data:{connectedToTsp:true}});
+        process.env.OUTSOURCED_INTAKE_ENABLED="false";
+        check("Sunset flag closes the old TSP intake route",!(await read()).destinations.length);
+        process.env.OUTSOURCED_INTAKE_ENABLED="true";
+        await prisma.agency.update({where:{id:FIC.agencyA},data:{connectedToTsp:false}});
+        check("Global permission alone cannot open TSP intake",!(await read()).destinations.length);
+        await prisma.agency.update({where:{id:FIC.agencyA},data:{connectedToTsp:true}});
+        const legacy=(await read()).destinations[0].selection;
+        const tspReview=await accept(legacy);
+        const toTsp=await execute(legacy,tspReview.ref);
+        const final=await state();
+        check("Eligible legacy agency can hand over to TSP by name. No client email or new external accrual",
+          toTsp.executed && tspReview.display.includes("The Sales Progressor") && final.serviceType==="outsourced" &&
+          !final.progressionBusinessId && final.businessPerSaleChargedAt?.getTime()===saved.businessPerSaleChargedAt?.getTime() &&
+          grace(final.chaseRuleSnapshot)===2 && await pending()===before && await notes()===3);
+        console.log("SERVICE HANDOVER CHECKS PASSED",passed);
+        return;
+      }
       if (process.argv.includes("--team-assignments")) {
         const {loadApproval}=await import("@/lib/mcp/http/confirm-page");
         const {canReviewApproval}=await import("@/lib/mcp/http/review-access");

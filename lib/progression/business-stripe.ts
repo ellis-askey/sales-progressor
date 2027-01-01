@@ -33,8 +33,8 @@ export class BillingSetupRequiredError extends Error {
  *  A subscription only exists after a card was captured (syncBusinessSubscription
  *  promotes the card then creates it), so its presence is our "card on file"
  *  signal. Used by the add-sale / bring-in-a-sale gate once collection is live. */
-export async function businessBillingActive(businessId: string): Promise<boolean> {
-  const business = await prisma.progressionBusiness.findUnique({
+export async function businessBillingActive(businessId: string, db: import("@prisma/client").Prisma.TransactionClient = prisma): Promise<boolean> {
+  const business = await db.progressionBusiness.findUnique({
     where: { id: businessId },
     select: { stripeSubscriptionId: true },
   });

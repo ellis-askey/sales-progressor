@@ -10,12 +10,14 @@ export function registerCanonicalFileAssignTools(server: McpServer, scope: Acces
   const ctx = { scope, actor, mcp, baseUrl };
   const input = {
     saleRef: z.string().min(1).max(128),
-    action: z.enum(["owner", "progressor", "unassign_progressor"]),
-    userRef: z.string().min(1).max(128).optional().describe("Choose an eligible person from get_sale_tasks view fileAssignment. Omit only to clear the progressor."),
+    action: z.enum(["owner", "progressor", "unassign_progressor", "service"]),
+    userRef: z.string().min(1).max(128).optional().describe("For owner or progressor only. Choose a person from get_sale_tasks view fileAssignment."),
+    destinationRef: z.string().min(1).max(128).optional().describe("For service only. Use the exact selection in get_sale_tasks view serviceOptions."),
+    version: z.string().min(1).max(128).optional().describe("For service only. Use the saved version in the same selection."),
   };
   server.registerTool("preview_assign_file", {
     title: "Review who handles a sale",
-    description: "Use get_sale_tasks view fileAssignment first. Choose owner for the agency client manager, progressor for the person progressing it or unassign_progressor to clear that person. Check a matching name and work address in TSP. This can change who sees the file. No change to the service type or individual to-dos.",
+    description: "Use get_sale_tasks view fileAssignment for an owner, progressor or unassign_progressor. Check the work address in TSP. To change the progression service, use view serviceOptions and pass the exact selection for the chosen company or agency. Check changed file access, fees and chase settings before approval. Individual to-dos are separate.",
     inputSchema: input,
   }, async args => {
     const { reviewFileAssignment } = await import("@/lib/services/mcp-file-assignment");

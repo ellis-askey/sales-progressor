@@ -1595,11 +1595,6 @@ export async function switchServiceTypeAction(
     }
   }
 
-  const SERVICE_LABEL = { self_managed: "Self-managed", outsourced: "Outsourced" } as const;
-  const prevLabel = SERVICE_LABEL[tx.serviceType as "self_managed" | "outsourced"];
-  const nextLabel = SERVICE_LABEL[target];
-  const nextProgressedBy = target === "outsourced" ? "progressor" : "agent";
-
   // The chase timetable (chaseRuleSnapshot) is frozen per file at creation from
   // whoever owned it then. On a handover the owner changes, so rebuild it for the
   // NEW owner: the agency's own overrides for a take-back to self-progress, the
@@ -1614,47 +1609,11 @@ export async function switchServiceTypeAction(
     newProgressionBusinessId,
   );
 
-  await prisma.$transaction(async (db) => {
-    await db.propertyTransaction.update({
-      where: { id: transactionId },
-      data: {
-        serviceType: target,
-        progressedBy: nextProgressedBy,
-        chaseRuleSnapshot: newChaseRuleSnapshot,
-        // Outsourced → self_managed: drop any SP assignment, since no SP is
-        // managing the file anymore. Outsourced files keep their existing
-        // assignment (or null, which routes them to "Needs SP assigning").
-        // Switching TO outsourced (re)starts the SP waiting clock from now.
-        ...(target === "self_managed"
-          // Taking a file back: drop the SP assignment AND clear the external
-          // progression-business tag + outsourced stamp, so the company that was
-          // progressing it loses access (business access keys on
-          // progressionBusinessId). businessPerSaleChargedAt is left as-is — the
-          // company still earned its per-sale charge for the work it did.
-          ? { assignedUserId: null, assignedAt: null, progressionBusinessId: null, outsourcedAt: null }
-          // Routing to a progression business = a billable sale for them: tag it and
-          // stamp the £5 (businessPerSaleChargedAt), same as a newly-created sale. The
-          // daily cron collects it onto their next invoice. Reset businessPerSaleInvoicedAt
-          // so that if this sale was previously invoiced by a DIFFERENT company (handed
-          // back then re-handed over), the new company's cron re-picks and charges it.
-          : { outsourcedAt: new Date(), ...(handoverBusinessId ? { progressionBusinessId: handoverBusinessId, businessPerSaleChargedAt: new Date(), businessPerSaleInvoicedAt: null } : {}) }),
-      },
-    });
-
-    // Audit trail: internal-note row on the activity timeline. isAutomated:false
-    // because this was a deliberate admin action, not a system event.
-    await db.outboundMessage.create({
-      data: {
-        transactionId,
-        type: "internal_note",
-        content: `Progression service changed from ${prevLabel} to ${nextLabel}.`,
-        createdById: session.user.id,
-        createdByRole: session.user.role,
-        isAutomated: false,
-        isAuditNote: true,
-      },
-    });
-  });
+  const { saveServiceChange } = await import("@/lib/services/sale-service-change");
+  await prisma.$transaction(db => saveServiceChange(db, {
+    transactionId, previous:tx.serviceType, target, handoverBusinessId, newChaseRuleSnapshot,
+    actorId:session.user.id, actorRole:session.user.role,
+  }));
 
   revalidateTx(transactionId);
   return { ok: true };

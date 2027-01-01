@@ -135,6 +135,9 @@ async function main() {
         await app.user.create({ data: { email: ownerEmail, name: "Pilot Owner", role: "sales_progressor",
           progressionBusinessId: office.id, progressionBusinessRole: "owner", mcpEnabled: true,
           password: await hash(password, 10), totpSecret, totpActivatedAt: new Date(), totpBackupCodes: [] } });
+        await app.propertyTransaction.create({data:{id:"fic-browser-return",agencyId:FIC.agencyB,progressionBusinessId:office.id,
+          status:"active",isDemo:false,serviceType:"outsourced",progressedBy:"progressor",propertyAddress:"14 Handback Grove",
+          businessPerSaleChargedAt:new Date(),outsourcedAt:new Date()}});
         for (const [number, periodKey, status] of [
           ["VOID-1", "2026-09", "void"], ["OPEN-2", "2026-10", "sent"], ["PAID-3", "2026-11", "paid"],
         ]) {

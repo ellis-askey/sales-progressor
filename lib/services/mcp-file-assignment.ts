@@ -11,7 +11,8 @@ import { currentSale, reviewedState, reviewSaleChange, type SaleClient, type Sal
 
 const ref = z.string().min(1).max(128);
 const request = z.object({
-  saleRef: ref, action: z.enum(["owner", "progressor", "unassign_progressor"]), userRef: ref.optional(),
+  saleRef: ref, action: z.enum(["owner", "progressor", "unassign_progressor", "service"]), userRef: ref.optional(),
+  destinationRef: ref.optional(), version: ref.optional(),
 }).strict();
 export type FileAssignment = z.infer<typeof request>;
 const deny = () => new FileRefusal("Check who can handle this sale in TSP. Ask for the latest choices and approve the change separately.");
@@ -66,6 +67,11 @@ export async function assignmentChoices(ctx: SaleClient, saleRef: string) {
 }
 
 async function prepare(db: SaleDb, ctx: SaleClient, change: FileAssignment): Promise<SaleReview> {
+  if (change.action === "service") {
+    const {prepareServiceChange} = await import("./mcp-service-change");
+    return prepareServiceChange(db,ctx,change);
+  }
+  if (change.destinationRef !== undefined || change.version !== undefined) throw deny();
   const a = await eligible(db, ctx, change.saleRef);
   const {sale,who} = a;
   const owner = change.action === "owner", clear = change.action === "unassign_progressor";

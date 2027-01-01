@@ -23,8 +23,8 @@ export type OutsourcingKind = "tsp" | "external";
  * existing external sale; an "external" incoming clashes with any existing TSP
  * sale. Two different external companies never clash with each other.
  */
-export async function wouldMixOutsourcing(agencyId: string, incoming: OutsourcingKind): Promise<boolean> {
-  const rows = await prisma.propertyTransaction.findMany({
+export async function wouldMixOutsourcing(agencyId: string, incoming: OutsourcingKind, db: import("@prisma/client").Prisma.TransactionClient = prisma): Promise<boolean> {
+  const rows = await db.propertyTransaction.findMany({
     where: { agencyId, serviceType: "outsourced", status: { in: ["active", "on_hold"] } },
     select: { progressionBusinessId: true, progressionBusiness: { select: { isTsp: true } } },
   });

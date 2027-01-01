@@ -1071,6 +1071,7 @@ export async function buildChaseRuleSnapshot(
   agencyId?: string,
   isSelfManaged?: boolean,
   progressionBusinessId?: string | null,
+  db: Prisma.TransactionClient = prisma,
 ): Promise<Record<string, {
   graceDays: number;
   repeatEveryDays: number;
@@ -1080,7 +1081,7 @@ export async function buildChaseRuleSnapshot(
   escalateAfterChases: number;
   enabled: boolean;
 }>> {
-  const rules = await prisma.reminderRule.findMany({
+  const rules = await db.reminderRule.findMany({
     where: { isActive: true, targetMilestoneCode: { not: null } },
     select: {
       targetMilestoneCode: true,
@@ -1101,21 +1102,21 @@ export async function buildChaseRuleSnapshot(
   let scopeEscalateDefault = CLIENT_CHASE_ESCALATE_DEFAULT;
   if (agencyId && isSelfManaged) {
     const [rows, ag] = await Promise.all([
-      prisma.agencyChaseRuleOverride.findMany({
+      db.agencyChaseRuleOverride.findMany({
         where: { agencyId },
         select: { milestoneCode: true, graceDays: true, repeatEveryDays: true, escalateAfterChases: true, enabled: true },
       }),
-      prisma.agency.findUnique({ where: { id: agencyId }, select: { clientChaseEscalateAfter: true } }),
+      db.agency.findUnique({ where: { id: agencyId }, select: { clientChaseEscalateAfter: true } }),
     ]);
     scopeEscalateDefault = ag?.clientChaseEscalateAfter ?? CLIENT_CHASE_ESCALATE_DEFAULT;
     overrides = Object.fromEntries(rows.map((r) => [r.milestoneCode, r as Ov]));
   } else if (!isSelfManaged && progressionBusinessId) {
     const [rows, biz] = await Promise.all([
-      prisma.businessChaseRuleOverride.findMany({
+      db.businessChaseRuleOverride.findMany({
         where: { progressionBusinessId },
         select: { milestoneCode: true, graceDays: true, repeatEveryDays: true, escalateAfterChases: true, enabled: true },
       }),
-      prisma.progressionBusiness.findUnique({ where: { id: progressionBusinessId }, select: { clientChaseEscalateAfter: true } }),
+      db.progressionBusiness.findUnique({ where: { id: progressionBusinessId }, select: { clientChaseEscalateAfter: true } }),
     ]);
     scopeEscalateDefault = biz?.clientChaseEscalateAfter ?? CLIENT_CHASE_ESCALATE_DEFAULT;
     overrides = Object.fromEntries(rows.map((r) => [r.milestoneCode, r as Ov]));

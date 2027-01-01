@@ -25,8 +25,8 @@ export type BusinessPaymentState =
 
 /** Current dunning state for a business. Used by the add-sale gate (server + UI)
  *  and the billing-page banner. */
-export async function getBusinessPaymentState(businessId: string): Promise<BusinessPaymentState> {
-  const biz = await prisma.progressionBusiness.findUnique({
+export async function getBusinessPaymentState(businessId: string, db: import("@prisma/client").Prisma.TransactionClient = prisma): Promise<BusinessPaymentState> {
+  const biz = await db.progressionBusiness.findUnique({
     where: { id: businessId },
     select: { paymentFailedAt: true, newFileCreationBlockedAt: true },
   });

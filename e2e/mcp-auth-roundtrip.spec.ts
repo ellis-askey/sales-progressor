@@ -1177,6 +1177,25 @@ test("owner ledger keeps cancelled invoices for history and restricts payment ch
       await expect(row.getByText(paid ? "Paid" : "Awaiting payment", { exact: true })).toBeVisible();
     }
     console.log("Owner granted Business administration. Separate payment and correction approvals matched TSP.");
+
+    const returning = {saleRef:"fic-browser-return",view:"serviceOptions"};
+    const options = js<{destinations:{selection:Record<string,string>}[]}>(await account.callTool({name:"get_sale_tasks",arguments:returning}));
+    const choice = options.destinations[0].selection;
+    const handback = js<{approvalUrl:string;approvalRef:string}>(await account.callTool({
+      name:"preview_assign_file",arguments:choice,
+    }));
+    await page.goto(handback.approvalUrl);
+    await expect(page.getByRole("heading",{name:"Hand the sale back to the agency"})).toBeVisible();
+    await expect(page.getByText("14 Handback Grove",{exact:true})).toBeVisible();
+    await expect(page.getByText("Brightwater Estates (fictitious)",{exact:true})).toBeVisible();
+    await expect(page.getByText(/Your company loses access/)).toBeVisible();
+    await page.getByRole("button",{name:"Approve",exact:true}).click();
+    await expect(page.getByRole("heading",{name:"Action approved"})).toBeVisible();
+    expect(js(await account.callTool({name:"assign_file",arguments:{...choice,approvalRef:handback.approvalRef}})))
+      .toMatchObject({executed:true,service:"self_managed",clientEmail:false});
+    const lost = await account.callTool({name:"get_sale_details",arguments:{saleRef:returning.saleRef}});
+    expect(JSON.stringify(lost)).not.toContain("Handback Grove");
+    console.log("Signed-in owner reviewed the agency, confirmed the handback and lost file access.");
   } finally {
     await account.close();
   }
