@@ -9,6 +9,7 @@ import { applyCareChange, changes } from "./client-care-changes";
 import { feedbackPlan, finishFeedback } from "./mcp-help-feedback";
 import { isMcpDeliveryLive, isMcpEnabledForUser } from "./mcp-controls";
 import { businessPlan, businessSnapshot } from "./mcp-business-settings";
+import { chaseExample } from "./mcp-chase-example";
 import { readClientAgencies, readBusinessSender, readOutgoing, readIntroductions, finishIntroduction, finishClient } from "./mcp-client-agencies";
 import { clientInbox } from "./mcp-client-inbox";
 import { readPartners } from "./mcp-partners";
@@ -112,7 +113,8 @@ export async function readFileSignatures(subject: Subject, ctx: import("./mcp-re
 
 export type AccountRead = {
   conversationRef?: string;
-  section?: "pendingInvitations" | "automatedWording" | "signature" | "clientSignature" | "clientInbox" | "setup" | "mailboxStatus" | "writingStyle" | "welcomeCall" | "weather" | "productUpdates" | "emailTemplates" | "clients" | "incomingRequests" | "outgoingRequests" | "partners" | "sender" | "sendingAddresses" | "crm" | "connections" | "invoices" | "invoiceSettings" | "agencyBilling" | "personalTasks" | "taskRequests" | "unfiledMail";
+  section?: "chaseExample" | "pendingInvitations" | "automatedWording" | "signature" | "clientSignature" | "clientInbox" | "setup" | "mailboxStatus" | "writingStyle" | "welcomeCall" | "weather" | "productUpdates" | "emailTemplates" | "clients" | "incomingRequests" | "outgoingRequests" | "partners" | "sender" | "sendingAddresses" | "crm" | "connections" | "invoices" | "invoiceSettings" | "agencyBilling" | "personalTasks" | "taskRequests" | "unfiledMail";
+  milestoneCode?: string;
   wording?: import("@/lib/mcp/actions/account-requests").WordingTarget;
   taskRef?: string;
   solicitorRef?: string;
@@ -128,6 +130,7 @@ export type AccountRead = {
 
 export async function readAccount(subject: Subject, tool: "get_sale_drafts" | "get_personal_settings" | "get_business_settings" | "get_support",
   options: AccountRead = {}, values?: TemplateVarValues): Promise<Record<string, unknown>> {
+  if (options.section !== "chaseExample" && options.milestoneCode !== undefined) throw new Error();
   if (options.section !== "automatedWording" && options.wording) throw new Error();
   if (options.section !== "emailTemplates" && (options.templateRef || options.saleRef || values)) throw new Error();
   if (options.section !== "partners" && (options.solicitorRef || options.brokerRef)) throw new Error();
@@ -166,6 +169,10 @@ export async function readAccount(subject: Subject, tool: "get_sale_drafts" | "g
     const { me, actor } = await account(db, subject, tool, false);
     if (tool === "get_sale_drafts") return readSaleDrafts(db, me, options);
     const { section, conversationRef } = options;
+    if (section === "chaseExample") {
+      if (tool !== "get_business_settings" || conversationRef || !options.milestoneCode) throw new Error();
+      return chaseExample(db,me,options.milestoneCode);
+    }
     if (section === "automatedWording") {
       if (conversationRef || tool !== "get_business_settings") throw new Error();
       return readAutomatedWording(db, me, options.wording);

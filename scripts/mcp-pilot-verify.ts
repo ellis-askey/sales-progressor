@@ -2874,7 +2874,7 @@ async function main() {
         return;
       }
 
-      if (process.argv.includes("--automated-wording")) {
+      if (process.argv.includes("--automated-wording") || process.argv.includes("--chase-example")) {
         const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
         const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
         const { describeTemplate, describeBusinessTemplate, resolveClientChaseContent, TEMPLATE_FAMILIES } = await import("@/lib/agency-email/templates");
@@ -2928,6 +2928,64 @@ async function main() {
         const queued = await prisma.outboundEmailQueue.count();
         const catalogue = await get(undefined,view);
         const chase = {kind:"template",templateKey:"client_chase",variant:"default"};
+        if (process.argv.includes("--chase-example")) {
+          const { getClientChasePreview } = await import("@/lib/email/client-chase-preview");
+          const example = async (code: string, who=view, extra: object={}) =>
+            (await invoke("get_business_settings",{section:"chaseExample",milestoneCode:code,...extra},who)).chaseExample;
+          await prisma.reminderRule.createMany({data:[
+            {name:"Example seller",targetMilestoneCode:"VM1"},
+            {name:"Example buyer",targetMilestoneCode:"PM5"},
+            {name:"Bilateral",targetMilestoneCode:"VM19"},
+            {name:"Inactive",targetMilestoneCode:"VM3",isActive:false},
+            {name:"Obsolete",targetMilestoneCode:"PM999"},
+          ]});
+          await prisma.reminderRule.updateMany({where:{targetMilestoneCode:"VM3"},data:{isActive:false}});
+          const rules=(await invoke("get_business_settings",{},view)).automation.rules;
+          const baseline=await prisma.reminderLog.count();
+          const tasks=await prisma.chaseTask.count();
+          check("No client preview for reserved, inactive or orphan steps, customer contacts, mixed reads or another business",
+            !(await example("VM19")) && !(await example("VM3")) && !(await example("PM999")) &&
+            !(await example("PM5",first.access_token)) && !(await example("VM1",staffToken)) &&
+            !(await example("PM5",stale.access_token)) && !(await example("VM1",token,{clientRef:FIC.agencyB})) &&
+            !(await example("PM5",view,{section:"pendingInvitations"})) && !(await example("PM5",view,{wording:chase})));
+          const named = async (code: string, side:"buyer"|"seller", businessId: string|null=null) => {
+            const input={agencyId:businessId ? null:FIC.agencyA,progressionBusinessId:businessId,code,side};
+            const native=await getClientChasePreview(input);
+            const sample=await example(code,businessId?ownerToken:view);
+            assert(native.chaseable && sample);
+            assert.equal(sample.subject,native.subject);
+            assert.equal(sample.source,native.source);
+            assert.equal(sample.recipient,side);
+            assert(sample.body.includes("Hi Alex") && sample.body.includes("[Response link]") &&
+              sample.body.includes("[Unsubscribe link]") && !/https?:|<a |portal\/|preview-contact|signature=|token=/i.test(JSON.stringify(sample)));
+            return {native,sample};
+          };
+          assert(rules.some((r:{milestoneCode:string})=>r.milestoneCode==="PM5"));
+          const buyer=await named("PM5","buyer");
+          const seller=await named("VM1","seller");
+          check("Buyer and seller subjects, sides and examples match the live renderer without a real address",
+            buyer.sample.body.includes("purchase") && seller.sample.body.includes("sale") &&
+            buyer.sample.source==="default" && seller.sample.source==="default");
+          assert(await confirm(save(await read(chase),"Sample opening for {firstName}","intro")));
+          assert(await confirm(save(await read(chase,ownerToken),"Owner example for {address}"),ownerToken));
+          const custom=await named("VM1","seller");
+          const separate=await named("VM1","seller",business.id);
+          check("The director and owner can preview their own published wording independently",
+            custom.native.html.includes("Sample opening") && custom.sample.body.includes("Sample opening") &&
+            separate.sample.subject.includes("Owner example") && !separate.sample.body.includes("Sample opening") &&
+            !custom.sample.subject.includes("Owner example") && custom.sample.source==="custom" && separate.sample.source==="custom");
+          await prisma.agency.update({where:{id:FIC.agencyA},data:{chaseEmailsEnabled:false}});
+          await prisma.agencyChaseRuleOverride.deleteMany({where:{agencyId:FIC.agencyA,milestoneCode:"VM1"}});
+          await prisma.agencyChaseRuleOverride.create({data:{agencyId:FIC.agencyA,milestoneCode:"VM1",graceDays:3,repeatEveryDays:5,enabled:false}});
+          const off=await example("VM1");
+          check("A sample with two switches off is never evidence of delivery",
+            off.stepEnabled===false && off.clientChasesEnabled===false &&
+            await prisma.outboundEmailQueue.count()===queued && await prisma.reminderLog.count()===baseline && await prisma.chaseTask.count()===tasks);
+          await prisma.progressionBusiness.update({where:{id:business.id},data:{mcpEnabled:false}});
+          check("Removing access prevents another sample",!await example("VM1",ownerToken));
+          console.log("CHASE EXAMPLES PASSED",passed);
+          return;
+        }
         const step = {kind:"step",code:"PM9",side:"purchaser",tenure:"freehold",method:"mortgage"} as const;
         check("Director sees the actual client-only editor with new Business administration consent",
           catalogue.templates.length === Object.keys(TEMPLATE_FAMILIES).length && catalogue.steps.length > 20 &&

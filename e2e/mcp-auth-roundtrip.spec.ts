@@ -620,6 +620,25 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
       .toMatchObject({executed:true,lookup:"held"});
     console.log("Signed-in route review showed both postcodes and held the lookup.");
 
+    if (process.env.MCP_CHECK_CHASE_EXAMPLE==="1") {
+      const options=js<{automation:{rules:{milestoneCode:string;side:string}[]}}>(
+        await account.callTool({name:"get_business_settings",arguments:{}}));
+      const chosen=options.automation.rules.find(rule=>rule.side==="purchaser")!;
+      expect(chosen).toBeTruthy();
+      const code=chosen.milestoneCode;
+      const response=await page.request.get(BASE+"/api/agent/chases/preview?code="+encodeURIComponent(code)+"&side=buyer");
+      expect(response.status()).toBe(200);
+      const expected=await response.json();
+      const {chaseExample}=js<{chaseExample:{subject:string;body:string;recipient:string;source:string}}>(
+        await account.callTool({name:"get_business_settings",arguments:{section:"chaseExample",milestoneCode:code}}));
+      expect(expected.chaseable).toBe(true);
+      expect(chaseExample).toMatchObject({subject:expected.subject,source:expected.source,recipient:"buyer"});
+      expect(chaseExample.body).toContain("Hi Alex");
+      expect(chaseExample.body).toContain("[Response link]");
+      expect(JSON.stringify(chaseExample)).not.toMatch(/https?:|<html|portal\/preview|preview-contact/i);
+      console.log("Chasing example matched the signed-in buyer preview without client links or markup.");
+    }
+
     const wording = { kind: "step", code: "PM9", side: "purchaser", tenure: "freehold", method: "mortgage" };
     const readUpdate = async () => js<{ automatedWording: { version: string; effective: { subject: string } } }>(
       await account.callTool({ name: "get_business_settings", arguments: { section: "automatedWording", wording } })).automatedWording;
