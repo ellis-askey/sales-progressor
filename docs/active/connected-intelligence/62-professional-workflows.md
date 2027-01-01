@@ -18,6 +18,16 @@ The table records some local evidence on 114 of 114 rows, including failed compa
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
 
+### Personal chain notices
+
+- [x] [Sale and agent searches](https://github.com/ellis-askey/sales-progressor/commit/6a85f756) matched GitHub. W028 and W046 now include [personal chain notices](../../../lib/services/mcp-chain-responses.ts). Use `get_chain_checkins` with notices true on the eligible file. Answer only the recipient’s current warning using `preview_manage_sale_activity` then `manage_sale_activity`. Dismissing a matched decline clears your own banner. It leaves the invitation and other warnings alone.
+- [x] The [authenticated pilot](../../../scripts/mcp-pilot-verify.ts) with --chain-responses passed 146 checks. Tested another user, connection and buyer, simultaneous attempts, impossible dates, exchange, a later buyer found, a detached section and changed reminders. A wait creates one dated hold. A new search can pause indefinitely. Existing holds keep their date. A separate rollback checked the affected positions, both directions and the withdrawn boundary. Intercept created no neighbour messages or future wait emails.
+- [x] The signed-in browser chose to continue without an onward purchase, kept the file active and removed the prompt with no mail. Both browser tests passed. The assistant withdrawal used the ordinary [status process](../../../lib/services/sale-status.ts) with a two-way cascade, no split and an approved response in the same transaction. Confirmed the hold and enquiry closed, the buyer reminder and pending task were cancelled and the chain snapshot was retained.
+- [ ] **TSP comparison** Set MCP_COMPARE_CHAIN_WITHDRAWAL to 1 in the [isolated browser run](../../../scripts/mcp-inapp-serve.ts). The native [response route](../../../app/api/chains/notifications/[notificationId]/respond/route.ts) accepted the same withdrawal but left no withdrawal timestamp, one hold, one enquiry, two reminders and two tasks open. No messages queued. A lost purchase also uses the buyer loss reason for a new hold. The assistant shows the exact reason before saving. Founder decision requested on the existing buttons. Do not release without resolving this comparison.
+- [x] TypeScript, 615 focused tests, 282 canonical integration checks, 448 wider pilot checks, 46 HTTP checks and 170 local acceptance checks passed. Counts overlap. Regenerated a duplicated local Next route declaration before TypeScript. Stripe.js remained unavailable offline. The earlier Canonical mismatch did not recur in this run.
+- [x] **Help impact** W028 finish, W046 start and W114 finish have [private proposals](../../../prisma/migrations/20270101082000_help_chain_responses/migration.sql). Checked shared handlers, the registry, migration and unmatched review files. Existing unrelated actions retain their instructions. No publication.
+- [ ] Verify in hosted Claude and ChatGPT after independent review.
+
 ### Matching sales and agents
 
 - [x] The [private chain details branch](https://github.com/ellis-askey/sales-progressor/commit/15d4b926) matched GitHub. Its 448 general checks also passed. W044 and W045 now have [sales and agent searches](../../../lib/services/mcp-chain-choices.ts) through `get_chain_workspace` with choices.
@@ -1198,7 +1208,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w025 | Update people or solicitors | P | `get_sale_contacts` `preview_contact_change` `manage_contact` `preview_assign_solicitor` `assign_solicitor` `preview_assign_broker` `assign_broker` `get_chain_checkins` `preview_grow_chain` `grow_chain` | Check each contact role, partner and onward relationship | [Named approvals, wrong firm, demo, changed person and fees](#sale-outcome-checks) · [Same person](#matching-one-person) | — | — |
 | help.w026 | Record fees and referrals | P | `get_sale_details` `preview_amend_sale_details` `amend_sale_details` `get_referral` `preview_amend_referral_fee` `amend_referral_fee` | Check broker and solicitor earnings locks | [Selling fee and roles](#property-and-personal-details) | — | — |
 | help.w027 | Change who handles a sale | P | `preview_assign_file` `assign_file` | Verify transfers and service type changes | [Director transfer, changed owner, invalid agency and replay](../../../scripts/mcp-canonical-verify.ts) | — | — |
-| help.w028 | Pause or withdraw a sale | D | `get_automation_state` `preview_change_status` `change_status` | Test hold, withdraw and resume against chain and reminder effects | [Hold, resume, withdrawal and restored buyer reminder](#sale-outcome-checks) and [hold details](#hold-details-verification) | — | — |
+| help.w028 | Pause or withdraw a sale | D | `get_chain_checkins` `preview_manage_sale_activity` `manage_sale_activity` `get_automation_state` `preview_change_status` `change_status` | Test hold, withdraw and resume against chain and reminder effects | [Hold, resume, withdrawal and restored buyer reminder](#sale-outcome-checks) and [hold details](#hold-details-verification) · [Chain notices](#personal-chain-notices) | — | — |
 | help.w029 | Handle a replacement buyer | P | `preview_replace_buyer` `replace_buyer` `get_buyer_history` | Relist with a new buyer and retain isolated previous rounds | [Pilot](../../../scripts/mcp-pilot-verify.ts) subset | — | — |
 | help.w030 | Record the introductory call | P | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` `get_handover` `preview_record_handover` `record_handover` | Check costs in TSP. Recheck care timing and notifications after approval | [Pilot](../../../scripts/mcp-pilot-verify.ts) covers separate notes, moves, completion and stale approvals | — | — |
 | help.w031 | Keep a note or send email | P | `get_personal_settings` `get_sticky_notes` `preview_manage_sticky_note` `manage_sticky_note` `add_sale_note` `get_sale_activity` `preview_manage_sale_activity` `manage_sale_activity` `prepare_email` `preview_email` `send_email` `get_correspondence` `preview_resolve_email_suggestion` `resolve_email_suggestion` | Personal contact history, positioning sticky notes and follow-ups | [Pilot](../../../scripts/mcp-pilot-verify.ts) sticky changes and held email · [Suggestions](#suggestions-on-incoming-emails) · [Discussions](#file-activity-discussions) · [Activity privacy](#activity-privacy-on-a-shared-sale) · [Reply alerts](#activity-reply-alerts) · [Client sharing](#sharing-a-conversation-with-clients) · [Saved updates](#saved-client-updates) · [Signatures](#email-signatures-and-sign-offs) | — | — |
@@ -1217,7 +1227,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w043 | Read the diary and performance | D | `get_reporting` `get_pipeline_overview` | Compare diary, completed records, audience fees and samples in both clients | [Completions](#completion-diary-and-performance) | — | — |
 | help.w044 | Start or locate a chain | P | `get_chain_workspace` `get_chain_status` `preview_grow_chain` `grow_chain` `get_work_queue` `preview_manage_sale_activity` `manage_sale_activity` | [Prompt dismissal](#hub-diary-and-file-follow-up). First-use permissions and managed accounts | [Chain setup](#chain-setup-verification) · [Matching sales and agents](#matching-sales-and-agents) | — | — |
 | help.w045 | Connect or rearrange a link | P | `get_chain_workspace` `preview_manage_chain_structure` `manage_chain_structure` `set_chain_solicitor` `get_chain_checkins` `preview_manage_sale_activity` `manage_sale_activity` `preview_grow_chain` `grow_chain` | Shared links, branches and alternative role checks | [No chain and ordering](#chain-setup-verification) · [Same person](#matching-one-person) · [Private label and note checks](#search-details-labels-and-solicitor-notes) · [Matching sales and agents](#matching-sales-and-agents) | — | — |
-| help.w046 | Invite a neighbouring agent | D | `preview_invite_chain_neighbour` `invite_chain_neighbour` | [Agent changes](#search-details-labels-and-solicitor-notes), audience and delivery restrictions | [Approval, held invitation, replay and link revocation](../../../scripts/mcp-canonical-verify.ts) | — | — |
+| help.w046 | Invite a neighbouring agent | D | `get_chain_checkins` `preview_manage_sale_activity` `manage_sale_activity` `preview_invite_chain_neighbour` `invite_chain_neighbour` | [Agent changes](#search-details-labels-and-solicitor-notes), audience and delivery restrictions | [Approval, held invitation, replay and link revocation](../../../scripts/mcp-canonical-verify.ts) · [Chain notices](#personal-chain-notices) | — | — |
 | help.w047 | Respond to an invitation | T | `get_connection_info` | Claim, authenticate, confirm or decline invitation | [Directions only](#account-and-device-destinations) | — | — |
 | help.w048 | Chase a link and mark readiness | P | `get_chain_assessment` `get_chain_checkins` `preview_manage_sale_activity` `manage_sale_activity` `mark_chain_chased` `mark_chain_complete` `confirm_chain_ready` `log_chain_update` `save_chain_intel` `set_chain_progress` `preview_chain_resolution` `confirm_chain_resolution` `prepare_email` `preview_email` `send_email` `preview_grow_chain` `grow_chain` | [Agent email](#chasing-another-agent-in-the-chain), neighbour settings, hosted delivery and conflicts | [Private progress and chasing](#chain-setup-verification) and [linked sale reports](#linked-sale-reports) · [Private label and note checks](#search-details-labels-and-solicitor-notes) | — | — |
 | help.w049 | Understand a missing queue | D | `search_help` | Test hosted access explanations. Check work and delayed reminders separately. | [History and assignment](#page-shortcuts-and-reminders) | — | — |
@@ -1292,7 +1302,7 @@ The professional surface includes route groups under account, billing and busine
 
 - [ ] Hub, quick add, onboarding notices, preferences, dismissals, navigation counts and demo boundaries. Check hub-cards, nav-badges, dismiss-director-joined and agent-preferences.
 - [ ] File summary, history drawer, sticky notes, extra property details, surveyor, onward people, contact suggestions, portal preview and consent. Check archived-round, file-summary, property-extras, file-surveyors, onward, onward-people and portal-display.
-- [ ] Chain trial, claim, declined invitations, external check-ins and whole-chain emails. Compare trial-chains, dismiss-chain-decline, chain-agents and chain-email. Linked agent chases have [local evidence](#chasing-another-agent-in-the-chain).
+- [ ] Chain trial, claim, external check-ins and whole-chain emails. Compare trial-chains, chain-agents and chain-email. [Personal notices](#personal-chain-notices) and linked agent chases have [local evidence](#chasing-another-agent-in-the-chain).
 - [ ] Professional referral network, broker callbacks, service provider quote requests and survey recommendations. Verify route availability for each role.
 - [ ] Weekly touch, draft updates, forecast targets, chasing voice and no-contact records. Reconcile with the canonical services and real filters.
 - [ ] Mailbox filing, signatures, automated mail export, missed messages, delivery receipts, billing adjustments, TSP service migration and sales invoices. Trace server actions and API routes.
@@ -1304,8 +1314,8 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 281 | 54 |
-| G | 32 | 60 |
+| R | 282 | 56 |
+| G | 31 | 58 |
 | H | 65 | 34 |
 | X | 15 | 27 |
 
@@ -1429,7 +1439,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [delete-my-account](../../../app/actions/delete-my-account.ts) | — | — | `deleteMyAccount` | — |
 | [demo](../../../app/actions/demo.ts) | — | — | `getOrCreateDemoSaleAction` | — |
 | [demo-tour](../../../app/actions/demo-tour.ts) | — | — | `markDemoTourSeenAction` | — |
-| [dismiss-chain-decline](../../../app/actions/dismiss-chain-decline.ts) | — | `dismissChainDecline` | — | — |
+| [dismiss-chain-decline](../../../app/actions/dismiss-chain-decline.ts) | `dismissChainDecline` | — | — | `get_chain_checkins` `manage_sale_activity` `preview_manage_sale_activity` |
 | [draft-update](../../../app/actions/draft-update.ts) | `saveDraftNoteAction` | `sendDraftClientUpdateAction` | — | `preview_manage_sale_activity` `manage_sale_activity` |
 | [email-suggestions](../../../app/actions/email-suggestions.ts) | `applyEmailSuggestionAction` `dismissEmailSuggestionAction` | — | — | `get_correspondence` `preview_resolve_email_suggestion` `resolve_email_suggestion` `preview_milestone_confirmation` `confirm_milestone` `preview_grow_chain` `grow_chain` |
 | [email-templates](../../../app/actions/email-templates.ts) | `createEmailTemplate` `deleteEmailTemplate` `duplicateEmailTemplate` `getMyTemplateFooter` `getTemplatePreviewContext` `listEmailTemplates` `updateEmailTemplate` | — | — | `get_personal_settings` `get_business_settings` `change_personal_settings` `change_business_settings` |
@@ -1695,7 +1705,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | `POST /api/broker-firms` | G | — |
 | `GET /api/broker-firms/[id]/handlers` | R | `find_broker` |
 | `POST /api/broker-firms/[id]/handlers` | G | — |
-| `POST /api/chain/dismiss-decline` | G | — |
+| `POST /api/chain/dismiss-decline` | R | `get_chain_checkins` `preview_manage_sale_activity` `manage_sale_activity` |
 | `POST /api/chain/routes` | G | — |
 | `GET /api/chains` | R | `grow_chain` `get_chain_workspace` |
 | `POST /api/chains` | R | `grow_chain` `get_chain_workspace` |
@@ -1715,7 +1725,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | `GET /api/chains/activity` | R | `get_chain_workspace` `log_chain_update` |
 | `POST /api/chains/activity` | R | `get_chain_workspace` `log_chain_update` |
 | `GET /api/chains/link-candidates` | R | `get_chain_workspace` |
-| `POST /api/chains/notifications/[notificationId]/respond` | G | — |
+| `POST /api/chains/notifications/[notificationId]/respond` | R | `get_chain_checkins` `preview_manage_sale_activity` `manage_sale_activity` |
 | `POST /api/chase/send-email` | R | `send_email` `send_enquiry_chase` |
 | `GET /api/chase/signature-preview` | R | `get_personal_settings` |
 | `DELETE /api/comms` | R | `preview_manage_sale_activity` `manage_sale_activity` |

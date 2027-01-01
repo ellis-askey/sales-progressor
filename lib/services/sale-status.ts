@@ -36,14 +36,15 @@ export const CHAIN_CASCADE_RULES: Record<WithdrawalReason, {
 async function buildChainSnapshotForWithdrawal(
   chainLinkId: string,
   reason: WithdrawalReason | null,
+  db: Prisma.TransactionClient = prisma,
 ): Promise<Prisma.InputJsonValue> {
-  const link = await prisma.chainLink.findUnique({
+  const link = await db.chainLink.findUnique({
     where: { id: chainLinkId },
     select: { id: true, chainId: true, position: true },
   });
   if (!link) return { error: "link_not_found" } as Prisma.InputJsonValue;
 
-  const neighbours = await prisma.chainLink.findMany({
+  const neighbours = await db.chainLink.findMany({
     where: { chainId: link.chainId },
     select: {
       id: true,
@@ -106,11 +107,20 @@ export async function changeStatusFlow(
   approval?: {
     live: boolean;
     consume: (tx: Prisma.TransactionClient) => Promise<void>;
+  } | {
+    // The independently approved chain reply owns the serializable transaction.
+    // Defer notifications to trackers and the existing event log until it commits.
+    live: boolean;
+    approvedTx: Prisma.TransactionClient;
+    onCommit: (finalize: () => Promise<void>) => void;
   },
 ) {
   const { transactionId, status, fallThroughReason, plannedEndAt, withdrawalReason = null, holdReason } = input;
   const scope = session.scope;
-  const tx = await prisma.propertyTransaction.findFirst({
+  const reply = approval && "approvedTx" in approval ? approval : null;
+  if (reply && (status !== "withdrawn" || withdrawalReason !== null)) throw new Error("Invalid chain reply.");
+  const db = reply?.approvedTx ?? prisma;
+  const tx = await db.propertyTransaction.findFirst({
     where: scopeOwnershipWhere(scope, transactionId),
     select: {
       id: true,
@@ -213,6 +223,7 @@ export async function changeStatusFlow(
     chainSnapshotForRound = await buildChainSnapshotForWithdrawal(
       tx.chainLinkId,
       withdrawalReason,
+      db,
     );
   }
 
@@ -265,8 +276,8 @@ export async function changeStatusFlow(
     }
   };
 
-  const cancellationSummary = await prisma.$transaction(async (ptx): Promise<CancellationSummary | null> => {
-    if (approval) {
+  const apply = async (ptx: Prisma.TransactionClient): Promise<CancellationSummary | null> => {
+    if (approval && "consume" in approval) {
       await approval.consume(ptx);
       const current = await ptx.propertyTransaction.findFirstOrThrow({
         where: scopeOwnershipWhere(scope, transactionId),
@@ -495,86 +506,91 @@ export async function changeStatusFlow(
       });
     }
     return null;
-  });
+  };
+  const cancellationSummary = reply ? await apply(reply.approvedTx) : await prisma.$transaction(apply);
 
-  if (retireLinks && tx.chainLinkId) await retireWithdrawnTrackers(tx.chainLinkId);
+  const finalize = async () => {
+    if (retireLinks && tx.chainLinkId) await retireWithdrawnTrackers(tx.chainLinkId);
 
-  // Command Centre event log. Fires once per status mutation. Note: sale_completed
-  // is emitted from the milestone path (VM20/PM27 confirmation) per DECISION 4, NOT
-  // here when status → "completed". The status path is canonical for transaction_archived
-  // (status → "withdrawn") since there is no equivalent milestone for archiving.
-  await recordEvent({
-    type: "transaction_status_changed",
-    agencyId: session.user.agencyId || undefined,
-    userId: session.user.id,
-    entityType: "PropertyTransaction",
-    entityId: transactionId,
-    metadata: { from: tx.status, to: status },
-  });
-  if (status === "withdrawn") {
-    // Extend the existing transaction_archived event metadata with the
-    // cancellation summary captured inside the $transaction above
-    // (Phase-2 PR 1). Doing this here rather than emitting a separate
-    // reminder_cancelled_at_fall_through event avoids a Prisma enum
-    // migration; the existing event already fires per withdraw so the
-    // audit row count stays at 1-per-withdraw.
+    // Command Centre event log. Fires once per status mutation. Note: sale_completed
+    // is emitted from the milestone path (VM20/PM27 confirmation) per DECISION 4, NOT
+    // here when status → "completed". The status path is canonical for transaction_archived
+    // (status → "withdrawn") since there is no equivalent milestone for archiving.
     await recordEvent({
-      type: "transaction_archived",
+      type: "transaction_status_changed",
       agencyId: session.user.agencyId || undefined,
       userId: session.user.id,
       entityType: "PropertyTransaction",
       entityId: transactionId,
-      metadata: {
-        ...(fallThroughReason ? { reason: fallThroughReason } : {}),
-        ...(cancellationSummary
-          ? {
-              cancellation: {
-                hookPoint: "withdraw" as const,
-                reason: "sale fell through",
-                buyerRoundId: cancellationSummary.buyerRoundId,
-                cancelledLogIds: cancellationSummary.cancelledLogIds,
-                cancelledChaseIds: cancellationSummary.cancelledChaseIds,
-                cancelledClientChaseStateCount: cancellationSummary.cancelledClientChaseStateCount,
-                holdsClosed: cancellationSummary.holdsClosed,
-              },
-            }
-          : {}),
+      metadata: { from: tx.status, to: status },
+    });
+    if (status === "withdrawn") {
+      // Extend the existing transaction_archived event metadata with the
+      // cancellation summary captured inside the $transaction above
+      // (Phase-2 PR 1). Doing this here rather than emitting a separate
+      // reminder_cancelled_at_fall_through event avoids a Prisma enum
+      // migration; the existing event already fires per withdraw so the
+      // audit row count stays at 1-per-withdraw.
+      await recordEvent({
+        type: "transaction_archived",
+        agencyId: session.user.agencyId || undefined,
+        userId: session.user.id,
+        entityType: "PropertyTransaction",
+        entityId: transactionId,
+        metadata: {
+          ...(fallThroughReason ? { reason: fallThroughReason } : {}),
+          ...(cancellationSummary
+            ? {
+                cancellation: {
+                  hookPoint: "withdraw" as const,
+                  reason: "sale fell through",
+                  buyerRoundId: cancellationSummary.buyerRoundId,
+                  cancelledLogIds: cancellationSummary.cancelledLogIds,
+                  cancelledChaseIds: cancellationSummary.cancelledChaseIds,
+                  cancelledClientChaseStateCount: cancellationSummary.cancelledClientChaseStateCount,
+                  holdsClosed: cancellationSummary.holdsClosed,
+                },
+              }
+            : {}),
+        },
+      });
+    }
+
+    const reasonNote = status === "withdrawn" && fallThroughReason
+      ? ` Reason: ${fallThroughReason}.`
+      : "";
+
+    await prisma.outboundMessage.create({
+      data: {
+        transactionId,
+        type: "internal_note",
+        contactIds: [],
+        content: `Sale status changed from ${STATUS_LABELS[tx.status]} to ${STATUS_LABELS[status]}.${reasonNote}`,
+        createdById: session.user.id,
+        isAuditNote: true,
       },
     });
-  }
 
-  const reasonNote = status === "withdrawn" && fallThroughReason
-    ? ` Reason: ${fallThroughReason}.`
-    : "";
+    if (status === "completed") {
+      // Phase 1 perceived-performance (2026-09-17): was a bare fire-and-forget
+      // with no guaranteed runway once the response ended; after() keeps the
+      // invocation alive until the surveys are handed off. Same call, same
+      // logging.
+      after(async () => {
+        await sendCompletionSurveys(transactionId).catch(console.error);
+      });
+    }
 
-  await prisma.outboundMessage.create({
-    data: {
-      transactionId,
-      type: "internal_note",
-      contactIds: [],
-      content: `Sale status changed from ${STATUS_LABELS[tx.status]} to ${STATUS_LABELS[status]}.${reasonNote}`,
-      createdById: session.user.id,
-      isAuditNote: true,
-    },
-  });
-
-  if (status === "completed") {
-    // Phase 1 perceived-performance (2026-09-17): was a bare fire-and-forget
-    // with no guaranteed runway once the response ended; after() keeps the
-    // invocation alive until the surveys are handed off. Same call, same
-    // logging.
-    after(async () => {
-      await sendCompletionSurveys(transactionId).catch(console.error);
-    });
-  }
-
-  if (!approval && status === "withdrawn" && tx.chainLinkId) {
-    after(async () => {
-      try {
-        await withdrawChain();
-      } catch (err) {
-        console.error("[changeStatusAction] chain cascade/split failed", err);
-      }
-    });
-  }
+    if (!approval && status === "withdrawn" && tx.chainLinkId) {
+      after(async () => {
+        try {
+          await withdrawChain();
+        } catch (err) {
+          console.error("[changeStatusAction] chain cascade/split failed", err);
+        }
+      });
+    }
+  };
+  if (reply) reply.onCommit(finalize);
+  else await finalize();
 }

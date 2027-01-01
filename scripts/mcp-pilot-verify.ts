@@ -380,6 +380,181 @@ async function main() {
       check("The queue drain leaves one unsent email on hold with a correspondence record", drained.sent === 0 &&
         drained.skipped === 1 && row.sentAt === null && row.errorAt === null && !!row.outboundMessageId);
       const other = await login();
+      if (process.argv.includes("--chain-responses")) {
+        const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+        const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+        const saleRef = FIC.saleX1, chainId = link.chainId;
+        const invoke = async (name:string, args:object, token=first.access_token) => {
+          const parts = await call(name,{saleRef,...args},token);
+          return JSON.parse(parts[1]?.text ?? "{}");
+        };
+        const read = (args:object={},token=first.access_token)=>invoke("get_chain_checkins",{notices:true,...args},token);
+        const preview = (change:object)=>invoke("preview_manage_sale_activity",{change});
+        const review = async(change:object)=>{
+          const ref=(await preview(change)).approvalRef;
+          assert(ref,"Expected a review for "+JSON.stringify(change));
+          const record=await loadApproval(prisma,ref);
+          assert(record && await canReviewApproval(record,id) && !await canReviewApproval(record,FIC.userBDirector));
+          return {ref,record,display:JSON.stringify(record.display),approve:()=>simulateReview(ref),
+            execute:(token=first.access_token, input=change)=>invoke("manage_sale_activity",{change:input,approvalRef:ref},token)};
+        };
+        const set = (id:string,data:object)=>prisma.chainLink.update({where:{id},data});
+        const file = (data:object)=>prisma.propertyTransaction.update({where:{id:saleRef},data});
+        const top = await prisma.chainLink.create({data:{chainId,position:0,transactionId:FIC.saleB1,claimedByUserId:FIC.userBDirector}});
+        await prisma.propertyTransaction.update({where:{id:FIC.saleB1},data:{chainLinkId:top.id}});
+        await prisma.propertyTransaction.update({where:{id:FIC.saleX2},data:{chainLinkId:"fic-link-x2"}});
+        const below = await set("fic-link-x2",{claimedByUserId:FIC.user2fa,withdrawalStatus:"WITHDRAWN"});
+        await set(link.id,{claimedByUserId:id});
+        // Exercise routing in a rollback-only transaction with synthetic people.
+        // Supplying tx bypasses both the global drain and all email providers.
+        const { cascadeChainRemarketing, cascadeChainWithdrawal }=await import("@/lib/chain/withdrawal");
+        const undo=new Error("Discard synthetic queue");
+        try {
+          await prisma.$transaction(async tx=>{
+            const queue=()=>tx.chainNotificationQueue.findMany({where:{triggeringLinkId:link.id},orderBy:{type:"asc"}});
+            await cascadeChainRemarketing(link.id,"UPWARD",{tx,notify:true});
+            await cascadeChainRemarketing(link.id,"DOWNWARD",{tx,notify:true});
+            const asked=await queue();
+            check("Remarketing contacts the next claimed neighbour in the original direction and stops at a withdrawn link",
+              asked.length===1 && asked[0].type==="ASKED_TO_WAIT" && asked[0].recipientUserId===FIC.userBDirector &&
+              asked[0].recipientLinkId===top.id && asked[0].emailSentAt===null);
+            await tx.chainLink.update({where:{id:below.id},data:{withdrawalStatus:null}});
+            await cascadeChainWithdrawal(link.id,["UPWARD","DOWNWARD"],{tx,notify:true});
+            const both=await queue();
+            check("Withdrawal creates exactly one loss per direction without delivery",
+              both.length===3 && both.every(n=>!n.emailSentAt) &&
+              both.some(n=>n.type==="LOST_BUYER" && n.recipientLinkId===top.id && n.direction==="UPWARD") &&
+              both.some(n=>n.type==="LOST_PURCHASE" && n.recipientLinkId===below.id && n.direction==="DOWNWARD"));
+            throw undo;
+          });
+        } catch(error) { if(error!==undo) throw error; }
+        check("No test queue survives rollback",!await prisma.chainNotificationQueue.count({where:{chainId}}));
+        const at = new Date(), address = "Example decline";
+        const stub = await prisma.chainLink.create({data:{chainId,position:3,stubPropertyAddress:address,createdByUserId:id,
+          inviteDeclinedAt:at,inviteStatus:"DECLINED"}});
+        const banner = (address:string)=>prisma.user.update({where:{id},data:{chainDeclineNotificationAddress:address,chainDeclineNotificationAt:at}});
+        await banner("Confidential other chain");
+        check("No banner from another chain and no notices on inaccessible or mixed requests",
+          !(await read()).declined && !(await read({saleRef:FIC.saleB1})).notices && !(await read({nodeRef:stub.id})).notices);
+        await banner(address);
+        const dismiss = await review((await read()).declined.change);
+        await dismiss.approve();
+        await banner("Newer private decline");
+        check("Decline approval cannot clear a replacement banner",!await canReviewApproval(dismiss.record,id) &&
+          !(await dismiss.execute()).executed && (await prisma.user.findUniqueOrThrow({where:{id}})).chainDeclineNotificationAddress==="Newer private decline");
+        await banner(address);
+        const again = await review((await read()).declined.change);
+        await again.approve();
+        check("Dismiss only the named person's banner and preserve the declined invitation",(await again.execute()).dismissed &&
+          !(await read()).declined && (await prisma.chainLink.findUniqueOrThrow({where:{id:stub.id}})).inviteStatus==="DECLINED");
+        type Kind = import("@prisma/client").ChainNotificationType;
+        const create = (type:Kind,up=true,recipient=id,more:object={})=>prisma.chainNotificationQueue.create({
+          data:{chainId,type,direction:up?"UPWARD":"DOWNWARD",triggeringLinkId:up?below.id:top.id,
+            recipientLinkId:link.id,recipientUserId:recipient,recipientEmail:FIC.emailADirector,emailSentAt:new Date(),...more}});
+        const notice = async(ref:string) => (await read()).notices.find((n:{notificationRef:string})=>n.notificationRef===ref);
+        const change = async(ref:string,status:string,reviewDate?:string) =>
+          ({type:"chainResponse",notificationRef:ref,version:(await notice(ref)).version,status,reviewDate});
+        const hidden = await create("LOST_BUYER",true,FIC.user2fa);
+        const stale = await create("LOST_BUYER",true,id,{createdAt:new Date(0)});
+        const lost = await create("LOST_BUYER");
+        const list = await read({},readonly.access_token);
+        check("Read-only sees their own two buyer choices without email, previous rounds or another recipient",
+          list.notices.length===1 && list.notices[0].options.map((o:{status:string})=>o.status).join()==="REMARKETING,WITHDRAW" &&
+          !JSON.stringify(list).match(/@|Riverside/) && !JSON.stringify(list).includes(hidden.id) && !JSON.stringify(list).includes(stale.id));
+        const findBuyer=await change(lost.id,"REMARKETING");
+        check("Invalid choice, crossed recipient and stray review date cannot preview",
+          !(await preview({...findBuyer,status:"BREAK_CHAIN"})).approvalRef &&
+          !(await preview({...findBuyer,notificationRef:hidden.id})).approvalRef &&
+          !(await preview({...findBuyer,reviewDate:"2030-01-01"})).approvalRef);
+        const obsolete=await review(findBuyer);
+        await obsolete.approve();
+        const found=await create("BUYER_FOUND");
+        check("New buyer invalidates an outstanding decision. Both notices become information only",
+          !await canReviewApproval(obsolete.record,id) && !(await obsolete.execute()).executed &&
+          !(await notice(lost.id)).options.length && !(await notice(found.id)).options.length &&
+          !(await preview(await change(found.id,"WITHDRAW"))).approvalRef);
+        const newer = await create("LOST_BUYER");
+        const invalid=await review(await change(newer.id,"REMARKETING"));
+        await invalid.approve();
+        await set(link.id,{claimedByUserId:FIC.user2fa});
+        check("The old claimant loses access to the response",!(await invalid.execute()).executed);
+        await set(link.id,{claimedByUserId:id});
+        await file({exchangedAt:new Date()});
+        check("An exchanged sale cannot change through a chain reply",!(await notice(newer.id)).options.length);
+        await file({exchangedAt:null});
+        const nextRound = await prisma.buyerRound.create({data:{transactionId:saleRef,roundNumber:2}});
+        await file({activeBuyerRoundId:nextRound.id});
+        check("New buyer round hides an old decision and invalidates its approval",!await notice(newer.id) && !(await invalid.execute()).executed);
+        await file({activeBuyerRoundId:FIC.roundX1});
+        const marketing=await review(await change(newer.id,"REMARKETING"));
+        check("Preview gives the effect and intercept position without third-party data or an early save",
+          marketing.display.includes("No messages queued") && marketing.display.includes("on hold") &&
+          !marketing.display.match(/Riverside|@/) && !(await marketing.execute()).executed);
+        await marketing.approve();
+        check("Another connection and another response cannot consume approval",
+          !(await marketing.execute(other.access_token)).executed && !(await marketing.execute(first.access_token,await change(newer.id,"WITHDRAW"))).executed);
+        const pair=await Promise.all([marketing.execute(),marketing.execute()]);
+        const holds=()=>prisma.transactionHoldPeriod.findMany({where:{transactionId:saleRef,endedAt:null}});
+        const outgoing=()=>prisma.chainNotificationQueue.count({where:{triggeringLinkId:link.id}});
+        check("Two attempts cause one response, one indefinite hold and no pending external notifications",
+          pair.filter(r=>r.response==="REMARKETING" && r.saleStatus==="on_hold").length===1 && (await holds()).length===1 &&
+          !(await holds())[0].plannedEndAt && !await outgoing() && !await notice(newer.id));
+        const reset = async()=>{
+          await prisma.transactionHoldPeriod.updateMany({where:{transactionId:saleRef,endedAt:null},data:{endedAt:new Date(),endedById:id}});
+          await file({status:"active"});
+        };
+        await reset();
+        await set(top.id,{withdrawalStatus:"WITHDRAWN"});
+        const purchase=await create("LOST_PURCHASE",false);
+        const proceed=await review(await change(purchase.id,"BREAK_CHAIN"));
+        assert(await proceed.approve());
+        check("Proceed without onward purchase changes the badge, keeps the links and does not pause or write a notification",
+          (await proceed.execute()).saleStatus==="active" && !(await holds()).length && !await outgoing() &&
+          (await prisma.chainLink.findUniqueOrThrow({where:{id:link.id}})).withdrawalStatus==="BREAK_CHAIN" &&
+          (await prisma.chainLink.count({where:{chainId}}))===4);
+        await set(below.id,{withdrawalStatus:"REMARKETING"});
+        const wait=await create("ASKED_TO_WAIT");
+        const date=new Date(Date.now()+21*86400000).toISOString().slice(0,10);
+        for(const bad of [undefined,"2020-01-01","2032-02-31"]) check("Missing, past and impossible review dates are rejected",
+          !(await preview(await change(wait.id,"WAITING",bad))).approvalRef);
+        const waiting=await review(await change(wait.id,"WAITING",date));
+        assert(await waiting.approve());
+        check("Wait pauses until review, preserves the chosen date and suppresses the delayed email in intercept",
+          (await waiting.execute()).saleStatus==="on_hold" && (await holds())[0]?.plannedEndAt?.toISOString().slice(0,10)===date &&
+          !!(await prisma.chainNotificationQueue.findUniqueOrThrow({where:{id:wait.id}})).nudgeSentAt && !await outgoing());
+        const another=await create("LOST_PURCHASE",false);
+        const hold=await review(await change(another.id,"REMARKETING"));
+        assert(await hold.approve());
+        check("Already paused retains the prior hold and review date",hold.display.includes("Keep the existing hold") &&
+          (await hold.execute()).response==="REMARKETING" && (await holds()).length===1 &&
+          (await holds())[0].plannedEndAt?.toISOString().slice(0,10)===date);
+        const detached=await create("CHAIN_DETACHED",false);
+        check("Detached segment is information only",!(await notice(detached.id)).options.length &&
+          !(await preview(await change(detached.id,"WITHDRAW"))).approvalRef);
+        const urgent=await create("LOST_PURCHASE",false);
+        const oldWithdrawal=await review(await change(urgent.id,"WITHDRAW"));
+        assert(await oldWithdrawal.approve());
+        const rule=await prisma.reminderRule.create({data:{name:"Buyer reminder",targetMilestoneCode:"PM3"}});
+        const log=await prisma.reminderLog.create({data:{transactionId:saleRef,reminderRuleId:rule.id,
+          buyerRoundId:FIC.roundX1,status:"active",nextDueDate:new Date()}});
+        const task=await prisma.chaseTask.create({data:{transactionId:saleRef,reminderLogId:log.id,dueDate:new Date()}});
+        await prisma.enquiryTracker.create({data:{transactionId:saleRef}});
+        check("New work requires a fresh preview without consuming the notification",
+          !await canReviewApproval(oldWithdrawal.record,id) && !(await oldWithdrawal.execute()).executed && !!await notice(urgent.id));
+        const withdraw=await review(await change(urgent.id,"WITHDRAW"));
+        assert(await withdraw.approve());
+        const final=await withdraw.execute();
+        check("Withdraw records the answer and timestamp, closes the hold, cancels buyer work and saves the original chain",
+          withdraw.display.includes("Cancel 1 buyer reminder") && final.saleStatus==="withdrawn" && final.response==="WITHDRAWN" &&
+          !!(await prisma.propertyTransaction.findUniqueOrThrow({where:{id:saleRef}})).withdrawnAt &&
+          !!(await prisma.buyerRound.findUniqueOrThrow({where:{id:FIC.roundX1}})).chainSnapshot &&
+          (await prisma.reminderLog.findUniqueOrThrow({where:{id:log.id}})).status==="cancelled" &&
+          (await prisma.chaseTask.findUniqueOrThrow({where:{id:task.id}})).status==="cancelled" &&
+          !!(await prisma.enquiryTracker.findUniqueOrThrow({where:{transactionId:saleRef}})).closedAt &&
+          !(await holds()).length && !await outgoing() && !(await withdraw.execute()).executed);
+        console.log("CHAIN RESPONSE CHECKS PASSED",passed);
+        return;
+      }
       if (process.argv.includes("--chain-choices")) {
         const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
         const { canReviewApproval } = await import("@/lib/mcp/http/review-access");

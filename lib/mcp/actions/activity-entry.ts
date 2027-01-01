@@ -8,6 +8,10 @@ export const reactions = ["👍", "❤️", "🎉", "👀", "🚀", "✅"] as co
 export const activityChange = z.object({
   saleRef: ref,
   change: z.discriminatedUnion("type", [
+    z.object({ type: z.literal("dismissChainDecline"), version: ref }).strict(),
+    z.object({ type: z.literal("chainResponse"), notificationRef: ref, version: ref,
+      status: z.enum(["REMARKETING", "WAITING", "BREAK_CHAIN", "WITHDRAW"]),
+      reviewDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }).strict(),
     z.object({ type: z.literal("savedChainAgent"), nodeRef: ref, agentRef: ref }).strict(),
     z.object({ type: z.literal("chainTags"), nodeRef: ref, version: ref,
       tags: z.array(z.string().trim().min(1).max(40)).max(12) }).strict(),

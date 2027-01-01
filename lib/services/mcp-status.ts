@@ -71,11 +71,11 @@ async function inspect(db: Prisma.TransactionClient, scope: AccessScope, request
       chases.some(c => [c.buyerRoundId, c.contact.buyerRoundId].some(r => r && r !== active)))) {
     refuse("Older buyer chases need review before you resume this sale.");
   }
-  const rows = [
-    { label: "Property", value: sale.propertyAddress },
+  const statusRows = [
     { label: "Status", value: `${from === "on_hold" ? "On hold" : from === "withdrawn" ? "Withdrawn" : "Active"} to ${operation === "hold" ? "on hold" : operation === "withdraw" ? "withdrawn" : "active"}` },
     { label: "History retained", value: `${commCount} communications and ${milestoneCount} completed steps` },
   ];
+  const rows = [{ label: "Property", value: sale.propertyAddress }, ...statusRows];
   if (reason) rows.push({ label: "Reason", value: reason });
   if (withdrawalReason) rows.push({ label: "Withdrawal", value: reasonLabels[withdrawalReason] });
   if (operation === "hold") rows.push({ label: "Expected return", value: returnDate ?? "No date set" });
@@ -86,6 +86,7 @@ async function inspect(db: Prisma.TransactionClient, scope: AccessScope, request
     : from === "withdrawn"
     ? `Resume with the same buyer. Restore ${reminders.length} reminders, their tasks and ${chases.length} client chases. Reopen enquiries closed by withdrawal. Shift due dates by the time withdrawn.${sale.chainLinkId ? " The chain will need reconnecting." : ""}`
     : "Close the hold and restart enquiry timing. Review any paused client emails separately.";
+  const fileImpact = { rows: statusRows, consequence };
   // Only the owned link grants access to shared chain structure. Never return contacts or private notes.
   let fingerprint: string | null = null;
   if (sale.chainLinkId && operation === "withdraw") {
@@ -115,7 +116,14 @@ async function inspect(db: Prisma.TransactionClient, scope: AccessScope, request
   const binding = { action: "change_status", agencyId: sale.agencyId ?? "", saleId: id,
     payloadHash: hashPayload({ operation, reason, withdrawalReason, returnDate }),
     stateVersion: hashPayload({ sale, fingerprint, commCount, milestoneCount, reminders, chases, live }) };
-  return { binding, rows, consequence, live, from };
+  return { binding, rows, consequence, live, from, fileImpact };
+}
+
+// A chain reply follows the original two-way cascade, with no orphan split.
+// The response itself supplies the context, never a guessed reason.
+export async function inspectResponseWithdrawal(db: Prisma.TransactionClient, scope: AccessScope, saleRef: string, live: boolean) {
+  const { binding, fileImpact } = await inspect(db, scope, { saleRef, operation: "withdraw", withdrawalReason: "OTHER" }, live);
+  return { binding, ...fileImpact };
 }
 
 export async function previewStatus(scope: AccessScope, request: StatusRequest) {

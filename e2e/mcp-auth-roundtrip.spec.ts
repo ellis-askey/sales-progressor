@@ -18,6 +18,7 @@ import { generateTotp } from "../lib/security/totp";
 
 test.skip(!process.env.MCP_BROWSER_FIXTURE, "Run the isolated local MCP browser harness");
 const env = JSON.parse(process.env.MCP_BROWSER_FIXTURE || "{}") as {
+  compareNotice?: string;
   email: string; ownerEmail: string; password: string; totpSecret: string; baseUrl: string; saleRef: string; hubRef: string; replacementRef: string;
 };
 const BASE = env.baseUrl;
@@ -195,6 +196,13 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
   const consent = await signInForConsent(page, env.email);
 
   console.log("Authenticated with password and second factor");
+  if (env.compareNotice) {
+    const response=await page.request.post(BASE + "/api/chains/notifications/" + encodeURIComponent(env.compareNotice) + "/respond",
+      { headers:{ Origin: BASE }, data:{status:"WITHDRAW"} });
+    expect(response.status()).toBe(200);
+    expect(await response.json()).toMatchObject({ok:true});
+    return;
+  }
   await consent("sales:read sales:write", false);
   console.log("Cancelled consent reached the local callback");
   const read = await consent("sales:read");
@@ -497,6 +505,26 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
       arguments:{saleRef:env.saleRef,chainChase:{kind:"neighbour",direction:"onward"}}})))
       .toMatchObject({agent:"Browser Agent",nodeRef:neighbour.nodeRef});
     console.log("Signed-in agent change used the chosen person on the next chase without sending mail.");
+
+    const notices=async()=>js<{notices:{notificationRef:string;version:string;type:string}[]}>(
+      await account.callTool({name:"get_chain_checkins",arguments:{saleRef:env.saleRef,notices:true}})).notices;
+    const [notice]=await notices();
+    expect(notice.type).toBe("LOST_PURCHASE");
+    const proceed={saleRef:env.saleRef,change:{type:"chainResponse",status:"BREAK_CHAIN",
+      notificationRef:notice.notificationRef,version:notice.version}};
+    const proceedReview=js<{approvalUrl:string;approvalRef:string}>(await account.callTool({
+      name:"preview_manage_sale_activity",arguments:proceed,
+    }));
+    await page.goto(proceedReview.approvalUrl);
+    await expect(page.getByRole("heading",{name:"Proceed without an onward purchase"})).toBeVisible();
+    await expect(page.getByText("The onward purchase has fallen through.",{exact:true})).toBeVisible();
+    await expect(page.getByText(/No hold or email/)).toBeVisible();
+    await page.getByRole("button",{name:"Approve",exact:true}).click();
+    await expect(page.getByRole("heading",{name:"Action approved"})).toBeVisible();
+    expect(js(await account.callTool({name:"manage_sale_activity",arguments:{...proceed,approvalRef:proceedReview.approvalRef}})))
+      .toMatchObject({executed:true,saleStatus:"active",response:"BREAK_CHAIN",neighbourNotificationsQueued:0});
+    expect(await notices()).toEqual([]);
+    console.log("Signed-in chain reply left the sale active, cleared the warning and sent no email.");
 
     const wording = { kind: "step", code: "PM9", side: "purchaser", tenure: "freehold", method: "mortgage" };
     const readUpdate = async () => js<{ automatedWording: { version: string; effective: { subject: string } } }>(

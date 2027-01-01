@@ -10,6 +10,7 @@ import { matchPeople, personPair, readPeople, reviewPerson } from "@/lib/service
 import { readReport, reportedSide, reportSchema, reviewReport } from "@/lib/services/mcp-linked-sales";
 import { readChainSetup, reviewChainSetup } from "@/lib/services/mcp-chain-setup";
 import { readChainDetails } from "@/lib/services/mcp-chain-details";
+import { readChainNotices } from "@/lib/services/mcp-chain-responses";
 import { agentInviteState } from "./actions/chain-agent-mail";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { scopeTransactionWhere, type AccessScope } from "@/lib/security/access-scope";
@@ -130,10 +131,14 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
     {
       title: "Get your private chain check-ins",
       description:
-        "Supply a single nodeRef to read your side’s labels, solicitor notes and search stage. Use its version for preview_manage_sale_activity. For unresolved buyer and seller matches on two linked files you can access, set matchPeople to either or one direction. Never guess an identity. For an agent report about a linked sale, give tracker for exactly one of the four sides. This shows your own recorded position, prerequisites and undo choices. For the usual chain, omit tracker. Check whether a sale needs setup or was confirmed as No chain. For a linked sale, read your agency’s private chain intelligence: every neighbour's plain-English direction (top of chain / above our sale / below our sale / bottom of chain), the nine conveyancing steps you've confirmed vs not-yet-confirmed on each, your private chase-log notes, when you last updated vs last chased each neighbour (these are distinct), break-chain intelligence and noted solicitors where you may see them, and which neighbours are ready to exchange. This is YOUR recorded view, never another agency's private records and never their underlying file. An unconfirmed step means you haven't recorded it, NOT that it hasn't happened. Returns not-found if the sale is out of your scope.",
-      inputSchema: { ...saleRef, nodeRef: nodeRef.nodeRef.optional(), tracker: reportedSide.optional(), matchPeople: matchPeople.optional() },
+        "Use notices true alone with saleRef to see your personal chain warnings, any declined invitation and available responses. Supply a single nodeRef to read your side’s labels, solicitor notes and search stage. Use its version for preview_manage_sale_activity. For unresolved buyer and seller matches on two linked files you can access, set matchPeople to either or one direction. Never guess an identity. For an agent report about a linked sale, give tracker for exactly one of the four sides. This shows your own recorded position, prerequisites and undo choices. For the usual chain, omit tracker. Check whether a sale needs setup or was confirmed as No chain. For a linked sale, read your agency’s private chain intelligence: every neighbour's plain-English direction (top of chain / above our sale / below our sale / bottom of chain), the nine conveyancing steps you've confirmed vs not-yet-confirmed on each, your private chase-log notes, when you last updated vs last chased each neighbour (these are distinct), break-chain intelligence and noted solicitors where you may see them, and which neighbours are ready to exchange. This is YOUR recorded view, never another agency's private records and never their underlying file. An unconfirmed step means you haven't recorded it, NOT that it hasn't happened. Returns not-found if the sale is out of your scope.",
+      inputSchema: { ...saleRef, notices: z.literal(true).optional(), nodeRef: nodeRef.nodeRef.optional(), tracker: reportedSide.optional(), matchPeople: matchPeople.optional() },
     },
     async (a) => {
+      if (a.notices) {
+        if (a.nodeRef || a.tracker || a.matchPeople) return out("Read your chain notices on their own.");
+        return readChainNotices(setupContext, String(a.saleRef));
+      }
       if (a.nodeRef) {
         if (a.tracker || a.matchPeople) return out("Choose the node details on their own.");
         return readChainDetails(setupContext, String(a.saleRef), a.nodeRef);

@@ -184,17 +184,20 @@ export async function retireWithdrawnTrackers(linkId: string) {
 export async function cascadeChainRemarketing(
   respondingLinkId: string,
   originalDirection: ChainDirection,
+  options?: { tx: import("@prisma/client").Prisma.TransactionClient; notify: boolean },
 ): Promise<void> {
-  const link = await prisma.chainLink.findUnique({
+  if (options && !options.notify) return;
+  const db = options?.tx ?? prisma;
+  const link = await db.chainLink.findUnique({
     where: { id: respondingLinkId },
     select: { id: true, chainId: true, position: true },
   });
   if (!link) return;
 
-  const next = await findNearestClaimedLink(link.chainId, link.position, originalDirection);
+  const next = await findNearestClaimedLink(link.chainId, link.position, originalDirection, db);
   if (!next) return;
 
-  await prisma.chainNotificationQueue.create({
+  await db.chainNotificationQueue.create({
     data: {
       chainId: link.chainId,
       triggeringLinkId: respondingLinkId,
@@ -210,7 +213,7 @@ export async function cascadeChainRemarketing(
     `[CHAIN_CASCADE_REMARKETING] chain=${link.chainId} triggeringLink=${respondingLinkId} direction=${originalDirection}`,
   );
 
-  await fireChainCascadeNotifications().catch(console.error);
+  if (!options) await fireChainCascadeNotifications().catch(console.error);
 }
 
 /**

@@ -49,6 +49,7 @@ async function main() {
     const password = secret();
     const email = "pilot.totp@fic.example";
     let fixtureId: string;
+    let compareNotice: string | undefined;
     const ownerEmail = "pilot.owner@fic.example";
     const app = new PrismaClient({ datasources: { db: { url: pg.prismaAppUrl } } });
     try {
@@ -75,6 +76,28 @@ async function main() {
       await app.chainLink.create({data:{chainId:chainHome.chainId,position:chainHome.position+2,
         branchKey:chainHome.branchKey,createdByUserId:pilot.id,stubAgentName:"Browser Agent",stubAgencyName:"Browser Agency",
         stubAgentEmail:"browser-agent@fic.example",stubPropertyAddress:"9 Fictional Street, Test town"}});
+      // A genuine loss above the immediate neighbour. Keep every position
+      // consecutive and the unclaimed agent beside our file for mail review.
+      for (const row of await app.chainLink.findMany({where:{chainId:chainHome.chainId},orderBy:{position:"desc"}})) {
+        await app.chainLink.update({where:{id:row.id},data:{position:{increment:1},
+          ...(row.id===chainHome.id?{claimedByUserId:pilot.id}:{})}});
+      }
+      const lostPurchase=await app.chainLink.create({data:{chainId:chainHome.chainId,position:0,transactionId:FIC.saleB1,
+        claimedByUserId:FIC.userBDirector,withdrawalStatus:"WITHDRAWN"}});
+      await app.propertyTransaction.update({where:{id:FIC.saleB1},data:{status:"withdrawn",chainLinkId:lostPurchase.id}});
+      const chainNotice=await app.chainNotificationQueue.create({data:{chainId:chainHome.chainId,type:"LOST_PURCHASE",direction:"DOWNWARD",
+        triggeringLinkId:lostPurchase.id,recipientLinkId:chainHome.id,recipientUserId:pilot.id,recipientEmail:email,emailSentAt:new Date()}});
+      if (process.env.MCP_COMPARE_CHAIN_WITHDRAWAL === "1") {
+        compareNotice=chainNotice.id;
+        const transactionId=FIC.saleX1;
+        await app.propertyTransaction.update({where:{id:transactionId},data:{status:"on_hold"}});
+        await app.transactionHoldPeriod.create({data:{transactionId,startedAt:new Date(),startedById:pilot.id}});
+        await app.enquiryTracker.create({data:{transactionId}});
+        const rule=await app.reminderRule.create({data:{name:"Comparison",targetMilestoneCode:"PM3"}});
+        const log=await app.reminderLog.create({data:{transactionId,reminderRuleId:rule.id,buyerRoundId:FIC.roundX1,
+          status:"active",nextDueDate:new Date()}});
+        await app.chaseTask.create({data:{transactionId,reminderLogId:log.id,dueDate:new Date()}});
+      }
       await app.propertyTransaction.update({ where: { id: FIC.saleX2 }, data: { agentUserId: pilot.id } });
       await app.clientMoveInfo.upsert({
         where: { transactionId_side: { transactionId: FIC.saleX2, side: "vendor" } },
@@ -164,9 +187,21 @@ async function main() {
       browser = spawn(process.execPath, [require.resolve("@playwright/test/cli"), "test",
         "e2e/mcp-auth-roundtrip.spec.ts", "--project=chromium", "--reporter=line", "--workers=1"], {
         windowsHide: true, stdio: ["ignore", "inherit", "inherit"],
-        env: { ...env, MCP_BROWSER_FIXTURE: JSON.stringify({ email, ownerEmail, password, totpSecret, baseUrl, saleRef: FIC.saleX1, hubRef: FIC.saleX2, replacementRef: FIC.saleA2 }) },
+        env: { ...env, MCP_BROWSER_FIXTURE: JSON.stringify({ email, ownerEmail, password, totpSecret, baseUrl, compareNotice, saleRef: FIC.saleX1, hubRef: FIC.saleX2, replacementRef: FIC.saleA2 }) },
       });
       const code = await new Promise<number | null>((ok, fail) => browser!.once("exit", ok).once("error", fail));
+      if (compareNotice && code===0) {
+        try {
+          const transactionId=FIC.saleX1;
+          const sale=await app.propertyTransaction.findUniqueOrThrow({where:{id:transactionId}});
+          console.log("TSP chain withdrawal status, timestamp, open holds, enquiries, buyer reminders, tasks and queued emails",
+            sale.status,!!sale.withdrawnAt,await app.transactionHoldPeriod.count({where:{transactionId,endedAt:null}}),
+            await app.enquiryTracker.count({where:{transactionId,closedAt:null}}),
+            await app.reminderLog.count({where:{transactionId,status:"active"}}),
+            await app.chaseTask.count({where:{transactionId,status:"pending"}}),
+            await app.chainNotificationQueue.count({where:{emailSentAt:null}}));
+        } finally { await app.$disconnect(); }
+      }
       if (code === 0 || interrupted || !input) { process.exitCode = code ?? 1; break; }
       if ((await input.question("Press Enter to retry or type stop to close. ")).trim() === "stop") { process.exitCode = 1; break; }
     } while (!interrupted);
