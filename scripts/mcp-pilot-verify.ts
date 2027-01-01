@@ -9721,6 +9721,100 @@ async function main() {
         console.log("COMPOSE CHECKS PASSED", passed);
         return;
       }
+      if (process.argv.includes("--neighbour-delivery")) {
+        // The local provider stub records only the number accepted and the
+        // two synthetic names. Do not expose live unsubscribe or claim links.
+        const sg = (await import("@sendgrid/mail")).default;
+        const transport = sg.send;
+        const originalFetch = globalThis.fetch;
+        assert.equal(process.env.DEV_EMAIL_REDIRECT,"sink@example.invalid");
+        assert(!process.env.SENDGRID_API_KEY && !process.env.VERCEL_ENV);
+        const accepted: Array<{old:boolean;current:boolean}> = [];
+        let fail = false;
+        Object.defineProperty(sg,"send",{configurable:true,value:async (out:{to:string;text:string})=>{
+          assert.equal(out.to,"sink@example.invalid");
+          if (fail) throw Error("Synthetic handoff failed");
+          accepted.push({old:out.text.includes("Previous Tester"),current:out.text.includes("Current Tester")});
+          return [{statusCode:202},{}];
+        }});
+        globalThis.fetch = async () => { throw Error("Network disabled during synthetic handoff"); };
+        try {
+          const { enqueueOnwardNeighbourUpdate: onward, enqueueRelatedSaleNeighbourUpdate: related, drainChainNeighbourUpdates: drain } =
+            await import("@/lib/services/chain-neighbour-updates");
+          const fixture = async (address="agent@chain.example.org", business=false, replacement=false) => {
+            const agency = await prisma.agency.create({data:{name:"Example office",chainNeighbourUpdatesEnabled:true}});
+            const firm = business ? await prisma.progressionBusiness.create({data:{
+              name:"Example business",isTsp:false,chainUpdatesEnabled:true}}) : null;
+            const file = await prisma.propertyTransaction.create({data:{propertyAddress:"Practice Road",agencyId:agency.id,
+              status:"active",serviceType:firm?"outsourced":"self_managed",progressionBusinessId:firm?.id}});
+            const chain = await prisma.propertyChain.create({data:{agencyId:agency.id,name:"Practice chain"}});
+            const own = await prisma.chainLink.create({data:{position:1,chainId:chain.id,transactionId:file.id}});
+            const link = await prisma.chainLink.create({data:{position:replacement?2:0,chainId:chain.id,inviteStatus:"SENT",
+              stubAgentEmail:address,stubPropertyAddress:"Example Bridge",stubAgentName:"Example office"}});
+            await prisma.propertyTransaction.update({where:{id:file.id},data:{chainLinkId:own.id}});
+            if (replacement) for (const n of [1,2]) {
+              const round = await prisma.buyerRound.create({data:{transactionId:file.id,roundNumber:n}});
+              await prisma.contact.create({data:{propertyTransactionId:file.id,buyerRoundId:round.id,
+                roleType:"purchaser",name:n===1?"Previous Tester":"Current Tester"}});
+              await prisma.propertyTransaction.update({where:{id:file.id},data:{activeBuyerRoundId:round.id}});
+            }
+            return { agency, firm, file, link };
+          };
+          const toggle = (enabled:boolean) => prisma.emailBucketToggle.upsert({where:{bucket:"free_agency"},
+            create:{bucket:"free_agency",enabled},update:{enabled}});
+          const due = () => drain(new Date(Date.now()+11*60_000));
+          const logs = () => prisma.agentEmailLog.count({where:{kind:"chain_neighbour_update"}});
+          const first = await fixture();
+          await Promise.all(["PM5","PM5","PM26","PM27"].map(code=>onward(first.file.id,code)));
+          check("Only one eligible step is queued and nothing goes before the batching window",
+            await prisma.chainNeighbourUpdate.count({where:{chainLinkId:first.link.id}})===1 &&
+            !(await drain()).sent && !accepted.length);
+          await toggle(false);
+          const blocked = await due();
+          await toggle(true);
+          const later = await due();
+          check("A blocked group is retired without a send count, history entry or later retry",
+            !blocked.sent && !later.sent && !accepted.length && !await logs());
+          const reserved = await fixture("example@fic.example");
+          await onward(reserved.file.id,"PM5");
+          check("A non-deliverable test address never appears sent", !(await due()).sent && !accepted.length && !await logs());
+          const optedOut = await fixture();
+          await onward(optedOut.file.id,"PM5");
+          await prisma.chainLink.update({where:{id:optedOut.link.id},data:{inviteUnsubscribedAt:new Date()}});
+          check("Unsubscribing after the update was queued cancels delivery", !(await due()).sent && !accepted.length);
+          const live = await fixture();
+          await onward(live.file.id,"PM5");
+          await onward(live.file.id,"PM8");
+          const both = await Promise.all([due(),due()]);
+          check("Two simultaneous workers deliver two eligible steps once as a group",
+            both[0].sent+both[1].sent===1 && accepted.length===1 && await logs()===1 && !(await due()).sent);
+          const retry = await fixture();
+          await onward(retry.file.id,"PM5");
+          fail=true;
+          check("A provider error reports zero sends", !(await due()).sent && await logs()===1);
+          fail=false;
+          check("After recovery a genuine failure can retry once", (await due()).sent===1 && await logs()===2 && !(await due()).sent);
+          if (process.argv.includes("--compare-neighbour-policy")) {
+            const managed = await fixture(undefined,true);
+            await onward(managed.file.id,"PM5");
+            await prisma.progressionBusiness.update({where:{id:managed.firm!.id},data:{chainUpdatesEnabled:false}});
+            const disabled = await due();
+            const relisted = await fixture(undefined,false,true);
+            await related(relisted.file.id,"VM3");
+            const highlighted = await due();
+            const names = accepted[accepted.length-1];
+            console.log("Local comparison. Switched off, previous name, current name",disabled.sent,names.old,names.current);
+            check("Do not send after the manager disables updates. Only the current buyer can be named",
+              disabled.sent===0 && highlighted.sent===1 && !names.old && names.current);
+          }
+        } finally {
+          Object.defineProperty(sg,"send",{configurable:true,value:transport});
+          globalThis.fetch=originalFetch;
+        }
+        console.log("NEIGHBOUR DELIVERY CHECKS PASSED",passed);
+        return;
+      }
+
       if (process.argv.includes("--chain-setup")) {
         const editor = await prisma.user.create({ data: { role: "negotiator", name: "Chain editor", canViewAllFiles: false,
           agencyId: FIC.agencyA, email: "chain@example.invalid", mcpEnabled: true } });
@@ -9823,13 +9917,15 @@ async function main() {
         await invoke("log_chain_update", { ...node, note: "Example agent expects news tomorrow" });
         check("Logging a private update does not mark a chase", (await fromFile()).chaseLog[0]?.note === "Example agent expects news tomorrow" &&
           !(await order()).lastAgentChasedAt);
-        await invoke("mark_chain_chased", node);
+        const chaseReceipt = await invoke("mark_chain_chased", node);
+        check("A recorded chain chase explicitly rules out sending", chaseReceipt.note.includes("No email was sent"));
         check("Recording a chase stamps today without a second note", !!(await order()).lastAgentChasedAt &&
           (await fromFile()).freshness.lastChased === "chased today" && (await fromFile()).chaseLog.length === 1);
         await invoke("set_chain_progress", { ...node, done: true, steps: ["Searches ordered"] });
         check("One step does not mark the neighbour ready", (await fromFile()).checkIn.confirmedOfNine === 1 &&
           !(await fromFile()).checkIn.readyToExchange);
-        await invoke("confirm_chain_ready", { ...node, ready: true });
+        const readinessReceipt = await invoke("confirm_chain_ready", { ...node, ready: true });
+        check("A readiness change never claims to exchange", readinessReceipt.note.includes("does not exchange your sale"));
         check("Full confirmation and the chain assessment agree", (await fromFile()).checkIn.confirmedOfNine === 9 &&
           !!(await order()).exchangeReadyConfirmedAt && (await invoke("get_chain_assessment")).readyToExchange.startsWith("1 "));
         await invoke("confirm_chain_ready", { ...node, ready: false });

@@ -23,7 +23,7 @@ import { sendAgentEmail } from "@/lib/email/agent-log";
 import { resolveChainInviteSender } from "@/lib/chain/invite";
 import { neighbourStepClause } from "@/lib/updates-copy";
 import { buildInviteUnsubscribeUrl } from "@/lib/email/unsubscribe";
-import { isInviteEmailSuppressed } from "@/lib/email";
+import { isInviteEmailSuppressed, isNonDeliverableRecipient, isSuppressed } from "@/lib/email";
 import { buildChainUpdate } from "@/lib/emails/chain-update";
 import { greetingName } from "@/lib/contacts/displayName";
 
@@ -214,7 +214,8 @@ async function sendNeighbourGroup(
   });
   // Re-gate: invited stub with an email, not joined, not unsubscribed.
   if (!link || link.transactionId !== null || link.inviteStatus !== "SENT" || !link.stubAgentEmail) return false;
-  if (await isInviteEmailSuppressed(chainLinkId)) return false;
+  // A reserved address never reaches the provider. Skip before the send log too.
+  if (isNonDeliverableRecipient(link.stubAgentEmail) || await isInviteEmailSuppressed(chainLinkId)) return false;
 
   // Onward: our client is the SELLER (vendor) buying the neighbour's property above.
   // Related: our client is the buyer whose SELLER-side sale the neighbour handles
@@ -271,7 +272,7 @@ async function sendNeighbourGroup(
     unsubscribeUrl,
   });
 
-  await sendAgentEmail({
+  const result = await sendAgentEmail({
     to: link.stubAgentEmail,
     subject,
     html,
@@ -281,7 +282,8 @@ async function sendNeighbourGroup(
     kind: "chain_neighbour_update",
     meta: { originatorAgency: sender.displayAgency },
   });
-  return true;
+  // The queue claim retires suppressed groups too. Only count a real handoff.
+  return result != null && !isSuppressed(result);
 }
 
 // The neighbour-update email is now the redesigned buildChainUpdate template

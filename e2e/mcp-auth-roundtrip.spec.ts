@@ -756,6 +756,15 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
       arguments:{saleRef:env.saleRef,chainChase:{kind:"neighbour",direction:"onward"}}})))
       .toMatchObject({agent:"Browser Agent",nodeRef:neighbour.nodeRef});
     console.log("Signed-in agent change used the chosen person on the next chase without sending mail.");
+    if (process.env.MCP_CHECK_CHAIN_RECEIPT === "1") {
+      const receipt = await account.callTool({
+        name:"mark_chain_chased",arguments:{saleRef:env.saleRef,nodeRef:neighbour.nodeRef},
+      });
+      expect(receipt.content).toEqual(expect.arrayContaining([expect.objectContaining({
+        type:"text",text:expect.stringMatching(/Manual chase recorded.*chased today.*No email was sent/),
+      })]));
+      console.log("Signed-in manual chase recorded separately from an email.");
+    }
 
     const notices=async()=>js<{notices:{notificationRef:string;version:string;type:string}[]}>(
       await account.callTool({name:"get_chain_checkins",arguments:{saleRef:env.saleRef,notices:true}})).notices;

@@ -289,10 +289,10 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
           });
           if (r.kind === "no_evidence") return { note: noEvidenceNote };
           if (r.kind === "duplicate") return { note: `That readiness change from this email was already recorded on this node — nothing changed. ${attributionLine(r.source)}` };
-          return { note: `${a.ready ? "Marked ready to exchange on your side (all nine steps confirmed)." : "Cleared readiness and recorded steps for this node on your side."} ${attributionLine(r.source)}` };
+          return { note: `${a.ready ? "Marked ready to exchange on your side (all nine steps confirmed). This does not exchange your sale." : "Cleared readiness and recorded steps for this node on your side."} ${attributionLine(r.source)}` };
         }
         await setChainExchangeReadySvc(act, String(a.nodeRef), Boolean(a.ready), null, String(a.saleRef));
-        return { note: a.ready ? "Marked ready to exchange on your side (all nine steps confirmed)." : "Cleared readiness and recorded steps for this node on your side." };
+        return { note: a.ready ? "Marked ready to exchange on your side (all nine steps confirmed). This does not exchange your sale." : "Cleared readiness and recorded steps for this node on your side." };
       }),
   );
 
@@ -362,7 +362,7 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
     "mark_chain_chased",
     {
       title: "Record that you chased a chain agent",
-      description: "Record that you've chased the agent handling a chain neighbour's sale (stamps 'chased today', dropping it down your check-ins list). This is DISTINCT from logging an update, it does not add a note, and logging a note does not mark a chase. Give the nodeRef from get_chain_checkins.",
+      description: "Record that you've chased the agent handling a chain neighbour's sale (stamps 'chased today', dropping it down your check-ins list). This does not send an email or add a note. Logging a note does not mark a chase. Give the nodeRef from get_chain_checkins.",
       inputSchema: { ...saleRef, ...nodeRef },
     },
     async (a) =>
@@ -371,7 +371,7 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
         if (!act) throw new Error("Could not resolve your identity.");
         const r = await markChainChasedSvc(act, String(a.nodeRef));
         if (!r.ok) throw new Error(r.error);
-        return { note: "Recorded that you chased this agent (now shows 'chased today')." };
+        return { note: "Manual chase recorded. This agent now shows as 'chased today'. No email was sent." };
       }),
   );
 
