@@ -80,7 +80,7 @@ export function registerCanonicalProfessionalTools(server: McpServer, scope: Acc
         "Pass `firmId` to list that firm's case handlers; returns {handlerId, name, role}. " +
         "This is the same bounded typeahead the app uses; it returns only shared directory details (no private " +
         "agency CC, recommendations or stats). A firm named on a memorandum of sale can be found here even if your " +
-        "agency has never used it. If no firm matches, the firm may not exist yet (it is created in the app, not here).",
+        "agency has never used it. If no firm matches, check the name before using preview_contact_change with directory on the relevant sale.",
       inputSchema: {
         query: z.string().optional().describe("Part of the firm name to search (firm search)"),
         firmId: z.string().optional().describe("A firmId from a firm search, to list that firm's handlers"),
@@ -91,7 +91,7 @@ export function registerCanonicalProfessionalTools(server: McpServer, scope: Acc
         if (a.firmId) {
           const { listSolicitorHandlersDirectory } = await import("@/lib/services/solicitor-directory");
           const handlers = await listSolicitorHandlersDirectory(String(a.firmId));
-          if (!handlers.length) return out("That firm has no case handlers on record. The handler is added in the app before it can be assigned.", { handlers: [] });
+          if (!handlers.length) return out("That firm has no case handlers on record. Check the firm, then use preview_contact_change with directory to review an addition.", { handlers: [] });
           return out(`Found ${handlers.length} case handler(s) for that firm.`, { handlers: handlers.map((h) => ({ handlerId: h.id, name: h.name, role: h.role })) });
         }
         const q = a.query ? String(a.query).trim() : "";
@@ -238,7 +238,7 @@ export function registerCanonicalProfessionalTools(server: McpServer, scope: Acc
         if (a.firmId) {
           const { listBrokerHandlersDirectory } = await import("@/lib/services/broker-directory");
           const handlers = await listBrokerHandlersDirectory(String(a.firmId));
-          if (!handlers.length) return out("That broker firm has no advisers on record. The adviser is added in the app before it can be attached.", { handlers: [] });
+          if (!handlers.length) return out("That broker firm has no advisers on record. Check the firm, then use preview_contact_change with directory to review an addition.", { handlers: [] });
           return out(`Found ${handlers.length} adviser(s) for that firm.`, { handlers: handlers.map((h) => ({ handlerId: h.id, name: h.name })) });
         }
         const q = a.query ? String(a.query).trim() : "";

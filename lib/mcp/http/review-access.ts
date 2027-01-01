@@ -106,6 +106,13 @@ export async function canReviewApproval(a: ApprovalRecord, uid: string): Promise
         canOpen:file=>canAgentAccessFile({user:identity},file)},replacementInput.parse(selection.request));
       return isDeepStrictEqual(fresh.display,a.display);
     }
+    if (live.action === "professional_directory") {
+      const selection = a.display?.professionalEdit;
+      if (!selection || selection.request.saleRef !== live.saleId) return false;
+      const { currentProfessionalReview } = await import("@/lib/services/mcp-professional-directory");
+      const fresh = await currentProfessionalReview({ mcp, scope, actor: { ...actor, grantId: a.grant_id } }, selection.request);
+      return isDeepStrictEqual(fresh, a.display);
+    }
     if (live.action === "contact_remove" || a.display?.partyEdit) {
       const remove = live.action === "contact_remove";
       const selection = remove ? a.display?.contactRemoval : a.display?.partyEdit;

@@ -1044,6 +1044,13 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       AND source='jan04-mcp-insights' AND ((guide='help.w068' AND version=9) OR (guide='help.w073' AND version=3))`)).rows.length === 2 &&
       (await count()) === original + ids.length + 276 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
 
+    const professionalContactsProposal = migration("20270101180000_help_mcp_professional_contacts");
+    await admin.query(professionalContactsProposal);
+    await admin.query(professionalContactsProposal);
+    check("Help: shared directory and private solicitor details", (await admin.query(`SELECT guide FROM "HelpRevision" WHERE decision='draft' AND actor IS NULL
+      AND source='jan04-mcp-professional-contacts' AND ((guide='help.w025' AND version=10) OR (guide='help.w074' AND version=3))`)).rows.length === 2 &&
+      (await count()) === original + ids.length + 278 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
+
     const { guides, validCopy } = await import("../lib/command/help/registry");
     const proposals = await admin.query(`SELECT * FROM (
       SELECT DISTINCT ON (guide) guide, copy, source FROM "HelpRevision" ORDER BY guide,version DESC
@@ -1060,6 +1067,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       /document/i.test(connection.copy.finish) && /separate approval/i.test(connection.copy.finish));
 
     await admin.query("ROLLBACK TO SAVEPOINT seeded");
+    newGuides.push("help.w025", "help.w074");
     newGuides.push("help.w068", "help.w073");
     newGuides.push("help.w076");
     newGuides.push("help.w089", "help.w095", "help.w100", "help.w102");
@@ -1275,6 +1283,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     await admin.query(emailDesignProposal);
     await admin.query(analyticsProposal);
     await admin.query(insightsProposal);
+    await admin.query(professionalContactsProposal);
     check("Help: edited or released assistant guidance is protected", (await count()) === protectedCount);
     check("Help: no changes to edited, released, rejected, stale or superseded guides",
       JSON.stringify(before) === JSON.stringify(await history()));

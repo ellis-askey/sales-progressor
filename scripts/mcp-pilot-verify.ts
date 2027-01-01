@@ -5683,6 +5683,181 @@ async function main() {
         console.log("ACCOUNT SETUP CHECKS PASSED",passed);
         return;
       }
+      if (process.argv.includes("--professional-directory")) {
+        const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+        const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+        const { resolveSolicitorContactForAgency } = await import("@/lib/services/solicitor-cc");
+        const file = await prisma.propertyTransaction.create({ data: {
+          propertyAddress: "Example Directory Road", agencyId: FIC.agencyA, agentUserId: id, serviceType: "self_managed",
+          status: "active", purchaseType: "mortgage", tenure: "freehold",
+        } });
+        const countMail = async () => [await prisma.outboundEmailQueue.count(), await prisma.outboundMessage.count()];
+        const before = await countMail();
+        const review = async (directory: object, transactionId: string = file.id, token = first.access_token, extra = {}) => {
+          const response = await call("preview_contact_change", { transactionId, action: "directory", directory, ...extra }, token);
+          return { text: response[0].text, ...JSON.parse(response[1]?.text ?? "{}") };
+        };
+        const execute = async (directory: object, approvalRef: string, token = first.access_token, transactionId = file.id) => {
+          const response = await call("manage_contact", { transactionId, action: "directory", directory, approvalRef }, token);
+          return { text: response[0].text, ...JSON.parse(response[1]?.text ?? "{}") };
+        };
+        const show = async (approvalRef: string, uid: string = id) => {
+          const record = await loadApproval(prisma, approvalRef);
+          assert(record && await canReviewApproval(record, uid) && !await canReviewApproval(record, FIC.userBDirector));
+          return record;
+        };
+        const sign = (ref: string, uid: string = id) => activatePersistentApproval((sql, p) => prisma.$queryRawUnsafe(sql, ...p), ref, uid);
+        const named = { operation: "new_firm", kind: "solicitor", firmName: "Fictional Legal Practice",
+          person: { name: "Example Conveyancer", email: "Legal@fic.example", phone: "020 7946 0301", secondaryEmail: "CC@fic.example" } };
+        check("A shared directory entry needs write access and a real file in scope",
+          !(await review(named, FIC.saleB1)).approvalRef && !(await review(named, file.id, first.access_token, { contactId: buyer.id })).approvalRef &&
+          !allowed.some(t => t.name === "preview_contact_change" || t.name === "manage_contact"));
+        check("Solicitor contact validation requires a direct line and email",
+          !(await review({ ...named, person: { name: "Missing email", phone: "020 7946 0301" } })).approvalRef &&
+          !(await review({ ...named, person: { ...named.person, phone: "123" } })).approvalRef);
+        const pending = await review(named);
+        assert(pending.approvalRef, pending.text);
+        const display = JSON.stringify((await show(pending.approvalRef)).display);
+        check("TSP names the shared directory, person and private CC before adding anyone",
+          display.includes("Other businesses") && display.includes("Example Conveyancer") && display.includes("Private CC") &&
+          display.includes("cc@fic.example") && !JSON.stringify(pending).includes("fic.example") &&
+          !(await execute(named, pending.approvalRef)).executed);
+        assert(await sign(pending.approvalRef));
+        check("Substituting the firm, person, CC, property or connection cannot use this approval",
+          !(await execute({ ...named, firmName: "Another example" }, pending.approvalRef)).executed &&
+          !(await execute({ ...named, person: { ...named.person, name: "Different example" } }, pending.approvalRef)).executed &&
+          !(await execute({ ...named, person: { ...named.person, secondaryEmail: "different@fic.example" } }, pending.approvalRef)).executed &&
+          !(await execute(named, pending.approvalRef, first.access_token, FIC.saleX1)).executed &&
+          !(await execute(named, pending.approvalRef, other.access_token)).executed &&
+          !await prisma.solicitorFirm.count({ where: { name: named.firmName } }));
+        const saved = await execute(named, pending.approvalRef);
+        assert(saved.executed && saved.firmId && saved.handlerId, saved.text);
+        const { firmId, handlerId } = saved;
+        const shared = () => prisma.solicitorContact.findUniqueOrThrow({ where: { id: handlerId } });
+        const get = async (agencyId: string) => resolveSolicitorContactForAgency(await shared(), agencyId);
+        const current = () => prisma.propertyTransaction.findUniqueOrThrow({ where: { id: file.id } });
+        check("A single shared solicitor addition keeps the assistant CC private and assigns nobody",
+          !(await execute(named, pending.approvalRef)).executed && !(await review({ ...named, firmName: named.firmName.toUpperCase() })).approvalRef &&
+          (await shared()).secondaryEmail === null && (await get(FIC.agencyA))?.secondaryEmail === "cc@fic.example" &&
+          (await get(FIC.agencyB))?.secondaryEmail === null && !(await current()).vendorSolicitorFirmId &&
+          !await prisma.agencyRecommendedSolicitor.count({ where: { solicitorFirmId: firmId } }));
+        const solicitor = { operation: "add_handler", kind: "solicitor", firmId,
+          person: { name: "sample legal", phone: "020 7946 0311", email: "SAMPLE@fic.example", role: "Conveyancer" } };
+        const duplicateReview = await review(solicitor);
+        const fresh = await review(solicitor);
+        assert(await sign(fresh.approvalRef));
+        const second = await execute(solicitor, fresh.approvalRef);
+        const newPerson = await prisma.solicitorContact.findFirstOrThrow({ where: { id: second.handlerId, firmId } });
+        check("Adding a solicitor at an existing firm follows TSP casing and rejects a duplicate review",
+          second.executed && newPerson.email === "sample@fic.example" && newPerson.name === "Sample Legal" &&
+          newPerson.role === "Conveyancer" && !(await review(solicitor)).approvalRef &&
+          !await canReviewApproval((await loadApproval(prisma, duplicateReview.approvalRef))!, id));
+        const demo = await prisma.brokerFirm.create({ data: { name: "Example demo firm", isDemo: true } });
+        const adviser = { operation: "add_handler", kind: "broker", firmId: demo.id, person: { name: "example adviser" } };
+        check("A demo firm or a broker CC cannot be added",
+          !(await review(adviser)).approvalRef && !(await review({ ...named, kind: "broker" })).approvalRef);
+        const company = { operation: "new_firm", kind: "broker", firmName: "synthetic mortgages" };
+        const firmOnly = await review(company);
+        assert(await sign(firmOnly.approvalRef));
+        const added = await execute(company, firmOnly.approvalRef);
+        assert(added.executed && added.firmId && !added.handlerId, added.text);
+        adviser.firmId = added.firmId;
+        const staleAdviser = await review(adviser);
+        const openAdviser = await review(adviser);
+        assert(await sign(staleAdviser.approvalRef));
+        await prisma.brokerFirm.update({ where: { id: added.firmId }, data: { name: "Updated example firm" } });
+        check("Renaming the broker firm stops an open review and a confirmed change",
+          !await canReviewApproval((await loadApproval(prisma, openAdviser.approvalRef))!, id) &&
+          !(await execute(adviser, staleAdviser.approvalRef)).executed &&
+          !await prisma.brokerContact.count({ where: { firmId: added.firmId } }));
+        const adviserReview = await review(adviser);
+        assert(await sign(adviserReview.approvalRef));
+        const person = await execute(adviser, adviserReview.approvalRef);
+        check("A broker firm accepts an adviser without contact details once, separate from any appointment",
+          person.executed && person.handlerId && !await prisma.agencyPreferredBroker.count({ where: { brokerFirmId: added.firmId } }) &&
+          !(await current()).brokerFirmId && JSON.stringify(await call("find_broker", { firmId: added.firmId })).includes(person.handlerId) &&
+          !(await execute(adviser, adviserReview.approvalRef)).executed);
+        const correct = { operation: "agency_details", kind: "solicitor", side: "vendor", firmId, handlerId,
+          changes: { email: "Agency@fic.example", name: "Local handler", phone: "020 7946 0333", secondaryEmail: null } };
+        check("Cannot edit a directory stranger against the sale", !(await review(correct)).approvalRef);
+        await prisma.propertyTransaction.update({ where: { id: file.id }, data: { vendorSolicitorFirmId: firmId, vendorSolicitorContactId: handlerId } });
+        check("The named person and side must match the firm on the current file",
+          !(await review({ ...correct, handlerId: second.handlerId })).approvalRef &&
+          !(await review({ ...correct, side: "purchaser" })).approvalRef &&
+          !(await review({ ...correct, firmId: added.firmId })).approvalRef);
+        const prior = await review(correct);
+        const approved = await review(correct);
+        const privateDisplay = JSON.stringify((await show(approved.approvalRef)).display);
+        assert(await sign(approved.approvalRef));
+        const amended = await execute(correct, approved.approvalRef);
+        const agency = await get(FIC.agencyA);
+        const foreign = await get(FIC.agencyB);
+        check("Only the sale agency gets corrected details and the CC is cleared",
+          amended.executed && privateDisplay.includes("every file") && privateDisplay.includes("Legal@fic.example") &&
+          privateDisplay.includes("agency@fic.example") && agency?.name === "Local handler" && agency.phone === correct.changes.phone &&
+          agency.email === "agency@fic.example" && agency.secondaryEmail === null &&
+          foreign?.email === named.person.email && foreign.name === named.person.name &&
+          !await canReviewApproval((await loadApproval(prisma, prior.approvalRef))!, id));
+        const clear = { ...correct, changes: { email: null, name: null, phone: null } };
+        const reset = await review(clear);
+        assert(await sign(reset.approvalRef));
+        check("Clearing agency details restores the shared values",
+          (await execute(clear, reset.approvalRef)).executed && (await get(FIC.agencyA))?.email === named.person.email);
+        const stale = await review(correct);
+        assert(await sign(stale.approvalRef));
+        await prisma.solicitorContact.update({ where: { id: handlerId }, data: { secondaryEmail: "chosen@fic.example" } });
+        check("An assistant address set by the solicitor prevents a combined edit without saving the name first",
+          !(await execute(correct, stale.approvalRef)).executed && !(await review(correct)).approvalRef &&
+          (await get(FIC.agencyA))?.name === named.person.name && (await get(FIC.agencyA))?.secondaryEmail === "chosen@fic.example");
+        const colleague = await prisma.user.create({ data: { role: "negotiator", name: "Office colleague", agencyId: FIC.agencyA,
+          canViewAllFiles: false, mcpEnabled: true, email: "office@example.invalid" } });
+        const colleagueToken = (await login(colleague.id, colleague.sessionVersion)).access_token;
+        const colleagueFirm = { operation: "new_firm", kind: "broker", firmName: "Example Joint Review",
+          person: { name: "example partner", email: "JOINT@fic.example" } };
+        check("An agency colleague needs this file before adding a professional",
+          !(await review(colleagueFirm, file.id, colleagueToken)).approvalRef);
+        await prisma.propertyTransaction.update({ where: { id: file.id }, data: { assignedUserId: colleague.id } });
+        const joint = await review(colleagueFirm, file.id, colleagueToken);
+        await show(joint.approvalRef, colleague.id);
+        assert(await sign(joint.approvalRef, colleague.id));
+        const runs = await Promise.all([execute(colleagueFirm, joint.approvalRef, colleagueToken),
+          execute(colleagueFirm, joint.approvalRef, colleagueToken)]);
+        const firms = await prisma.brokerFirm.findMany({ where: { name: colleagueFirm.firmName }, include: { handlers: true } });
+        check("Two simultaneous requests from an assigned negotiator add one broker and one adviser",
+          runs.filter(r => r.executed).length === 1 && firms.length === 1 && firms[0].handlers.length === 1 &&
+          firms[0].handlers[0].email === "joint@fic.example");
+        await prisma.propertyTransaction.update({ where: { id: file.id }, data: { assignedUserId: null } });
+        const takeover = await prisma.progressionBusiness.create({ data: { name: "Synthetic directory business", isTsp: false, mcpEnabled: true } });
+        const agent = await prisma.user.create({ data: { role: "sales_progressor", name: "Directory progressor", email: "directory@fic.example",
+          progressionBusinessId: takeover.id, progressionBusinessRole: "progressor", mcpEnabled: true } });
+        await prisma.progressionBusinessClient.create({ data: { agencyId: FIC.agencyA, progressionBusinessId: takeover.id } });
+        const grant = (await login(agent.id, agent.sessionVersion)).access_token;
+        const details = { ...correct, changes: { name: "Agency variation" } };
+        check("A progressor cannot change a self-managed agency’s file", !(await review(details, file.id, grant)).approvalRef);
+        await prisma.propertyTransaction.update({ where: { id: file.id }, data: {
+          serviceType: "outsourced", assignedUserId: agent.id, progressionBusinessId: takeover.id,
+        } });
+        const onBehalf = await review(details, file.id, grant);
+        assert(onBehalf.approvalRef, onBehalf.text);
+        await show(onBehalf.approvalRef, agent.id);
+        assert(await sign(onBehalf.approvalRef, agent.id));
+        check("An assigned progressor acts for the named agency only and preserves the solicitor’s own CC",
+          (await execute(details, onBehalf.approvalRef, grant)).executed &&
+          (await get(FIC.agencyA))?.name === "Agency variation" && (await get(FIC.agencyB))?.name === named.person.name &&
+          (await get(FIC.agencyA))?.secondaryEmail === "chosen@fic.example" &&
+          !(await review({ ...named, firmName: "Private CC test firm" }, file.id, grant)).approvalRef);
+        const otherReview = await review(clear, file.id, grant);
+        const open = await show(otherReview.approvalRef, agent.id);
+        const lost = await review(clear, file.id, grant);
+        assert(await sign(lost.approvalRef, agent.id));
+        await prisma.propertyTransaction.update({ where: { id: file.id }, data: { assignedUserId: null } });
+        check("Reassignment removes review and execution permissions without sending messages",
+          !await canReviewApproval(open, agent.id) && !(await execute(clear, lost.approvalRef, grant)).executed &&
+          (await get(FIC.agencyA))?.name === "Agency variation");
+        assert.deepEqual(await countMail(), before);
+        console.log("PROFESSIONAL DIRECTORY CHECKS PASSED", passed);
+        return;
+      }
       if (process.argv.includes("--auto-overview")) {
         const { getAutomationOverview } = await import("@/lib/services/automated-emails-overview");
         const { getAutomationCoverage } = await import("@/lib/services/automated-emails-coverage");

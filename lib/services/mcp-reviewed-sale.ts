@@ -29,6 +29,7 @@ export type SaleReview = {
   activityChange?: import("@/lib/mcp/actions/activity-entry").ActivityChange;
   exchangePlan?: import("@/lib/mcp/actions/exchange-plan").ExchangePlanAction;
   partyEdit?: import("@/lib/mcp/actions/sale-parties").PartyRequest;
+  professionalEdit?: import("@/lib/mcp/actions/professional-directory").ProfessionalRequest;
   contactRemoval?: import("@/lib/mcp/actions/sale-parties").RemovalRequest;
   fileAssignment?: import("./mcp-file-assignment").FileAssignment;
   chainCompose?: import("./mcp-composed-mail").ComposedChainEmail;
@@ -74,6 +75,7 @@ export function reviewedState(review: Omit<SaleReview, "save">) {
   const { heading, rows, body, bodyLabel = "What will change", state } = review;
   const display = { kind: "generic", heading, rows, bodyLabel, body,
     ...(review.partyEdit ? { partyEdit: { request: review.partyEdit, snapshot: hashPayload(state) } } : {}),
+    ...(review.professionalEdit ? { professionalEdit: { request: review.professionalEdit, snapshot: hashPayload(state) } } : {}),
     ...(review.contactRemoval ? { contactRemoval: { request: review.contactRemoval, snapshot: hashPayload(state) } } : {}),
     ...(review.fileAssignment ? { fileAssignment: { request: review.fileAssignment, snapshot: hashPayload(state) } } : {}),
     ...(review.chainCompose ? { chainCompose: { request: review.chainCompose, snapshot: hashPayload(state) } } : {}),

@@ -62,6 +62,7 @@ interface ApprovalEvidenceItem { role: string; from: string | null; subject: str
 export interface ApprovalDisplay {
   replacementReview?: {request:import("../replacement-tools-canonical").ReplacementRequest;snapshot:string};
   partyEdit?: { request: import("../actions/sale-parties").PartyRequest; snapshot: string };
+  professionalEdit?: { request: import("../actions/professional-directory").ProfessionalRequest; snapshot: string };
   contactRemoval?: { request: import("../actions/sale-parties").RemovalRequest; snapshot: string };
   fileAssignment?: { request: import("@/lib/services/mcp-file-assignment").FileAssignment; snapshot: string };
   chainCompose?: { request: import("@/lib/services/mcp-composed-mail").ComposedChainEmail; snapshot: string };

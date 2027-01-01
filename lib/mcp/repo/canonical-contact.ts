@@ -19,11 +19,14 @@
 // (it touches no existing row), NEVER grants unintended portal access (a non-principal is
 // portal-eligible only when explicitly opted in), and sends nothing (founder decision 5).
 //
-// Everything runs on the restricted tsp_mcp role inside one scoped transaction; the internal
+// Directory additions and agency variations use the reviewed sale service with
+// a fresh signed-in approval and no new grants. Ordinary contact changes
+// run on the restricted tsp_mcp role inside one scoped transaction. The internal
 // activity note is written INLINE in that tx (the manage_chase precedent — logActivity keeps
 // its god-mode branch on the UI path, which MCP actors can never be). Idempotent + audited.
 
 import { z } from "zod";
+import { directoryEdit } from "@/lib/mcp/actions/professional-directory";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { AccessScope } from "@/lib/security/access-scope";
 import type { McpActor } from "@/lib/mcp/audit";
@@ -97,23 +100,31 @@ export function registerCanonicalContactTools(server: McpServer, scope: AccessSc
   server.registerTool(
     "preview_contact_change",
     {
-      title: "Review a contact edit, removal or portal link reset",
+      title: "Review a contact or professional directory change",
       description:
+        "For action directory use only transactionId and directory. Search first. Use new_firm or add_handler for shared professional details, never clients. A new solicitor needs a direct phone and email. For private details use agency_details for the named solicitor on this file. This affects the agency’s other files too. Review each change independently in TSP. " +
         "To remove a contact use remove with transactionId and contactId from the same file. This permanently removes an unused contact. File history and the last principal client are protected. Use buyer replacement separately. " +
         "Show the consequence of editing a contact's details or resetting their portal link WITHOUT changing anything, and mint a bound approval the user must independently confirm. " +
         "Actions: edit (change name/phone/email - note: changing the email REDIRECTS where this client's future emails go; the existing portal link keeps working); " +
         "reissue_portal_link (mint a fresh portal link - the client's EXISTING link stops working immediately). " +
         "To ADD a contact use manage_contact(action:\"create\") directly (that needs no approval). Nothing is changed here.",
       inputSchema: {
-        action: z.enum(["edit", "reissue_portal_link", "remove"]),
-        transactionId: z.string().min(1).max(128).optional().describe("Required only for removal. Use the same sale as get_sale_contacts."),
-        contactId: z.string().min(1).describe("Contact id (from get_sale_contacts)"),
+        action: z.enum(["edit", "reissue_portal_link", "remove", "directory"]),
+        directory: directoryEdit.optional(),
+        transactionId: z.string().min(1).max(128).optional().describe("Required for removal and directory. Use the same sale as get_sale_contacts."),
+        contactId: z.string().min(1).optional().describe("Contact id (from get_sale_contacts)"),
         name: z.string().optional().describe("New name (edit)"),
         phone: z.string().nullable().optional().describe("New phone, or null to clear (edit)"),
         email: z.string().nullable().optional().describe("New email, or null to clear (edit)"),
       },
     },
     async (a) => {
+      if (a.action === "directory") {
+        const { action, transactionId, ...input } = a;
+        const { changeProfessional } = await import("@/lib/services/mcp-professional-directory");
+        return changeProfessional({ mcp, scope, actor, baseUrl }, { saleRef: transactionId, ...input });
+      }
+      if (a.directory !== undefined || !a.contactId) return out("Use directory only for a professional. Other contact changes need the contact details.");
       if (a.action==="remove") {
         const {action,transactionId,...input}=a;
         const {removeParty}=await import("@/lib/services/mcp-sale-parties");
@@ -150,16 +161,18 @@ export function registerCanonicalContactTools(server: McpServer, scope: AccessSc
   server.registerTool(
     "manage_contact",
     {
-      title: "Add, edit or remove a contact or reset a portal link",
+      title: "Save a contact or approved directory change",
       description:
+        "For directory use the same transactionId and exact directory object from preview_contact_change and its separately confirmed approvalRef. A directory addition does not assign the firm. " +
         "Use remove with the exact transactionId and contactId after separate approval in preview_contact_change. Removal is permanent. " +
         "create (ADD a new vendor/purchaser contact - internal, no approval needed; sends NOTHING; mints a portal link that is NOT sent until you invite_to_portal; refused if another contact on the file already has that phone/email - it never edits an existing contact); " +
         "edit (change name/phone/email - REQUIRES an approvalRef from preview_contact_change because changing an email redirects the client's comms); " +
         "reissue_portal_link (reset the portal link - REQUIRES an approvalRef because it invalidates the client's existing link). " +
-        "Canonical write through the restricted role; idempotent via idempotencyKey; audited.",
+        "Ordinary changes use idempotencyKey. Removal and directory changes use the exact approval once.",
       inputSchema: {
-        action: z.enum(["create", "edit", "reissue_portal_link", "remove"]),
-        transactionId: z.string().optional().describe("Sale id for create or remove"),
+        action: z.enum(["create", "edit", "reissue_portal_link", "remove", "directory"]),
+        directory: directoryEdit.optional(),
+        transactionId: z.string().optional().describe("Sale id for create, remove or directory"),
         contactId: z.string().optional().describe("Contact id (edit / reissue_portal_link), from get_sale_contacts"),
         role: z.enum(["vendor", "purchaser"]).optional().describe("Which client (create). Solicitors/brokers are set with assign_solicitor / assign_broker, not here."),
         name: z.string().optional().describe("Contact name (create / edit)"),
@@ -167,11 +180,18 @@ export function registerCanonicalContactTools(server: McpServer, scope: AccessSc
         email: z.string().nullable().optional().describe("Email (create / edit)"),
         isPrincipal: z.boolean().optional().describe("Create: a principal (the real client) is portal-eligible; a helper (false) is not unless portalEligible is set."),
         portalEligible: z.boolean().optional().describe("Create: give a non-principal helper portal/email access (default false)."),
-        approvalRef: z.string().optional().describe("Required for edit / reissue_portal_link - from preview_contact_change."),
+        approvalRef: z.string().optional().describe("Required for directory, remove, edit or reissue_portal_link - from preview_contact_change."),
         idempotencyKey: z.string().optional().describe("Pass so a retry cannot double-apply"),
       },
     },
     async (a) => {
+      if (a.action === "directory") {
+        if (!a.approvalRef) return out("Approve this directory change in TSP first.");
+        const { action, transactionId, approvalRef, ...input } = a;
+        const { changeProfessional } = await import("@/lib/services/mcp-professional-directory");
+        return changeProfessional({ mcp, scope, actor, baseUrl }, { saleRef: transactionId, ...input }, approvalRef);
+      }
+      if (a.directory !== undefined) return out("Use directory only for a professional. Other contact changes need the contact details.");
       if (a.action==="remove") {
         if (!a.approvalRef) return out("Review and approve the exact removal in TSP first.");
         const {action,transactionId,approvalRef,...input}=a;

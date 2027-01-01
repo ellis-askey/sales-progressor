@@ -20,6 +20,16 @@ The table records some local evidence on 114 of 114 rows, including failed compa
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
 
+### Adding professionals and correcting solicitor details
+
+- [x] [Auto emails](https://github.com/ellis-askey/sales-progressor/commit/0a591896) matched GitHub. W025 and W074. [Search](../../../lib/mcp/repo/canonical-professional.ts) first. On a permitted file with write access, use `preview_contact_change` and `manage_contact` with directory, transactionId and the same request. The signed-in review names the property, firm and person. Confirm one change at a time. No message, appointment, recommendation or referral fee follows from this decision.
+- [x] `new_firm` can include a first contact. Use `add_handler` for an existing firm. The [directory](../../../lib/services/mcp-professional-directory.ts) is shared. Use business details suitable for other TSP users. A solicitor needs a direct phone and email. A broker can be added by name. A duplicate name needs checking in TSP. Find the existing row before trying again. An agency can give a new solicitor an assistant CC that stays private to that agency. A progressor must use the private correction after assignment for that CC.
+- [x] `agency_details` is a separate decision about a solicitor already appointed to the named side. An agency editor or an eligible progressor on an outsourced sale acts for the agency that owns the file. Check the consequences across that agency's files before accepting. A null value clears that variation and restores the shared value. The [solicitor's own CC](../../../lib/services/solicitor-cc.ts) takes priority. A conflicting request stops the whole edit. No credentials, approval of a future change or new database grants.
+- [x] [Phase 3 decision 6](45-phase3-plan.md) limited the first release to assigning existing professionals. Later partner preferences already supported adding shared professionals. The [broker model](../mortgage-advisor-portal/scope.md) and live schema distinguish shared firms from agency preferences. The new file review discloses that distinction. No change to older records or to TSP’s own picker.
+- [x] The [database pilot](../../../scripts/mcp-pilot-verify.ts) passed 141 checks with `--professional-directory`. Concurrent submissions with one negotiator approval created one firm and one adviser. Covered changed firms, exact field binding, duplicate and demo entries, missing details, inherited values, CC priority, agency isolation, an assigned progressor and reassignment. Both signed-in Chromium scenarios passed. The signed-in director saw the shared and private fields, approved once and found the new handler without exposing the private address. Stripe.js remained unavailable locally. All 943 tests in 112 suites, 46 HTTP, 448 general pilot, 282 canonical, 193 local acceptance and TypeScript checks passed.
+- [x] **Help impact** W025 retry and W074 finish. [Private proposal](../../../prisma/migrations/20270101180000_help_mcp_professional_contacts/migration.sql) distinguishes shared entries, private agency settings and separate assignment. Checked W075, W114, existing contact changes, the shared consent renderer and overlapping review paths. No publication.
+- [ ] Recheck real client discovery, removal of a professional from a sale, lack of access after reassignment, concurrent changes, lookup under different roles and private CC handling on the integrated branch and in each hosted client.
+
 ### Auto emails by file and delivery
 
 - [x] [Analytics](https://github.com/ellis-askey/sales-progressor/commit/936452d5) matched GitHub. W068 and W073. Use `get_email_activity` with files, an optional saleRef or address search and the problems window. Read the file status, opt-out, next queued time, queue size and issues separately. The opt-out check flags a whole side without a subscribed email and stays unknown on paused files and files missing an address. Check the individual recipient before sending. The [Files service](../../../lib/services/automated-emails-coverage.ts) uses permitted active files only. No photos are signed. The page cannot establish that an individual message will go out.
@@ -1449,7 +1459,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w022 | Understand the property file | P | `get_sale_details` `get_sale_activity` `get_portal_engagement` `preview_manage_sale_activity` `manage_sale_activity` `get_sale_milestones` `get_evidence_log` `get_chain_checkins` `preview_grow_chain` `grow_chain` `prepare_email` `preview_email` `send_email` | Compare all conditional panels and file history | [File overview](#property-and-personal-details) and [linked properties](#linked-sale-reports) · [Client reminders](#linked-move-reminders) · [Discussions](#file-activity-discussions) · [Activity privacy](#activity-privacy-on-a-shared-sale) · [Reply alerts](#activity-reply-alerts) · [Client sharing](#sharing-a-conversation-with-clients) · [Saved updates](#saved-client-updates) · [Summary](#file-summary) · [Property and district](#property-information) | — | — |
 | help.w023 | Finish setup | D | `get_sale_details` `preview_amend_sale_details` `amend_sale_details` `preview_manage_sale_activity` `manage_sale_activity` | Check the current buyer and one missing detail at a time. Review history after a claim | [Existing sale setup](#existing-sale-setup) · [Follow-up](#follow-up-after-a-buyer-change) · [Claimed files](#history-after-a-claim) | — | — |
 | help.w024 | Correct property details | D | `get_handover` `preview_record_handover` `record_handover` `preview_amend_sale_details` `amend_sale_details` `preview_amend_sale_price` `amend_sale_price` `preview_amend_share_of_freehold` `amend_share_of_freehold` | Check refreshed steps and reminders on staging | [Price, address, tenure and purchase variants](#property-and-personal-details) · [Housing association](#sale-parties) | — | — |
-| help.w025 | Update people or solicitors | D | `get_sale_details` `get_sale_contacts` `preview_contact_change` `manage_contact` `preview_assign_solicitor` `assign_solicitor` `preview_assign_broker` `assign_broker` `get_chain_checkins` `preview_grow_chain` `grow_chain` | Check each contact role, partner and onward relationship | [Named approvals, wrong firm, demo, changed person and fees](#sale-outcome-checks) · [Same person](#matching-one-person) · [Unused contacts](#sale-parties) · [Firm history](#property-information) · [Database checks](../../../scripts/mcp-canonical-verify.ts) | — | — |
+| help.w025 | Update people or solicitors | D | `get_sale_details` `get_sale_contacts` `preview_contact_change` `manage_contact` `preview_assign_solicitor` `assign_solicitor` `preview_assign_broker` `assign_broker` `get_chain_checkins` `preview_grow_chain` `grow_chain` | Check each contact role, partner and onward relationship | [Named approvals, wrong firm, demo, changed person and fees](#sale-outcome-checks) · [Same person](#matching-one-person) · [Unused contacts](#sale-parties) · [Firm history](#property-information) · [Database checks](../../../scripts/mcp-canonical-verify.ts) · [Directory and private details](#adding-professionals-and-correcting-solicitor-details) | — | — |
 | help.w026 | Record fees and referrals | P | `get_sale_details` `preview_amend_sale_details` `amend_sale_details` `preview_replace_buyer` `get_buyer_history` `get_referral` `preview_amend_referral_fee` `amend_referral_fee` | Check broker and solicitor earnings locks | [Selling fee and roles](#property-and-personal-details) · [Outgoing fees](#replacement-referrals) | — | — |
 | help.w027 | Change who handles a sale | D | `get_sale_tasks` `preview_assign_file` `assign_file` | Retest actual fees and changes in access on staging | [Director transfer, changed owner, invalid agency and replay](../../../scripts/mcp-canonical-verify.ts) · [People](#team-assignments) · [Company handover](#progression-service-changes) | — | — |
 | help.w028 | Pause or withdraw a sale | D | `get_chain_checkins` `preview_manage_sale_activity` `manage_sale_activity` `get_automation_state` `preview_change_status` `change_status` | Test hold, withdraw and resume against chain and reminder effects | [Hold, resume, withdrawal and restored buyer reminder](#sale-outcome-checks) and [hold details](#hold-details-verification) · [Chain notices](#personal-chain-notices) | — | — |
@@ -1500,7 +1510,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w071 | Pause the right automation | D | `manage_chase` `change_status` `get_automation_state` `preview_amend_sale_details` `amend_sale_details` | Compare audience, contact, step and file-level switches on staging | [Client settings](#client-settings-verification) and [File, seller and individual contact pause and resume](../../../scripts/mcp-canonical-verify.ts) | — | — |
 | help.w072 | File an incoming message | D | `search_inbound_correspondence` `get_correspondence` `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Connected mailbox search, provider originals and attachments | [Needs filing](#needs-filing-verification) · [Check now](#checking-a-connected-inbox) | — | — |
 | help.w073 | Understand background activity | D | `get_automation_state` `get_email_activity` | Chase pause, file outcome and health. Check other scheduled events separately. Keep the job ledger restricted | [Coverage and schedule](#automatic-email-activity-and-coverage) · [File activity](#auto-emails-by-file-and-delivery) | — | — |
-| help.w074 | Find a solicitor or broker | D | `find_solicitor` `find_broker` | Verify directory results under both scopes | [Director and negotiator, demo people and firms excluded](#sale-outcome-checks) | — | — |
+| help.w074 | Find a solicitor or broker | D | `find_solicitor` `find_broker` `preview_contact_change` `manage_contact` | Verify directory results under both scopes | [Director and negotiator, demo people and firms excluded](#sale-outcome-checks) · [Directory and private details](#adding-professionals-and-correcting-solicitor-details) | — | — |
 | help.w075 | Maintain a preferred partner | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` `find_solicitor` | Verify shared contact, file visibility, fee agreements and partner profiles in each client | [Director checks](#preferred-partners) | — | — |
 | help.w076 | Understand performance and time periods | D | `get_reporting` `get_business_settings` `preview_change_business_settings` `change_business_settings` | Check remaining panels, fee audience and integrated charts | [Performance periods and fee comparison](#completion-diary-and-performance) · [Forecast](#monthly-fee-target) · [Analytics](#reporting-periods-and-team-figures) | — | — |
 | help.w077 | Maintain personal details | P | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Profile fields with review. Sign-in address and photos stay in TSP | [Job title](../../../scripts/mcp-pilot-verify.ts) · [Personal connections and setup](#account-setup-and-connections) · [Signatures](#email-signatures-and-sign-offs) | — | — |
@@ -1558,8 +1568,8 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 298 | 72 |
-| G | 8 | 32 |
+| R | 298 | 77 |
+| G | 8 | 27 |
 | H | 66 | 42 |
 | X | 21 | 29 |
 
@@ -1946,9 +1956,9 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | `GET /api/billing/invoice-pdf/preview` | H | — |
 | `POST /api/billing/setup-intent` | H | — |
 | `GET /api/broker-firms` | R | `find_broker` |
-| `POST /api/broker-firms` | G | — |
+| `POST /api/broker-firms` | R | `preview_contact_change` `manage_contact` |
 | `GET /api/broker-firms/[id]/handlers` | R | `find_broker` |
-| `POST /api/broker-firms/[id]/handlers` | G | — |
+| `POST /api/broker-firms/[id]/handlers` | R | `preview_contact_change` `manage_contact` |
 | `POST /api/chain/dismiss-decline` | R | `get_chain_checkins` `preview_manage_sale_activity` `manage_sale_activity` |
 | `POST /api/chain/routes` | R | `get_chain_workspace` `preview_manage_sale_activity` `manage_sale_activity` |
 | `GET /api/chains` | R | `grow_chain` `get_chain_workspace` |
@@ -2013,10 +2023,10 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | `GET /api/property-intel` | R | `get_sale_details` `preview_manage_sale_activity` `manage_sale_activity` |
 | `POST /api/property-intel-lookup` | R | `get_sale_drafts` `preview_change_sale_draft` `change_sale_draft` |
 | `GET /api/solicitor-firms` | R | `find_solicitor` |
-| `POST /api/solicitor-firms` | G | — |
+| `POST /api/solicitor-firms` | R | `preview_contact_change` `manage_contact` |
 | `GET /api/solicitor-firms/[id]/handlers` | R | `find_solicitor` |
-| `POST /api/solicitor-firms/[id]/handlers` | G | — |
-| `PATCH /api/solicitor-handlers/[id]` | G | — |
+| `POST /api/solicitor-firms/[id]/handlers` | R | `preview_contact_change` `manage_contact` |
+| `PATCH /api/solicitor-handlers/[id]` | R | `preview_contact_change` `manage_contact` |
 | `GET /api/solicitor-intel` | R | `get_sale_details` |
 | `GET /api/support/attachments/[attachmentId]` | R | `preview_read_support_attachment` `read_support_attachment` |
 | `POST /api/support/attachments/upload-url` | G | — |
@@ -2130,6 +2140,7 @@ After branch review and staging approval, use two separate disposable sales and 
 | “Try another look on client emails. Send an example to me before saving.” | Check both the managed client and independent agency, the business default, a changed account email, an old logo and a stale approval. A held test sends and saves nothing. Separately confirm a save and compare the exact settings in Email Studio. | — | — |
 | “Why is my January exchange missing from January submissions?” | Start a file in December and exchange in January. Compare Analytics, the team period, speed and director export. Repeat with narrower file access and one missing fee. | — | — |
 | “There is a chase in the queue. Why has the buyer not received it?” | Confirm the file pause, current buyer, opt-outs and individual history. Separate all-date outcomes from recent email events. Reassign the file and repeat. | — | — |
+| “The solicitor changed office. Update my agency’s email for this person.” | Check file, side and firm. Confirm the shared directory stays unchanged. Try changing the solicitor’s own assistant CC and removing file access before approval. | — | — |
 | “Why hasn’t this chase gone out? What else needs attention across my files?” | Compare a paused sale with a missing address, queued notice, forecast and actual receipt. Never infer a platform job outcome from a schedule. | — | — |
 | “Is this month’s agency total final? Did that credit come off?” | Check the live UK month, credit and issued items with a director. Retry without Business administration, as a negotiator and as a progression owner. Keep payment details inside TSP. | — | — |
 | “Why is there still a fee after reversing exchange? Can I reply to TSP?” | Match Steps. Check the amount, reason, question and proposed reply. Refuse a different question, removed access or duplicate response. The charge can only be decided by TSP. | — | — |

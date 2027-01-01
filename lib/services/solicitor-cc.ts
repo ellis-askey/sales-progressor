@@ -16,6 +16,7 @@
 // (or the solicitor's) CC. Every send path resolves through here.
 
 import { prisma } from "@/lib/prisma";
+import type { Prisma } from "@prisma/client";
 
 export type SolicitorCcSource = "solicitor" | "agency" | "none";
 
@@ -98,13 +99,14 @@ export async function setAgencySolicitorCc(
   handler: { id: string; secondaryEmail: string | null },
   agencyId: string,
   secondaryEmail: string | null,
+  db: Pick<Prisma.TransactionClient, "solicitorContactAgencyOverride"> = prisma,
 ): Promise<string | null> {
   if (clean(handler.secondaryEmail)) {
     // The solicitor's own value is gospel — an agency override can't apply.
     throw new Error(SOLICITOR_CC_GOSPEL_SET);
   }
   const value = clean(secondaryEmail);
-  await prisma.solicitorContactAgencyOverride.upsert({
+  await db.solicitorContactAgencyOverride.upsert({
     where: { agencyId_solicitorContactId: { agencyId, solicitorContactId: handler.id } },
     create: { agencyId, solicitorContactId: handler.id, secondaryEmail: value },
     update: { secondaryEmail: value },
@@ -220,12 +222,13 @@ export async function setAgencyHandlerDetails(
   handlerId: string,
   agencyId: string,
   fields: { name?: string | null; phone?: string | null; email?: string | null },
+  db: Pick<Prisma.TransactionClient, "solicitorContactAgencyOverride"> = prisma,
 ): Promise<void> {
   const data: { name?: string | null; phone?: string | null; email?: string | null } = {};
   if (fields.name !== undefined) data.name = trimOrNull(fields.name);
   if (fields.phone !== undefined) data.phone = trimOrNull(fields.phone);
   if (fields.email !== undefined) data.email = clean(fields.email);
-  await prisma.solicitorContactAgencyOverride.upsert({
+  await db.solicitorContactAgencyOverride.upsert({
     where: { agencyId_solicitorContactId: { agencyId, solicitorContactId: handlerId } },
     create: { agencyId, solicitorContactId: handlerId, ...data },
     update: data,

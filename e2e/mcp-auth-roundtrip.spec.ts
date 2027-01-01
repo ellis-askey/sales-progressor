@@ -993,6 +993,32 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
       .toMatchObject({executed:true,removed:true});
     expect((await clientList()).some(row=>row.ref===helper.ref)).toBe(false);
     console.log("Buyer answer, association contact and unused helper removal separately approved and re-read.");
+    if (process.env.MCP_CHECK_PROFESSIONAL_DIRECTORY === "1") {
+      const add = { action: "directory", transactionId: env.hubRef, directory: {
+        operation: "new_firm", kind: "solicitor", firmName: "Fictional Walk Law",
+        person: { name: "Test Conveyancer", phone: "020 7946 0371", email: "professional@fic.example", secondaryEmail: "local@fic.example" },
+      } };
+      const preview = js<{ approvalUrl: string; approvalRef: string }>(await account.callTool({
+        name: "preview_contact_change", arguments: add,
+      }));
+      await page.goto(preview.approvalUrl);
+      await expect(page.getByRole("heading", { name: "Add a firm to the shared directory" })).toBeVisible();
+      await expect(page.getByText("Fictional Walk Law", { exact: true })).toBeVisible();
+      await expect(page.getByText(/Other businesses using TSP can find this entry/)).toBeVisible();
+      await expect(page.getByText(/Private CC for/)).toBeVisible();
+      await page.getByRole("button", { name: "Approve", exact: true }).click();
+      await expect(page.getByRole("heading", { name: "Action approved" })).toBeVisible();
+      const apply = async () => js<{ executed?: boolean; firmId: string; handlerId: string }>(await account.callTool({
+        name: "manage_contact", arguments: { ...add, approvalRef: preview.approvalRef },
+      }));
+      const saved = await apply();
+      expect(saved.executed).toBe(true);
+      expect((await apply()).executed).not.toBe(true);
+      const found = txt(await account.callTool({ name: "find_solicitor", arguments: { firmId: saved.firmId } }));
+      expect(found).toContain(saved.handlerId);
+      expect(found).not.toContain("@fic.example");
+      console.log("TSP identified the shared firm and agency-only CC. Added once. Search withheld private details.");
+    }
 
     const pendingTeam = js<{pendingInvitations: {email:string;role:string;expired:boolean}[]}>(await account.callTool({
       name:"get_business_settings",arguments:{section:"pendingInvitations"},
