@@ -17,7 +17,7 @@ import { readPartners } from "./mcp-partners";
 import { invoiceLedger, invoiceSettings } from "./mcp-client-invoices";
 import { checkClientBill, finishInvoiceIssue } from "./mcp-invoice-issue";
 import { agencyBilling } from "./mcp-agency-billing";
-import { syncPlan, finishSync, sendingRoute, stopSendingPlan } from "./mcp-mailbox-sync";
+import { syncPlan, finishSync, sendingRoute, stopSendingPlan, disconnectPlan } from "./mcp-mailbox-sync";
 import { readUnfiledMail, unfiledMailPlan } from "./mcp-unfiled-mail";
 import { requestPlan, readRequests } from "./mcp-task-requests";
 import { personalTaskPlan, readPersonalTasks } from "./mcp-personal-tasks";
@@ -398,7 +398,7 @@ export async function readAccount(subject: Subject, tool: "get_sale_drafts" | "g
   }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
 }
 
-async function personalPlan(db: Tx, id: string, role: string, change: Exclude<PersonalChange, TemplateChange | { operation: "signature" | "welcomeCall" | "personalTask" | "taskRequest" | "unfiledMail" | "syncInbox" | "stopSending" | "personalSender" }>): Promise<AccountPlan> {
+async function personalPlan(db: Tx, id: string, role: string, change: Exclude<PersonalChange, TemplateChange | { operation: "signature" | "welcomeCall" | "personalTask" | "taskRequest" | "unfiledMail" | "syncInbox" | "disconnectInbox" | "stopSending" | "personalSender" }>): Promise<AccountPlan> {
   if (change.operation === "weatherPostcode" || change.operation === "markUpdatesSeen" || change.operation === "markBellRead") {
     return hubPlan(db, id, role === "sales_progressor", change);
   }
@@ -549,6 +549,7 @@ export async function reviewAccountChange(subject: Subject, request: AccountChan
           ? await feedbackPlan(db, subject.identity, request.change) : await supportPlan(db, actor, request.change)
       : request.change.operation === "syncInbox" ? await syncPlan(db, subject.identity, request.change)
       : request.change.operation === "personalSender" ? await senderPlan(db, me, request.change)
+      : request.change.operation === "disconnectInbox" ? await disconnectPlan(db, subject.identity, request.change)
       : request.change.operation === "stopSending" ? await stopSendingPlan(db, subject.identity, request.change)
       : request.change.operation === "unfiledMail" ? await unfiledMailPlan(db, subject.identity, request.change)
       : request.change.operation === "taskRequest" ? await requestPlan(db, subject.identity, request.change.handover, grantId)
@@ -581,7 +582,7 @@ export async function reviewAccountChange(subject: Subject, request: AccountChan
         ? { writingStyleReview: { snapshot: hashPayload(plan.state) } } : {}),
       ...(request.action === "change_personal_settings" && request.change.operation === "removeProfilePhoto"
         ? { photoReview: { version:request.change.version } } : {}),
-      ...(request.action === "change_personal_settings" && (request.change.operation === "unfiledMail" || request.change.operation === "syncInbox" || request.change.operation === "stopSending" || request.change.operation === "personalSender")
+      ...(request.action === "change_personal_settings" && (request.change.operation === "unfiledMail" || request.change.operation === "syncInbox" || request.change.operation === "disconnectInbox" || request.change.operation === "stopSending" || request.change.operation === "personalSender")
         ? { mailReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
       ...(request.action === "change_personal_settings" && request.change.operation === "taskRequest"
         ? { requestReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),

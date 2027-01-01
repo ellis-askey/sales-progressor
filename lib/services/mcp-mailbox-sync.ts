@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { getMcpDb } from "@/lib/mcp/db/restricted";
 import { resolveMcpIdentity, sessionForIdentity, type McpIdentityRow } from "@/lib/mcp/oauth/identity";
 import { hashPayload } from "@/lib/mcp/actions/approval";
-import type { AccountPlan, SyncInbox, StopSending } from "@/lib/mcp/actions/account-requests";
+import type { AccountPlan, SyncInbox, StopSending, DisconnectInbox } from "@/lib/mcp/actions/account-requests";
 import { safeActivityInput } from "@/lib/mcp/secure-copy";
 import { canUseAgentMailbox } from "@/lib/integrations/mailbox-access";
 import { isOutlookConfigured } from "@/lib/integrations/outlook/config";
@@ -71,6 +71,54 @@ export async function sendingRoute(db: Db, me: { id: string; agencyId: string | 
 // Disabling an already linked inbox does not need any server credentials.
 // Enabling sends a test message and checks the provider password, which
 // are both part of setup inside TSP.
+
+// This is a separate decision from disabling SMTP. A broken link still needs to
+// be removable, so do not require a working provider, access token or syncRef.
+export function disconnectReference(userId: string, provider: "outlook" | "imap", row: Row) {
+  if (!safeActivityInput(row.email) || !z.string().email().safeParse(row.email)) return;
+  return hashPayload({ operation: "disconnectInbox", userId, provider, id: row.id,
+    email: row.email, client: row.agencyId, updatedAt: row.updatedAt });
+}
+
+export async function disconnectPlan(db: Db, me: McpIdentityRow, change: DisconnectInbox): Promise<AccountPlan> {
+  permitted(me);
+  const { provider, disconnectRef } = change;
+  const where = { userId: me.id, OR: [{ agencyId: null }, { agencyId: me.agencyId }] };
+  const matches = provider === "outlook"
+    ? await db.outlookConnection.findMany({ where: { ...where, purpose: "filing", outreachMessages: { none: {} } },
+        select: { ...fields, needsReconnect: true } })
+    : await db.imapConnection.findMany({ where, select: { ...fields, sendEnabled: true } });
+  const inbox = matches.find(row => disconnectReference(me.id, provider, row) === disconnectRef);
+  if (!inbox) throw new Error();
+  const sending = "sendEnabled" in inbox && inbox.sendEnabled;
+  const owner = await db.user.findUniqueOrThrow({ where: { id: me.id }, select: { preferredSenderEmail: true } });
+  const preferred = owner.preferredSenderEmail?.toLowerCase() === inbox.email.toLowerCase();
+  const route = await sendingRoute(db, me);
+  return {
+    heading: "Disconnect a personal mailbox",
+    rows: [
+      { label: "Mailbox", value: inbox.email },
+      { label: "Connection", value: provider === "imap" ? "IMAP" : "Outlook" },
+      { label: "Incoming mail", value: "Stop future filing through this connection. Keep already filed messages." },
+      { label: "Sending", value: sending
+        ? "Also remove mailbox sending. TSP may use a different sending address. Check Connections."
+        : "This does not change your other sending methods." },
+      ...(preferred ? [{ label: "Preferred address", value: "Check your saved sender in Connections after removing this mailbox." }] : []),
+    ],
+    bodyLabel: "What changes",
+    body: "Remove this connection from TSP. Your mailbox and the messages at your provider remain. To use this inbox again, reconnect it in TSP.",
+    state: { userId: me.id, provider, inbox, preferred, route },
+    apply: async () => {
+      const exact = { id: inbox.id, userId: me.id, email: inbox.email, agencyId: inbox.agencyId, updatedAt: inbox.updatedAt };
+      const removed = provider === "outlook"
+        ? await db.outlookConnection.deleteMany({ where: { ...exact, purpose: "filing", outreachMessages: { none: {} } } })
+        : await db.imapConnection.deleteMany({ where: exact });
+      if (removed.count !== 1) throw new Error();
+      return { paths: [[me.agencyId ? "/agent/account/connections" : "/agent/settings/connections", "page"]] };
+    },
+  };
+}
+
 export async function stopSendingPlan(db: Db, me: McpIdentityRow, change: StopSending): Promise<AccountPlan> {
   permitted(me);
   const inboxes = await db.imapConnection.findMany({

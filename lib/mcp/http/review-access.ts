@@ -225,10 +225,10 @@ export async function canReviewApproval(a: ApprovalRecord, uid: string): Promise
     }
     if (a.display?.mailReview) {
       if (live.action !== "change_personal_settings") return false;
-      const { unfiledMail, syncInbox, stopSending, senderAction } = await import("../actions/account-requests");
+      const { unfiledMail, syncInbox, disconnectInbox, stopSending, senderAction } = await import("../actions/account-requests");
       const { reviewAccountChange } = await import("@/lib/services/mcp-account");
       const fresh = await reviewAccountChange({ identity, grantId: a.grant_id, permissions: grant.scopes },
-        { action: "change_personal_settings", change: unfiledMail.or(syncInbox).or(stopSending).or(senderAction).parse(a.display.mailReview.change) });
+        { action: "change_personal_settings", change: unfiledMail.or(syncInbox).or(disconnectInbox).or(stopSending).or(senderAction).parse(a.display.mailReview.change) });
       return "display" in fresh && isDeepStrictEqual(fresh.display, a.display);
     }
     if (a.display?.requestReview) {

@@ -6469,6 +6469,65 @@ async function main() {
             c.address==="own-inbox@example.invalid" && c.syncProblem && c.needsReconnect) &&
           status.imap.some((c:{address:string;syncProblem:boolean})=>c.address==="personal@example.invalid" && c.syncProblem) &&
           !/private-host|Private sync error|office-inbox|outreach-inbox|fictional|credential|Hidden error|accessToken|refreshToken|smtpHost|lastError/i.test(JSON.stringify(status)));
+        if (process.argv.includes("--disconnect-inbox")) {
+          const preview = (change:object, t=token) => invoke("preview_change_personal_settings",{change},t);
+          const apply = (change:object, approvalRef:string, t=token) => invoke("change_personal_settings",{change,approvalRef},t);
+          const inbox = async (provider:"outlook"|"imap", address:string) =>
+            (await get("mailboxStatus", view)).mailboxStatus[provider].find((row:{address:string})=>row.address===address);
+          const removal = async (provider:"outlook"|"imap", address:string) => ({
+            operation:"disconnectInbox", provider, disconnectRef:(await inbox(provider,address)).disconnectRef,
+          });
+          const approve = async (change:object) => {
+            const proposed = await preview(change);
+            assert(proposed.approvalRef, proposed.note);
+            const record = await loadApproval(prisma,proposed.approvalRef);
+            assert(record && await canReviewApproval(record,actor.id) && !await canReviewApproval(record,id));
+            assert(await activatePersistentApproval((sql,params)=>prisma.$queryRawUnsafe(sql,...params),proposed.approvalRef,actor.id));
+            return { record, save:(t=token)=>apply(change,proposed.approvalRef,t) };
+          };
+          const personal = "regular@example.invalid";
+          const imap = await prisma.imapConnection.findFirstOrThrow({where:{userId:actor.id,email:personal}});
+          const removeImap = await removal("imap",personal);
+          const removeOutlook = await removal("outlook",unpinned.email);
+          const oldSync = (await inbox("imap",personal)).syncRef;
+          check("A broken filing connection can be removed without a sync or a password", !!removeOutlook.disconnectRef &&
+            !(await inbox("outlook",unpinned.email)).syncRef && removeImap.disconnectRef !== oldSync);
+          const denied = async (change:object,t:string) => {
+            const res = await rpc("tools/call",{name:"preview_change_personal_settings",arguments:{change}},t);
+            assert.equal(res.status,200);
+            const json = await res.json();
+            return (json.error || json.result?.isError) && !JSON.stringify(json).includes("approvalRef");
+          };
+          check("Disconnect needs personal write access, provider and a dedicated reference",
+            await denied(removeImap,view) && !(await preview(removeImap,director)).approvalRef &&
+            !(await preview({...removeImap,provider:"outlook"})).approvalRef &&
+            !(await preview({...removeImap,disconnectRef:oldSync})).approvalRef &&
+            await denied({...removeImap,email:personal},token));
+          const first = await approve(removeImap);
+          await prisma.imapConnection.update({where:{id:imap.id},data:{sendEnabled:true}});
+          check("A mailbox becoming a sender invalidates the earlier decision", !await canReviewApproval(first.record,actor.id) &&
+            !(await first.save()).executed && !!await inbox("imap",personal));
+          const chosen = await approve(await removal("imap",personal));
+          check("Review names the address and sending consequence and excludes provider data",
+            JSON.stringify(chosen.record.display).includes(personal) &&
+            JSON.stringify(chosen.record.display).includes("Also remove mailbox sending") &&
+            !/private-host|credential|fictional|smtpHost|encryptedPassword|Hidden error/i.test(JSON.stringify(chosen.record.display)));
+          check("Only the approved personal IMAP link is removed once", !(await chosen.save(director)).executed &&
+            (await chosen.save()).executed && !(await chosen.save()).executed && !await inbox("imap",personal) &&
+            !!await inbox("imap","personal@example.invalid"));
+          const before = await approve(removeOutlook);
+          await prisma.outlookConnection.update({where:{id:unpinned.id},data:{purpose:"outreach"}});
+          check("Reclassification prevents Outlook disconnection", !(await before.save()).executed &&
+            !(await preview(removeOutlook)).approvalRef);
+          await prisma.outlookConnection.update({where:{id:unpinned.id},data:{purpose:"filing",agencyId:FIC.agencyB}});
+          check("A client or another agency mailbox is unavailable", !await inbox("outlook",unpinned.email));
+          await prisma.outlookConnection.update({where:{id:unpinned.id},data:{agencyId:null}});
+          const current = await approve(await removal("outlook",unpinned.email));
+          check("Only one Outlook filing mailbox is disconnected", (await current.save()).executed &&
+            !await inbox("outlook",unpinned.email) && !!await inbox("outlook","own-inbox@example.invalid") &&
+            await prisma.outlookConnection.count({where:{id:foreign.id}}) === 1 &&
+            await prisma.outlookConnection.count({where:{userId:actor.id,purpose:"outreach"}}) === 1);
+        }
         if (process.argv.includes("--sender-choice")) {
           const inbox = await prisma.imapConnection.findFirstOrThrow({ where: { userId: actor.id, email: "regular@example.invalid" } });
           const opted = await prisma.imapConnection.update({ where: { id: inbox.id }, data: { sendEnabled: true,

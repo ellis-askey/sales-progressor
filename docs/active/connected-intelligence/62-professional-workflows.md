@@ -185,6 +185,12 @@ Guide counts cannot establish a percentage of professional functionality. Use th
 - [x] **Help impact** W018 and W019 answer [private proposals](../../../prisma/migrations/20270102012000_help_mcp_saved_fields/migration.sql). No publication or change to audiences.
 - [ ] Compare the original in TSP with both hosted clients. Try a second author, a stale revision and one changed email address. Keep unreviewed solicitor information, files, custom invitations, removing attached drafts and final submission in TSP.
 
+### Disconnect one personal filing mailbox
+
+- [x] [Test runner](https://github.com/ellis-askey/sales-progressor/commit/9294fd61) matched GitHub. W085 and W104. Personal settings with write permission can review one disconnectInbox using mailboxStatus and the matching disconnectRef. Outlook and IMAP removal stops future filing through that connection. An enabled IMAP sender also stops. To keep filing use stopSending instead. Setup and repair stay in TSP.
+- [x] 139 account checks including read-only denial, wrong person, client mailbox, outreach, changed sending state, broken Outlook connection, replay and preserved connections. The read-only test checks the tool refusal directly. 145 mail checks, 236 local acceptance checks, 1,265 tests in 151 suites, TypeScript and the Help gate passed. Help impact W085 and W104 finish. [Private proposals](../../../prisma/migrations/20270102041000_help_mcp_disconnect_inbox/migration.sql) and registry updated. The shared accounts and approvals only add this removal. No provider call.
+- [ ] Compare the signed-in result with both hosted clients on approved staging.
+
 ### Repeatable integration tests
 
 - [x] [Progression team](https://github.com/ellis-askey/sales-progressor/commit/47d22078) matched GitHub. The full isolated [runner](../../../scripts/mcp-confirm-jest.ts) now starts two sequential Jest processes so connections close between batches. It reports failure from either batch. The database, local role checks, synthetic users and intercepted providers are unchanged. All 276 checks passed in one run across 26 suites (145 and 131). The separate named task suite passed 9 checks. The three workflow inventory checks, TypeScript and Help review passed. Help impact none. Only test execution and this checklist changed.
@@ -1936,7 +1942,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w082 | Manage agency billing | D | `get_billing` `get_business_settings` `get_sale_milestones` `preview_reply_to_exchange_fee` `reply_to_exchange_fee` | Compare totals, credit and separate fee responses in both hosted clients. Terms and payments stay in TSP | [Current month and credits](#agency-billing-and-invoice-records) · [Signed-in page](#signed-in-billing-pages) · [Fee and credit scenarios](#comparing-agency-charges-and-credits) | — | — |
 | help.w083 | Missing alerts | D | `get_notifications` `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Verify physical device settings and actual receipt separately. Test both hosted clients | [Independent choices](../../../e2e/mcp-auth-roundtrip.spec.ts) · [Missing alerts](#why-an-alert-may-be-missing) | — | — |
 | help.w084 | Install and enable notifications | T | `get_connection_info` | Install on device and grant notification permission | [Directions only](#account-and-device-destinations) | — | — |
-| help.w085 | Connect or repair a mailbox | P | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Check one personal inbox. Connect, repair and authorise a provider in TSP | [Personal connections and setup](#account-setup-and-connections) · [Reply inbox](#client-reply-inbox) · [Check now](#checking-a-connected-inbox) · [Personal sender](#choosing-a-personal-sender) | — | — |
+| help.w085 | Connect or repair a mailbox | P | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Check or disconnect one personal inbox. Connect, repair and authorise a provider in TSP | [Personal connections and setup](#account-setup-and-connections) · [Reply inbox](#client-reply-inbox) · [Check now](#checking-a-connected-inbox) · [Personal sender](#choosing-a-personal-sender) | — | — |
 | help.w086 | Request a CRM connection | D | `get_support` `preview_manage_support` `manage_support` | Check listed and custom products, original requester and duplicate handling | [Interest only](#agency-requests) | — | — |
 | help.w087 | Set who sends emails | P | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Check, test or remove your own address. Enable and verify in TSP | [Personal status](#personal-sending-addresses) · [Personal sender](#choosing-a-personal-sender) · [Test and remove](#testing-and-removing-an-address) | — | — |
 | help.w088 | Edit or reset a template | D | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` `get_business_settings` `preview_change_business_settings` `change_business_settings` | Private copy, edit, remove and switch visibility. Rich formatting and automated copy remain open | [Template checks](../../../scripts/mcp-pilot-verify.ts) | — | — |
@@ -1983,9 +1989,9 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 312 | 87 |
+| R | 312 | 89 |
 | G | 4 | 13 |
-| H | 55 | 46 |
+| H | 55 | 44 |
 | X | 21 | 29 |
 
 - **R** has a related MCP operation to investigate. It can be a subset. For example, a chain can be created through MCP. Starting a chain and connecting its first neighbour atomically from the Hub needs a separate check.
@@ -2407,12 +2413,12 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | `POST /api/file-time/heartbeat` | X | — |
 | `POST /api/file-time/start` | X | — |
 | `POST /api/integrations/imap/connect` | H | — |
-| `POST /api/integrations/imap/disconnect` | H | — |
+| `POST /api/integrations/imap/disconnect` | R | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` |
 | `POST /api/integrations/imap/send` | R | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` |
 | `GET /api/integrations/imap/status` | R | `get_personal_settings` |
 | `POST /api/integrations/imap/sync` | R | `preview_change_personal_settings` `change_personal_settings` |
 | `GET /api/integrations/outlook/connect` | H | — |
-| `POST /api/integrations/outlook/disconnect` | H | — |
+| `POST /api/integrations/outlook/disconnect` | R | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` |
 | `GET /api/integrations/outlook/status` | R | `get_personal_settings` |
 | `POST /api/integrations/outlook/sync` | R | `preview_change_personal_settings` `change_personal_settings` |
 | `GET /api/mcp/oauth/authorize` | H | — |

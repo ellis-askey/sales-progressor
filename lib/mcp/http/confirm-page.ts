@@ -84,7 +84,7 @@ export interface ApprovalDisplay {
   personMatch?: { request: import("@/lib/services/mcp-linked-people").PersonMatch; snapshot: string };
   writingStyleReview?: { snapshot: string };
   photoReview?: { version:string };
-  mailReview?: { change: import("../actions/account-requests").UnfiledMail | import("../actions/account-requests").SyncInbox | import("../actions/account-requests").StopSending | import("../actions/account-requests").SenderAction; snapshot: string };
+  mailReview?: { change: import("../actions/account-requests").UnfiledMail | import("../actions/account-requests").SyncInbox | import("../actions/account-requests").DisconnectInbox | import("../actions/account-requests").StopSending | import("../actions/account-requests").SenderAction; snapshot: string };
   requestReview?: { change: Extract<import("../actions/account-requests").PersonalChange, {operation: "taskRequest"}>; snapshot: string };
   taskReview?: { change: import("../actions/account-requests").PrivateTaskChange; snapshot: string };
   directoryReview?: import("@/lib/services/professional-selection").DirectoryChoice | null;

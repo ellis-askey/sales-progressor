@@ -1,6 +1,6 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
-import { syncReference } from "./mcp-mailbox-sync";
+import { syncReference, disconnectReference } from "./mcp-mailbox-sync";
 import type { Prisma } from "@prisma/client";
 import { scopeFromIdentity, type McpIdentityRow } from "@/lib/mcp/oauth/identity";
 import { canUseAgentMailbox } from "@/lib/integrations/mailbox-access";
@@ -44,9 +44,9 @@ export async function ownConnections(me: McpIdentityRow) {
   const own = new Map(inboxes.map(item=>[item.id,item]));
   return { mailboxStatus: {
     outlookConfigured: isOutlookConfigured(),
-    outlook: outlook.map(c => ({address:c.email, syncRef:syncReference(me.id,"outlook",c), lastSync:c.lastSyncedAt?.toISOString() ?? null,
+    outlook: outlook.map(c => ({address:c.email, disconnectRef:disconnectReference(me.id,"outlook",c), syncRef:syncReference(me.id,"outlook",c), lastSync:c.lastSyncedAt?.toISOString() ?? null,
       needsReconnect:c.needsReconnect, syncProblem:!!c.lastError})),
-    imap: imap.connections.filter(c=>own.get(c.id)?.email===c.email).map(c=>({address:c.email, syncRef:syncReference(me.id,"imap",own.get(c.id)!), provider:c.provider, lastSync:c.lastSyncedAt,
+    imap: imap.connections.filter(c=>own.get(c.id)?.email===c.email).map(c=>({address:c.email, disconnectRef:disconnectReference(me.id,"imap",own.get(c.id)!), syncRef:syncReference(me.id,"imap",own.get(c.id)!), provider:c.provider, lastSync:c.lastSyncedAt,
       syncProblem:!!c.lastError, sending:c.sendState, sendingProblem:!!c.smtpLastError})),
     manageInTsp: me.agencyId ? "/agent/account/connections" : "/agent/settings/connections",
     note: "Use TSP to connect or repair a mailbox. A saved connection is not proof of successful sync, delivery or sender identity. Original messages remain private."

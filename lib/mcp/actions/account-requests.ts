@@ -67,6 +67,12 @@ export const syncInbox = z.object({
   syncRef: id.describe("Fresh reference for one personal filing inbox from mailboxStatus. Ask which inbox if unclear."),
 }).strict();
 export type SyncInbox = z.infer<typeof syncInbox>;
+export const disconnectInbox = z.object({
+  operation: z.literal("disconnectInbox"),
+  provider: z.enum(["outlook", "imap"]),
+  disconnectRef: id.describe("One personal mailbox from mailboxStatus. Removes the connection. To stop only sending, use stopSending."),
+}).strict();
+export type DisconnectInbox = z.infer<typeof disconnectInbox>;
 export const stopSending = z.object({
   operation: z.literal("stopSending"),
   syncRef: id.describe("One currently sending personal IMAP inbox from mailboxStatus. Leave sign-in and setup in TSP."),
@@ -109,7 +115,7 @@ export type SignatureChange = z.infer<typeof signature> | z.infer<typeof clientS
 export const personalChange = z.discriminatedUnion("operation", [
   signature,
   z.object({ operation: z.literal("resetWritingStyle") }).strict(),
-  privateTask, taskRequest, unfiledMail, syncInbox, stopSending, senderAction, profilePhotoRemoval,
+  privateTask, taskRequest, unfiledMail, syncInbox, disconnectInbox, stopSending, senderAction, profilePhotoRemoval,
   welcomeCall, saveTemplate, duplicateTemplate, removeTemplate,
   z.object({ operation: z.literal("weatherPostcode"), postcode: z.string().trim().max(32).nullable()
     .describe("Your UK postcode. Use null to clear this Hub setting.") }).strict(),
