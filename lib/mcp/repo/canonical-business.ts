@@ -29,6 +29,7 @@ import { recordAudit, type McpActor } from "@/lib/mcp/audit";
 import { sweepByChunks } from "@/lib/mcp/repo/sweep";
 import { fmtCurrencyPence } from "@/lib/utils";
 import { billingMonthKey } from "@/lib/billing/period";
+import { billingPage } from "@/lib/mcp/billing-navigation";
 import { RETIRED_ENQUIRY_CODES } from "@/lib/milestone-prerequisites";
 import { deriveRiskInput, type RiskInputTx } from "@/lib/services/risk-input";
 import { calculateRiskScore } from "@/lib/services/risk";
@@ -48,7 +49,7 @@ const AT_RISK = new Set(["withdrawn", "fell_through", "fallen_through", "on_hold
 
 // ── get_billing (director-scoped) ────────────────────────────────────────────────
 
-export async function canonicalBilling(mcp: McpPrisma, scope: AccessScope, actorUserId: string, opts: { limit?: number }) {
+export async function canonicalBilling(mcp: McpPrisma, scope: AccessScope, actorUserId: string, opts: { limit?: number; offset?: number }) {
   // DB-layer isolation is agency-only (RLS); billing is ALSO director-only — enforced here
   // in the app layer by re-reading the caller's role through the restricted own-row read.
   const identity = await mcp.readIdentity(actorUserId);
@@ -93,17 +94,19 @@ export async function canonicalBilling(mcp: McpPrisma, scope: AccessScope, actor
     return { restricted: true, note: "Billing is an agency view; it is not available for this connection's scope." };
   }
   const take = Math.min(Math.max(Math.trunc(opts.limit ?? 24) || 1, 1), MAX_LIST);
+  const offset = opts.offset ?? 0;
   const result = await mcp.withScope(scope, async (tx) => {
     const invoices = await tx.invoice.findMany({
       orderBy: { monthStart: "desc" },
-      take,
+      skip: offset, take: take + 1,
       select: { id: true, monthStart: true, status: true, issuedAt: true, paidAt: true, lines: { select: { kind: true, totalPence: true } } },
     });
-    const view = invoices.map((inv) => {
+    const view = invoices.slice(0, take).map((inv) => {
       const totalPence = inv.lines.reduce((a, l) => a + l.totalPence, 0);
       return {
         month: billingMonthKey(inv.monthStart),
         status: inv.status, // building | issued | paid | failed | void
+        inInvoiceHistory: ["issued", "paid", "failed"].includes(inv.status),
         issuedAt: inv.issuedAt ? inv.issuedAt.toISOString().slice(0, 10) : null,
         paidAt: inv.paidAt ? inv.paidAt.toISOString().slice(0, 10) : null,
         lineCount: inv.lines.length,
@@ -116,6 +119,7 @@ export async function canonicalBilling(mcp: McpPrisma, scope: AccessScope, actor
     const outstanding = view.filter((v) => v.status === "issued");
     return {
       invoices: view,
+      nextOffset: invoices.length > take ? offset + take : null,
       returned: view.length,
       currentMonth: building, // the accruing (not-yet-issued) invoice, if any
       outstandingCount: outstanding.length,
@@ -308,7 +312,7 @@ export async function canonicalChainWorkspace(mcp: McpPrisma, scope: AccessScope
 
 // ── Registration ────────────────────────────────────────────────────────────────
 
-export function registerCanonicalBusinessTools(server: McpServer, scope: AccessScope, actor: McpActor, mcp: McpPrisma): void {
+export function registerCanonicalBusinessTools(server: McpServer, scope: AccessScope, actor: McpActor, mcp: McpPrisma, baseUrl: string): void {
   const run = async <T>(name: string, input: Record<string, unknown>, fn: () => Promise<T>, summarise: (d: T) => string): Promise<{ content: Array<{ type: "text"; text: string }> }> => {
     try {
       const data = await fn();
@@ -330,12 +334,19 @@ export function registerCanonicalBusinessTools(server: McpServer, scope: AccessS
     {
       title: "Agency invoice records or a progression owner’s platform bill",
       description:
-        "Read recorded invoices as an agency director, newest first. Outstanding totals cover issued invoices in these results. For the live UK month and pending credits use get_business_settings with agencyBilling. A progression owner sees the cost of their own plan instead. Keep payment details in TSP.",
-      inputSchema: { limit: z.number().int().min(1).max(200).optional().describe("Max recent months returned (default 24, cap 200)") },
+        "Read recorded invoices as an agency director, newest first. Pass nextOffset as offset for older records. Outstanding totals cover issued invoices on this page. Only inInvoiceHistory records appear in TSP’s Invoice history. For the live UK month and pending credits use get_business_settings with agencyBilling. A progression owner sees their own plan. Offer openInTsp to the user. Keep PDFs, terms acceptance and payments in TSP.",
+      inputSchema: { limit: z.number().int().min(1).max(200).optional().describe("Months per page (default 24, cap 200)"),
+        offset: z.number().int().min(0).max(2147483647).optional().describe("For agency records only. Use the last nextOffset.") },
     },
     async (a: Record<string, unknown>) => {
       const limit = typeof a.limit === "number" ? a.limit : undefined;
-      return run("get_billing", a ?? {}, () => canonicalBilling(mcp, scope, actor.userId, { limit }), (d) => ((d as { restricted?: boolean }).restricted ? "restricted (non-director)" : `${(d as { returned?: number }).returned ?? 0} months, ${(d as { outstandingCount?: number }).outstandingCount ?? 0} outstanding`));
+      const offset = typeof a.offset === "number" ? a.offset : undefined;
+      return run("get_billing", a ?? {}, async () => {
+        const data = await canonicalBilling(mcp, scope, actor.userId, { limit, offset });
+        if ("restricted" in data) return data;
+        return { ...data, ...billingPage(baseUrl, "invoices" in data ? "agency" : "plan") };
+      }, d => "restricted" in d ? "restricted" : "returned" in d
+        ? `${d.returned} months, ${d.outstandingCount} outstanding` : "owner plan");
     },
   );
 

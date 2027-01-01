@@ -5483,6 +5483,18 @@ async function main() {
         await charge(a, 999, "building", new Date("2024-08-31T23:00:00Z"));
         await charge(b, 87654, "paid", firstOfMay);
         const recorded = await ledger();
+        check("A recorded bill alone does not enable an empty current preview", (await read()).current.previewAvailable===false);
+        const records = async (offset:number) => JSON.parse((await call("get_billing", {limit:2,offset},readonly.access_token))[1].text);
+        const pageOne = await records(0), pageTwo = await records(pageOne.nextOffset), last = await records(pageTwo.nextOffset);
+        const paged = [...pageOne.invoices,...pageTwo.invoices,...last.invoices];
+        check("Recorded agency bills page in order without adding lookahead to outstanding totals",
+          pageOne.nextOffset===2 && pageTwo.nextOffset===4 && last.nextOffset===null &&
+          pageOne.outstandingPence===0 && pageTwo.outstandingPence===4567 && last.outstandingPence===0 &&
+          JSON.stringify(paged)===JSON.stringify(recorded.invoices) && paged.length===5);
+        check("Only items available in Account invoice history are marked. No URL for a PDF or payment",
+          recorded.openInTsp===origin+"/agent/account/billing" &&
+          paged.filter(x=>x.inInvoiceHistory).map(x=>x.status).join(",")==="failed,issued,paid" &&
+          !/\/api\/|\.pdf|stripe|card|secret|invoiceId/i.test(JSON.stringify(recorded)));
         check("London month, agency and outstanding count survive summer time. An old provisional record is not this month",
           billingMonthKey(firstOfMay) === "2024-05" && billingMonthKey(new Date(+firstOfMay-1)) === "2024-04" &&
           billingMonthKey(new Date("2024-12-31T23:59:59Z")) === "2024-12" && billingMonthKey(billingMonthStart(now)) === billingMonthKey(now) &&
@@ -5519,6 +5531,7 @@ async function main() {
             current.history.invoiceCount === 3 && current.history.billedLifetimePence === 6780 &&
             current.history.billedLifetimePence === history.billedLifetimePence &&
             current.history.savedViaTrialLifetimePence === history.savedViaTrialLifetimePence);
+          check("A populated month has the signed-in agency preview",current.current.previewAvailable===true);
           check("The effective terms and eligible offer have separate states", current.firstExchangeOffer === "unused" &&
             current.terms.version === "fixture-current" && current.terms.acknowledgedAt === null);
           await prisma.agencyExchangeOffer.update({ where: { agencyId: a }, data: { awardedSaleId: gift.id, awardedAt: now } });
@@ -5561,13 +5574,16 @@ async function main() {
         try {
           process.env.PROGRESSION_BILLING_COLLECT = "false";
           const costs = await ledger(ownership);
+          const {openInTsp, ...plan} = costs;
+          check("Platform plan opens separate owner settings. Restricted accounts get no link",
+            openInTsp===origin+"/agent/settings/billing" && !(await ledger(memberToken)).openInTsp);
           check("Owners see the UK plan calculation for their own team without hidden lines or pending imports",
             costs.business && costs.estimated && costs.month === billingMonthKey(compare.monthStart) &&
             costs.subscription.activeMembers === 2 && costs.subscription.extraSeats === 1 &&
             costs.perSaleThisMonth.count === 2 && costs.perSaleThisMonth.billedOnAdd === 1 &&
             costs.perSaleThisMonth.billedOnExchange === 1 && compare.pendingMigratedCount === 1 &&
             costs.totalThisMonth === fmtCurrencyPence(compare.totalPence) && costs.note.includes("No payment yet") &&
-            !/Hidden line|example.invalid|Plan member|stripe|card|private|pendingCredit/i.test(JSON.stringify(costs)));
+            !/Hidden line|example.invalid|Plan member|stripe|card|private|pendingCredit/i.test(JSON.stringify(plan)));
           process.env.PROGRESSION_BILLING_COLLECT = "true";
           check("Collection does not turn a month estimate into the next payment. Members cannot open billing",
             (await ledger(ownership)).note.includes("partial first month") && (await ledger(memberToken)).restricted === true);

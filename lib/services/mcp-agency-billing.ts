@@ -32,6 +32,8 @@ export async function agencyBilling(
   return { agencyBilling: {
     month: billingMonthKey(running.monthStart),
     current: {
+      // Account hides Preview PDF when all three groups have no rows.
+      previewAvailable: running.lines.length > 0 || running.trialExchangeCount > 0 || running.pendingCreditPence > 0,
       exchanges: running.lines.length, inHouse: running.inHouseCount, outsourced: running.outsourcedCount,
       trialExchanges: running.trialExchangeCount, subtotalPence: running.subtotalPence, vatPence: running.vatPence,
       beforeCreditPence: running.totalPence, pendingCreditPence: running.pendingCreditPence,

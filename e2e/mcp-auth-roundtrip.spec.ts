@@ -299,6 +299,26 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     expect(liveMonth.afterCreditPence).toBe(liveMonth.beforeCreditPence - liveMonth.pendingCreditPence);
     expect(JSON.stringify(totals)).not.toMatch(/cardNumber|stripe|paymentMethod|invoiceId|password/i);
     console.log("Director read current agency totals after separate consent");
+    if (process.env.MCP_CHECK_BILLING_PAGES==="1") {
+      const records=js<{openInTsp:string;invoices:{inInvoiceHistory:boolean}[]}>(await account.callTool({
+        name:"get_billing",arguments:{limit:1},
+      }));
+      expect(records.openInTsp).toBe(BASE+"/agent/account/billing");
+      expect(records.invoices[0].inInvoiceHistory).toBe(true);
+      expect(totals).toHaveProperty("openInTsp",records.openInTsp);
+      expect(liveMonth).toMatchObject({previewAvailable:true,pendingCreditPence:1200});
+      await page.goto(records.openInTsp);
+      for (const path of ["/api/billing/invoice-pdf/preview","/api/billing/invoice-pdf/fic-billing-history"]) {
+        await expect(page.locator('a[href="'+path+'"]').first()).toBeVisible();
+        const response=await page.request.get(BASE+path);
+        expect(response.status()).toBe(200);
+        expect(response.headers()["content-type"]).toContain("application/pdf");
+      }
+      expect((await page.request.get(BASE+"/api/billing/invoice-pdf/fic-other-history")).status()).toBe(404);
+      expect((await page.request.get(BASE+"/api/agent/clients/fic-agency-a/invoice")).status()).toBe(403);
+      expect((await page.request.get(BASE+"/api/agent/business/invoices/example/pdf")).status()).toBe(403);
+      console.log("Director reached the current estimate and recorded PDF in TSP. Other agency and business PDFs refused.");
+    }
     const change = { operation: "profile", field: "jobTitle", value: "Local test role" };
     const review = js<{ approvalRef: string; approvalUrl: string }>(await account.callTool({
       name: "preview_change_personal_settings", arguments: { change },
@@ -1417,6 +1437,34 @@ test("owner ledger keeps cancelled invoices for history and restricts payment ch
       await expect(row.getByText(paid ? "Paid" : "Awaiting payment", { exact: true })).toBeVisible();
     }
     console.log("Owner granted Business administration. Separate payment and correction approvals matched TSP.");
+    if (process.env.MCP_CHECK_BILLING_PAGES==="1") {
+      const destination = async (section:string,clientRef?:string)=>js<{openInTsp:string;vatInTsp?:string}>(
+        await account.callTool({name:"get_business_settings",arguments:{section,clientRef}}));
+      expect((await destination("invoices")).openInTsp).toBe(BASE+"/agent/settings/invoices");
+      const settings = await destination("invoiceSettings");
+      expect(settings.openInTsp).toBe(BASE+"/agent/settings/business?area=invoices");
+      expect(settings.vatInTsp).toBe(BASE+"/agent/settings/business?area=vat");
+      const platform=js<{openInTsp:string}>(await account.callTool({name:"get_billing",arguments:{}}));
+      expect(platform.openInTsp).toBe(BASE+"/agent/settings/billing");
+      for (const url of [settings.openInTsp,settings.vatInTsp!,platform.openInTsp]) {
+        const response=await page.request.get(url);
+        expect(response.status()).toBe(200);
+        expect(response.url()).toBe(url);
+      }
+      const current = await destination("invoices","fic-agency-a");
+      expect(current.openInTsp).toBe(BASE+"/agent/clients/fic-agency-a?tab=sales");
+      await page.goto(current.openInTsp);
+      await expect(page.getByRole("button",{name:"Download invoice"})).toBeVisible();
+      for (const path of ["/api/agent/clients/fic-agency-a/invoice","/api/agent/business/invoices/"+invoice.invoiceRef+"/pdf"]) {
+        const response=await page.request.get(BASE+path);
+        expect(response.status()).toBe(200);
+        expect(response.headers()["content-type"]).toContain("application/pdf");
+      }
+      expect((await page.request.get(BASE+"/api/agent/clients/fic-agency-b/invoice")).status()).toBe(403);
+      expect((await page.request.get(BASE+"/api/billing/invoice-pdf/preview")).status()).toBe(403);
+      expect((await page.request.get(BASE+"/api/billing/invoice-pdf/fic-billing-history")).status()).toBe(403);
+      console.log("Owner reached business settings, plan, client bill and ledger PDF. Unlinked client and director documents refused.");
+    }
     if (process.env.MCP_CHECK_INVOICE_ISSUE==="1") {
       const clientAgencyId = "fic-agency-a";
       const bill = js<{invoice:{delivery:string;totalPence:number;version:string}}>(await account.callTool({

@@ -184,12 +184,26 @@ async function main() {
         await app.propertyTransaction.create({data:{id:"fic-browser-return",agencyId:FIC.agencyB,progressionBusinessId:office.id,
           status:"active",isDemo:false,serviceType:"outsourced",progressedBy:"progressor",propertyAddress:"14 Handback Grove",
           businessPerSaleChargedAt:new Date(),outsourcedAt:new Date()}});
+        if (process.env.MCP_CHECK_BILLING_PAGES==="1") {
+          await app.creditNote.create({data:{agencyId:FIC.agencyA,amountPence:1200,reason:"Local pending credit"}});
+          for (const [agencyId,id] of [[FIC.agencyA,"fic-billing-history"],[FIC.agencyB,"fic-other-history"]]) {
+            await app.invoice.create({data:{agencyId,id,status:"issued",monthStart:new Date("2025-12-01"),
+              issuedAt:new Date("2026-01-01"),lines:{create:{kind:"in_house_fee",description:"Local record",
+                amountPence:10000,totalPence:10000}}}});
+          }
+        }
         for (const [number, periodKey, status] of [
           ["VOID-1", "2026-09", "void"], ["OPEN-2", "2026-10", "sent"], ["PAID-3", "2026-11", "paid"],
         ]) {
           await app.clientInvoice.create({ data: {
             progressionBusinessId: office.id, agencyId: FIC.agencyA, number, periodKey, status,
-            subtotalPence: 10000, totalPence: 10000, lineCount: 1, vatPence: 0, snapshot: {},
+            subtotalPence: 10000, totalPence: 10000, lineCount: 1, vatPence: 0,
+            snapshot: process.env.MCP_CHECK_BILLING_PAGES==="1" ? {input:{
+              invoiceLabel:number,periodLabel:periodKey,generatedAt:"01/12/2026",issuerName:office.name,
+              issuerContact:"",agencyName:"Example agency",lines:[{date:"1 Oct",description:"Example fixture",amountPence:10000}],
+              subtotalPence:10000,totalPence:10000,vatPence:0,vatActive:false,
+              design:(await import("../lib/progression/invoice-design")).parseInvoiceDesign(null),
+            }} : {},
             paidAt: status === "paid" ? new Date() : null,
           } });
         }

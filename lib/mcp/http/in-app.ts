@@ -105,7 +105,7 @@ export async function handleMcpRequest(
     if (!destination) throw new Error("File unavailable.");
     return { scope: fresh.scope, destination };
   });
-  registerCanonicalBusinessTools(server, scope, actor, mcpDb);
+  registerCanonicalBusinessTools(server, scope, actor, mcpDb, baseUrl);
   registerCanonicalChaseTools(server, scope, actor, mcpDb, baseUrl);
   registerCanonicalEnquiryTools(server, scope, actor, mcpDb, baseUrl, fileContext);
   registerCanonicalCheckpointTools(server, scope, actor, mcpDb, baseUrl);

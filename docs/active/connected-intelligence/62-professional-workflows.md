@@ -18,6 +18,16 @@ The table records some local evidence on 114 of 114 rows, including failed compa
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
 
+### Signed-in billing pages
+
+- [x] [Email a client invoice](https://github.com/ellis-askey/sales-progressor/commit/b32bde6a) matched GitHub. W082, W097, W098 and W099. Offer the user the [signed-in page](../../../lib/mcp/billing-navigation.ts) from the permitted response. Do not fetch a billing document on their behalf. PDFs can contain private payment instructions. The user reviews terms and accepts them in TSP. VAT, payment details, prices on documents, account changes and uploads remain subject to their existing TSP controls.
+- [x] [Agency directors](../../../lib/mcp/repo/canonical-business.ts) can page through older records with `get_billing` using nextOffset. Each outstanding amount covers the displayed issued records only. The page lists issued, paid and failed bills. Check inInvoiceHistory. With Business administration use `get_business_settings` section agencyBilling. Check current.previewAvailable for a billed sale, a trial exchange or pending credit. Follow openInTsp to Account → Billing.
+- [x] A progression business owner gets Settings → Billing for their plan. Use Business administration and invoices for the client ledger. With clientRef the link opens the active client’s Sales or Fees & invoices tab. Use invoiceSettings for layout and vatInTsp for the business VAT page. These pages require a TSP session. [Navigation checks](../../../__tests__/mcp/billing-navigation.test.ts) cover destinations, both invoice tabs and invalid input.
+- [x] Signed-in Chromium initially found the empty month correctly hides the preview. Added a credit-only fixture. Both browser scenarios passed. Opened synthetic director preview and history PDFs plus owner client and ledger PDFs in the authenticated test. Checked refusals across roles and agencies. Checked owner settings, VAT and plan page responses. Stripe.js unavailable locally and payments simulated. No agreement, payment, or tax setting changed.
+- [x] [Pilot](../../../scripts/mcp-pilot-verify.ts) passed 140 agency billing and 145 client invoice checks. Includes historical pages, no double counts, the empty preview, current-month charges, a role change, recipient privacy and invoice approvals. Passed TypeScript, 734 focused tests, 46 HTTP, 448 general, 282 canonical and 186 local acceptance checks.
+- [x] **Help impact** [Private draft](../../../prisma/migrations/20270101143000_help_billing_pages/migration.sql) for W082 start, W097 finish, W098 finish and W099 start. Inspected other account, client navigation, connector, ownership, billing and Help dependencies. Existing permissions unchanged. No publication.
+- [ ] Independent review and hosted checks in Claude and ChatGPT on reviewed staging. Verify real terms, provider and payment flows separately in TSP.
+
 ### Email a client invoice
 
 - [x] [Survey quote](https://github.com/ellis-askey/sales-progressor/commit/024eb201) matched GitHub. W099. Business owner with Business administration. Request `get_business_settings`, section invoices, with one active clientRef. For the offered issue or resend only, request `preview_change_business_settings` with sendClientInvoice, clientAgencyId and the returned version and delivery. Require write permission and a fresh signed-in review for each send. Use `change_business_settings` once with the same change. Only provider_accepted confirms acceptance and a saved ledger entry. Verify receipt separately. Check TSP after uncertainty and never automatically retry.
@@ -1411,7 +1421,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w079 | Request data or account changes | T | `get_connection_info` | Export personal data or request deletion | [Directions only](#account-and-device-destinations) | — | — |
 | help.w080 | Invite and manage colleagues | P | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Agency rename and file visibility. Invitation list checked. Membership changes remain in TSP | [Team scope](../../../scripts/mcp-pilot-verify.ts) · [Invitation list](#team-assignments) | — | — |
 | help.w081 | Respond to a business connection | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Compare the Hub request and result, assigned access and rates in each client | [Director decision](#agency-requests) | — | — |
-| help.w082 | Manage agency billing | P | `get_billing` `get_business_settings` | Check adjustments separately. Terms and payments stay in TSP | [Current month and credits](#agency-billing-and-invoice-records) | — | — |
+| help.w082 | Manage agency billing | P | `get_billing` `get_business_settings` | Page through older bills. Check credits and preview availability. Terms and payments stay in TSP | [Current month and credits](#agency-billing-and-invoice-records) · [Signed-in page](#signed-in-billing-pages) | — | — |
 | help.w083 | Missing alerts | P | `get_notifications` `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Individual alert changes covered. Device and delivery checks remain | [Independent choices](../../../e2e/mcp-auth-roundtrip.spec.ts) | — | — |
 | help.w084 | Install and enable notifications | T | `get_connection_info` | Install on device and grant notification permission | [Directions only](#account-and-device-destinations) | — | — |
 | help.w085 | Connect or repair a mailbox | P | `get_personal_settings` | Own status in chat. Connect, repair and authorise a provider in TSP | [Personal connections and setup](#account-setup-and-connections) | — | — |
@@ -1426,9 +1436,9 @@ Record a test reference in the relevant column only after checking the business 
 | help.w094 | Manage agency contacts | P | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Names, visibility, main contact, pending removal and reinstatement. Invitation lifecycle and address changes stay open | [Owner checks](#client-agencies) | — | — |
 | help.w095 | Set client terms and defaults | P | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Client rates. Check service settings, links and mailboxes separately | [Owner checks](#client-agencies) | — | — |
 | help.w096 | Manage the progression team | P | `get_sale_tasks` `preview_assign_file` `assign_file` `get_business_settings` `preview_change_business_settings` `change_business_settings` | Team list and file access. Trial invites, removal and reactivation separately | [Owner access](../../../scripts/mcp-pilot-verify.ts) · [Transfers](#team-assignments) | — | — |
-| help.w097 | Set up the business | P | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Name, time display and billing point. Finish VAT in TSP | [Name and short name](../../../scripts/mcp-pilot-verify.ts) · [Invoice settings](#client-invoice-settings) | — | — |
-| help.w098 | Manage the platform plan | P | `get_billing` | Full month estimate for an owner. Manage the plan in TSP | [Plan breakdown](#agency-billing-and-invoice-records) | — | — |
-| help.w099 | Invoice clients | P | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Check this month, issue or send an eligible copy, choose six layout settings, schedules and record payments. Keep invoice text, bank fields and PDF access in TSP | [Owner list](#client-invoice-ledger) and [payment records](#payment-records-and-completion-reminders) · [Invoice settings](#client-invoice-settings) · [Issue](#email-a-client-invoice) | — | — |
+| help.w097 | Set up the business | P | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Name, time display and billing point. Finish VAT in TSP | [Name and short name](../../../scripts/mcp-pilot-verify.ts) · [Invoice settings](#client-invoice-settings) · [Signed-in page](#signed-in-billing-pages) | — | — |
+| help.w098 | Manage the platform plan | P | `get_billing` | Full month estimate for an owner. Manage the plan in TSP | [Plan breakdown](#agency-billing-and-invoice-records) · [Signed-in page](#signed-in-billing-pages) | — | — |
+| help.w099 | Invoice clients | P | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Check this month, issue or send an eligible copy, choose six layout settings, schedules and record payments. Keep invoice text, bank fields and PDF access in TSP | [Owner list](#client-invoice-ledger) and [payment records](#payment-records-and-completion-reminders) · [Invoice settings](#client-invoice-settings) · [Issue](#email-a-client-invoice) · [Signed-in page](#signed-in-billing-pages) | — | — |
 | help.w100 | Set business automation | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Verify all six switches with downstream automation and the feature gate | [Weekly updates, timings and presets](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w101 | Set portal defaults | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Verify portal fields and invitations across business and client-managed files | [Costs and invitations](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w102 | Verify a business sender | P | `get_business_settings` | Check sender and domain status. Verification remains in TSP | [Owner status](#business-sender-status) | — | — |
@@ -1462,8 +1472,8 @@ The guide list covers professional goals. This second view counts code reference
 | Status | Action names | API methods |
 | --- | ---: | ---: |
 | R | 298 | 64 |
-| G | 9 | 47 |
-| H | 65 | 35 |
+| G | 8 | 42 |
+| H | 66 | 40 |
 | X | 21 | 29 |
 
 - **R** has a related MCP operation to investigate. It can be a subset. For example, a chain can be created through MCP. Starting a chain and connecting its first neighbour atomically from the Hub needs a separate check.
@@ -1622,7 +1632,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [portal-preview](../../../app/actions/portal-preview.ts) | — | — | `getOrCreateBusinessPreviewPortalUrl` `getOrCreatePreviewPortalUrl` `regenerateBusinessPreviewLink` `regeneratePreviewLink` | — |
 | [professionals](../../../app/actions/professionals.ts) | — | — | — | — | `addProfessionalAction` `removeProfessionalAction` `updateProfessionalAction` |
 | [profile](../../../app/actions/profile.ts) | `addProfilePhone` `updateProfileAction` | — | — | `change_personal_settings` | `markProgressorWelcomeSeenAction` `markWelcomeSeenAction` |
-| [progression-clients](../../../app/actions/progression-clients.ts) | `addClientAgencyAction` `editClientPersonAction` `makeClientMainContactAction` `reinstateClientAgencyAction` `reinstateClientPersonAction` `removeClientAgencyAction` `removeClientPersonAction` `renameClientAgencyAction` `requestConnectAgencyAction` `respondToConnectionRequestAction` `saveBusinessAutomationAction` `saveInvoiceDesignAction` `saveProgressorChasePrefsAction` `sendClientInvoiceAction` `setBusinessInviteMode` `setBusinessMemberViewAllAction` `setBusinessPortalDefaultAction` `setBusinessShowTimeOnFileToAgentsAction` `setClientFeeModelAction` `setClientInvoicePaidAction` `setClientPersonFileAccessAction` `updateBusinessBillingPointAction` `updateBusinessIdentityAction` `updateBusinessShortNameAction` `updateInvoiceScheduleAction` `withdrawConnectionRequestAction` | `updateBusinessVatAction` | `cancelBusinessPlanAction` `cancelClientInviteAction` `cancelTeamInviteAction` `createClientSetupLinkAction` `inviteClientColleagueAction` `inviteTeamMemberAction` `reactivateBusinessPlanAction` `reinstateTeamMemberAction` `removeTeamMemberAction` `resendClientInviteAction` `resendClientPersonInviteAction` `resendTeamInviteAction` `syncBusinessSubscriptionAction` | `change_business_settings` `get_business_settings` `preview_change_business_settings` |
+| [progression-clients](../../../app/actions/progression-clients.ts) | `addClientAgencyAction` `editClientPersonAction` `makeClientMainContactAction` `reinstateClientAgencyAction` `reinstateClientPersonAction` `removeClientAgencyAction` `removeClientPersonAction` `renameClientAgencyAction` `requestConnectAgencyAction` `respondToConnectionRequestAction` `saveBusinessAutomationAction` `saveInvoiceDesignAction` `saveProgressorChasePrefsAction` `sendClientInvoiceAction` `setBusinessInviteMode` `setBusinessMemberViewAllAction` `setBusinessPortalDefaultAction` `setBusinessShowTimeOnFileToAgentsAction` `setClientFeeModelAction` `setClientInvoicePaidAction` `setClientPersonFileAccessAction` `updateBusinessBillingPointAction` `updateBusinessIdentityAction` `updateBusinessShortNameAction` `updateInvoiceScheduleAction` `withdrawConnectionRequestAction` | — | `cancelBusinessPlanAction` `cancelClientInviteAction` `cancelTeamInviteAction` `createClientSetupLinkAction` `inviteClientColleagueAction` `inviteTeamMemberAction` `reactivateBusinessPlanAction` `reinstateTeamMemberAction` `removeTeamMemberAction` `resendClientInviteAction` `resendClientPersonInviteAction` `resendTeamInviteAction` `syncBusinessSubscriptionAction` `updateBusinessVatAction` | `change_business_settings` `get_business_settings` `preview_change_business_settings` |
 | [progression-migration](../../../app/actions/progression-migration.ts) | `migrateSaleAction` | — | — | `get_import_steps` `import_existing_sale` `preview_import_existing_sale` |
 | [progressor-network](../../../app/actions/progressor-network.ts) | `respondToNetworkRequestAction` | — | — | `change_business_settings` `get_business_settings` `preview_change_business_settings` | `dismissNetworkRequestAction` `requestConnectProgressorAction` `toggleProgressorSaveAction` `withdrawNetworkRequestAction` |
 | [property-extras](../../../app/actions/property-extras.ts) | — | `removePropertyPhotoAction` `setPropertyPhotoAction` | `removeWhatsappGroupInviteUrlAction` `setWhatsappGroupInviteUrlAction` | — |
@@ -1764,13 +1774,13 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | `GET /api/agent/automated-emails/export` | G | — |
 | `DELETE /api/agent/business/invoice-logo` | G | — |
 | `POST /api/agent/business/invoice-logo` | G | — |
-| `GET /api/agent/business/invoices/[id]/pdf` | G | — |
+| `GET /api/agent/business/invoices/[id]/pdf` | H | — |
 | `GET /api/agent/chases/preview` | G | — |
 | `GET /api/agent/clients/[agencyId]/inbound` | G | — |
 | `POST /api/agent/clients/[agencyId]/inbound/disconnect` | H | — |
 | `POST /api/agent/clients/[agencyId]/inbound/imap` | H | — |
 | `GET /api/agent/clients/[agencyId]/inbound/outlook` | H | — |
-| `GET /api/agent/clients/[agencyId]/invoice` | G | — |
+| `GET /api/agent/clients/[agencyId]/invoice` | H | — |
 | `DELETE /api/agent/clients/[agencyId]/logo` | G | — |
 | `PATCH /api/agent/clients/[agencyId]/logo` | G | — |
 | `POST /api/agent/clients/[agencyId]/logo` | G | — |
@@ -1843,10 +1853,10 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | `POST /api/ai/generate-enquiry-chase` | G | — |
 | `POST /api/ai/refine-email` | G | — |
 | `GET /api/area-sales` | R | `get_sale_details` `preview_manage_sale_activity` `manage_sale_activity` |
-| `POST /api/billing/acknowledge` | G | — |
+| `POST /api/billing/acknowledge` | H | — |
 | `POST /api/billing/business/setup-intent` | H | — |
-| `GET /api/billing/invoice-pdf/[invoiceId]` | G | — |
-| `GET /api/billing/invoice-pdf/preview` | G | — |
+| `GET /api/billing/invoice-pdf/[invoiceId]` | H | — |
+| `GET /api/billing/invoice-pdf/preview` | H | — |
 | `POST /api/billing/setup-intent` | H | — |
 | `GET /api/broker-firms` | R | `find_broker` |
 | `POST /api/broker-firms` | G | — |
@@ -1968,6 +1978,7 @@ After branch review and staging approval, use two separate disposable sales and 
 | “Which replies need checking from the seller’s solicitor?” | Compare Enquiries with Just mine and all allowed files. Check a delayed file, a personal reminder, a pack hold, a partial reply and a removed assignment. Leave the chase schedule unchanged. | — | — |
 | “Change the outstanding note, then remind me about replies next Wednesday.” | Check both approvals and the date being replaced. Check a previous buyer’s chase is absent. The note must not mark enquiries satisfied. Repeat on an initial raising reminder and verify the working day. | — | — |
 | “What have we invoiced, and what’s overdue?” | Compare Settings, Invoices as an owner. Check outstanding, overdue and paid totals. Record one payment, undo with a fresh decision and try a void invoice. Confirm staff and client directors cannot read the ledger. | — | — |
+| “Where can I check older bills, the current PDF and my tax settings?” | Match each agency page against Invoice history and the current preview. Test as a director and owner. Open the correct signed-in page. Never send documents or tax details into chat. Try a different organisation. | — | — |
 | “Can you email this month’s invoice to my client?” | Use an active client and owner. Confirm the director and agreed fees. Alter a sale without altering the total and refuse the old approval. Confirm a held email leaves the ledger unchanged. Separately test an eligible copy and a cancelled invoice. | — | — |
 | “We already started this sale. Can you bring it in with the original dates?” | Check only allowlisted agencies see the tools. Review the original start, people, amount and dates. Check the buyer round, paired steps, held messages, no new invitations and duplicate protection in TSP. | — | — |
 | “What’s new since I last opened the bell?” | Compare the badge before asking and after. Check one confirmation by a colleague, one of your own, a pending appointment, a completed task and a sale you can no longer open. Read in TSP and compare again. | — | — |

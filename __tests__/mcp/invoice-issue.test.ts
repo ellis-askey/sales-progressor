@@ -108,7 +108,9 @@ test("issued copies require their own offer and follow the owner's active interf
   mockDb.clientInvoice.findUnique.mockResolvedValue({id:"row",status:"sent",recipientEmail:director.email});
   mockBuild.mockResolvedValue({...draft,issuedStatus:"sent"});
   const copy = await prepare();
+  expect((await checkClientBill(db,user,"agency")).clientTab).toBe("sales");
   mockDb.user.findUniqueOrThrow.mockResolvedValue({agentPreferences:{appearance:true}});
+  expect((await checkClientBill(db,user,"agency")).clientTab).toBe("fees");
   expect((await checkClientBill(db,user,"agency")).invoice).not.toHaveProperty("version");
   expect(await copy()).toBe("blocked");
   expect(mockSend).not.toHaveBeenCalled();

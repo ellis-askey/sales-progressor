@@ -21,7 +21,7 @@ const email = z.string().email();
 
 // AgencyInvoice offers first issue only. AgencyWorkspace also offers resend.
 // A connector is bound to the actual user, with no view-as mode.
-async function canResend(db: Db, id: string) {
+async function classicWorkspace(db: Db, id: string) {
   const { resolveAuthorizedUserIds, EXPERIMENTAL_APPEARANCE_PREF_KEY } = await import("@/lib/agent/experimental-appearance");
   if (!(await resolveAuthorizedUserIds()).has(id)) return true;
   const { agentPreferences } = await db.user.findUniqueOrThrow({ where: { id }, select: { agentPreferences: true } });
@@ -34,7 +34,7 @@ async function inspect(db: Db, me: Actor, clientAgencyId: string) {
       me.progressionBusinessRole !== "owner" || !businessId) throw new Error();
   const { info, review } = await reviewClientBill(db, businessId, clientAgencyId, new Date());
   if (!plain(info.client) || ("number" in info && !plain(info.number))) throw new Error();
-  if (!review || (review.ledger && !await canResend(db, me.id))) return { invoice: info };
+  if (!review || (review.ledger && !await classicWorkspace(db, me.id))) return { invoice: info };
   const live = await isMcpDeliveryLive();
   if (![review.issuer, review.billTo, review.period, review.label, review.director, review.recipient,
       review.replyTo, review.due ?? "unset"].every(plain) || /[\r\n]/.test(review.from) ||
@@ -49,7 +49,7 @@ async function inspect(db: Db, me: Actor, clientAgencyId: string) {
 
 export async function checkClientBill(db: Db, me: Actor, clientAgencyId: string) {
   const { invoice } = await inspect(db, me, clientAgencyId);
-  return { invoice };
+  return { invoice, clientTab: await classicWorkspace(db, me.id) ? "sales" as const : "fees" as const };
 }
 
 export async function invoiceIssuePlan(db: Db, me: Actor, change: Change): Promise<AccountPlan> {
