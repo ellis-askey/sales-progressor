@@ -112,19 +112,6 @@ export async function executePriceChangeWithApproval(
   });
 }
 
-export async function executeReferralChangeWithApproval(
-  params: { ref: string; expected: ApprovalBinding; idempotencyKey: string; actorUserId: string; grantId?: string | null; transactionId: string; data: ReferralPatch; scope: AccessScope },
-  db: PrismaClient = prisma,
-): Promise<{ ok: true } | { replay: true }> {
-  return db.$transaction(async (tx) => {
-    const res = await consumeApprovalOnTx(tx, { ref: params.ref, expected: params.expected, idempotencyKey: params.idempotencyKey, actorUserId: params.actorUserId, executingGrantId: params.grantId }, async (innerTx) => {
-      await saveReferralForScope(params.transactionId, params.data, params.scope, innerTx);
-      await innerTx.outboundMessage.create({ data: { transactionId: params.transactionId, type: "internal_note", contactIds: [], content: "Referral details updated.", createdById: params.actorUserId, isAuditNote: true } });
-    });
-    return "replay" in res ? { replay: true } : { ok: true };
-  });
-}
-
 export async function executeShareOfFreeholdChangeWithApproval(
   params: { ref: string; expected: ApprovalBinding; idempotencyKey: string; actorUserId: string; grantId?: string | null; transactionId: string; isShareOfFreehold: boolean; scope: AccessScope },
   db: PrismaClient = prisma,

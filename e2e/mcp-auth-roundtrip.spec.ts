@@ -1226,6 +1226,28 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     expect(await alertReply()).toMatchObject({ executed: true, bellAlerts: 1, deviceAlerts: "held" });
     expect((await alertReply()).duplicate).toBe(true);
     console.log("Signed-in reply approved one named colleague. Device alert held and replay stopped.");
+    if (process.env.MCP_CHECK_REFERRALS === "1") {
+      const fee = { saleRef: env.saleRef, kind: "onward_broker", feeInPounds: 245.12 };
+      const plan = js<{ approvalUrl: string; approvalRef: string }>(
+        await client.callTool({ name: "preview_amend_referral_fee", arguments: fee }));
+      await page.goto(plan.approvalUrl);
+      await expect(page.getByRole("heading", { name: "Review referral fee" })).toBeVisible();
+      await expect(page.getByText("Seller’s onward broker", { exact: true })).toBeVisible();
+      await expect(page.getByText("Synthetic Onward Advice · Test Adviser")).toBeVisible();
+      await expect(page.getByText("not set → £245.12")).toBeVisible();
+      await expect(page.getByText("including VAT (unchanged)")).toBeVisible();
+      await page.getByRole("button", { name: "Approve", exact: true }).click();
+      await expect(page.getByRole("heading", { name: "Action approved" })).toBeVisible();
+      const save = async () => js<{ executed?: boolean }>(await client.callTool({ name: "amend_referral_fee",
+        arguments: { ...fee, approvalRef: plan.approvalRef } }));
+      expect((await save()).executed).toBe(true);
+      expect((await save()).executed).not.toBe(true);
+      const check = js<{ referral: { ledger: object[] } }>(await client.callTool({ name: "get_referral",
+        arguments: { saleRef: env.saleRef, kind: fee.kind } }));
+      expect(check.referral.ledger).toEqual([{ kind: fee.kind, firm: "Synthetic Onward Advice",
+        fee: "£245.12", vat: "inc", received: false, status: "pending" }]);
+      console.log("Signed-in director confirmed one seller onward fee including VAT. No duplicate or payment.");
+    }
     if (process.env.MCP_CHECK_CLIENT_PORTAL === "1") {
       const invitation = { saleRef: env.saleRef, contactRef: buyer.ref, action: "resend" };
       const preview = js<{ approvalUrl: string; approvalRef: string; emailPreview: { body: string } }>(

@@ -116,6 +116,13 @@ export async function canReviewApproval(a: ApprovalRecord, uid: string): Promise
       const plan = await preparePortalInvite({ saleId, contactId, action }, scope, origin, await isMcpDeliveryLive());
       return !!plan && isDeepStrictEqual(plan.display, a.display);
     }
+    if (live.action === "amend_referral_fee") {
+      const selection = a.display?.referralEdit;
+      if (!selection || selection.request.saleRef !== live.saleId) return false;
+      const { currentReferralReview } = await import("@/lib/services/mcp-referral-fees");
+      const fresh = await currentReferralReview({ mcp, scope, actor: { ...actor, grantId: a.grant_id } }, selection.request);
+      return isDeepStrictEqual(fresh, a.display);
+    }
     if (live.action === "professional_directory") {
       const selection = a.display?.professionalEdit;
       if (!selection || selection.request.saleRef !== live.saleId) return false;

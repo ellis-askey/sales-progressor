@@ -8,7 +8,7 @@
 //                                ownership / managed-development — the FULL milestone + reminder
 //                                + exchange-gate cascade; previewed via getSaleDetailsDelta)
 //   • amend_share_of_freehold -> saveIsShareOfFreeholdForScope (leasehold-only; clears SO)
-//   • amend_referral_fee      -> saveReferralForScope (DIRECTOR-ONLY; ledger dual-write)
+//   • amend_referral_fee      -> saveReferralForScope / saveBrokerReferralForScope (director)
 // No business logic is recreated here — these call the SAME canonical services the UI uses, via
 // their scope-cores / additive ctx. Isolation: the approval binding + scopeOwnershipWhere in the
 // core. Money is taken in POUNDS at the tool boundary (what the user says) and converted to the
@@ -23,7 +23,8 @@ import { createPersistentApproval, consumeAndExecute, readPersistentApprovalStat
 import { clientSetting, changeClientSettings } from "@/lib/services/mcp-file-settings";
 import { recoverSetup, currentDetailsReview } from "@/lib/services/mcp-sale-setup";
 import { addressChange, feeChange, fileChangePlan } from "@/lib/services/mcp-property-edits";
-import { amendDownstreamDisclosure, commercialFeeGateMessage } from "@/lib/mcp/preview-disclosure";
+import { amendDownstreamDisclosure } from "@/lib/mcp/preview-disclosure";
+import { changeReferral, readReferral, referralSelection, referralChange } from "@/lib/services/mcp-referral-fees";
 
 type ToolOutput = { content: Array<{ type: "text"; text: string }> };
 function out(note: string, payload?: unknown): ToolOutput {
@@ -41,7 +42,6 @@ type SaleRow = {
   id: string; agencyId: string | null; status: string;
   purchasePrice: number | null; tenure: string | null; purchaseType: string | null;
   isShareOfFreehold: boolean; isSharedOwnership: boolean; hasManagementPack: boolean;
-  referredFirmId: string | null; referralFee: number | null; referralFeeReceived: boolean; referralFeeVat: string | null;
 };
 
 export function registerCanonicalSaleEditTools(server: McpServer, scope: AccessScope, actor: McpActor, mcp: McpPrisma, baseUrl?: string): void {
@@ -63,20 +63,11 @@ export function registerCanonicalSaleEditTools(server: McpServer, scope: AccessS
     return mcp.withScope(scope, async (tx) => {
       const rows = await tx.$queryRaw<SaleRow[]>`
         SELECT id, "agencyId", status, "purchasePrice", tenure, "purchaseType",
-               "isShareOfFreehold", "isSharedOwnership", "hasManagementPack",
-               "referredFirmId", "referralFee", "referralFeeReceived", "referralFeeVat"
+               "isShareOfFreehold", "isSharedOwnership", "hasManagementPack"
         FROM "PropertyTransaction" WHERE id = ${id}`;
       return rows[0] ?? null;
     }).catch(() => null);
   }
-  async function firmName(id: string | null): Promise<string | null> {
-    if (!id) return null;
-    return mcp.withScope(scope, async (tx) => {
-      const r = await tx.solicitorFirm.findFirst({ where: { id }, select: { name: true } });
-      return r?.name ?? null;
-    }).catch(() => null);
-  }
-
   // ── Sale price ────────────────────────────────────────────────────────────────
   const priceArgs = { ...saleRef, newPriceInPounds: z.number().positive().describe("The agreed purchase price in POUNDS (e.g. 425000 for £425,000). Converted to pence on write.") };
 
@@ -360,108 +351,34 @@ export function registerCanonicalSaleEditTools(server: McpServer, scope: AccessS
     },
   );
 
-  // ── Director-only referral fee ──────────────────────────────────────────────────
-  // Amends the FEE amount and/or received flag on the EXISTING referred solicitor firm (no firm
-  // id surfaced — attaching a firm is an app action). Fee entered in POUNDS. Director-only.
-  const referralArgs = {
-    ...saleRef,
-    feeInPounds: z.number().min(0).optional().describe("The referral fee in POUNDS (omit to leave the amount unchanged)"),
-    received: z.boolean().optional().describe("Mark the referral fee as received (omit to leave unchanged)"),
-  };
-  // Role-NEUTRAL refusal: state the required permission, not the caller's role. `purpose` picks the
-  // verb so a READ (get_referral) is refused with "Reading…", not the amend tools' "Amending…".
-  async function directorGate(purpose: "amend" | "read" = "amend"): Promise<string | null> {
-    const role = (await mcp.readIdentity(actor.userId))?.role ?? null;
-    return commercialFeeGateMessage(role, purpose);
-  }
-
-  server.registerTool(
-    "preview_amend_referral_fee",
-    {
-      title: "Preview amending the solicitor referral fee (director-only) + mint an approval",
-      description: "DIRECTOR-ONLY. Preview changing the referral fee (amount in POUNDS and/or received flag) on the solicitor firm already referred on this sale, and mint a bound approval the user must confirm. If no referred firm is set, attach one in the app first. Updates the referral ledger. Nothing changes here.",
-      inputSchema: referralArgs,
-    },
-    async (a) => {
-      const gate = await directorGate();
-      if (gate) return out(`${gate} No approval issued.`);
-      const sale = await loadSale(String(a.saleRef));
-      if (!sale) return out(`No sale found for "${a.saleRef}" within your permitted scope. No approval issued.`);
-      if (!sale.referredFirmId) return out("No referred solicitor firm is set on this sale, so there is no referral fee to amend. Attach a referred firm in the app first. No approval issued.");
-      const newFee = a.feeInPounds !== undefined ? toPence(Number(a.feeInPounds)) : sale.referralFee;
-      const newReceived = a.received !== undefined ? !!a.received : sale.referralFeeReceived;
-      if (newFee === sale.referralFee && newReceived === sale.referralFeeReceived) return out("The referral fee and received flag already match — nothing to change. No approval issued.");
-      const name = await firmName(sale.referredFirmId);
-      const vatLabel = sale.referralFeeVat === "inclusive" ? "VAT inclusive" : sale.referralFeeVat === "none" ? "no VAT" : "plus VAT";
-      // §2f — disclose VAT treatment, the exact ledger change, received status, and billing impact.
-      // VAT is NOT changed here (it is snapshotted at firm-attach time); amending the fee/received
-      // re-syncs the solicitor-referral ledger row (agency income, earns on completion — no charge now).
-      const consequence = `Updates the solicitor referral fee on ${name ?? "the referred firm"} from ${gbp(sale.referralFee)} to ${gbp(newFee)} (${vatLabel}, unchanged)${newReceived !== sale.referralFeeReceived ? `, and marks it ${newReceived ? "received" : "not received"}` : `, received status unchanged (${sale.referralFeeReceived ? "received" : "not received"})`}. Ledger: the buyer/seller-solicitor Referral row's fee becomes ${gbp(newFee)} (${vatLabel}); it is agency referral income that EARNS on completion, so nothing is charged now and no invoice is raised by this change. No milestone effect.`;
-      const display = { kind: "generic" as const, heading: "Amend referral fee", rows: [{ label: "Firm", value: name ?? "referred firm" }, { label: "Fee", value: `${gbp(sale.referralFee)} -> ${gbp(newFee)}` }, { label: "VAT", value: `${vatLabel} (unchanged)` }, { label: "Received", value: `${sale.referralFeeReceived ? "yes" : "no"} -> ${newReceived ? "yes" : "no"}` }, { label: "Ledger", value: `Referral row fee -> ${gbp(newFee)} (earns on completion)` }, { label: "Billing", value: "no charge/invoice now" }], body: consequence, bodyLabel: "Consequence" };
-      const binding = { action: "amend_referral_fee", agencyId: bindingAgencyId, saleId: sale.id, payloadHash: hashPayload({ newFee, newReceived, firmId: sale.referredFirmId }), stateVersion: `referral:${sale.referredFirmId}:${sale.referralFee ?? "none"}:${sale.referralFeeReceived ? 1 : 0}` };
-      const { ref, expiresInS } = await createPersistentApproval(mcp, actor.userId, binding, display, undefined, actor.grantId);
-      return out(`${consequence} ${approvalLinkNote(ref, `Then call amend_referral_fee with the same arguments and this approvalRef. The link expires in ${Math.round(expiresInS / 60)} minutes.`)}`, { approvalRef: ref, approvalUrl: approvalUrl(ref), requiresUserConfirmation: true });
-    },
-  );
-
-  server.registerTool(
-    "amend_referral_fee",
-    {
-      title: "Amend the solicitor referral fee (director-only, approved)",
-      description: "DIRECTOR-ONLY. Apply a user-approved referral-fee change using an approvalRef from preview_amend_referral_fee. Updates the fee/received on the already-referred firm and the referral ledger, with the approval consumed atomically; idempotent. Refused if the referral changed since you previewed.",
-      inputSchema: { ...referralArgs, approvalRef: z.string().min(1).describe("From preview_amend_referral_fee (user-confirmed)") },
-    },
-    async (a) => {
-      const gate = await directorGate();
-      if (gate) return out(gate);
-      const sale = await loadSale(String(a.saleRef));
-      if (!sale) return out(`No sale found for "${a.saleRef}" within your permitted scope.`);
-      if (!sale.referredFirmId) return out("No referred solicitor firm is set on this sale. Attach one in the app first.");
-      const newFee = a.feeInPounds !== undefined ? toPence(Number(a.feeInPounds)) : sale.referralFee;
-      const newReceived = a.received !== undefined ? !!a.received : sale.referralFeeReceived;
-      const binding = { action: "amend_referral_fee", agencyId: bindingAgencyId, saleId: sale.id, payloadHash: hashPayload({ newFee, newReceived, firmId: sale.referredFirmId }), stateVersion: `referral:${sale.referredFirmId}:${sale.referralFee ?? "none"}:${sale.referralFeeReceived ? 1 : 0}` };
-      try {
-        const { executeReferralChangeWithApproval } = await import("@/lib/services/mcp-sale-edit");
-        const res = await executeReferralChangeWithApproval({ ref: String(a.approvalRef), expected: binding, idempotencyKey: `amendreferral:${String(a.approvalRef)}`, actorUserId: actor.userId, grantId: actor.grantId, transactionId: sale.id, data: { referredFirmId: sale.referredFirmId, referralFee: newFee, referralFeeReceived: newReceived }, scope });
-        if ("replay" in res) return out("That referral change was already applied; nothing changed again.", { changed: false, duplicate: true });
-        return out(`Updated the referral fee to ${gbp(newFee)}${newReceived ? " (received)" : ""}.`, { changed: true });
-      } catch (err) {
-        return out(`Not changed: ${(err as Error).message}. If the referral changed since you previewed, preview again.`, { changed: false });
-      }
-    },
-  );
-
-  // §1e — director-only solicitor referral READ-BACK: firm, fee, VAT treatment, received status,
-  // and the matching Referral ledger entry. Read-only; Referral is parent-visible to the restricted
-  // role. A non-director is refused with role-neutral wording.
+  // The existing default is a solicitor referral. Changing a fee never
+  // attaches a new firm, changes who made the introduction or moves money.
+  const feeClient = { mcp, scope, actor, baseUrl };
   server.registerTool(
     "get_referral",
     {
-      title: "Read the solicitor referral (director-only)",
-      description: "DIRECTOR-ONLY. Read the solicitor referral recorded on a sale: the referred firm, fee, VAT treatment, received status, and the matching referral-ledger entry (kind, firm snapshot, fee, VAT, status, received). Read-only — amend with preview_amend_referral_fee.",
-      inputSchema: { ...saleRef },
+      title: "Check a referral fee on a sale",
+      description: "Agency directors only. Select the referred solicitor (default), buyer_broker for the current buyer or onward_broker for the seller. Read the current firm, fee, VAT treatment, receipt and ledger status. Use get_buyer_history for former buyers.",
+      inputSchema: referralSelection.shape,
     },
-    async (a) => {
-      const gate = await directorGate("read");
-      if (gate) return out(gate);
-      const sale = await loadSale(String(a.saleRef));
-      if (!sale) return out(`No sale found for "${a.saleRef}" within your permitted scope.`);
-      if (!sale.referredFirmId) return out("No solicitor referral is recorded on this sale.", { referral: null });
-      const name = await firmName(sale.referredFirmId);
-      const vatLabel = sale.referralFeeVat === "inclusive" ? "VAT inclusive" : sale.referralFeeVat === "none" ? "no VAT" : "plus VAT";
-      const ledgerRows = await mcp.withScope(scope, (tx) => tx.referral.findMany({ where: { transactionId: sale.id, solicitorFirmId: sale.referredFirmId! }, select: { kind: true, firmNameSnapshot: true, feePence: true, vat: true, status: true, receivedAt: true } })).catch(() => [] as Array<{ kind: string; firmNameSnapshot: string; feePence: number | null; vat: string; status: string; receivedAt: Date | null }>);
-      return out(
-        `Solicitor referral on this sale: ${name ?? "the referred firm"} — fee ${gbp(sale.referralFee)} (${vatLabel}), ${sale.referralFeeReceived ? "received" : "not received"}. ${ledgerRows.length ? `${ledgerRows.length} ledger entr${ledgerRows.length === 1 ? "y" : "ies"} recorded.` : "No ledger entry recorded yet."}`,
-        {
-          referral: {
-            firm: name,
-            fee: gbp(sale.referralFee),
-            vat: sale.referralFeeVat,
-            received: sale.referralFeeReceived,
-            ledger: ledgerRows.map((l) => ({ kind: l.kind, firm: l.firmNameSnapshot, fee: gbp(l.feePence), vat: l.vat, status: l.status, received: !!l.receivedAt })),
-          },
-        },
-      );
+    async a => readReferral(feeClient, referralSelection.parse(a)),
+  );
+  server.registerTool(
+    "preview_amend_referral_fee",
+    {
+      title: "Review a change to a referral fee",
+      description: "Agency directors only. Review an existing solicitor, buyer broker or onward broker fee in pounds and/or whether it has been received. Each change needs fresh approval in TSP. Keeps the firm, VAT and introduction unchanged. No charge, invoice or payment.",
+      inputSchema: referralChange.shape,
     },
+    async a => changeReferral(feeClient, referralChange.parse(a)),
+  );
+  server.registerTool(
+    "amend_referral_fee",
+    {
+      title: "Save an approved referral fee",
+      description: "Agency directors only. Use the same sale, kind and changes as preview_amend_referral_fee and that specific TSP approval. Verify with get_referral. Records the change on the sale and referral ledger. No money moves.",
+      inputSchema: { ...referralChange.shape, approvalRef: z.string().min(1) },
+    },
+    async ({ approvalRef, ...a }) => changeReferral(feeClient, referralChange.parse(a), approvalRef),
   );
 }

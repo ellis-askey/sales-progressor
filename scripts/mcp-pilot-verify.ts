@@ -5683,6 +5683,219 @@ async function main() {
         console.log("ACCOUNT SETUP CHECKS PASSED",passed);
         return;
       }
+      if (process.argv.includes("--referral-fees")) {
+        const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+        const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+        const member = await prisma.user.create({ data: { agencyId: FIC.agencyA, name: "Fee colleague", role: "negotiator",
+          mcpEnabled: true, email: "fees-neg@fic.example", canViewAllFiles: true } });
+        const colleague = (await login(member.id, member.sessionVersion)).access_token;
+        const sale = await prisma.propertyTransaction.create({ data: {
+          propertyAddress: "Fictitious Referral Road", agencyId: FIC.agencyA, agentUserId: member.id,
+          serviceType: "self_managed", status: "active", purchaseType: "mortgage", tenure: "freehold",
+        } });
+        const saleRef = sale.id;
+        const update = (data: import("@prisma/client").Prisma.PropertyTransactionUncheckedUpdateInput) =>
+          prisma.propertyTransaction.update({ where: { id: saleRef }, data });
+        const old = await prisma.buyerRound.create({ data: { transactionId: saleRef, roundNumber: 1 } });
+        const current = await prisma.buyerRound.create({ data: { transactionId: saleRef, roundNumber: 2 } });
+        const firm = await prisma.solicitorFirm.create({ data: { name: "Example Law" } });
+        const handler = await prisma.solicitorContact.create({ data: { firmId: firm.id, name: "Test Solicitor" } });
+        const broker = await prisma.brokerFirm.create({ data: { name: "Example Finance" } });
+        const person = await prisma.brokerContact.create({ data: { firmId: broker.id, name: "Example Broker" } });
+        const onward = await prisma.brokerFirm.create({ data: { name: "Onward Finance" } });
+        const adviser = await prisma.brokerContact.create({ data: { firmId: onward.id, name: "Example Adviser" } });
+        const callFee = async (name: string, change: object, token?: string) => {
+          const res = await (await rpc("tools/call", { name, arguments: { saleRef, ...change } }, token ?? first.access_token)).json();
+          return { text: res.result?.content?.[0]?.text, ...JSON.parse(res.result?.content?.[1]?.text ?? "{}") };
+        };
+        const read = (input = {}, token?: string) => callFee("get_referral", input, token);
+        const preview = (input: object, token?: string) => callFee("preview_amend_referral_fee", input, token);
+        const execute = (input: object, approvalRef: string, token?: string) => callFee("amend_referral_fee", { ...input, approvalRef }, token);
+        const proposed = async (input: object) => {
+          const response = await preview(input);
+          assert(response.approvalRef, response.text ?? "Missing fee review");
+          const open = await loadApproval(prisma, response.approvalRef);
+          assert(open && await canReviewApproval(open, id) && !await canReviewApproval(open, member.id));
+          return { ref: response.approvalRef, open, shown: JSON.stringify(open.display) };
+        };
+        const sign = async (input: object) => {
+          const review = await proposed(input);
+          assert(await simulateReview(review.ref));
+          return review;
+        };
+        const saved = () => prisma.propertyTransaction.findUniqueOrThrow({ where: { id: saleRef } });
+        const notes = () => prisma.outboundMessage.count({ where: { transactionId: saleRef, isAuditNote: true } });
+        const queue = await prisma.outboundEmailQueue.count();
+        const legal = { feeInPounds: 208.15 };
+        const by = { kind: "buyer_broker" }, on = { kind: "onward_broker" };
+        const amount = { ...by, feeInPounds: 152.49 };
+        check("Missing firms cannot be attached by changing fees", (await read()).referral === null &&
+          !(await preview(legal)).approvalRef && !(await preview(amount)).approvalRef);
+        await update({ activeBuyerRoundId: current.id, purchaserSolicitorFirmId: firm.id, purchaserSolicitorContactId: handler.id,
+          referredFirmId: firm.id, referralFee: 14550, referralFeeVat: "inc", brokerFirmId: broker.id, brokerContactId: person.id,
+          brokerReferralFee: 10000, purchaserBrokerReferral: true, onwardBrokerFirmId: onward.id, onwardBrokerContactId: adviser.id,
+          onwardBrokerReferral: true, onwardBrokerReferralFee: 3300, onwardBrokerReferralFeeVat: "inc" });
+        const priorLegal = await prisma.referral.create({ data: { transactionId: saleRef, firmNameSnapshot: firm.name,
+          kind: "buyer_solicitor", buyerRoundId: old.id, solicitorFirmId: firm.id, feePence: 88000, notes: "Private legacy" } });
+        const prior = await prisma.referral.create({ data: { transactionId: saleRef, firmNameSnapshot: broker.name, kind: "buyer_broker",
+          buyerRoundId: old.id, brokerFirmId: broker.id, brokerContactId: person.id, status: "earned", earnedAt: new Date(),
+          feePence: 99000, notes: "Private legacy" } });
+        const summary = await read();
+        check("The same firms on an earlier buyer do not expose their history or notes",
+          summary.referral.ledger.length === 0 && (await read(by)).referral.ledger.length === 0 &&
+          !/Private legacy|880|990/.test(JSON.stringify([summary, await read(by)])) &&
+          summary.referral.fee === "£145.50" && summary.referral.vat === "inc" && /including VAT/.test(summary.text));
+        check("A file owner without commercial access and a director outside the sale cannot read or review a fee",
+          !(await read(by, colleague)).referral && !(await preview(amount, colleague)).approvalRef &&
+          !(await read({ saleRef: FIC.saleB1 })).referral && !(await preview({ ...legal, saleRef: FIC.saleB1 })).approvalRef);
+        check("Read-only connection can read a director’s own fee but cannot propose a change",
+          (await read(on, readonly.access_token)).referral.fee === "£33" && !allowed.some(t => t.name.includes("amend_referral_fee")));
+        check("Blank, conflicting, identical, negative, sub-penny and oversized fees issue no review",
+          (await Promise.all([{}, { ...legal, clearFee: true }, { feeInPounds: 145.5 }, { feeInPounds: -1 },
+            { feeInPounds: 1.222 }, { feeInPounds: 21474836.48 }].map(a => preview(a)))).every(r => !r.approvalRef));
+        if (process.argv.includes("--compare-cash-referrals")) {
+          const { saveBrokerReferralForScope } = await import("@/lib/services/professional-assign");
+          const step = await prisma.milestoneDefinition.findUniqueOrThrow({ where: { code: "PM5" } });
+          await update({ purchaseType: "cash_buyer" });
+          await prisma.milestoneCompletion.create({ data: { transactionId: saleRef, buyerRoundId: current.id,
+            milestoneDefinitionId: step.id, state: "not_required" } });
+          const scope = { kind: "agency" as const, agencyIds: [FIC.agencyA] };
+          await saveBrokerReferralForScope(saleRef, { brokerFirmId: broker.id, brokerContactId: person.id,
+            brokerReferralFee: 12000, brokerReferralFeeReceived: false }, "purchaser", false, scope, prisma);
+          const record = await prisma.referral.findFirstOrThrow({ where: { transactionId: saleRef,
+            buyerRoundId: current.id, kind: "buyer_broker" } });
+          console.log("Synthetic TSP broker save. Cash buyer, application not required, no receipt.", record.status, record.feePence);
+          check("A cash buyer with no mortgage application does not earn a mortgage referral", record.status === "pending");
+          return;
+        }
+        const beforeSave = (await saved()).lastActivityAt;
+        await update({ onwardBrokerReferral: false, onwardBrokerReferralFee: null });
+        check("Changing a fee cannot turn an unmarked broker into a new introduction",
+          !(await preview({ ...on, feeInPounds: 10 })).approvalRef);
+        await update({ onwardBrokerReferral: true, onwardBrokerReferralFee: 3300 });
+        const initial = await proposed(legal);
+        check("The review names the property, side, firm, amount and saved VAT and cannot execute unsigned",
+          initial.shown.includes(sale.propertyAddress) && initial.shown.includes("Buyer’s solicitor") &&
+          initial.shown.includes(firm.name) && initial.shown.includes("£208.15") && /including VAT/.test(initial.shown) &&
+          !(await execute(legal, initial.ref)).executed);
+        assert(await simulateReview(initial.ref));
+        check("One approval cannot switch amount, kind, connection or receipt",
+          !(await execute({ feeInPounds: 100 }, initial.ref)).executed &&
+          !(await execute({ ...by, ...legal }, initial.ref)).executed &&
+          !(await execute(legal, initial.ref, other.access_token)).executed &&
+          !(await execute({ ...legal, received: true }, initial.ref)).executed && (await notes()) === 0);
+        const results = await Promise.all([execute(legal, initial.ref), execute(legal, initial.ref)]);
+        const written = await read();
+        check("Concurrent approvals write the buyer solicitor amount once and preserve VAT",
+          results.filter(x => x.executed).length === 1 && (await notes()) === 1 && (await saved()).referralFee === 20815 &&
+          written.referral.ledger.length === 1 && written.referral.ledger[0].kind === "buyer_solicitor" &&
+          written.referral.ledger[0].status === "pending" && written.referral.ledger[0].vat === "inc" &&
+          written.referral.ledger[0].fee === "£208.15" && !(await execute(legal, initial.ref)).executed);
+        const lastActivity = (await saved()).lastActivityAt;
+        check("The file activity date follows the shared audit entry", !!lastActivity && (!beforeSave || lastActivity > beforeSave));
+        const stale = async (title: string, input: object, mutate: () => Promise<unknown>) => {
+          const open = await proposed(input);
+          const signed = await sign(input);
+          const count = await notes();
+          await mutate();
+          check(title, !await canReviewApproval(open.open, id) && !(await execute(input, signed.ref)).executed && await notes() === count);
+        };
+        await stale("VAT-only change expires the review and the signed decision", amount, () => update({ brokerReferralFeeVat: "inc" }));
+        await update({ brokerReferralFeeVat: "plus" });
+        await stale("Moving the broker to a different firm blocks the change", amount, () =>
+          prisma.brokerContact.update({ where: { id: person.id }, data: { firmId: onward.id } }));
+        check("An incorrect person and firm cannot be used for a new review", !(await preview(amount)).approvalRef);
+        await prisma.brokerContact.update({ where: { id: person.id }, data: { firmId: broker.id } });
+        await stale("A demo broker cannot receive a fee edit", amount, () =>
+          prisma.brokerFirm.update({ where: { id: broker.id }, data: { isDemo: true } }));
+        check("Demo commercial details are absent from reads and reviews", !(await read(by)).referral && !(await preview(amount)).approvalRef);
+        await prisma.brokerFirm.update({ where: { id: broker.id }, data: { isDemo: false } });
+        const mortgage = await prisma.milestoneDefinition.findUniqueOrThrow({ where: { code: "PM5" } });
+        const skipped = await prisma.milestoneCompletion.create({ data: { transactionId: saleRef, buyerRoundId: current.id,
+          milestoneDefinitionId: mortgage.id, state: "not_required" } });
+        for (const purchaseType of ["cash_buyer", "cash_from_proceeds"] as const) {
+          await update({ purchaseType });
+          check("The assistant stops before it could create false earnings for " + purchaseType,
+            !(await preview(amount)).approvalRef && (await saved()).brokerReferralFee === 10000);
+        }
+        await prisma.milestoneCompletion.delete({ where: { id: skipped.id } });
+        await update({ purchaseType: "mortgage" });
+        await prisma.milestoneCompletion.create({ data: { transactionId: saleRef, buyerRoundId: old.id,
+          milestoneDefinitionId: mortgage.id, state: "complete" } });
+        const pending = await sign(amount);
+        check("The previous buyer’s application does not earn the incoming buyer’s fee",
+          /plus VAT/.test(pending.shown) && (await execute(amount, pending.ref)).status === "pending" &&
+          (await saved()).brokerReferralFee === 15249 && (await saved()).onwardBrokerReferralFee === 3300);
+        const earn = { ...by, feeInPounds: 175 };
+        await stale("Submitting the current application changes the reviewed earnings", earn, () =>
+          prisma.milestoneCompletion.create({ data: { transactionId: saleRef, buyerRoundId: current.id,
+            milestoneDefinitionId: mortgage.id, state: "complete" } }));
+        const approved = await sign(earn);
+        const brokerRow = () => prisma.referral.findFirstOrThrow({ where: { transactionId: saleRef, buyerRoundId: current.id, kind: "buyer_broker" } });
+        check("The shared save rule earns the current buyer’s broker fee at PM5",
+          (await execute(earn, approved.ref)).status === "earned" && (await brokerRow()).feePence === 17500 && !!(await brokerRow()).earnedAt);
+        const earnedAt = (await brokerRow()).earnedAt!.getTime();
+        const receive = { ...by, received: true };
+        const edit = { ...by, feeInPounds: 189 };
+        const undo = { ...by, received: false };
+        const apply = async (input: object) => execute(input, (await sign(input)).ref);
+        check("Receipt needs a new decision and preserves the earned time", (await apply(receive)).status === "received" &&
+          (await brokerRow()).earnedAt!.getTime() === earnedAt && (await saved()).brokerReferralFeeReceived);
+        const receiptTime = (await brokerRow()).receivedAt!.getTime();
+        check("A fee edit preserves the actual receipt time. Undo returns to earned",
+          (await apply(edit)).status === "received" && (await brokerRow()).receivedAt!.getTime() === receiptTime &&
+          (await apply(undo)).status === "earned" && (await brokerRow()).receivedAt === null &&
+          (await brokerRow()).earnedAt!.getTime() === earnedAt);
+        check("An onward fee is separate. The buyer’s application cannot earn it.",
+          (await apply({ ...on, feeInPounds: 112.05 })).status === "pending" &&
+          (await saved()).onwardBrokerReferralFee === 11205 && (await saved()).brokerReferralFee === 18900 &&
+          (await read(on)).referral.vat === "inc" && (await saved()).onwardBrokerReferral);
+        check("Recorded zero and removing the amount have distinct results",
+          (await apply({ ...on, feeInPounds: 0 })).executed && (await saved()).onwardBrokerReferralFee === 0 &&
+          (await apply({ ...on, clearFee: true })).executed && (await saved()).onwardBrokerReferralFee === null);
+        await stale("A different current buyer cancels the approved fee", { ...by, feeInPounds: 99 }, async () => {
+          const replacement = await prisma.buyerRound.create({ data: { transactionId: saleRef, roundNumber: 3 } });
+          await update({ activeBuyerRoundId: replacement.id });
+        });
+        await update({ activeBuyerRoundId: current.id });
+        const checkLegal = { feeInPounds: 207 };
+        await stale("Completion changes the effect of a pending solicitor fee review", checkLegal, () => update({ status: "completed" }));
+        check("Solicitor earnings on a completed sale use the exact current buyer",
+          (await apply(checkLegal)).status === "earned" && (await read()).referral.ledger[0].status === "earned");
+        await update({ purchaserSolicitorFirmId: null, purchaserSolicitorContactId: null, vendorSolicitorFirmId: firm.id,
+          vendorSolicitorContactId: handler.id, referralFee: 10200 });
+        check("The seller solicitor is saved on the file with no buyer", (await apply({ feeInPounds: 209.88 })).status === "earned" &&
+          (await read()).referral.kind === "seller_solicitor" && !!await prisma.referral.findFirst({
+            where: { transactionId: saleRef, buyerRoundId: null, kind: "seller_solicitor", feePence: 20988 } }));
+        await update({ purchaserSolicitorFirmId: firm.id, purchaserSolicitorContactId: handler.id });
+        check("The same firm on both sides is never guessed", !(await preview(legal)).approvalRef);
+        const debtor = await brokerRow();
+        const staleReceipt = { ...by, feeInPounds: 230 };
+        await stale("A ledger change alone invalidates the decision", staleReceipt, () =>
+          prisma.referral.update({ where: { id: debtor.id }, data: { feePence: 41000 } }));
+        await prisma.referral.update({ where: { id: debtor.id }, data: { feePence: debtor.feePence } });
+        const duplicate = await prisma.referral.create({ data: { transactionId: saleRef, buyerRoundId: current.id, kind: "buyer_broker",
+          brokerFirmId: broker.id, firmNameSnapshot: broker.name, feePence: 1000 } });
+        check("Duplicate current rows cannot be silently overwritten", !(await preview(staleReceipt)).approvalRef);
+        await prisma.referral.delete({ where: { id: duplicate.id } });
+        const external = await prisma.progressionBusiness.create({ data: { name: "Example service", isTsp: false, mcpEnabled: true } });
+        const agent = await prisma.user.create({ data: { role: "sales_progressor", name: "Example worker", email: "test-mcp-fees@fic.example",
+          progressionBusinessId: external.id, progressionBusinessRole: "progressor", mcpEnabled: true } });
+        await prisma.progressionBusinessClient.create({ data: { agencyId: FIC.agencyA, progressionBusinessId: external.id } });
+        await update({ serviceType: "outsourced", progressionBusinessId: external.id, assignedUserId: agent.id });
+        const grant = (await login(agent.id, agent.sessionVersion)).access_token;
+        check("Assigned progressors cannot read or amend agency referral income",
+          !(await read(on, grant)).referral && !(await preview(amount, grant)).approvalRef);
+        await stale("A director losing commercial access cannot review or use a pending change", staleReceipt,
+          () => prisma.user.update({ where: { id }, data: { role: "negotiator" } }));
+        check("Earlier broker and legal records stayed intact. No emails were queued",
+          JSON.stringify(await prisma.referral.findUnique({ where: { id: priorLegal.id } })) === JSON.stringify(priorLegal) &&
+          JSON.stringify(await prisma.referral.findUnique({ where: { id: prior.id } })) === JSON.stringify(prior) &&
+          (await prisma.outboundEmailQueue.count()) === queue &&
+          !await prisma.outboundMessage.count({ where: { transactionId: saleRef, isAuditNote: false } }));
+        console.log("REFERRAL FEE CHECKS PASSED", passed);
+        return;
+      }
       if (process.argv.includes("--portal-invitation")) {
         const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
         const { loadApproval } = await import("@/lib/mcp/http/confirm-page");

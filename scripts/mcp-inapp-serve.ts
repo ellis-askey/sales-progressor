@@ -149,6 +149,13 @@ async function main() {
       });
       await app.contact.updateMany({ where: { propertyTransactionId: FIC.saleX1, roleType: "purchaser", buyerRoundId: FIC.roundX1 },
         data: { portalEligible: true, portalToken: secret() } });
+      if (process.env.MCP_CHECK_REFERRALS === "1") {
+        const broker = await app.brokerFirm.create({ data: { name: "Synthetic Onward Advice" } });
+        const adviser = await app.brokerContact.create({ data: { firmId: broker.id, name: "Test Adviser" } });
+        await app.propertyTransaction.update({ where: { id: FIC.saleX1 }, data: {
+          onwardBrokerFirmId: broker.id, onwardBrokerContactId: adviser.id, onwardBrokerReferral: true, onwardBrokerReferralFeeVat: "inc",
+        } });
+      }
       const from = "pilot.correspondence@example.invalid";
       await app.outboundMessage.create({ data: {
         transactionId: FIC.saleX1, agencyId: FIC.agencyA, type: "inbound", method: "email", recipientEmail: from,
