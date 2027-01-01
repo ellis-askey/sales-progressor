@@ -19,7 +19,7 @@ import { generateTotp } from "../lib/security/totp";
 test.skip(!process.env.MCP_BROWSER_FIXTURE, "Run the isolated local MCP browser harness");
 const env = JSON.parse(process.env.MCP_BROWSER_FIXTURE || "{}") as {
   compareNotice?: string;
-  email: string; ownerEmail: string; password: string; totpSecret: string; baseUrl: string; saleRef: string; hubRef: string; replacementRef: string;
+  email: string; ownerEmail: string; password: string; totpSecret: string; baseUrl: string; saleRef: string; hubRef: string; replacementRef: string; claimRef?: string;
 };
 const BASE = env.baseUrl;
 const withImport = process.env.MCP_CHECK_IMPORT === "1";
@@ -1068,6 +1068,29 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     expect(priorRecord.brokerReferrals).toHaveLength(1);
     expect(priorRecord.brokerReferrals[0]).toMatchObject({feePence:16725,status:"earned"});
     console.log("Replacement approved once. Earned fee remains against the previous buyer.");
+    if (env.claimRef) {
+      const saleRef=env.claimRef;
+      const setup=async()=>js<{claimHistory?:{version:string;reported:unknown[]}}>(
+        await client.callTool({name:"get_sale_details",arguments:{saleRef,view:"setup"}})).claimHistory;
+      const start=await setup();
+      expect(start?.reported).toEqual([]);
+      const change={type:"claimHistory",version:start?.version,history:[{code:"VM1",date:null},{code:"PM1",date:"2026-06-03"}]};
+      const proposal=js<{approvalUrl:string;approvalRef:string}>(await client.callTool({
+        name:"preview_manage_sale_activity",arguments:{saleRef,change},
+      }));
+      await page.goto(proposal.approvalUrl);
+      await expect(page.getByRole("heading",{name:"Record progress before the claim"})).toBeVisible();
+      for (const value of ["42 History Lane, Alderford","Date unknown","2026-06-03"])
+        await expect(page.getByText(value,{exact:true})).toBeVisible();
+      await page.getByRole("button",{name:"Approve",exact:true}).click();
+      await expect(page.getByRole("heading",{name:"Action approved"})).toBeVisible();
+      const saved=js<{executed:boolean;applied:number;remindersChecked:boolean}>(await client.callTool({
+        name:"manage_sale_activity",arguments:{saleRef,change,approvalRef:proposal.approvalRef},
+      }));
+      expect(saved).toMatchObject({executed:true,applied:2,remindersChecked:true});
+      expect(await setup()).toBeUndefined();
+      console.log("Confirmed two past steps on a claimed file. History prompt closed.");
+    }
     {
       const saleRef=env.replacementRef;
       const setup=async()=>js<{relistSetup:{buyers:string[];version:string;checkChain:boolean}}>(

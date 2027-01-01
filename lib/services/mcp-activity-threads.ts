@@ -142,6 +142,10 @@ export async function readActivityThread(ctx: SaleClient, saleRef: string, activ
 }
 
 async function prepare(db: SaleDb, ctx: SaleClient, request: ActivityChange): Promise<SaleReview> {
+  if (request.change.type === "claimHistory") {
+    const { reviewClaimHistory } = await import("./mcp-claimed-sale");
+    return reviewClaimHistory(db, ctx, request);
+  }
   if (request.change.type === "relistSetup") {
     const { reviewRestartSetup } = await import("./mcp-sale-setup");
     return reviewRestartSetup(db, ctx, request);

@@ -1238,24 +1238,25 @@ export type InheritedProgress = {
 
 export async function getInheritedProgressForTransaction(
   transactionId: string,
+  db: Prisma.TransactionClient = prisma,
 ): Promise<InheritedProgress | null> {
-  const tx = await prisma.propertyTransaction.findUnique({
+  const tx = await db.propertyTransaction.findUnique({
     where: { id: transactionId },
     select: { chainLinkId: true },
   });
   if (!tx?.chainLinkId) return null;
-  const link = await prisma.chainLink.findUnique({
+  const link = await db.chainLink.findUnique({
     where: { id: tx.chainLinkId },
     select: { position: true, chainId: true },
   });
   if (!link) return null;
 
   const [below, above] = await Promise.all([
-    prisma.chainLink.findFirst({
+    db.chainLink.findFirst({
       where: { chainId: link.chainId, position: link.position + 1 },
       select: { transactionId: true },
     }),
-    prisma.chainLink.findFirst({
+    db.chainLink.findFirst({
       where: { chainId: link.chainId, position: link.position - 1 },
       select: { transactionId: true },
     }),
@@ -1282,7 +1283,7 @@ export async function getInheritedProgressForTransaction(
 
   for (const s of sources) {
     if (!s.txId) continue;
-    const tracker = await prisma.onwardTracker.findUnique({
+    const tracker = await db.onwardTracker.findUnique({
       where: { transactionId_kind: { transactionId: s.txId, kind: s.kind } },
       include: { steps: true },
     });

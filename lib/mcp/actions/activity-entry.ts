@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { claimHistory } from "./sale-import";
 
 const ref = z.string().min(1).max(200);
 const content = z.string().trim().min(1).max(4000);
@@ -8,6 +9,8 @@ export const reactions = ["👍", "❤️", "🎉", "👀", "🚀", "✅"] as co
 export const activityChange = z.object({
   saleRef: ref,
   change: z.discriminatedUnion("type", [
+    z.object({ type: z.literal("claimHistory"), version: ref.describe("From get_sale_details view setup, claimHistory.version."),
+      history: claimHistory.min(1).describe("Confirmed historical steps in prerequisite order. Never assume a report was confirmed.") }).strict(),
     z.object({ type: z.literal("relistSetup"), version: ref.describe("From get_sale_details view setup, relistSetup.version."),
       content: content.optional().describe("Setup note for professionals with file access, including the agency."),
       checkSellerOnward: z.literal(true).optional().describe("Put a manual chain setup reminder on the Hub.") }).strict(),

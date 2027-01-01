@@ -7,6 +7,7 @@ import { fileReply, FileRefusal } from "@/lib/mcp/actions/reviewed-file";
 import { hashPayload } from "@/lib/mcp/actions/persistence";
 import { currentSale, reviewedState, reviewSaleChange, type SaleClient, type SaleDb, type SaleReview } from "./mcp-reviewed-sale";
 import { getFileSetup } from "./file-setup";
+import { claimedSetup } from "./mcp-claimed-sale";
 import { initializeMilestoneCompletions } from "./milestones";
 import { logActivity } from "./activity";
 
@@ -16,6 +17,7 @@ export async function readSaleSetup(ctx: SaleClient, saleRef: string) {
     const setup = await getFileSetup(sale.id, { scope: ctx.scope, buyerRoundId: sale.activeBuyerRoundId });
     if (!setup.values) return null;
     const relistSetup = await restartSetup(prisma, ctx, sale);
+    const claimHistory = await claimedSetup(prisma, ctx, sale);
     const fresh = await currentSale(prisma, ctx, saleRef);
     if (hashPayload(sale) !== hashPayload(fresh.sale)) return null;
     const { tenure, purchaseType, exchanged, isShareOfFreehold } = setup.values;
@@ -23,6 +25,7 @@ export async function readSaleSetup(ctx: SaleClient, saleRef: string) {
     return {
       saleRef, tenure, purchaseMethod: purchaseType, isShareOfFreehold, exchanged, missing,
       ...(relistSetup && { relistSetup }),
+      ...(claimHistory && { claimHistory }),
       done: setup.doneCount, total: setup.totalCount, remaining: setup.remaining, setupPercent: setup.pct,
       items: setup.items.map(({ key, label, done, hint }) => ({ key, label, done, hint })),
     };

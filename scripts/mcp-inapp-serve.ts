@@ -49,6 +49,7 @@ async function main() {
     const password = secret();
     const email = "pilot.totp@fic.example";
     let fixtureId: string;
+    let claimRef: string | undefined;
     let compareNotice: string | undefined;
     const ownerEmail = "pilot.owner@fic.example";
     const app = new PrismaClient({ datasources: { db: { url: pg.prismaAppUrl } } });
@@ -68,6 +69,16 @@ async function main() {
         agentPreferences: { agentBellClearedAt: new Date().toISOString(), notifications: { morningDigest: false, clientConfirmationEmails: true,
           push: { clientConfirmation: true, fileAssigned: false } } },
         totpActivatedAt: new Date(), totpBackupCodes: [] } });
+      if (process.env.MCP_CHECK_CLAIM_HISTORY === "1") {
+        const file=await app.propertyTransaction.create({data:{agencyId:FIC.agencyA,agentUserId:pilot.id,status:"active",
+          propertyAddress:"42 History Lane, Alderford",serviceType:"self_managed",tenure:"freehold",purchaseType:"mortgage"}});
+        claimRef=file.id;
+        const round=await app.buyerRound.create({data:{transactionId:file.id,roundNumber:1}});
+        const chain=await app.propertyChain.create({data:{agencyId:FIC.agencyA,name:"Synthetic post-claim history"}});
+        const link=await app.chainLink.create({data:{transactionId:file.id,chainId:chain.id,position:0,claimedByUserId:pilot.id,
+          claimedAt:new Date(),inviteStatus:"CLAIMED"}});
+        await app.propertyTransaction.update({where:{id:file.id},data:{activeBuyerRoundId:round.id,chainLinkId:link.id}});
+      }
       fixtureId = pilot.id;
       const earlier=await app.propertyTransaction.create({data:{agencyId:FIC.agencyA,agentUserId:pilot.id,status:"draft",
         serviceType:"self_managed",progressedBy:"agent",propertyAddress:"4 Earlier Lane",purchasePrice:18500000}});
@@ -212,7 +223,7 @@ async function main() {
       browser = spawn(process.execPath, [require.resolve("@playwright/test/cli"), "test",
         "e2e/mcp-auth-roundtrip.spec.ts", "--project=chromium", "--reporter=line", "--workers=1"], {
         windowsHide: true, stdio: ["ignore", "inherit", "inherit"],
-        env: { ...env, MCP_BROWSER_FIXTURE: JSON.stringify({ email, ownerEmail, password, totpSecret, baseUrl, compareNotice, saleRef: FIC.saleX1, hubRef: FIC.saleX2, replacementRef: FIC.saleA2 }) },
+        env: { ...env, MCP_BROWSER_FIXTURE: JSON.stringify({ email, ownerEmail, password, totpSecret, baseUrl, compareNotice, claimRef, saleRef: FIC.saleX1, hubRef: FIC.saleX2, replacementRef: FIC.saleA2 }) },
       });
       const code = await new Promise<number | null>((ok, fail) => browser!.once("exit", ok).once("error", fail));
       if (process.env.MCP_COMPARE_IMPORT_PRICE==="1" && code===0) {

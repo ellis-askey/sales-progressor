@@ -523,6 +523,122 @@ async function main() {
         console.log("CLIENT IMPORT CHECKS PASSED",passed);
         return;
       }
+      if (process.argv.includes("--claim-history")) {
+        const {loadApproval}=await import("@/lib/mcp/http/confirm-page");
+        const {canReviewApproval}=await import("@/lib/mcp/http/review-access");
+        const {initializeMilestoneCompletions}=await import("@/lib/services/milestones");
+        const member=await prisma.user.create({data:{agencyId:FIC.agencyA,name:"Claims colleague",role:"negotiator",mcpEnabled:true,
+          email:"claimed-colleague@fic.example",canViewAllFiles:false}});
+        const token=(await login(member.id,member.sessionVersion)).access_token;
+        const saleRef=FIC.saleX1,linkId="fic-link-x1";
+        const api=async(name:string,args:object,t=first.access_token)=>{
+          const res=await (await rpc("tools/call",{name,arguments:args},t)).json();
+          return JSON.parse(res.result?.content?.[1]?.text??"{}");
+        };
+        const setup=async(t?:string,ref=saleRef)=>(await api("get_sale_details",{saleRef:ref,view:"setup"},t)).claimHistory;
+        const preview=(change:object,t?:string,ref=saleRef)=>api("preview_manage_sale_activity",{saleRef:ref,change},t);
+        const save=(change:object,approvalRef:string,t?:string)=>api("manage_sale_activity",{saleRef,change,approvalRef},t);
+        const write=(data:object)=>prisma.propertyTransaction.update({where:{id:saleRef},data});
+        const stamp=(data:object)=>prisma.chainLink.update({where:{id:linkId},data});
+        const filter={transactionId:saleRef};
+        const completed=()=>prisma.milestoneCompletion.findMany({where:{...filter,state:"complete"},include:{milestoneDefinition:true}});
+        const step=(code:string,date:string|null=null)=>({code,date});
+        const change={type:"claimHistory",version:"unset",history:[step("VM1"),step("PM1","2026-07-01")]};
+        await prisma.milestoneCompletion.deleteMany({where:filter});
+        await write({agentUserId:member.id,serviceType:"self_managed",tenure:"freehold",purchaseType:"mortgage",chainLinkId:linkId});
+        await initializeMilestoneCompletions(saleRef,"freehold","mortgage",member.id,FIC.roundX1,prisma);
+        check("Chain membership alone cannot open the history picker or claim a link",!await setup() && !(await preview(change)).approvalRef);
+        await stamp({inviteStatus:"CLAIMED",claimedAt:new Date(),claimedByUserId:member.id});
+        const tracker=await prisma.onwardTracker.create({data:{transactionId:FIC.saleX2,kind:"onward_purchase",status:"superseded"}});
+        const report=await prisma.onwardStepConfirmation.create({data:{trackerId:tracker.id,milestoneCode:"PM1",source:"agent",
+          confirmedByUserId:FIC.userBDirector,eventDate:new Date("2026-05-02"),bookedSurveyorName:"Private tracker"}});
+        const other=await prisma.onwardTracker.create({data:{transactionId:FIC.saleX2,kind:"onward_purchase_seller",status:"abandoned"}});
+        await prisma.onwardStepConfirmation.create({data:{trackerId:other.id,milestoneCode:"VM1",source:"agent"}});
+        const view=await setup();
+        assert(view && view.steps && view.reported);
+        const codes=view.steps.map((s:{code:string})=>s.code);
+        check("Only applicable past steps. Suggestions are anonymous and ignore abandoned reports",
+          codes.includes("VM1") && codes.includes("PM6") && !codes.includes("VM19") && !codes.includes("PM27") &&
+          !codes.includes("VM9") && JSON.stringify(view.reported)===JSON.stringify([step("PM1","2026-05-02")]) &&
+          ![tracker.id,"Private tracker",FIC.saleX2,FIC.userBDirector].some(s=>JSON.stringify(view).includes(s)));
+        const fork=await prisma.chainLink.create({data:{chainId:FIC.chainCX,branchKey:"branch",position:2,createdByUserId:id}});
+        check("A fork never borrows another property's suggestions",!(await setup()).reported.length);
+        await prisma.chainLink.delete({where:{id:fork.id}});
+        const current=async()=>({...change,version:(await setup()).version});
+        change.version=(await setup()).version;
+        for(const [why,extra] of Object.entries({
+          empty:{history:[]},prerequisite:{history:[step("VM3")]},future:{history:[step("PM1","2099-01-01")]},
+          impossible:{history:[step("VM1","2026-02-29")]},repeated:{history:[step("VM1"),step("VM1")]},
+          exchange:{history:[step("VM19")]},completion:{history:[step("PM27")]},lease:{history:[step("VM9")]},
+          identity:{claimedByUserId:id},version:{version:"lost"},raw:{history:[{code:"VM1",date:null,completedById:id}]},
+        })) check("Claim history rejects "+why,!(await preview({...change,...extra})).approvalRef);
+        check("Refuse outside agency and read-only grant",!await setup(undefined,FIC.saleB1) &&
+          !(await preview(change,undefined,FIC.saleB1)).approvalRef && !(await preview(change,readonly.access_token)).approvalRef);
+        const pending=await preview(change,token);
+        const record=await loadApproval(prisma,pending.approvalRef);
+        assert(record && await canReviewApproval(record,member.id));
+        await write({agentUserId:id});
+        check("When reassigned, the former agent cannot review, read or save",
+          !await canReviewApproval(record,member.id) && !await setup(token) && !(await save(change,record.id,token)).executed);
+        const ready=async()=>{
+          const input=await current();
+          const {approvalRef}=await preview(input);
+          const review=await loadApproval(prisma,approvalRef);
+          assert(review && await canReviewApproval(review,id) && !await canReviewApproval(review,member.id));
+          assert(await simulateReview(approvalRef));
+          return {input,approvalRef,shown:JSON.stringify(review.display)};
+        };
+        const firstPlan=await ready();
+        check("Show exact dates, unknown dates and reminder impact. Do not silently adopt a neighbour's different date",
+          firstPlan.shown.includes("Date unknown") && firstPlan.shown.includes("2026-07-01") &&
+          !firstPlan.shown.includes("2026-05-02") && firstPlan.shown.includes("reminders") && !(await completed()).length);
+        await prisma.onwardStepConfirmation.update({where:{id:report.id},data:{eventDate:new Date("2026-05-04")}});
+        check("Reported progress changed after approval. Recheck the prefill",
+          !(await save(firstPlan.input,firstPlan.approvalRef)).executed && !(await completed()).length);
+        const second=await ready();
+        const vm=await prisma.milestoneCompletion.findFirstOrThrow({where:{...filter,milestoneDefinition:{code:"VM3"}}});
+        await prisma.milestoneCompletion.update({where:{id:vm.id},data:{state:"complete",completedAt:new Date()}});
+        check("Real progress retires setup and disallows historical changes",!await setup() &&
+          !(await save(second.input,second.approvalRef)).executed && (await completed()).length===1);
+        await prisma.milestoneCompletion.update({where:{id:vm.id},data:{state:vm.state,completedAt:null}});
+        const third=await ready();
+        await stamp({withdrawalStatus:"WITHDRAWN"});
+        check("Withdrawn link invalidates a previously approved catch-up",!await setup() && !(await save(third.input,third.approvalRef)).executed);
+        await stamp({withdrawalStatus:null});
+        const next=await prisma.buyerRound.create({data:{transactionId:saleRef,roundNumber:2}});
+        await write({activeBuyerRoundId:next.id});
+        check("No old suggestions after a buyer replacement",!await setup());
+        await write({activeBuyerRoundId:FIC.roundX1,status:"on_hold"});
+        check("No claim history while on hold",!await setup());
+        await write({status:"active",exchangedAt:new Date()});
+        check("No claim history after exchange",!await setup());
+        await write({exchangedAt:null});
+        const input=await current();
+        const unsigned=await preview(input);
+        check("A proposal alone cannot change a step",!(await save(input,unsigned.approvalRef)).executed && !(await completed()).length);
+        const final=await ready();
+        const count=()=>prisma.outboundMessage.count({where:filter});
+        const before=await count();
+        check("Neither the dates nor the grant can change after approval",
+          !(await save({...final.input,history:[step("VM1")]},final.approvalRef)).executed &&
+          !(await save(final.input,final.approvalRef,readonly.access_token)).executed && !(await completed()).length);
+        const results=await Promise.all([1,2].map(()=>save(final.input,final.approvalRef)));
+        const saved=results.filter(r=>r.executed);
+        const done=await completed();
+        const seller=done.find(row=>row.milestoneDefinition.code==="VM1");
+        const buyer=done.find(row=>row.milestoneDefinition.code==="PM1");
+        check("One approval, one historical save, a single reminder recheck and no second execution",
+          saved.length===1 && saved[0].applied===2 && saved[0].remindersChecked && !await setup() &&
+          !(await save(final.input,final.approvalRef)).executed);
+        check("Real and unknown dates, author, round, unlocked steps, exclusions and no outgoing mail",
+          done.length===2 && seller?.eventDate===null && seller.buyerRoundId===null &&
+          buyer?.eventDate?.toISOString().startsWith("2026-07-01") && buyer.buyerRoundId===FIC.roundX1 &&
+          done.every(row=>row.reconciledAtClaim && row.completedById===id && row.completedAt) &&
+          (await prisma.milestoneCompletion.findUniqueOrThrow({where:{id:vm.id}})).state==="available" &&
+          (await prisma.propertyTransaction.findUniqueOrThrow({where:{id:saleRef}})).claimedInProgress && await count()===before);
+        console.log("CLAIM HISTORY CHECKS PASSED",passed);
+        return;
+      }
       if (process.argv.includes("--relist-setup")) {
         const {loadApproval}=await import("@/lib/mcp/http/confirm-page");
         const {canReviewApproval}=await import("@/lib/mcp/http/review-access");
