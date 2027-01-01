@@ -2874,7 +2874,7 @@ async function main() {
         return;
       }
 
-      if (process.argv.includes("--automated-wording") || process.argv.includes("--chase-example")) {
+      if (process.argv.includes("--automated-wording") || process.argv.includes("--chase-example") || process.argv.includes("--email-design")) {
         const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
         const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
         const { describeTemplate, describeBusinessTemplate, resolveClientChaseContent, TEMPLATE_FAMILIES } = await import("@/lib/agency-email/templates");
@@ -2928,6 +2928,110 @@ async function main() {
         const queued = await prisma.outboundEmailQueue.count();
         const catalogue = await get(undefined,view);
         const chase = {kind:"template",templateKey:"client_chase",variant:"default"};
+        if (process.argv.includes("--email-design")) {
+          const design=async (who=view,clientRef?:string) =>
+            (await invoke("get_business_settings",{section:"emailDesign",clientRef},who)).emailDesign;
+          const proposal=(s:{target:object;version:string},edit:object)=>({
+            operation:"emailDesign",target:s.target,version:s.version,edit,
+          });
+          const look={type:"look",key:"electric"};
+          const update={type:"adjust",changes:[{field:"accentColor",value:"#124365"},{field:"widthPx",value:480}]};
+          const agency=await design(), house=await design(ownerToken);
+          check("Personal, staff and older permissions cannot share design. A director cannot ask for another agency",
+            agency?.target.kind==="agency" && house?.target.kind==="business" && !!agency.version &&
+            !await design(first.access_token) && !await design(staffToken) && !await design(stale.access_token) && !await design(token,FIC.agencyB));
+          const link=await prisma.progressionBusinessClient.create({data:{
+            progressionBusinessId:business.id,agencyId:FIC.agencyA,provisionedByBusiness:false}});
+          check("Being connected to an independent agency does not give an owner control over its design",
+            !await design(ownerToken,FIC.agencyA) && !await design(ownerToken,FIC.agencyB));
+          const restrict=async(provisionedByBusiness:boolean,removedAt:Date|null=null)=>
+            prisma.progressionBusinessClient.update({where:{id:link.id},data:{provisionedByBusiness,removedAt}});
+          await restrict(true);
+          const client=await design(ownerToken,FIC.agencyA);
+          assert(client?.target.kind==="client" && client.version!==agency.version);
+          for (const field of ["<script>","__proto__","image","version","logoPath","url"]) {
+            const bad=proposal(agency,{type:"adjust",changes:[{field,value:"#ffffff"}]});
+            assert(!(await change(bad)).approvalRef);
+          }
+          for (const edit of [{type:"look",key:"constructor"},{type:"logo",scale:"md"},{type:"logo",align:"right"},
+            {...update,changes:[update.changes[0],update.changes[0]]},
+            ...[["accentColor","red"],["widthPx",900],["heroPhoto",1],["logoMode","logo"],["buttonSize","small"]]
+              .map(([field,value])=>({type:"adjust",changes:[{field,value}]}))]) {
+            assert(!(await change(proposal(agency,edit))).approvalRef);
+          }
+          check("No clamping, extra fields, duplicate changes, invented look, missing logo or grant substitution",
+            !(await change(proposal(agency,look),undefined,view)).approvalRef &&
+            !(await change(proposal(client,look))).approvalRef &&
+            !(await change(proposal(house,{type:"logo",align:"center"}),undefined,ownerToken)).approvalRef);
+          const invite=proposal(agency,{type:"test",sample:"invite",draft:look});
+          assert(!(await change({...invite,edit:{...invite.edit,to:"other@fic.example"}})).approvalRef);
+          const test=await review(invite);
+          assert(test.display.includes("Track your sale") && test.display.includes("Electric") && test.display.includes("No email will be sent"));
+          assert(await test.approve());
+          const result=await Promise.all([change(invite,test.ref),change(invite,test.ref)]);
+          check("Self-test can only hold once and an unsaved design stays unsaved",result.filter(t=>t.designDelivery==="held").length===1 &&
+            (await design()).version===agency.version && !(await change(proposal(agency,look),test.ref)).executed);
+          const earlier=await review(proposal(client,look),ownerToken);
+          assert(await earlier.approve());
+          const draft=proposal(agency,look);
+          const r=await review(draft);
+          assert(r.display.includes("Electric") && r.display.includes("future buyer"));
+          assert(!((await change(draft,r.ref)).executed));
+          assert(await r.approve());
+          check("No new grant, altered look or replay. One agency edit makes the owner's review stale",
+            !(await change(draft,r.ref,another)).executed && !(await change(proposal(agency,update),r.ref)).executed &&
+            (await change(draft,r.ref)).executed && !(await change(draft,r.ref)).executed &&
+            !await canReviewApproval(earlier.record,owner.id) && !(await change(proposal(client,look),earlier.ref,ownerToken)).executed);
+          const saved=await design();
+          assert(saved.theme.headerColor==="#2563EB" && saved.version!==agency.version);
+          assert(await confirm(proposal(house,{type:"look",key:"ivory"}),ownerToken));
+          assert(await confirm(proposal(await design(ownerToken,FIC.agencyA),update),ownerToken));
+          const later=await design();
+          check("Owner updates the managed agency without losing its theme or overwriting the house style",
+            later.theme.accentColor==="#124365" && later.theme.headerColor===saved.theme.headerColor &&
+            later.theme.widthPx===480 && (await design(ownerToken)).theme.accentColor!=="#124365");
+          const patchAgency=(data:object)=>prisma.agency.update({where:{id:FIC.agencyA},data});
+          await patchAgency({logoPath:"fictional/private-file.png",logoTileColor:"#111111",logoAlign:"center",logoScale:"sm"});
+          const logo={type:"logo",scale:"lg"};
+          const branded=await design(ownerToken,FIC.agencyA);
+          const version=await review(proposal(branded,logo),ownerToken);
+          assert(!JSON.stringify(branded).includes("private-file") && !version.display.includes("private-file"));
+          assert(await version.approve());
+          await patchAgency({logoPath:"fictional/changed.png"});
+          check("Replacing the agency logo cancels a size change before execution",
+            !await canReviewApproval(version.record,owner.id) &&
+            !(await change(proposal(branded,logo),version.ref,ownerToken)).executed);
+          assert(await confirm(proposal(await design(),logo)));
+          const resized=await design();
+          assert.deepEqual(resized.logo,{tileColor:"#111111",scale:"lg",align:"center"});
+          assert.deepEqual(resized.theme,later.theme);
+          const clear={type:"reset"};
+          const remove=proposal(await design(ownerToken,FIC.agencyA),clear);
+          const revoke=await review(remove,ownerToken);
+          assert(await revoke.approve());
+          await restrict(true,new Date());
+          check("A removed client blocks the owner's read, approval page and write",
+            !await design(ownerToken,FIC.agencyA) && !await canReviewApproval(revoke.record,owner.id) &&
+            !(await change(remove,revoke.ref,ownerToken)).executed);
+          await restrict(true);
+          assert(!(await change(remove,revoke.ref,ownerToken)).executed);
+          assert(await confirm(proposal(await design(),clear)));
+          const resetState=await design();
+          check("A fresh reset preserves the logo settings. No change or test queues a client email",
+            resetState.theme===null && resetState.logo.scale==="lg" && await prisma.outboundEmailQueue.count()===queued);
+          const ownerTest=proposal(await design(ownerToken),{type:"test",sample:"completion"});
+          const held=await review(ownerTest,ownerToken);
+          assert(held.display.includes(owner.email) && await held.approve());
+          check("Business tests use the current account email. A change cancels an earlier approval",
+            (await change(ownerTest,held.ref,ownerToken)).designDelivery==="held");
+          const staleTest=await review(ownerTest,ownerToken);
+          assert(await staleTest.approve());
+          await prisma.user.update({where:{id:owner.id},data:{email:"replaced-owner@fic.example"}});
+          check("Another account address cannot receive the reviewed example",
+            !await canReviewApproval(staleTest.record,owner.id) && !(await change(ownerTest,staleTest.ref,ownerToken)).executed);
+          console.log("EMAIL DESIGN CHECKS PASSED",passed);
+          return;
+        }
         if (process.argv.includes("--chase-example")) {
           const { getClientChasePreview } = await import("@/lib/email/client-chase-preview");
           const example = async (code: string, who=view, extra: object={}) =>

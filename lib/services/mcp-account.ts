@@ -10,6 +10,7 @@ import { feedbackPlan, finishFeedback } from "./mcp-help-feedback";
 import { isMcpDeliveryLive, isMcpEnabledForUser } from "./mcp-controls";
 import { businessPlan, businessSnapshot } from "./mcp-business-settings";
 import { chaseExample } from "./mcp-chase-example";
+import { readDesign, finishDesignTest } from "./mcp-email-design";
 import { readClientAgencies, readBusinessSender, readOutgoing, readIntroductions, finishIntroduction, finishClient } from "./mcp-client-agencies";
 import { clientInbox } from "./mcp-client-inbox";
 import { readPartners } from "./mcp-partners";
@@ -113,7 +114,7 @@ export async function readFileSignatures(subject: Subject, ctx: import("./mcp-re
 
 export type AccountRead = {
   conversationRef?: string;
-  section?: "chaseExample" | "pendingInvitations" | "automatedWording" | "signature" | "clientSignature" | "clientInbox" | "setup" | "mailboxStatus" | "writingStyle" | "welcomeCall" | "weather" | "productUpdates" | "emailTemplates" | "clients" | "incomingRequests" | "outgoingRequests" | "partners" | "sender" | "sendingAddresses" | "crm" | "connections" | "invoices" | "invoiceSettings" | "agencyBilling" | "personalTasks" | "taskRequests" | "unfiledMail";
+  section?: "emailDesign" | "chaseExample" | "pendingInvitations" | "automatedWording" | "signature" | "clientSignature" | "clientInbox" | "setup" | "mailboxStatus" | "writingStyle" | "welcomeCall" | "weather" | "productUpdates" | "emailTemplates" | "clients" | "incomingRequests" | "outgoingRequests" | "partners" | "sender" | "sendingAddresses" | "crm" | "connections" | "invoices" | "invoiceSettings" | "agencyBilling" | "personalTasks" | "taskRequests" | "unfiledMail";
   milestoneCode?: string;
   wording?: import("@/lib/mcp/actions/account-requests").WordingTarget;
   taskRef?: string;
@@ -134,7 +135,7 @@ export async function readAccount(subject: Subject, tool: "get_sale_drafts" | "g
   if (options.section !== "automatedWording" && options.wording) throw new Error();
   if (options.section !== "emailTemplates" && (options.templateRef || options.saleRef || values)) throw new Error();
   if (options.section !== "partners" && (options.solicitorRef || options.brokerRef)) throw new Error();
-  if (options.section !== "clients" && options.section !== "sender" && options.section !== "clientSignature" && options.section !== "invoices" && options.section !== "clientInbox" && options.clientRef) throw new Error();
+  if (options.section !== "emailDesign" && options.section !== "clients" && options.section !== "sender" && options.section !== "clientSignature" && options.section !== "invoices" && options.section !== "clientInbox" && options.clientRef) throw new Error();
   if ((options.draftRef || options.earlier!==undefined) && tool !== "get_sale_drafts") throw new Error();
   if (options.taskRef && options.section !== "personalTasks" && options.section !== "taskRequests") throw new Error();
   if (tool !== "get_sale_drafts" && options.section !== "personalTasks" && options.section !== "taskRequests" && options.section !== "emailTemplates" && options.section !== "clients" && options.section !== "partners" &&
@@ -169,6 +170,10 @@ export async function readAccount(subject: Subject, tool: "get_sale_drafts" | "g
     const { me, actor } = await account(db, subject, tool, false);
     if (tool === "get_sale_drafts") return readSaleDrafts(db, me, options);
     const { section, conversationRef } = options;
+    if (section === "emailDesign") {
+      if (tool !== "get_business_settings" || conversationRef) throw new Error();
+      return readDesign(db,me,options.clientRef);
+    }
     if (section === "chaseExample") {
       if (tool !== "get_business_settings" || conversationRef || !options.milestoneCode) throw new Error();
       return chaseExample(db,me,options.milestoneCode);
@@ -440,6 +445,8 @@ export async function reviewAccountChange(subject: Subject, request: AccountChan
       heading: plan.heading, kind: "account" as const, propertyAddress: org.name, rows: plan.rows,
       ...(request.action === "change_business_settings" && (request.change.operation === "invoicePayment" || request.change.operation === "invoiceOption" || request.change.operation === "sendClientInvoice")
         ? { invoiceReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
+      ...(request.action === "change_business_settings" && request.change.operation === "emailDesign"
+        ? {designReview:{change:request.change,snapshot:hashPayload(plan.state)}} : {}),
       ...(request.action === "change_business_settings" && request.change.operation === "connectionResponse"
         ? { connectionReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
       ...(request.action === "manage_support" && (request.change.operation === "rateGuide" ||
@@ -533,6 +540,13 @@ export async function reviewAccountChange(subject: Subject, request: AccountChan
       return (await account(prisma, subject, request.action, false)).me;
     }).catch(() => "unconfirmed" as const);
     return { executed: true as const, signatureDelivery };
+  }
+  if (request.action==="change_business_settings" && request.change.operation==="emailDesign" && result.saved.designTest) {
+    const designDelivery=await finishDesignTest(request.change,result.saved.designTest,async()=>{
+      if (!subject.permissions.includes(WRITE) || !await isMcpEnabledForUser(subject.identity.id)) throw new Error();
+      return (await account(prisma,subject,"change_business_settings",false)).me;
+    }).catch(()=>"unconfirmed" as const);
+    return {executed:true as const,designDelivery};
   }
   if (request.action === "change_business_settings" && request.change.operation === "networkResponse" && result.saved.networkReply) {
     await finishIntroduction(result.saved.networkReply, async () => {

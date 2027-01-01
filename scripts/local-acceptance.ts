@@ -1023,6 +1023,13 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       AND source='jan04-chase-example' AND ((guide='help.w089' AND version=11) OR (guide='help.w100' AND version=11))`)).rows.length === 2 &&
       (await count()) === original + ids.length + 269 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
 
+    const emailDesignProposal = migration("20270101163000_help_email_design");
+    await admin.query(emailDesignProposal);
+    await admin.query(emailDesignProposal);
+    check("Help: separating a personal test from a shared email design change", (await admin.query(`SELECT guide FROM "HelpRevision" WHERE decision='draft' AND actor IS NULL
+      AND source='jan04-email-design' AND ((guide='help.w089' AND version=12) OR (guide='help.w095' AND version=5) OR (guide='help.w100' AND version=12) OR (guide='help.w102' AND version=4))`)).rows.length === 4 &&
+      (await count()) === original + ids.length + 273 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
+
     const { guides, validCopy } = await import("../lib/command/help/registry");
     const proposals = await admin.query(`SELECT * FROM (
       SELECT DISTINCT ON (guide) guide, copy, source FROM "HelpRevision" ORDER BY guide,version DESC
@@ -1039,6 +1046,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       /document/i.test(connection.copy.finish) && /separate approval/i.test(connection.copy.finish));
 
     await admin.query("ROLLBACK TO SAVEPOINT seeded");
+    newGuides.push("help.w089", "help.w095", "help.w100", "help.w102");
     newGuides.push("help.w089", "help.w100");
     newGuides.push("help.w072", "help.w085", "help.w104");
     newGuides.push("help.w085", "help.w095", "help.w104");
@@ -1248,6 +1256,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     await admin.query(clientReplyInboxProposal);
     await admin.query(checkedSyncProposal);
     await admin.query(chaseExampleProposal);
+    await admin.query(emailDesignProposal);
     check("Help: edited or released assistant guidance is protected", (await count()) === protectedCount);
     check("Help: no changes to edited, released, rejected, stale or superseded guides",
       JSON.stringify(before) === JSON.stringify(await history()));

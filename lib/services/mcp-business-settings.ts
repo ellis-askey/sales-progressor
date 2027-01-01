@@ -4,6 +4,7 @@ import { progressionBusinessesEnabled } from "@/lib/progression/flags";
 import { titleCase } from "@/lib/utils";
 import type { AccountPlan, BusinessChange, TemplateChange } from "@/lib/mcp/actions/account-requests";
 import type { Membership } from "@/lib/mcp/oauth/permissions";
+import { designPlan } from "./mcp-email-design";
 import { chaseDefaults, chasePlan } from "./mcp-chase-settings";
 import { isClientOnboarding } from "@/lib/mcp/actions/account-requests";
 import { clientPlan } from "./mcp-client-agencies";
@@ -91,6 +92,7 @@ export async function businessSnapshot(db: Prisma.TransactionClient, user: Opera
 }
 
 export async function businessPlan(db: Prisma.TransactionClient, user: Operator, change: Exclude<BusinessChange, TemplateChange | { operation: "welcomeCall" | "clientSignature" }>): Promise<AccountPlan> {
+  if (change.operation === "emailDesign") return designPlan(db,user,change);
   if (change.operation === "automatedWording") return wordingPlan(db, user, change);
   const agencyId = user.agencyId;
   const businessId = user.progressionBusinessId;

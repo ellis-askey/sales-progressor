@@ -192,6 +192,55 @@ async function signInForConsent(page: Page, email: string) {
   return consent;
 }
 
+async function checkEmailDesign(page: import("@playwright/test").Page,account: Awaited<ReturnType<typeof mcpClient>>,owner:boolean) {
+  const read=async()=>js<{emailDesign:{target:{kind:string};version:string;theme:{headerColor?:string}|null}}>(
+    await account.callTool({name:"get_business_settings",arguments:{section:"emailDesign"}})).emailDesign;
+  const first=await read();
+  expect(first.target.kind).toBe(owner?"business":"agency");
+  const look={type:"look",key:"electric"};
+  const edit=owner?{type:"test",sample:"milestone",draft:look}:look;
+  const change={operation:"emailDesign",target:first.target,version:first.version,edit};
+  const review=js<{approvalRef:string;approvalUrl:string}>(await account.callTool({
+    name:"preview_change_business_settings",arguments:{change},
+  }));
+  expect(new URL(review.approvalUrl).origin).toBe(BASE);
+  const run=async()=>js<{executed:boolean;designDelivery?:string}>(await account.callTool({
+    name:"change_business_settings",arguments:{change,approvalRef:review.approvalRef},
+  }));
+  expect((await run()).executed).toBe(false);
+  await page.goto(review.approvalUrl);
+  await expect(page.getByText(/Replace the theme with Electric/).first()).toBeVisible();
+  if (owner) {
+    await expect(page.getByText(env.ownerEmail,{exact:true}).first()).toBeVisible();
+    await expect(page.getByText(/Your mortgage valuation is booked/).first()).toBeVisible();
+    await expect(page.getByText(/No email will be sent/).first()).toBeVisible();
+  } else {
+    await expect(page.getByText(/future buyer and seller emails/).first()).toBeVisible();
+    await expect(page.getByText(/#2563EB/).first()).toBeVisible();
+  }
+  await page.getByRole("button",{name:"Approve",exact:true}).click();
+  await expect(page.getByRole("heading",{name:"Action approved"})).toBeVisible();
+  const saved=await run();
+  expect(saved.executed).toBe(true);
+  expect((await run()).executed).toBe(false);
+  if (owner) {
+    expect(saved.designDelivery).toBe("held");
+    expect((await read()).version).toBe(first.version);
+    const denied=js<{emailDesign?:unknown}>(await account.callTool({name:"get_business_settings",
+      arguments:{section:"emailDesign",clientRef:"fic-agency-a"}}));
+    expect(denied.emailDesign).toBeUndefined();
+    console.log("Owner sample showed the addressee and wording. Held once and independent agency refused.");
+  } else {
+    expect((await read()).theme?.headerColor).toBe("#2563EB");
+    const response=await page.request.patch(BASE+"/api/agent/agency-logo",{
+      headers:{Origin:BASE},data:{theme:first.theme},
+    });
+    expect(response.status()).toBe(200);
+    expect((await read()).theme).toEqual(first.theme);
+    console.log("Signed-in agency applied Electric to its theme. TSP changed it back and the assistant saw the reset.");
+  }
+}
+
 test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> human approval -> execute", async ({ page, context }) => {
   test.skip(process.env.MCP_COMPARE_IMPORT_PRICE==="1");
   test.setTimeout(900000);
@@ -620,6 +669,7 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
       .toMatchObject({executed:true,lookup:"held"});
     console.log("Signed-in route review showed both postcodes and held the lookup.");
 
+    if (process.env.MCP_CHECK_EMAIL_DESIGN==="1") await checkEmailDesign(page,account,false);
     if (process.env.MCP_CHECK_CHASE_EXAMPLE==="1") {
       const options=js<{automation:{rules:{milestoneCode:string;side:string}[]}}>(
         await account.callTool({name:"get_business_settings",arguments:{}}));
@@ -1455,6 +1505,7 @@ test("owner ledger keeps cancelled invoices for history and restricts payment ch
   const grant = await consent("sales:read sales:write business:admin");
   const account = await mcpClient(grant.access_token);
   try {
+    if (process.env.MCP_CHECK_EMAIL_DESIGN==="1") await checkEmailDesign(page,account,true);
     const readLedger = async () => js<{ ledger: { invoices: Array<{ invoiceRef: string; number: string; status: string }> } }>(
       await account.callTool({ name: "get_business_settings", arguments: { section: "invoices" } })).ledger;
     const restricted = js<{ agencyBilling?: unknown }>(

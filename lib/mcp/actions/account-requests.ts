@@ -224,7 +224,43 @@ export const automatedWording = z.object({
 }).strict().describe("One client email per approval. Step saves apply across tenure and funding unless a more specific version wins. Reset removes the matched version. Never changes who is emailed or sends anything now.");
 export type WordingChange = z.infer<typeof automatedWording>;
 
+const designTarget = z.discriminatedUnion("kind", [
+  z.object({kind:z.literal("agency")}).strict(),
+  z.object({kind:z.literal("business")}).strict(),
+  z.object({kind:z.literal("client"),clientRef:id}).strict(),
+]);
+export const designKeys = [
+  "headerColor", "headerColor2", "gradientDir", "buttonColor", "headerTextColor", "linkColor", "footerBg",
+  "footerText", "bandShape", "typeSystem", "headerStyle", "accentColor", "cardBg", "pageBg",
+  "buttonFill", "buttonShape", "buttonSize", "buttonArrow", "buttonFullWidth", "buttonShadow", "width",
+  "density", "sectionStyle", "dividerStyle", "footerStyle", "headingSize", "headingWeight", "tracking",
+  "leading", "align", "cardShadow", "cardBorder", "showEyebrow", "heroPhoto", "headlinePx",
+  "headingWeightNum", "trackingEm", "lineHeight", "widthPx", "padX", "buttonRadiusPx", "buttonPadY",
+  "buttonPadX", "buttonFontPx", "cardRadiusPx", "shadowAmt", "gradAngle", "gradStop1", "gradStop2",
+  "logoMode", "bannerScene", "bannerOverlay",
+] as const;
+const designEdit = z.discriminatedUnion("type", [
+  z.object({type:z.literal("look"),key:id.describe("One listed Email Studio look. Replaces all theme choices.")}).strict(),
+  z.object({type:z.literal("reset")}).strict(),
+  z.object({type:z.literal("adjust"),changes:z.array(z.object({
+    field:z.enum(designKeys),
+    value:z.union([z.string().min(1).max(24),z.number().finite(),z.boolean(),z.null()])
+      .describe("An exact listed value. Use null to remove just this override."),
+  }).strict()).min(1).max(12)}).strict(),
+  z.object({type:z.literal("logo"),tileColor:z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional(),
+    scale:z.enum(["sm","md","lg"]).optional(),align:z.enum(["left","center"]).optional()}).strict(),
+]);
+export const emailDesign = z.object({
+  operation:z.literal("emailDesign"),target:designTarget,version:id,
+  edit:z.union([designEdit,z.object({
+    type:z.literal("test"),sample:z.enum(["milestone","invite","completion"]),draft:designEdit.optional(),
+  }).strict()]),
+}).strict();
+export type DesignEdit = z.infer<typeof designEdit>;
+export type DesignChange = z.infer<typeof emailDesign>;
+
 export const businessChange = z.discriminatedUnion("operation", [
+  emailDesign,
   automatedWording,
   clientSignature,
   connectionResponse, invoicePayment, invoiceOption, sendClientBill,
@@ -303,6 +339,7 @@ export type AccountPlan = {
   bodyLabel?: string;
   apply: (ref: string) => Promise<{
     signatureTest?: { version: string; live: boolean };
+    designTest?: { version: string; live: boolean };
     inboxCheck?: { version: string; live: boolean };
     invoiceIssue?: { businessId: string; live: boolean };
     templateRef?: string;

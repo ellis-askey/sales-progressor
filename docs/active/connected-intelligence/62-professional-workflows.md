@@ -20,6 +20,16 @@ The table records some local evidence on 114 of 114 rows, including failed compa
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
 
+### Email Studio designs
+
+- [x] [Chase example](https://github.com/ellis-askey/sales-progressor/commit/20f96295) matched GitHub. W089, W095, W100 and W102. Ask `get_business_settings` section emailDesign with Business administration. For a specific managed client add clientRef. [Agency directors](../../../app/api/agent/agency-logo/route.ts) can manage their own agency. An enabled owner can manage their [business default](../../../app/api/agent/settings/email-theme/route.ts) or a [client agency they set up](../../../app/api/agent/clients/[agencyId]/logo/route.ts). An independent agency controls its own branding. A client-specific design takes precedence.
+- [x] Use the returned target and version with `preview_change_business_settings` and `change_business_settings`, operation emailDesign. [The service](../../../lib/services/mcp-email-design.ts) checks current permissions, the same client relationship, design and logo. A look replaces the whole theme. Change individual choices, clear an override, reset the theme or adjust a saved logo. Approval names the target and lists the changes. Files, private paths and external URLs stay out of chat.
+- [x] Test one milestone update, invitation or completion sample, with an optional unsaved change. Review the fixed [sample](../../../lib/email/studio-render.ts), organisation and account address in TSP. One signed decision per test. A design test can only go to your own account and never saves anything. A save never sends a message. Keep the test separate from verification and receipt.
+- [x] The [database pilot](../../../scripts/mcp-pilot-verify.ts) passed 133 checks with `--email-design`. Both signed-in Chromium scenarios passed. TSP reset the agency design, the owner reviewed a held sample and the independent client stayed protected. The wider run logged a mismatch between page and browser text and unavailable Stripe.js. Billing was simulated. TypeScript, 878 focused tests, 46 HTTP, 448 general, 282 canonical and 190 local acceptance checks passed.
+- [x] **Help impact** W089, W095 and W100 finish, W102 start. [Private proposal](../../../prisma/migrations/20270101163000_help_email_design/migration.sql). Checked settings, reusable templates, W114 consent, shared approval paths and the registry. No change to wording or normal delivery. No publication.
+- [ ] Independent review, owner approval of guidance, real designated test inboxes, image paths and both hosted clients remain open.
+
+
 ### Example for one chase step
 
 - [x] [Workflow reconciliation](https://github.com/ellis-askey/sales-progressor/commit/8e48e485) matched GitHub. W089 and W100. As a director or enabled progression owner with Business administration, read automation.rules with `get_business_settings`. Ask for section chaseExample with one listed milestoneCode. The [sample](../../../lib/services/mcp-chase-example.ts) uses TSP’s [chase generator](../../../lib/email/client-chase-digest.ts), the appropriate side, current wording and the same fictional recipient and address as [Chasing](../../../lib/email/client-chase-preview.ts).
@@ -1487,20 +1497,20 @@ Record a test reference in the relevant column only after checking the business 
 | help.w086 | Request a CRM connection | D | `get_support` `preview_manage_support` `manage_support` | Check listed and custom products, original requester and duplicate handling | [Interest only](#agency-requests) | — | — |
 | help.w087 | Set who sends emails | P | `get_personal_settings` | Complete setup and verify the address in TSP | [Personal status](#personal-sending-addresses) | — | — |
 | help.w088 | Edit or reset a template | D | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` `get_business_settings` `preview_change_business_settings` `change_business_settings` | Private copy, edit, remove and switch visibility. Rich formatting and automated copy remain open | [Template checks](../../../scripts/mcp-pilot-verify.ts) | — | — |
-| help.w089 | Set automatic chase rules | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Six agency switches and client timings. Check live delivery and welcome variants separately | [Switches, isolation and saved schedules](../../../scripts/mcp-pilot-verify.ts) · [Chase sample](#example-for-one-chase-step) | — | — |
+| help.w089 | Set automatic chase rules | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Six agency switches and client timings. Check live delivery and welcome variants separately | [Switches, isolation and saved schedules](../../../scripts/mcp-pilot-verify.ts) · [Chase sample](#example-for-one-chase-step) · [Email design](#email-studio-designs) | — | — |
 | help.w090 | Configure the client experience | P | `get_business_settings` `preview_change_business_settings` `change_business_settings` `get_automation_state` `preview_amend_sale_details` `amend_sale_details` | Check defaults and file overrides in the integrated pages | [Key dates](#client-settings-verification) | — | — |
 | help.w091 | Prepare the welcome call | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Check personal and agency scripts and resets separately | [Director and negotiator](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | clients.first | Add a first client | D | `list_client_agencies` `get_business_settings` `preview_change_business_settings` `change_business_settings` | Managed setup or independent request. Director activation stays in TSP | [Client onboarding](#first-client-agency) | — | — |
 | help.w093 | Maintain a client relationship | D | `list_client_agencies` `get_import_steps` `preview_import_existing_sale` `import_existing_sale` `get_business_settings` `preview_change_business_settings` `change_business_settings` | Incoming agency introductions, pending name, removal, reinstatement and eligible imports | [Owner checks](#client-agencies) · [Agency introductions](#incoming-agency-introductions) · [Signatures](#email-signatures-and-sign-offs) · [Imports](#client-sale-import) | — | — |
 | help.w094 | Manage agency contacts | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Names, visibility, main contact, pending removal and reinstatement. Invitation lifecycle and address changes stay open | [Owner checks](#client-agencies) | — | — |
-| help.w095 | Set client terms and defaults | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Client rates and owner reply inbox. Check service settings and setup links separately | [Owner checks](#client-agencies) · [Reply inbox](#client-reply-inbox) | — | — |
+| help.w095 | Set client terms and defaults | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Client rates and owner reply inbox. Check service settings and setup links separately | [Owner checks](#client-agencies) · [Reply inbox](#client-reply-inbox) · [Email design](#email-studio-designs) | — | — |
 | help.w096 | Manage the progression team | P | `get_sale_tasks` `preview_assign_file` `assign_file` `get_business_settings` `preview_change_business_settings` `change_business_settings` | Team list and file access. Trial invites, removal and reactivation separately | [Owner access](../../../scripts/mcp-pilot-verify.ts) · [Transfers](#team-assignments) | — | — |
 | help.w097 | Set up the business | P | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Name, time display and billing point. Finish VAT in TSP | [Name and short name](../../../scripts/mcp-pilot-verify.ts) · [Invoice settings](#client-invoice-settings) · [Signed-in page](#signed-in-billing-pages) | — | — |
 | help.w098 | Manage the platform plan | P | `get_billing` | Full month estimate for an owner. Manage the plan in TSP | [Plan breakdown](#agency-billing-and-invoice-records) · [Signed-in page](#signed-in-billing-pages) | — | — |
 | help.w099 | Invoice clients | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Verify live delivery and receipt separately. Keep invoice text, bank fields and PDF access in TSP | [Owner list](#client-invoice-ledger) and [payment records](#payment-records-and-completion-reminders) · [Invoice settings](#client-invoice-settings) · [Issue](#email-a-client-invoice) · [Signed-in page](#signed-in-billing-pages) | — | — |
-| help.w100 | Set business automation | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Verify all six switches with downstream automation and the feature gate | [Weekly updates, timings and presets](../../../scripts/mcp-pilot-verify.ts) · [Chase sample](#example-for-one-chase-step) | — | — |
+| help.w100 | Set business automation | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Verify all six switches with downstream automation and the feature gate | [Weekly updates, timings and presets](../../../scripts/mcp-pilot-verify.ts) · [Chase sample](#example-for-one-chase-step) · [Email design](#email-studio-designs) | — | — |
 | help.w101 | Set portal defaults | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Verify portal fields and invitations across business and client-managed files | [Costs and invitations](../../../scripts/mcp-pilot-verify.ts) | — | — |
-| help.w102 | Verify a business sender | P | `get_business_settings` | Check sender and domain status. Verification remains in TSP | [Owner status](#business-sender-status) | — | — |
+| help.w102 | Verify a business sender | P | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Check sender and domain status. Verification remains in TSP | [Owner status](#business-sender-status) · [Email design](#email-studio-designs) | — | — |
 | templates.share | Share templates | D | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` `get_business_settings` `preview_change_business_settings` `change_business_settings` | Test all owner and director variations. Sending an email is separate | [Private and shared copies](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w104 | Check personal integrations | D | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Status and a one-use check. Provider setup, repair and credentials stay in TSP | [Personal connections and setup](#account-setup-and-connections) · [Reply inbox](#client-reply-inbox) · [Check now](#checking-a-connected-inbox) | — | — |
 | help.w105 | Change personal details | D | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Profile fields. Sign-in address and photos stay in TSP | [Four profile fields](#property-and-personal-details) · [Personal connections and setup](#account-setup-and-connections) · [Signatures](#email-signatures-and-sign-offs) | — | — |
@@ -1530,8 +1540,8 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 298 | 68 |
-| G | 8 | 38 |
+| R | 298 | 72 |
+| G | 8 | 34 |
 | H | 66 | 40 |
 | X | 21 | 29 |
 
@@ -1827,7 +1837,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | --- | --- | --- |
 | `GET /api/agency/users` | R | `get_sale_tasks` `preview_assign_file` `assign_file` |
 | `DELETE /api/agent/agency-logo` | G | — |
-| `PATCH /api/agent/agency-logo` | G | — |
+| `PATCH /api/agent/agency-logo` | R | `get_business_settings` `preview_change_business_settings` `change_business_settings` |
 | `POST /api/agent/agency-logo` | G | — |
 | `GET /api/agent/analytics-export` | G | — |
 | `GET /api/agent/automated-emails/export` | G | — |
@@ -1841,14 +1851,14 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | `GET /api/agent/clients/[agencyId]/inbound/outlook` | H | — |
 | `GET /api/agent/clients/[agencyId]/invoice` | H | — |
 | `DELETE /api/agent/clients/[agencyId]/logo` | G | — |
-| `PATCH /api/agent/clients/[agencyId]/logo` | G | — |
+| `PATCH /api/agent/clients/[agencyId]/logo` | R | `get_business_settings` `preview_change_business_settings` `change_business_settings` |
 | `POST /api/agent/clients/[agencyId]/logo` | G | — |
 | `GET /api/agent/clients/[agencyId]/sender` | R | `get_business_settings` |
 | `POST /api/agent/clients/[agencyId]/sender/domain` | H | — |
 | `POST /api/agent/clients/[agencyId]/sender/domain/[id]/check` | H | — |
 | `POST /api/agent/clients/[agencyId]/sender/single` | H | — |
 | `GET /api/agent/compose-signature-preview` | R | `get_personal_settings` |
-| `POST /api/agent/email-studio/test` | G | — |
+| `POST /api/agent/email-studio/test` | R | `get_business_settings` `preview_change_business_settings` `change_business_settings` |
 | `POST /api/agent/email-templates/reset` | R | `preview_change_business_settings` `change_business_settings` |
 | `GET /api/agent/email-templates/resolve` | R | `get_business_settings` |
 | `POST /api/agent/email-templates/save` | R | `preview_change_business_settings` `change_business_settings` |
@@ -1870,7 +1880,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | `POST /api/agent/settings/email-templates/reset` | R | `preview_change_business_settings` `change_business_settings` |
 | `GET /api/agent/settings/email-templates/resolve` | R | `get_business_settings` |
 | `POST /api/agent/settings/email-templates/save` | R | `preview_change_business_settings` `change_business_settings` |
-| `PATCH /api/agent/settings/email-theme` | G | — |
+| `PATCH /api/agent/settings/email-theme` | R | `get_business_settings` `preview_change_business_settings` `change_business_settings` |
 | `POST /api/agent/settings/milestone-emails/reset` | R | `preview_change_business_settings` `change_business_settings` |
 | `GET /api/agent/settings/milestone-emails/resolve` | R | `get_business_settings` |
 | `POST /api/agent/settings/milestone-emails/save` | R | `preview_change_business_settings` `change_business_settings` |
@@ -2099,6 +2109,7 @@ After branch review and staging approval, use two separate disposable sales and 
 | “Are we receiving replies for this client?” | Compare the owner’s personal inbox list with the client-specific reply inbox. Test both scopes separately and together, a second owner, sender mismatch, reconnect warning and removed client. Confirm no stored error text or credential appears. | — | — |
 | “Check my work inbox now.” | Review one specific address and the effect on filing. Cancel, approve and try to reuse the approval. Confirm a hold uses no provider. With designated test providers and separate approval, check counts, repeated mail, matching, Needs filing, revoked file access and no text or attachment in the result. | — | — |
 | “What would a buyer chase for this step say?” | Compare the subject, example recipient and wording with Chasing. Try a seller, custom agency wording, a different business and a step turned off. Verify no link, sale details, task or message. | — | — |
+| “Try another look on client emails. Send an example to me before saving.” | Check both the managed client and independent agency, the business default, a changed account email, an old logo and a stale approval. A held test sends and saves nothing. Separately confirm a save and compare the exact settings in Email Studio. | — | — |
 | “Why hasn’t this chase gone out? What else needs attention across my files?” | Compare a paused sale with a missing address, queued notice, forecast and actual receipt. Never infer a platform job outcome from a schedule. | — | — |
 | “Is this month’s agency total final? Did that credit come off?” | Check the live UK month, credit and issued items with a director. Retry without Business administration, as a negotiator and as a progression owner. Keep payment details inside TSP. | — | — |
 | “Why is there still a fee after reversing exchange? Can I reply to TSP?” | Match Steps. Check the amount, reason, question and proposed reply. Refuse a different question, removed access or duplicate response. The charge can only be decided by TSP. | — | — |
