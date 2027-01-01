@@ -1,4 +1,5 @@
 import "server-only";
+import { currentPortalWhere } from "@/lib/mcp/repo/current-buyer";
 import { prisma } from "@/lib/prisma";
 import { scopeOwnershipWhere, scopeTransactionWhere, type AccessScope } from "@/lib/security/access-scope";
 
@@ -20,6 +21,7 @@ export async function currentActivityWhere(scope: AccessScope, file: { id: strin
     activeBuyerRoundId: file.activeBuyerRoundId, activeRoundCreatedAt: start,
   });
   return { messages: { ...messages, channel: { not: "whatsapp" as const } },
+    portal: { ...currentPortalWhere(file), fromClient: false },
     notes: { transactionId: file.id, ...(start ? { createdAt: { gte: start } } : {}) } };
 }
 

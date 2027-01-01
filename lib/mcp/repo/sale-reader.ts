@@ -16,7 +16,7 @@ import { visibleSales, readableSaleByRef } from "@/lib/mcp/scope";
 import { buildMilestoneChecklist } from "@/lib/mcp/synthetic/milestone-catalog";
 import { getRecordedMilestones, getTasks, getActivity, getChain, getContacts } from "@/lib/mcp/synthetic/detail";
 import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
-import { canonicalMilestones, canonicalActivity, canonicalTasks, canonicalContacts, canonicalChain, canonicalOverview, canonicalAutomationState, type MilestoneReadOpts } from "@/lib/mcp/repo/canonical-detail";
+import { canonicalMilestones, canonicalActivity, canonicalPortalUpdate, canonicalTasks, canonicalContacts, canonicalChain, canonicalOverview, canonicalAutomationState, type MilestoneReadOpts } from "@/lib/mcp/repo/canonical-detail";
 
 export interface SaleListPage { sales: unknown[]; hasMore: boolean; nextCursor: string | null }
 export type SaleFilters = { status?: "active" | "on_hold" | "completed" | "withdrawn"; mineOnly?: boolean };
@@ -239,6 +239,9 @@ export class CanonicalSaleReader implements SaleReader {
   getActivity(ref: string, limit: number, cursor?: string | null) { return canonicalActivity(this.db, this.scope, ref, limit, cursor); }
   async getActivityThread(ref: string, activityRef?: string, offset?: number, alertOptions?: boolean) {
     if (!this.actor) return null;
+    if (activityRef?.startsWith("portal:")) {
+      return alertOptions ? null : canonicalPortalUpdate(this.db, this.scope, ref, activityRef.slice(7), offset ?? 0);
+    }
     const { readActivityThread } = await import("@/lib/services/mcp-activity-threads");
     return readActivityThread({mcp: this.db, scope: this.scope, actor: {
       userId: this.actor, scopeKind: this.scope.kind, agency: this.scope.kind === "agency" ? this.scope.agencyIds[0] : "(TSP internal)",

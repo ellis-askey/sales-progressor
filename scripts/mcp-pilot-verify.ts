@@ -17,6 +17,7 @@ process.env.PROGRESSION_BUSINESSES_ENABLED = "true";
 process.env.MIGRATE_SALE_AGENCY_IDS = "";
 process.env.DEV_EMAIL_REDIRECT = "sink@example.invalid";
 process.env.SENDGRID_API_KEY = "";
+process.env.POSTHOG_API_KEY = "";
 process.env.STRIPE_SECRET_KEY = "";
 process.env.VAPID_PRIVATE_KEY = "";
 process.env.WHATSAPP_ACCESS_TOKEN = "";
@@ -378,6 +379,117 @@ async function main() {
       check("The queue drain leaves one unsent email on hold with a correspondence record", drained.sent === 0 &&
         drained.skipped === 1 && row.sentAt === null && row.errorAt === null && !!row.outboundMessageId);
       const other = await login();
+      if (process.argv.includes("--client-updates")) {
+        const { sendProgressorPortalReply, getPortalMessages } = await import("@/lib/services/portal-messages");
+        const { getPortalTimeline } = await import("@/lib/services/portal");
+        const saleRef = FIC.saleX1;
+        const text = "Check the confirmed time at the office";
+        await prisma.contact.update({ where: { id: buyer.id }, data: { email: null, portalEligible: true,
+          portalToken: "fixture-local-only-buyer" } });
+        await sendProgressorPortalReply(saleRef, buyer.id, text, id, "Test director", "Internal comparison text");
+        const sent = await getPortalMessages(saleRef, buyer.id);
+        const timeline = await getPortalTimeline(saleRef, "purchaser", buyer.id, { buyerRoundId: FIC.roundX1, activeBuyerRoundId: FIC.roundX1 });
+        const shown = sent.some(row => !row.fromClient && row.content === text);
+        const portal = timeline.some(row => row.type === "update" && row.content === text);
+        const history = async (name = "get_sale_activity") => JSON.stringify(await call(name, { saleRef }, readonly.access_token));
+        const agent = (await history()).includes(text);
+        console.log("Client draft comparison. Saved message, visible on client Updates, visible in MCP history", shown, portal, agent);
+        check("Professional update is stored once with no delivery or provider calls", shown &&
+          sent.filter(row => row.content === text).length === 1 && await prisma.outboundEmailQueue.count() === 1);
+        const first = sent.find(row => row.content === text)!;
+        const { getActivityTimeline } = await import("@/lib/services/comms");
+        const native = await getActivityTimeline(saleRef, FIC.agencyA);
+        check("The professional Activity timeline also contains exactly one saved update",
+          native.filter(item => item.id === "pm_" + first.id).length === 1);
+        const activityRef = "portal:" + first.id;
+        const activity = async (args: Record<string,unknown> = {}) =>
+          JSON.parse((await call("get_sale_activity", { saleRef, ...args }, readonly.access_token))[1]?.text ?? "{}");
+        const entry = (await activity()).items.find((item: { id: string }) => item.id === first.id);
+        const thread = await activity({ view: "thread", activityRef });
+        check("The professional record appears in Activity, the overview and its read-only detail without implying receipt",
+          agent && entry?.activityRef === activityRef && entry.provenance === "portal_message_record" &&
+          entry.channel === "in_app" && entry.side === "purchaser" && entry.readOnly && !("delivery" in entry) &&
+          (await history("get_sale_details")).includes(text) && thread.entry.content === text &&
+          !/Internal comparison|fixture-local-only|sentById|generatedText|portalToken/.test(JSON.stringify([thread, entry])));
+        const otherContact = await prisma.contact.findFirstOrThrow({ where: { propertyTransactionId: FIC.saleB1 } });
+        const foreign = await prisma.portalMessage.create({ data: { transactionId: FIC.saleB1,
+          contactId: otherContact.id, content: "Other agency fixture", fromClient: false } });
+        check("A portal record is unavailable on a guessed file or via reply options, edits and internal replies",
+          !(await activity({ view: "thread", activityRef: "portal:" + foreign.id })).entry &&
+          !(await activity({ saleRef: FIC.saleB1, view: "thread", activityRef: "portal:" + foreign.id })).entry &&
+          !(await activity({ view: "replyOptions", activityRef })).people &&
+          !(await activity({ view: "thread", activityRef, offset: 999 })).entry &&
+          (await Promise.all(["edit", "reply"].map(async type => !JSON.stringify(await call("preview_manage_sale_activity",
+            { saleRef, change: { type, content: "Private reply", version: "invalid", activityRef } })).includes("approvalRef")))).every(Boolean));
+        const vendor = await prisma.contact.findFirstOrThrow({ where: { propertyTransactionId: saleRef, roleType: "vendor" } });
+        const now = Date.now();
+        const base = { transactionId: saleRef, contactId: buyer.id, buyerRoundId: FIC.roundX1, fromClient: false };
+        const at = new Date(now + 2000);
+        const long = "Current buyer update ".repeat(105) + "Final words /portal/keep-hidden";
+        const saved = await prisma.portalMessage.create({ data: { ...base, content: long, createdAt: at } });
+        const savedRef = "portal:" + saved.id;
+        const part = await activity({ view: "thread", activityRef: savedRef });
+        const tail = await activity({ view: "thread", activityRef: savedRef, offset: part.nextOffset });
+        check("Long records page through the final wording with links removed before slicing",
+          part.nextOffset === 2000 && tail.nextOffset === null && part.entry.content + tail.entry.content ===
+            long.replace("/portal/keep-hidden", "[link kept in TSP]"));
+        const earlier = await prisma.buyerRound.create({ data: { transactionId: saleRef, roundNumber: 2,
+          status: "withdrawn", archivedAt: at } });
+        const old = await prisma.contact.create({ data: { propertyTransactionId: saleRef, roleType: "purchaser",
+          name: "Past client", buyerRoundId: earlier.id } });
+        const seller = await prisma.portalMessage.create({ data: { ...base, buyerRoundId: null, contactId: vendor.id,
+          content: "File seller update", createdAt: at } });
+        await prisma.portalMessage.createMany({ data: [
+          { ...base, contactId: old.id, content: "Hidden former contact", createdAt: at },
+          { ...base, buyerRoundId: earlier.id, content: "Hidden former message", createdAt: at },
+          { ...base, contactId: otherContact.id, content: "Hidden different file", createdAt: at },
+          { ...base, content: "Incoming client fixture", fromClient: true, createdAt: at },
+          { ...base, content: "Keep my passcode private", createdAt: new Date(now + 3000) },
+        ] });
+        const note = await prisma.outboundMessage.create({ data: { transactionId: saleRef, type: "internal_note",
+          contactIds: [], content: "Same time on this file", createdAt: at } });
+        const full = await activity({ limit: 100 });
+        const combined = JSON.stringify([full, await history("get_sale_details"), await history("get_portal_engagement")]);
+        check("Both assistant summaries and engagement protect private text, other files, earlier buyers and unsent drafts",
+          combined.includes("private details kept in TSP") && !/Hidden |Internal comparison|keep-hidden|Keep my passcode/.test(combined) &&
+          !JSON.stringify(full).includes("Incoming client fixture"));
+        const pages: string[] = [];
+        let cursor: string | undefined;
+        do {
+          const page = await activity({ limit: 1, cursor });
+          pages.push(page.items[0].id);
+          cursor = page.nextCursor;
+        } while (cursor && pages.length <= full.items.length);
+        check("Equal-time notes and portal messages page once in the same order as a single read",
+          [first.id, saved.id, seller.id, note.id].every(key => pages.includes(key)) &&
+          JSON.stringify(pages) === JSON.stringify(full.items.map((item: { id: string }) => item.id)));
+        const next = await prisma.buyerRound.create({ data: { transactionId: saleRef, roundNumber: 3 } });
+        const perFile = JSON.parse((await call("get_portal_engagement", { saleRef }, readonly.access_token))[1].text);
+        const book = JSON.parse((await call("get_portal_engagement", {}, readonly.access_token))[1].text);
+        check("Engagement counts agree across the book and file without adding incoming client replies to professional Activity",
+          perFile.messages.fromClient === 1 && perFile.messages.toClient === 4 &&
+          book.files.find((file: {saleRef: string}) => file.saleRef === saleRef)?.clientMessages === perFile.messages.total);
+        const business = await prisma.progressionBusiness.create({ data: {
+          name: "Local updates business", mcpEnabled: true, isTsp: false,
+        } });
+        const colleague = await prisma.user.create({ data: { name: "Updates colleague", email: "update-test@example.invalid",
+          role: "sales_progressor", progressionBusinessId: business.id, progressionBusinessRole: "progressor",
+          canViewAllFiles: false, mcpEnabled: true } });
+        await prisma.propertyTransaction.update({ where: { id: saleRef }, data: { serviceType: "outsourced",
+          progressionBusinessId: business.id, assignedUserId: colleague.id } });
+        const member = await login(colleague.id, colleague.sessionVersion, "sales:read");
+        const canRead = async () => JSON.stringify(await call("get_sale_activity",
+          { saleRef, view: "thread", activityRef }, member.access_token)).includes(text);
+        check("An assigned colleague can inspect the professional update", await canRead());
+        await prisma.propertyTransaction.update({ where: { id: saleRef }, data: { assignedUserId: null } });
+        check("Losing assignment closes an existing update reference immediately", !await canRead());
+        await prisma.propertyTransaction.update({ where: { id: saleRef }, data: { activeBuyerRoundId: next.id } });
+        check("Changing buyer closes both saved buyer references. The file-level seller update remains",
+          !(await activity({ view: "thread", activityRef })).entry && !(await activity({ view: "thread", activityRef: savedRef })).entry &&
+          (await activity({ view: "thread", activityRef: "portal:" + seller.id })).entry.content === "File seller update" &&
+          !(await history()).includes(text) && !(await history("get_portal_engagement")).includes("private details kept in TSP"));
+        return;
+      }
       if (process.argv.includes("--activity-sharing")) {
         const { getPortalTimeline } = await import("@/lib/services/portal");
         const saleRef = FIC.saleX1;

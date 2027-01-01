@@ -8,6 +8,21 @@ export function liveContacts(activeBuyerRoundId: string | null): Prisma.ContactW
   return { OR: [{ roleType: { not: "purchaser" } }, { roleType: "purchaser", buyerRoundId: activeBuyerRoundId }] };
 }
 
+// The message, recipient and sale have separate foreign keys. Match all
+// three, even when the caller can see both sales. Seller records belong to
+// the file. A purchaser and their update must both belong to its live round.
+export function currentPortalWhere(sale: { id: string; activeBuyerRoundId: string | null }): Prisma.PortalMessageWhereInput {
+  const propertyTransactionId = sale.id;
+  const buyerRoundId = sale.activeBuyerRoundId;
+  return {
+    transactionId: sale.id,
+    OR: [
+      { buyerRoundId: null, contact: { propertyTransactionId, roleType: "vendor" } },
+      { buyerRoundId, contact: { propertyTransactionId, roleType: "purchaser", buyerRoundId } },
+    ],
+  };
+}
+
 export async function isLiveContact(tx: Prisma.TransactionClient, scope: AccessScope, saleId: string, contactId: string) {
   const sale = await tx.propertyTransaction.findFirst({
     where: scopeOwnershipWhere(scope, saleId), select: { activeBuyerRoundId: true },
