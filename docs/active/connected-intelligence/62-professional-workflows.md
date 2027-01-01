@@ -22,6 +22,37 @@ The table records some local evidence on 114 of 114 rows, including failed compa
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
 
+### Automatic chain update recipients
+
+- [x] [Task status](https://github.com/ellis-askey/sales-progressor/commit/d3936021) matched GitHub. W048. The [shared service](../../../lib/services/chain-neighbour-updates.ts) checks the progression company’s setting on its files. An agency’s switch controls its own files. The same rule applies at queue time and before sending. The existing ten-minute batch, daily expiry and excluded exchange and completion steps stay in place.
+- [x] Check the current participant, confirmed step and invited agent on the same branch. Bind the confirmation, file, client, manager and destination in a [nullable fingerprint](../../../prisma/migrations/20270102004500_chain_update_source/migration.sql). No backfill. Skip earlier pending rows without a verifiable destination. Removing a step drops only that step. Keep the previous send history.
+- [x] The comparison that failed on 251f8814 now runs in every neighbour delivery test. With the managing business switched off there were zero sends. The stub received the current buyer name only when enabled. Also tested a buyer swap, an edited agent email, overlapping positions on separate branches, a searching client, consent, undo, retries and overlapping jobs. No live delivery.
+- [x] Local checks passed. 140 neighbour delivery checks including a second migration pass on a disposable old queue, 174 agent chase checks, 209 acceptance checks, 422 tests in 55 suites, Prisma validation and TypeScript. Counts overlap. No hosted or production run.
+- [x] **Help impact** W048 finish has a [private proposal](../../../prisma/migrations/20270102005000_help_chain_recipients/migration.sql). Checked the schema links to W029, W074 and W082. No changes to the replacement, directory or billing instructions. No publication.
+- [ ] Verify the migration on staging and compare the two switches with both connected assistants on the approved revision using intercepted messages.
+
+### Approved corrections on 1 January
+
+The founder approved all 17 items below. An unchecked item needs implementation or verification. No repeat decision is required. Keep credentials and payments in TSP and the 6am schedule as it is. Earlier failed comparisons are historical evidence. The current status here supersedes previous requests for these decisions.
+
+- [x] [Automatic chain updates](#automatic-chain-update-recipients) passed the original recipient and opt-out comparison locally.
+- [ ] Keep the scheduled Exchange Day update at 9am. Exclude former buyers and prevent duplicate sends.
+- [ ] Preserve progression team privacy on new notes, replies and alerts even for staff limited to assigned files. Leave existing records for review.
+- [ ] Honour individual seller selections when viewing a named portal update, including older updates. Keep existing rules for unnamed updates.
+- [ ] Show the final client update to its chosen recipient on the right file. Exclude former buyers and do not resend historic alerts.
+- [ ] Give the file summary only the street line for either property and omit an uncertain address.
+- [ ] Check file access for both the Hub diary and snooze.
+- [ ] Show eligible copies on both chain email actions. Count only successful handoffs.
+- [ ] Use ordinary withdrawal for new chain replies, reject old or duplicate decisions and record the correct reason for a lost purchase.
+- [ ] Use current buyer progress and agents only in new chain group drafts. Keep history.
+- [ ] Refuse extra contact removal if it would delete history.
+- [ ] Save the full price in pence for new client imports on the sale and the buyer’s record. Do not change existing sales.
+- [ ] Cover older TSP-managed sales in the survey quote action. Check recipient eligibility. Omit private links from new history.
+- [ ] A new broker fee needs a real application to count as earned. Keep received payments and older records.
+- [ ] Correct the Nudge evidence in Help only. The colleague gets a bell alert. Boardwalk is separate.
+- [ ] Use current buyer survey quotes when booking and undoing. Preserve older quotes and settled fees.
+- [ ] Show the existing File setup, Reminders and To-Do counts on first open.
+
 ### Finishing and reopening a review
 
 - [x] [Chain delivery](https://github.com/ellis-askey/sales-progressor/commit/251f8814) matched GitHub. W064. Use `get_work_queue` with lens `todos`. Pick a file review from reviews or completedReviews. Use its taskRef as taskId in [complete_task](../../../lib/mcp/write-tools-canonical.ts) or [manage_task](../../../lib/mcp/repo/canonical-chase.ts) with action reopen. A hold return date is separate and has no task identifier. Personal tasks and general requests have their own approvals.
@@ -38,7 +69,7 @@ Guide counts cannot establish a percentage of professional functionality. Use th
 - [x] In a disposable database, checks cover the batching window, duplicate and excluded steps, turning mail back on, unsubscribing, simultaneous runs and retry after a simulated failure. Only the stub provider ran. No live emails.
 - [x] Local checks passed. The delivery, setup and agent chase runs passed 129, 152 and 174 checks. Also 46 HTTP, 448 general, 284 database integration, 207 acceptance and 1,187 tests in 143 suites, TypeScript and three signed-in Chromium scenarios. The signed-in director saw the manual chase separately from the held email. Stripe.js stayed offline. Counts overlap.
 - [x] **Help impact** W048 finish has a [private proposal](../../../prisma/migrations/20270102002000_help_mcp_chain_delivery/migration.sql). Reviewed shared chain actions and email evidence. No change to permission, audience, timing, exchange or publication.
-- [ ] **Release hold.** The separate `--neighbour-delivery --compare-neighbour-policy` diagnostic failed. One synthetic update named the previous buyer. On a managed sale, switching off the progression company’s updates did not stop a send when the agency setting stayed on. The reverse combination blocked a send. Resolve the manager, buyer and neighbour checks before release. Compare the manual action, readiness and a held email in each hosted assistant.
+- [x] **Original failed comparison.** A synthetic update named the previous buyer and a managed file used the wrong setting. See [the correction and rerun](#automatic-chain-update-recipients). Hosted checks remain open.
 
 ### Hub enquiries and search results
 
@@ -1625,7 +1656,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w045 | Connect or rearrange a link | D | `get_chain_workspace` `preview_manage_chain_structure` `manage_chain_structure` `set_chain_solicitor` `get_chain_checkins` `preview_manage_sale_activity` `manage_sale_activity` `preview_grow_chain` `grow_chain` | Shared links, branches and alternative role checks | [No chain and ordering](#chain-setup-verification) · [Same person](#matching-one-person) · [Private label and note checks](#search-details-labels-and-solicitor-notes) · [Matching sales and agents](#matching-sales-and-agents) · [Database checks](../../../scripts/mcp-canonical-verify.ts) | — | — |
 | help.w046 | Invite a neighbouring agent | D | `get_chain_checkins` `preview_manage_sale_activity` `manage_sale_activity` `preview_invite_chain_neighbour` `invite_chain_neighbour` | [Agent changes](#search-details-labels-and-solicitor-notes), audience and delivery restrictions | [Approval, held invitation, replay and link revocation](../../../scripts/mcp-canonical-verify.ts) · [Chain notices](#personal-chain-notices) | — | — |
 | help.w047 | Respond to an invitation | T | `get_connection_info` | Claim, authenticate, confirm or decline invitation | [Directions only](#account-and-device-destinations) | — | — |
-| help.w048 | Chase a link and mark readiness | P | `get_chain_assessment` `get_chain_checkins` `preview_manage_sale_activity` `manage_sale_activity` `mark_chain_chased` `mark_chain_complete` `confirm_chain_ready` `log_chain_update` `save_chain_intel` `set_chain_progress` `preview_chain_resolution` `confirm_chain_resolution` `prepare_email` `preview_email` `send_email` `preview_grow_chain` `grow_chain` | [Agent email](#chasing-another-agent-in-the-chain), automatic updates, hosted delivery and conflicts | [Private progress and chasing](#chain-setup-verification) and [linked sale reports](#linked-sale-reports) · [Private label and note checks](#search-details-labels-and-solicitor-notes) · [Group email](#group-chain-messages) · [Manual and automatic updates](#recording-a-chain-chase) | — | — |
+| help.w048 | Chase a link and mark readiness | P | `get_chain_assessment` `get_chain_checkins` `preview_manage_sale_activity` `manage_sale_activity` `mark_chain_chased` `mark_chain_complete` `confirm_chain_ready` `log_chain_update` `save_chain_intel` `set_chain_progress` `preview_chain_resolution` `confirm_chain_resolution` `prepare_email` `preview_email` `send_email` `preview_grow_chain` `grow_chain` | [Agent email](#chasing-another-agent-in-the-chain), hosted delivery and conflicts | [Private progress and chasing](#chain-setup-verification) and [linked sale reports](#linked-sale-reports) · [Private label and note checks](#search-details-labels-and-solicitor-notes) · [Group email](#group-chain-messages) · [Manual and automatic updates](#recording-a-chain-chase) · [Recipients](#automatic-chain-update-recipients) | — | — |
 | help.w049 | Understand a missing queue | D | `search_help` | Test hosted access explanations. Check work and delayed reminders separately. | [History and assignment](#page-shortcuts-and-reminders) | — | — |
 | help.w050 | Clear a reminder | D | `get_work_queue` `get_sale_tasks` `preview_milestone_confirmation` `confirm_milestone` | Check both clients, special approvals and reminders without a target step | [Selected task, approval and retry](#clearing-a-reminder) | — | — |
 | help.w051 | Delay or bring back reminders | D | `manage_chase` | Test named selections, skipped tasks, extension and the UK wake boundary in both clients | [Delay and wake checks](#delay-and-wake-checks) | — | — |

@@ -54,6 +54,19 @@ async function verifyStagingPrivacy(superuserUrl: string) {
     deploy.indexOf(activityPath) < deploy.indexOf("prisma/sql/verify-staging-schema.sql"));
   await db.connect();
   try {
+    if (process.argv.includes("--neighbour-delivery")) {
+      const queueMigration = readFileSync("prisma/migrations/20270102004500_chain_update_source/migration.sql", "utf8");
+      await db.query("BEGIN");
+      try {
+        await db.query(`CREATE TEMP TABLE "ChainNeighbourUpdate" (id text);
+          INSERT INTO "ChainNeighbourUpdate" VALUES ('prior');
+          SET LOCAL search_path TO pg_temp;`);
+        await db.query(queueMigration);
+        await db.query(queueMigration);
+        check("Replaying the queue migration leaves an existing row without an invented destination",
+          (await db.query(`SELECT 1 FROM "ChainNeighbourUpdate" WHERE id='prior' AND "sourceFingerprint" IS NULL`)).rowCount===1);
+      } finally { await db.query("ROLLBACK"); }
+    }
     const options = readFileSync("prisma/migrations/20261230181600_mcp_opt_ins/migration.sql", "utf8");
     await db.query('ALTER TABLE "McpOAuthGrant" DROP COLUMN IF EXISTS "accountBinding"');
     await db.query(options);
@@ -9787,7 +9800,13 @@ async function main() {
                 roleType:"purchaser",name:n===1?"Previous Tester":"Current Tester"}});
               await prisma.propertyTransaction.update({where:{id:file.id},data:{activeBuyerRoundId:round.id}});
             }
-            return { agency, firm, file, link };
+            const participant = await prisma.contact.findFirst({where:{propertyTransactionId:file.id,name:"Current Tester"}})
+              ?? await prisma.contact.create({data:{propertyTransactionId:file.id,roleType:"vendor",name:"Current Seller"}});
+            const tracker = await prisma.onwardTracker.create({data:{transactionId:file.id,
+              kind:replacement?"related_sale":"onward_purchase",steps:{create:(replacement?["VM3","VM4","VM19","VM20"]:
+                ["PM5","PM8","PM26","PM27"]).map(milestoneCode=>({milestoneCode,source:replacement?"buyer" as const:"seller" as const,
+                  confirmedByContactId:participant.id}))}}});
+            return { agency, firm, file, link, own, tracker, participant };
           };
           const toggle = (enabled:boolean) => prisma.emailBucketToggle.upsert({where:{bucket:"free_agency"},
             create:{bucket:"free_agency",enabled},update:{enabled}});
@@ -9823,7 +9842,7 @@ async function main() {
           check("A provider error reports zero sends", !(await due()).sent && await logs()===1);
           fail=false;
           check("After recovery a genuine failure can retry once", (await due()).sent===1 && await logs()===2 && !(await due()).sent);
-          if (process.argv.includes("--compare-neighbour-policy")) {
+          {
             const managed = await fixture(undefined,true);
             await onward(managed.file.id,"PM5");
             await prisma.progressionBusiness.update({where:{id:managed.firm!.id},data:{chainUpdatesEnabled:false}});
@@ -9835,6 +9854,54 @@ async function main() {
             console.log("Local comparison. Switched off, previous name, current name",disabled.sent,names.old,names.current);
             check("Do not send after the manager disables updates. Only the current buyer can be named",
               disabled.sent===0 && highlighted.sent===1 && !names.old && names.current);
+            const reverse = await fixture(undefined,true);
+            await prisma.agency.update({where:{id:reverse.agency.id},data:{chainNeighbourUpdatesEnabled:false}});
+            await onward(reverse.file.id,"PM5");
+            check("A managing company's opt-in applies even when the client agency is off", (await due()).sent===1);
+            const agencyOnly = await fixture();
+            await onward(agencyOnly.file.id,"PM8");
+            await prisma.agency.update({where:{id:agencyOnly.agency.id},data:{chainNeighbourUpdatesEnabled:false}});
+            check("An agency can still stop its own queued updates", !(await due()).sent);
+            const logged=await logs(), delivered=accepted.length;
+            const changed = await fixture(undefined,false,true);
+            await related(changed.file.id,"VM3");
+            const next = await prisma.buyerRound.create({data:{transactionId:changed.file.id,roundNumber:3}});
+            await prisma.contact.create({data:{propertyTransactionId:changed.file.id,buyerRoundId:next.id,
+              roleType:"purchaser",name:"Returning Tester"}});
+            await prisma.propertyTransaction.update({where:{id:changed.file.id},data:{activeBuyerRoundId:next.id}});
+            await related(changed.file.id,"VM4");
+            check("A replacement stops the old confirmation and a later report from the former buyer",
+              await prisma.chainNeighbourUpdate.count({where:{transactionId:changed.file.id}})===1 && !(await due()).sent);
+            const stale = await fixture();
+            await onward(stale.file.id,"PM5");
+            await prisma.chainLink.update({where:{id:stale.link.id},data:{stubAgentEmail:"changed@chain.example.org"}});
+            check("Editing a neighbouring agent never redirects an earlier update", !(await due()).sent);
+            const separated = await fixture();
+            await onward(separated.file.id,"PM5");
+            await prisma.chainLink.update({where:{id:separated.link.id},data:{branchKey:"separate"}});
+            await onward(separated.file.id,"PM8");
+            check("A stub at the same position on another branch is not a neighbour", !(await due()).sent &&
+              await prisma.chainNeighbourUpdate.count({where:{transactionId:separated.file.id}})===1);
+            const looking = await fixture();
+            await prisma.chainLink.update({where:{id:looking.link.id},data:{stubPropertyAddress:null,stubSearchStatus:"searching"}});
+            await onward(looking.file.id,"PM8");
+            check("A searching client's details are never used as an agent's",
+              !await prisma.chainNeighbourUpdate.count({where:{transactionId:looking.file.id}}));
+            const undone = await fixture();
+            await onward(undone.file.id,"PM5");
+            await prisma.onwardStepConfirmation.deleteMany({where:{trackerId:undone.tracker.id,milestoneCode:"PM5"}});
+            check("Undo removes the step from the digest even without separate queue cleanup", !(await due()).sent);
+            const legacy = await fixture();
+            await prisma.chainNeighbourUpdate.create({data:{transactionId:legacy.file.id,chainLinkId:legacy.link.id,
+              milestoneCode:"PM5",scheduledFor:new Date()}});
+            check("A historic row cannot be attributed to today's recipient. No stale case made a call or send log",
+              !(await due()).sent && delivered===accepted.length && await logs()===logged);
+            const other = await fixture();
+            await onward(other.file.id,"PM5");
+            await onward(other.file.id,"PM8");
+            await prisma.onwardStepConfirmation.deleteMany({where:{trackerId:other.tracker.id,milestoneCode:"PM5"}});
+            check("A separate valid confirmation in the same digest still goes once",
+              (await due()).sent===1 && accepted.length===delivered+1 && !(await due()).sent);
           }
         } finally {
           Object.defineProperty(sg,"send",{configurable:true,value:transport});

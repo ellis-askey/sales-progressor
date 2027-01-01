@@ -3712,6 +3712,9 @@ model ChainNeighbourUpdate {
   chainLinkId   String // the invited stub link above = the recipient onward agent
   transactionId String // the seller's own sale file (branding + context)
   milestoneCode String // the onward purchaser-side step reported complete
+  // Binds the confirmation and intended neighbour at queue time. Older
+  // rows without a snapshot cannot safely be handed to a recipient.
+  sourceFingerprint String?
   scheduledFor  DateTime // batching window; the drain sends on/after this
   sentAt        DateTime?
   createdAt     DateTime  @default(now())

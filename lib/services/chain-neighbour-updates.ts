@@ -6,7 +6,7 @@
 // Sales Progressor" nudge. Value to a neighbour before they're a customer.
 //
 // Guardrails (never spam):
-//   - The seller's agency must have opted in (Agency.chainNeighbourUpdatesEnabled).
+//   - The managing progression company or owning agency must have opted in.
 //   - The neighbour must have been INVITED (inviteStatus = SENT) and not yet
 //     joined — never a cold contact, never an existing customer.
 //   - The neighbour must have an email and not have unsubscribed.
@@ -17,13 +17,15 @@
 //
 // See docs/active/three-notes-distilled-2026-08-27.md (Note A).
 
+import { createHash } from "node:crypto";
+import { Prisma } from "@prisma/client";
 import * as Sentry from "@sentry/nextjs";
 import { prisma } from "@/lib/prisma";
 import { sendAgentEmail } from "@/lib/email/agent-log";
 import { resolveChainInviteSender } from "@/lib/chain/invite";
 import { neighbourStepClause } from "@/lib/updates-copy";
 import { buildInviteUnsubscribeUrl } from "@/lib/email/unsubscribe";
-import { isInviteEmailSuppressed, isNonDeliverableRecipient, isSuppressed } from "@/lib/email";
+import { isNonDeliverableRecipient, isSuppressed } from "@/lib/email";
 import { buildChainUpdate } from "@/lib/emails/chain-update";
 import { greetingName } from "@/lib/contacts/displayName";
 
@@ -49,100 +51,84 @@ function baseUrl(): string {
   return process.env.NEXTAUTH_URL ?? "https://portal.thesalesprogressor.co.uk";
 }
 
-/**
- * Queue an update to the onward agent above, if eligible. Fire-and-forget from
- * the seller's portal confirm. Cheap early gates here; fully re-checked at drain.
- */
-export async function enqueueOnwardNeighbourUpdate(
-  sellerTransactionId: string,
-  milestoneCode: string,
-): Promise<void> {
-  // Never relay exchange / completion — not ours to say on a self-reported step.
-  if (CAPPED_MILESTONE_CODES.has(milestoneCode)) return;
-
-  const tx = await prisma.propertyTransaction.findUnique({
-    where: { id: sellerTransactionId },
-    select: { chainLinkId: true, progressionBusinessId: true, progressionBusiness: { select: { isTsp: true, chainUpdatesEnabled: true } }, agency: { select: { chainNeighbourUpdatesEnabled: true } } },
-  });
-  if (!tx?.chainLinkId) return;
-  // A non-TSP business controls chain updates for its own files (business automation);
-  // otherwise the owning agency's opt-in applies, unchanged.
-  const chainBiz = tx.progressionBusiness;
-  const chainUpdatesOn = chainBiz && !chainBiz.isTsp ? chainBiz.chainUpdatesEnabled : tx.agency?.chainNeighbourUpdatesEnabled;
-  if (!chainUpdatesOn) return;
-
-  const ownLink = await prisma.chainLink.findUnique({
-    where: { id: tx.chainLinkId },
-    select: { position: true, chainId: true },
-  });
-  if (!ownLink) return;
-
-  const above = await prisma.chainLink.findFirst({
-    where: { chainId: ownLink.chainId, position: ownLink.position - 1 },
-    select: { id: true, inviteStatus: true, stubAgentEmail: true, transactionId: true },
-  });
-  // Invited, not-yet-joined neighbour with an email — never cold, never a customer.
-  if (!above || above.transactionId !== null || above.inviteStatus !== "SENT" || !above.stubAgentEmail) return;
-
-  await prisma.chainNeighbourUpdate
-    .create({
-      data: {
-        chainLinkId: above.id,
-        transactionId: sellerTransactionId,
-        milestoneCode,
-        scheduledFor: new Date(Date.now() + BATCH_WINDOW_MS),
+// Use one rule at confirmation and again before the provider handoff. A
+// neighbour is local to the same branch. An equal position on another
+// branch, or an address-less searching client, is never a fallback agent.
+async function resolveUpdate(transactionId: string, direction: NeighbourDirection) {
+  const related = direction === "related";
+  const source = await prisma.propertyTransaction.findFirst({
+    where: { id: transactionId, isDemo: false, status: "active" },
+    select: {
+      agency: { select: { id: true, name: true, chainNeighbourUpdatesEnabled: true } },
+      progressionBusiness: { select: { id: true, isTsp: true, chainUpdatesEnabled: true } },
+      activeBuyerRoundId: true, activeBuyerRound: { select: { transactionId: true, status: true } },
+      buyerRounds: { select: { id: true }, take: 1 },
+      chainLink: { select: { id: true, transactionId: true, chainId: true, position: true,
+        branchKey: true, withdrawalStatus: true, chain: { select: { status: true } } } },
+      contacts: {
+        where: { roleType: related ? "purchaser" : "vendor", portalEligible: true },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: { id: true, name: true, buyerRoundId: true, isPrincipal: true },
       },
-    })
-    .catch(() => {}); // dedup on (chainLinkId, milestoneCode)
+    },
+  });
+  const own = source?.chainLink;
+  if (!source?.agency || !own || own.transactionId !== transactionId || own.chain.status !== "ACTIVE" ||
+      own.withdrawalStatus === "WITHDRAWN" || own.withdrawalStatus === "BREAK_CHAIN") return null;
+  const business = source.progressionBusiness;
+  const managed = business && !business.isTsp;
+  if (!(managed ? business.chainUpdatesEnabled : source.agency.chainNeighbourUpdatesEnabled)) return null;
+  const roundId = source.activeBuyerRoundId;
+  if (related && (roundId ? source.activeBuyerRound?.transactionId !== transactionId ||
+      source.activeBuyerRound.status !== "active" : source.buyerRounds.length > 0)) return null;
+  const people = source.contacts.filter(p => !related || p.buyerRoundId === roundId);
+  // Only a principal can be named, including when a helper reported the step.
+  const principal = people.find(p => p.isPrincipal);
+  if (!principal) return null;
+
+  const link = await prisma.chainLink.findFirst({
+    where: { chainId: own.chainId, position: own.position + (related ? 1 : -1), branchKey: own.branchKey,
+      transactionId: null, claimedByUserId: null, inviteStatus: "SENT", stubSearchStatus: null,
+      inviteUnsubscribedAt: null, inviteBouncedAt: null, inviteDeclinedAt: null },
+    select: { id: true, inviteToken: true, stubAgentEmail: true, stubAgentName: true, stubAgencyName: true,
+      stubPropertyAddress: true, withdrawalStatus: true },
+  });
+  if (!link?.stubAgentEmail?.trim() || !link.stubPropertyAddress?.trim() ||
+      link.withdrawalStatus === "WITHDRAWN" || link.withdrawalStatus === "BREAK_CHAIN") return null;
+  const steps = await prisma.onwardStepConfirmation.findMany({
+    where: { tracker: { transactionId, kind: related ? "related_sale" : "onward_purchase", status: "active" },
+      source: related ? "buyer" : "seller", confirmedByContactId: { in: people.map(p => p.id) } },
+    select: { id: true, milestoneCode: true, confirmedByContactId: true },
+  });
+  const identity = { transactionId, direction, own, link, agency: source.agency.id, manager: business?.id,
+    buyer: related ? roundId : null, principal: principal.id };
+  function fingerprint(code: string) {
+    if (!(related ? /^VM\d+$/ : /^PM\d+$/).test(code) || CAPPED_MILESTONE_CODES.has(code)) return null;
+    const step = steps.find(s => s.milestoneCode === code);
+    return step ? createHash("sha256").update(JSON.stringify({ identity, step })).digest("hex") : null;
+  }
+  return { agency: source.agency.name, actor: principal.name, link, email: link.stubAgentEmail, fingerprint };
 }
 
-/**
- * Mirror of enqueueOnwardNeighbourUpdate for the BUYER's related sale. When a buyer
- * confirms a step on the home they're selling, let the agent handling that sale (the
- * chain link BELOW) know. Same queue, guardrails and cap; only the direction (below,
- * not above) and the VM step codes differ. Fire-and-forget from the buyer's portal.
- */
-export async function enqueueRelatedSaleNeighbourUpdate(
-  buyerTransactionId: string,
-  milestoneCode: string,
-): Promise<void> {
-  // Never relay exchange / completion — not ours to say on a self-reported step.
-  if (CAPPED_MILESTONE_CODES.has(milestoneCode)) return;
-
-  const tx = await prisma.propertyTransaction.findUnique({
-    where: { id: buyerTransactionId },
-    select: { chainLinkId: true, progressionBusinessId: true, progressionBusiness: { select: { isTsp: true, chainUpdatesEnabled: true } }, agency: { select: { chainNeighbourUpdatesEnabled: true } } },
+async function enqueue(transactionId: string, milestoneCode: string, direction: NeighbourDirection) {
+  if (CAPPED_MILESTONE_CODES.has(milestoneCode) || directionForCode(milestoneCode) !== direction) return;
+  const update = await resolveUpdate(transactionId, direction);
+  const sourceFingerprint = update?.fingerprint(milestoneCode);
+  if (!update || !sourceFingerprint) return;
+  await prisma.chainNeighbourUpdate.create({
+    data: { chainLinkId: update.link.id, transactionId, milestoneCode, sourceFingerprint,
+      scheduledFor: new Date(Date.now() + BATCH_WINDOW_MS) },
+  }).catch(err => {
+    if (err?.code !== "P2002") throw err; // one step per neighbour
   });
-  if (!tx?.chainLinkId) return;
-  // A non-TSP business controls chain updates for its own files (business automation);
-  // otherwise the owning agency's opt-in applies, unchanged.
-  const chainBiz = tx.progressionBusiness;
-  const chainUpdatesOn = chainBiz && !chainBiz.isTsp ? chainBiz.chainUpdatesEnabled : tx.agency?.chainNeighbourUpdatesEnabled;
-  if (!chainUpdatesOn) return;
+}
 
-  const ownLink = await prisma.chainLink.findUnique({
-    where: { id: tx.chainLinkId },
-    select: { position: true, chainId: true },
-  });
-  if (!ownLink) return;
+export function enqueueOnwardNeighbourUpdate(transactionId: string, milestoneCode: string) {
+  return enqueue(transactionId, milestoneCode, "onward");
+}
 
-  const below = await prisma.chainLink.findFirst({
-    where: { chainId: ownLink.chainId, position: ownLink.position + 1 },
-    select: { id: true, inviteStatus: true, stubAgentEmail: true, transactionId: true },
-  });
-  // Invited, not-yet-joined neighbour with an email — never cold, never a customer.
-  if (!below || below.transactionId !== null || below.inviteStatus !== "SENT" || !below.stubAgentEmail) return;
-
-  await prisma.chainNeighbourUpdate
-    .create({
-      data: {
-        chainLinkId: below.id,
-        transactionId: buyerTransactionId,
-        milestoneCode,
-        scheduledFor: new Date(Date.now() + BATCH_WINDOW_MS),
-      },
-    })
-    .catch(() => {}); // dedup on (chainLinkId, milestoneCode)
+export function enqueueRelatedSaleNeighbourUpdate(transactionId: string, milestoneCode: string) {
+  return enqueue(transactionId, milestoneCode, "related");
 }
 
 /**
@@ -155,7 +141,7 @@ export async function drainChainNeighbourUpdates(now: Date = new Date()): Promis
   const staleCutoff = new Date(now.getTime() - 24 * 60 * 60 * 1000);
   const due = await prisma.chainNeighbourUpdate.findMany({
     where: { sentAt: null, scheduledFor: { lte: now }, createdAt: { gte: staleCutoff } },
-    select: { id: true, chainLinkId: true, transactionId: true, milestoneCode: true },
+    select: { id: true, chainLinkId: true, transactionId: true, milestoneCode: true, sourceFingerprint: true },
     orderBy: { createdAt: "asc" },
   });
   if (due.length === 0) return { sent: 0 };
@@ -166,7 +152,7 @@ export async function drainChainNeighbourUpdates(now: Date = new Date()): Promis
   const byGroup = new Map<string, typeof due>();
   for (const r of due) {
     const direction = directionForCode(r.milestoneCode);
-    const key = `${r.chainLinkId}::${direction}`;
+    const key = `${r.chainLinkId}::${r.transactionId}::${direction}`;
     const list = byGroup.get(key) ?? [];
     list.push(r);
     byGroup.set(key, list);
@@ -183,16 +169,20 @@ export async function drainChainNeighbourUpdates(now: Date = new Date()): Promis
     // (opted out / suppressed) so a dropped neighbour is never retried; released
     // back to null in the catch so a genuine send failure retries next drain
     // (still bounded by the 24h staleCutoff on the query above).
-    const claim = await prisma.chainNeighbourUpdate.updateMany({
-      where: { id: { in: rowIds }, sentAt: null },
-      data: { sentAt: now },
-    });
-    if (claim.count === 0) continue; // another drain owns this group
+    // RETURNING prevents an overlapping worker from including a step it
+    // didn't claim, even if a new step became due between the two reads.
+    const claimed = await prisma.$queryRaw<{ id: string }[]>(Prisma.sql`
+      UPDATE "ChainNeighbourUpdate" SET "sentAt" = ${now}
+      WHERE "id" IN (${Prisma.join(rowIds)}) AND "sentAt" IS NULL
+      RETURNING "id"
+    `);
+    if (!claimed.length) continue;
+    const ids = new Set(claimed.map(row => row.id));
     try {
-      const emailed = await sendNeighbourGroup(chainLinkId, rows, direction);
+      const emailed = await sendNeighbourGroup(chainLinkId, rows.filter(row => ids.has(row.id)), direction);
       if (emailed) sent++;
     } catch (err) {
-      await prisma.chainNeighbourUpdate.updateMany({ where: { id: { in: rowIds } }, data: { sentAt: null } });
+      await prisma.chainNeighbourUpdate.updateMany({ where: { id: { in: [...ids] }, sentAt: now }, data: { sentAt: null } });
       Sentry.captureException(err);
       console.error(`[drainChainNeighbourUpdates] link ${chainLinkId} failed`, err);
     }
@@ -202,47 +192,27 @@ export async function drainChainNeighbourUpdates(now: Date = new Date()): Promis
 
 async function sendNeighbourGroup(
   chainLinkId: string,
-  rows: { transactionId: string; milestoneCode: string }[],
+  rows: { transactionId: string; milestoneCode: string; sourceFingerprint: string | null }[],
   direction: NeighbourDirection,
 ): Promise<boolean> {
-  const link = await prisma.chainLink.findUnique({
-    where: { id: chainLinkId },
-    select: {
-      inviteStatus: true, inviteToken: true, stubAgentEmail: true, stubAgentName: true,
-      stubPropertyAddress: true, transactionId: true,
-    },
-  });
-  // Re-gate: invited stub with an email, not joined, not unsubscribed.
-  if (!link || link.transactionId !== null || link.inviteStatus !== "SENT" || !link.stubAgentEmail) return false;
-  // A reserved address never reaches the provider. Skip before the send log too.
-  if (isNonDeliverableRecipient(link.stubAgentEmail) || await isInviteEmailSuppressed(chainLinkId)) return false;
-
-  // Onward: our client is the SELLER (vendor) buying the neighbour's property above.
-  // Related: our client is the buyer whose SELLER-side sale the neighbour handles
-  // below — the actor we name is the purchaser on our file.
+  const sourceTransactionId = rows[0].transactionId;
+  const source = await resolveUpdate(sourceTransactionId, direction);
+  if (!source || source.link.id !== chainLinkId || isNonDeliverableRecipient(source.email)) return false;
+  const { link } = source;
+  const eligible = rows.filter(r => r.sourceFingerprint && r.sourceFingerprint === source.fingerprint(r.milestoneCode));
+  if (!eligible.length) return false;
   const isRelated = direction === "related";
   const actorRelation = isRelated ? "the seller of" : "the buyer of";
-  const actorRole = isRelated ? "purchaser" : "vendor";
   const fallbackActor = isRelated ? "your seller" : "your buyer";
-
-  const sourceTransactionId = rows[0].transactionId;
-  const source = await prisma.propertyTransaction.findUnique({
-    where: { id: sourceTransactionId },
-    select: {
-      agency: { select: { name: true, chainNeighbourUpdatesEnabled: true } },
-      contacts: { where: { roleType: actorRole }, select: { name: true }, take: 1 },
-    },
-  });
-  if (!source?.agency?.chainNeighbourUpdatesEnabled) return false;
 
   // Raw name drives the pronoun (his/her from a title, else their); the display
   // name drops the honorific (voice rule: no titles in rendered names). So
   // "Mr Marcus Fielding" shows as "Marcus Fielding" but reads "his".
-  const rawName = source.contacts[0]?.name ?? fallbackActor;
+  const rawName = source.actor || fallbackActor;
   const displayName = rawName.replace(/^(mr|mrs|ms|miss|dr|prof|sir|dame|lord|lady)\.?\s+/i, "").trim() || rawName;
   const onwardAddress = link.stubPropertyAddress ?? "the property";
 
-  const codes = [...new Set(rows.map((r) => r.milestoneCode))];
+  const codes = [...new Set(eligible.map((r) => r.milestoneCode))];
   const defs = await prisma.milestoneDefinition.findMany({
     where: { code: { in: codes } },
     select: { code: true, name: true },
@@ -253,9 +223,9 @@ async function sendNeighbourGroup(
   const labels = codes.map((c) => neighbourStepClause(c, { name: rawName }, nameByCode.get(c) ?? c));
 
   const sender = await resolveChainInviteSender(sourceTransactionId, {
-    name: source.agency.name,
+    name: source.agency,
     agencyId: null,
-    agencyName: source.agency.name,
+    agencyName: source.agency,
   });
 
   const claimUrl = link.inviteToken ? `${baseUrl()}/claim?token=${link.inviteToken}` : `${baseUrl()}/`;
@@ -272,8 +242,13 @@ async function sendNeighbourGroup(
     unsubscribeUrl,
   });
 
+  // Sender and copy resolution involve further reads. Check the exact
+  // destination, participants and confirmed steps again at handoff.
+  const latest = await resolveUpdate(sourceTransactionId, direction);
+  if (!latest || latest.actor !== source.actor || latest.agency !== source.agency ||
+      eligible.some(r => latest.fingerprint(r.milestoneCode) !== r.sourceFingerprint)) return false;
   const result = await sendAgentEmail({
-    to: link.stubAgentEmail,
+    to: latest.email,
     subject,
     html,
     text,
