@@ -15,6 +15,7 @@ import { readPartners } from "./mcp-partners";
 import { invoiceLedger, invoiceSettings } from "./mcp-client-invoices";
 import { checkClientBill, finishInvoiceIssue } from "./mcp-invoice-issue";
 import { agencyBilling } from "./mcp-agency-billing";
+import { syncPlan, finishSync } from "./mcp-mailbox-sync";
 import { readUnfiledMail, unfiledMailPlan } from "./mcp-unfiled-mail";
 import { requestPlan, readRequests } from "./mcp-task-requests";
 import { personalTaskPlan, readPersonalTasks } from "./mcp-personal-tasks";
@@ -283,7 +284,7 @@ export async function readAccount(subject: Subject, tool: "get_sale_drafts" | "g
   }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
 }
 
-async function personalPlan(db: Tx, id: string, role: string, change: Exclude<PersonalChange, TemplateChange | { operation: "signature" | "welcomeCall" | "personalTask" | "taskRequest" | "unfiledMail" }>): Promise<AccountPlan> {
+async function personalPlan(db: Tx, id: string, role: string, change: Exclude<PersonalChange, TemplateChange | { operation: "signature" | "welcomeCall" | "personalTask" | "taskRequest" | "unfiledMail" | "syncInbox" }>): Promise<AccountPlan> {
   if (change.operation === "weatherPostcode" || change.operation === "markUpdatesSeen" || change.operation === "markBellRead") {
     return hubPlan(db, id, role === "sales_progressor", change);
   }
@@ -415,6 +416,7 @@ export async function reviewAccountChange(subject: Subject, request: AccountChan
         ? await crmInterestPlan(db, me, request.change)
         : request.change.operation === "rateGuide" || request.change.operation === "reportProblem" || request.change.operation === "suggestChange"
           ? await feedbackPlan(db, subject.identity, request.change) : await supportPlan(db, actor, request.change)
+      : request.change.operation === "syncInbox" ? await syncPlan(db, subject.identity, request.change)
       : request.change.operation === "unfiledMail" ? await unfiledMailPlan(db, subject.identity, request.change)
       : request.change.operation === "taskRequest" ? await requestPlan(db, subject.identity, request.change.handover)
       : request.change.operation === "personalTask" ? await personalTaskPlan(db, me, request.change)
@@ -440,7 +442,7 @@ export async function reviewAccountChange(subject: Subject, request: AccountChan
         ? { crmReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
       ...(request.action === "change_personal_settings" && request.change.operation === "resetWritingStyle"
         ? { writingStyleReview: { snapshot: hashPayload(plan.state) } } : {}),
-      ...(request.action === "change_personal_settings" && request.change.operation === "unfiledMail"
+      ...(request.action === "change_personal_settings" && (request.change.operation === "unfiledMail" || request.change.operation === "syncInbox")
         ? { mailReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
       ...(request.action === "change_personal_settings" && request.change.operation === "taskRequest"
         ? { requestReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
@@ -471,6 +473,13 @@ export async function reviewAccountChange(subject: Subject, request: AccountChan
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
   if (!result.saved) return { binding: result.binding, display: result.display };
+  if (request.action === "change_personal_settings" && request.change.operation === "syncInbox" && result.saved.inboxCheck) {
+    const mailboxSync = await finishSync(subject.identity,request.change,result.saved.inboxCheck,async()=>{
+      if (!subject.permissions.includes(WRITE) || !await isMcpEnabledForUser(subject.identity.id)) throw new Error();
+      await account(prisma,subject,"change_personal_settings",false);
+    }).catch(()=>({status:"unconfirmed" as const}));
+    return { executed:true as const, mailboxSync };
+  }
   if (request.action==="change_sale_draft" && request.change.operation==="propertyInformation" && result.saved.draftLookup) {
     const { live,snapshot }=result.saved.draftLookup;
     if (!live) return {executed:true as const,lookup:"held" as const};

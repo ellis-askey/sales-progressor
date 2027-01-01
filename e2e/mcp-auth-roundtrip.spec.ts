@@ -307,12 +307,34 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     expect(JSON.stringify(totals)).not.toMatch(/cardNumber|stripe|paymentMethod|invoiceId|password/i);
     console.log("Director read current agency totals after separate consent");
     if (process.env.MCP_CHECK_CLIENT_INBOX==="1") {
-      const own=js<{mailboxStatus:{imap:Array<{address:string}>}}>(await account.callTool({
+      const own=js<{mailboxStatus:{imap:Array<{address:string;syncRef?:string}>}}>(await account.callTool({
         name:"get_personal_settings",arguments:{section:"mailboxStatus"},
       }));
       expect(own.mailboxStatus.imap.some(item=>item.address==="personal-pilot@fic.example")).toBe(true);
       expect(JSON.stringify(own)).not.toMatch(/client-inbox|private-host|credential|password|fixture.invalid/i);
       console.log("Ordinary IMAP connection without a client tag found. No private mailbox configuration.");
+      if (process.env.MCP_CHECK_MAILBOX_SYNC==="1") {
+        const syncRef=own.mailboxStatus.imap.find(item=>item.address==="personal-pilot@fic.example")?.syncRef;
+        expect(syncRef).toBeTruthy();
+        const change={operation:"syncInbox",provider:"imap",syncRef};
+        const prop=js<{approvalUrl:string;approvalRef:string}>(await account.callTool({
+          name:"preview_change_personal_settings",arguments:{change},
+        }));
+        const run=async()=>js<{executed:boolean;mailboxSync?:{status:string}}>(await account.callTool({
+          name:"change_personal_settings",arguments:{change,approvalRef:prop.approvalRef},
+        }));
+        expect((await run()).executed).toBe(false);
+        await page.goto(prop.approvalUrl);
+        await expect(page.getByText("Check one connected inbox",{exact:true}).first()).toBeVisible();
+        await expect(page.getByText("personal-pilot@fic.example",{exact:true}).first()).toBeVisible();
+        await expect(page.getByText(/No mailbox access or filing/).first()).toBeVisible();
+        await expect(page.getByText(/Needs filing/).first()).toBeVisible();
+        await page.getByRole("button",{name:"Approve",exact:true}).click();
+        await expect(page.getByRole("heading",{name:"Action approved"})).toBeVisible();
+        expect((await run()).mailboxSync?.status).toBe("held");
+        expect((await run()).executed).toBe(false);
+        console.log("Review named one inbox. Held once with filing explained and repeat refused.");
+      }
     }
     if (process.env.MCP_CHECK_BILLING_PAGES==="1") {
       const records=js<{openInTsp:string;invoices:{inInvoiceHistory:boolean}[]}>(await account.callTool({

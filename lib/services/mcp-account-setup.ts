@@ -1,5 +1,6 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
+import { syncReference } from "./mcp-mailbox-sync";
 import type { Prisma } from "@prisma/client";
 import { scopeFromIdentity, type McpIdentityRow } from "@/lib/mcp/oauth/identity";
 import { canUseAgentMailbox } from "@/lib/integrations/mailbox-access";
@@ -36,16 +37,16 @@ export async function ownConnections(me: McpIdentityRow) {
   const ownMailbox = { userId: me.id, OR: [{agencyId:null}, {agencyId:me.agencyId}] };
   const [outlook, imap] = await Promise.all([
     prisma.outlookConnection.findMany({where:{...ownMailbox, purpose:"filing"},
-      select:{email:true, lastSyncedAt:true, needsReconnect:true, lastError:true}, orderBy:{createdAt:"asc"}}),
+      select:{id:true,agencyId:true,updatedAt:true,email:true, lastSyncedAt:true, needsReconnect:true, lastError:true}, orderBy:{createdAt:"asc"}}),
     getMyImapStatus(me.id),
   ]);
-  const inboxes = await prisma.imapConnection.findMany({where:ownMailbox, select:{id:true}});
-  const own = new Set(inboxes.map(item=>item.id));
+  const inboxes = await prisma.imapConnection.findMany({where:ownMailbox, select:{id:true,agencyId:true,email:true,updatedAt:true}});
+  const own = new Map(inboxes.map(item=>[item.id,item]));
   return { mailboxStatus: {
     outlookConfigured: isOutlookConfigured(),
-    outlook: outlook.map(c => ({address:c.email, lastSync:c.lastSyncedAt?.toISOString() ?? null,
+    outlook: outlook.map(c => ({address:c.email, syncRef:syncReference(me.id,"outlook",c), lastSync:c.lastSyncedAt?.toISOString() ?? null,
       needsReconnect:c.needsReconnect, syncProblem:!!c.lastError})),
-    imap: imap.connections.filter(c=>own.has(c.id)).map(c=>({address:c.email, provider:c.provider, lastSync:c.lastSyncedAt,
+    imap: imap.connections.filter(c=>own.get(c.id)?.email===c.email).map(c=>({address:c.email, syncRef:syncReference(me.id,"imap",own.get(c.id)!), provider:c.provider, lastSync:c.lastSyncedAt,
       syncProblem:!!c.lastError, sending:c.sendState, sendingProblem:!!c.smtpLastError})),
     manageInTsp: me.agencyId ? "/agent/account/connections" : "/agent/settings/connections",
     note: "Use TSP to connect or repair a mailbox. A saved connection is not proof of successful sync, delivery or sender identity. Original messages remain private."

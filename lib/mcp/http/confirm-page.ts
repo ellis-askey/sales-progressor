@@ -77,7 +77,7 @@ export interface ApprovalDisplay {
   exchangePlan?: { request: import("@/lib/mcp/actions/exchange-plan").ExchangePlanAction; snapshot: string };
   personMatch?: { request: import("@/lib/services/mcp-linked-people").PersonMatch; snapshot: string };
   writingStyleReview?: { snapshot: string };
-  mailReview?: { change: import("../actions/account-requests").UnfiledMail; snapshot: string };
+  mailReview?: { change: import("../actions/account-requests").UnfiledMail | import("../actions/account-requests").SyncInbox; snapshot: string };
   requestReview?: { change: Extract<import("../actions/account-requests").PersonalChange, {operation: "taskRequest"}>; snapshot: string };
   taskReview?: { change: import("../actions/account-requests").PrivateTaskChange; snapshot: string };
   directoryReview?: import("@/lib/services/professional-selection").DirectoryChoice | null;

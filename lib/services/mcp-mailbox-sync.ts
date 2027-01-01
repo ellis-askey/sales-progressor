@@ -1,0 +1,111 @@
+import "server-only";
+import type { Prisma } from "@prisma/client";
+import { z } from "zod";
+import { prisma } from "@/lib/prisma";
+import { getMcpDb } from "@/lib/mcp/db/restricted";
+import { resolveMcpIdentity, sessionForIdentity, type McpIdentityRow } from "@/lib/mcp/oauth/identity";
+import { hashPayload } from "@/lib/mcp/actions/approval";
+import type { AccountPlan, SyncInbox } from "@/lib/mcp/actions/account-requests";
+import { safeActivityInput } from "@/lib/mcp/secure-copy";
+import { canUseAgentMailbox } from "@/lib/integrations/mailbox-access";
+import { isOutlookConfigured } from "@/lib/integrations/outlook/config";
+import { FilingAccessChanged, type FilingControl } from "@/lib/integrations/mail/operation";
+import { runCheckedSync, type FilingConnection } from "@/lib/integrations/mail/checked-sync";
+import { progressionBusinessesEnabled } from "@/lib/progression/flags";
+import { scopeTransactionWhere } from "@/lib/security/access-scope";
+import { isMcpDeliveryLive, isMcpEnabledForUser } from "./mcp-controls";
+
+type Db = Prisma.TransactionClient;
+type Check = { live: boolean; version: string };
+type Row = { id: string; email: string; agencyId: string | null; updatedAt: Date; needsReconnect?: boolean };
+const fields = { id:true, email:true, updatedAt:true, agencyId:true } as const;
+
+export function syncReference(userId: string, provider: SyncInbox["provider"], row: Row) {
+  if (!safeActivityInput(row.email) || !z.string().email().safeParse(row.email) ||
+      (provider === "outlook" && (!isOutlookConfigured() || row.needsReconnect))) return;
+  return hashPayload({userId, provider, id:row.id, email:row.email, client:row.agencyId, updatedAt:row.updatedAt});
+}
+
+function permitted(me: McpIdentityRow) {
+  if (!canUseAgentMailbox(me) || (me.progressionBusinessId && !progressionBusinessesEnabled())) throw new Error();
+}
+
+async function inspect(db: Db, me: McpIdentityRow, change: SyncInbox) {
+  permitted(me);
+  const { provider, syncRef } = change;
+  const where = { userId:me.id, OR:[{agencyId:null},{agencyId:me.agencyId}] };
+  const rows = provider === "outlook"
+    ? await db.outlookConnection.findMany({where:{...where,purpose:"filing"}, select:{...fields,needsReconnect:true}})
+    : await db.imapConnection.findMany({where,select:fields});
+  const row = rows.find(item => syncReference(me.id, provider, item) === syncRef);
+  if (!row) throw new Error();
+  const connection: FilingConnection = { id:row.id, email:row.email, userId:me.id, agencyId:row.agencyId, updatedAt:row.updatedAt, provider };
+  const {scope} = await resolveMcpIdentity(getMcpDb(),me.id,me.sessionVersion);
+  const live = await isMcpDeliveryLive();
+  const sent = process.env.SENT_ITEMS_ENABLED === "true";
+  const readEmail = process.env.EMAIL_AI_READ_ENABLED === "true";
+  const version = hashPayload({connection,scope,live,sent,readEmail});
+  return {connection,scope,live,sent,readEmail,version};
+}
+
+export async function syncPlan(db: Db, me: McpIdentityRow, change: SyncInbox): Promise<AccountPlan> {
+  const {connection,live,sent,readEmail,version} = await inspect(db,me,change);
+  return {
+    heading:"Check one connected inbox",
+    state:version,
+    rows:[
+      {label:"Mailbox",value:connection.email},
+      {label:"Connection",value:connection.provider==="outlook" ? "Microsoft Outlook" : "IMAP"},
+      {label:"Check",value:sent ? "Recent messages including Sent items." : "Recent incoming messages."},
+      {label:"Filing",value:"TSP can save matching mail and attachments on sales you can access. Uncertain matches can appear in Needs filing."},
+      ...(readEmail ? [{label:"Email suggestions",value:"TSP may use AI to summarise incoming mail and suggest updates."}] : []),
+      {label:"In chat",value:"Counts only. No messages, attachments or provider errors."},
+      {label:"Result",value:live ? "Check once. No outgoing email." : "Testing only. No mailbox access or filing."},
+    ],
+    apply:async()=>({inboxCheck:{live,version}}),
+  };
+}
+
+// Re-query the same restricted live-file scope at the point of filing.
+// Matching a folder, a thread or an address never grants file access.
+export async function checkFilingTargets(me: McpIdentityRow, scope: FilingControl["scope"], ids: string[]) {
+  const mcp = getMcpDb();
+  const fresh = await resolveMcpIdentity(mcp,me.id,me.sessionVersion);
+  if (hashPayload(fresh.scope)!==hashPayload(scope)) throw new FilingAccessChanged();
+  if (!ids.length) return;
+  const unique = [...new Set(ids)];
+  const allowed = await mcp.withScopeAndActor(fresh.scope,me.id,tx=>tx.propertyTransaction.count({
+    where:{AND:[scopeTransactionWhere(fresh.scope),{id:{in:unique}}]},
+  }));
+  if (allowed!==unique.length) throw new FilingAccessChanged();
+}
+
+export async function finishSync(me: McpIdentityRow, change: SyncInbox, saved: Check, checkGrant: () => Promise<void>) {
+  if (!saved.live) return {status:"held" as const};
+  await checkGrant();
+  const current = await inspect(prisma,me,change);
+  if (!current.live || current.version !== saved.version) return {status:"blocked" as const};
+  const {connection,scope,sent,readEmail} = current;
+  const {id,userId,email,agencyId,provider} = connection;
+  const control: FilingControl = {
+    scope,
+    async authorize(ids) {
+      try {
+        // Token refresh may update the provider row. Always check the same
+        // person, address, purpose and tenant again after remote work.
+        await checkGrant();
+        permitted(me);
+        if (!await isMcpEnabledForUser(userId) || !await isMcpDeliveryLive() ||
+            readEmail !== (process.env.EMAIL_AI_READ_ENABLED==="true") || sent !== (process.env.SENT_ITEMS_ENABLED==="true")) throw new Error();
+        const where = {id,userId,email,agencyId};
+        const present = provider==="outlook"
+          ? await prisma.outlookConnection.findFirst({where:{...where,purpose:"filing",needsReconnect:false},select:{id:true}})
+          : await prisma.imapConnection.findFirst({where,select:{id:true}});
+        if (!present) throw new Error();
+        await checkFilingTargets(me,scope,ids);
+      } catch { throw new FilingAccessChanged(); }
+    },
+  };
+  const counts = await runCheckedSync(connection, sessionForIdentity(me), control);
+  return {status:"checked" as const,...counts};
+}

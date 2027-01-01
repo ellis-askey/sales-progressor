@@ -1009,6 +1009,13 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       AND source='jan04-client-reply-inbox' AND ((guide='help.w085' AND version=3) OR (guide='help.w095' AND version=4) OR (guide='help.w104' AND version=3))`)).rows.length === 3 &&
       (await count()) === original + ids.length + 264 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
 
+    const checkedSyncProposal = migration("20270101153000_help_checked_sync");
+    await admin.query(checkedSyncProposal);
+    await admin.query(checkedSyncProposal);
+    check("Help: checking a single inbox and keeping all filing inside TSP", (await admin.query(`SELECT guide FROM "HelpRevision" WHERE decision='draft' AND actor IS NULL
+      AND source='jan04-checked-sync' AND ((guide='help.w072' AND version=4) OR (guide='help.w085' AND version=4) OR (guide='help.w104' AND version=4))`)).rows.length === 3 &&
+      (await count()) === original + ids.length + 267 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
+
     const { guides, validCopy } = await import("../lib/command/help/registry");
     const proposals = await admin.query(`SELECT * FROM (
       SELECT DISTINCT ON (guide) guide, copy, source FROM "HelpRevision" ORDER BY guide,version DESC
@@ -1025,6 +1032,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       /document/i.test(connection.copy.finish) && /separate approval/i.test(connection.copy.finish));
 
     await admin.query("ROLLBACK TO SAVEPOINT seeded");
+    newGuides.push("help.w072", "help.w085", "help.w104");
     newGuides.push("help.w085", "help.w095", "help.w104");
     newGuides.push("help.w082", "help.w097", "help.w098", "help.w099");
     newGuides.push("help.w099");
@@ -1230,6 +1238,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     await admin.query(invoiceIssueProposal);
     await admin.query(billingPagesProposal);
     await admin.query(clientReplyInboxProposal);
+    await admin.query(checkedSyncProposal);
     check("Help: edited or released assistant guidance is protected", (await count()) === protectedCount);
     check("Help: no changes to edited, released, rejected, stale or superseded guides",
       JSON.stringify(before) === JSON.stringify(await history()));

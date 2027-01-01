@@ -17,6 +17,7 @@ import type { Session } from "next-auth";
 import { prisma } from "@/lib/prisma";
 import { decryptSecret, encryptSecret } from "@/lib/security/token-crypto";
 import { getMailboxFilingScope } from "@/lib/security/access-scope";
+import { FilingAccessChanged, type FilingControl } from "@/lib/integrations/mail/operation";
 import { buildFolderHints, looksLikePropertyFolder } from "@/lib/integrations/mail/match";
 import { runMailboxSync, logSingleIngestMessage } from "@/lib/integrations/mail/ingest";
 import type { IngestMessage, SyncSummary, LoggedItem } from "@/lib/integrations/mail/types";
@@ -93,15 +94,18 @@ export async function getValidAccessToken(conn: ConnRow): Promise<string> {
 
 // ─── Public: full mailbox sync ────────────────────────────────────────────────
 
-export async function syncOutlookMailbox(conn: ConnRow, session: Session): Promise<SyncSummary> {
+export async function syncOutlookMailbox(conn: ConnRow, session: Session, control?: FilingControl): Promise<SyncSummary> {
   try {
-    const summary = await runSync(conn, session);
+    const summary = await runSync(conn, session, control);
+    if (control) await control.authorize([]);
     // Healthy sync → record it and clear any prior failure/reconnect flag.
     await prisma.outlookConnection
       .update({ where: { id: conn.id }, data: { lastSyncedAt: new Date(), lastError: null, needsReconnect: false } })
       .catch(() => { /* connection removed mid-sync — ignore */ });
     return summary;
   } catch (err) {
+    if (err instanceof FilingAccessChanged) throw err;
+    if (control) await control.authorize([]);
     // A dead sign-in (refresh rejected) → flag for reconnect with a plain reason.
     // Anything else is transient → record the reason but don't demand a reconnect.
     const authDead = err instanceof OutlookAuthError;
@@ -117,11 +121,12 @@ export async function syncOutlookMailbox(conn: ConnRow, session: Session): Promi
   }
 }
 
-async function runSync(conn: ConnRow, session: Session): Promise<SyncSummary> {
+async function runSync(conn: ConnRow, session: Session, control?: FilingControl): Promise<SyncSummary> {
   const accessToken = await getValidAccessToken(conn);
-  const scope = getMailboxFilingScope(session);
+  const scope = control?.scope ?? getMailboxFilingScope(session);
   const restrictAgencyId = conn.agencyId ?? null;
 
+  if (control) await control.authorize([]);
   const allFolders = await listMailFolders(accessToken);
   const folderHints = await buildFolderHints(
     allFolders
@@ -141,6 +146,7 @@ async function runSync(conn: ConnRow, session: Session): Promise<SyncSummary> {
   const messages: IngestMessage[] = [];
   for (const folder of folders) {
     if (messages.length >= GLOBAL_CAP) break;
+    if (control) await control.authorize([]);
     const remaining = GLOBAL_CAP - messages.length;
     const msgs = await fetchFolderMessagesSince(
       accessToken,
@@ -158,6 +164,7 @@ async function runSync(conn: ConnRow, session: Session): Promise<SyncSummary> {
   const sentEnabled = process.env.SENT_ITEMS_ENABLED === "true";
   let sentScanned = false;
   if (sentEnabled) {
+    if (control) await control.authorize([]);
     const sentSinceIso = (conn.lastSentSyncAt
       ? conn.lastSentSyncAt
       : new Date(Date.now() - SENT_BACKFILL_DAYS * 24 * 60 * 60 * 1000)
@@ -172,7 +179,9 @@ async function runSync(conn: ConnRow, session: Session): Promise<SyncSummary> {
     sentScanned = true;
   }
 
+  if (control) await control.authorize([]);
   const summary = await runMailboxSync({
+    control,
     messages,
     mailboxEmail: conn.email,
     scope,
@@ -182,13 +191,14 @@ async function runSync(conn: ConnRow, session: Session): Promise<SyncSummary> {
     mailboxUserId: session.user.id,
     // A per-client mailbox stamps the tray with the client agency; otherwise the
     // owner's own agency, as before.
-    mailboxAgencyId: restrictAgencyId ?? session.user.agencyId ?? null,
+    mailboxAgencyId: restrictAgencyId ?? (control ? session.user.agencyId || null : session.user.agencyId ?? null),
     mailboxUserRole: session.user.role ?? null,
     restrictAgencyId,
   });
 
   // Move the Sent cursor forward so the next sync only fetches newer sent mail.
   if (sentScanned) {
+    if (control) await control.authorize([]);
     await prisma.outlookConnection
       .update({ where: { id: conn.id }, data: { lastSentSyncAt: new Date() } })
       .catch(() => { /* connection removed mid-sync — ignore */ });

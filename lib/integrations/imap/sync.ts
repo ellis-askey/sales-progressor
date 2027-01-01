@@ -8,6 +8,7 @@ import type { Session } from "next-auth";
 import { prisma } from "@/lib/prisma";
 import { decryptSecret } from "@/lib/security/token-crypto";
 import { getMailboxFilingScope } from "@/lib/security/access-scope";
+import { FilingAccessChanged, type FilingControl } from "@/lib/integrations/mail/operation";
 import { runMailboxSync } from "@/lib/integrations/mail/ingest";
 import type { SyncSummary } from "@/lib/integrations/mail/types";
 import { fetchImapMessages } from "./client";
@@ -33,8 +34,8 @@ export type ImapConnRow = {
   agencyId?: string | null;
 };
 
-export async function syncImapMailbox(conn: ImapConnRow, session: Session): Promise<SyncSummary> {
-  const scope = getMailboxFilingScope(session);
+export async function syncImapMailbox(conn: ImapConnRow, session: Session, control?: FilingControl): Promise<SyncSummary> {
+  const scope = control?.scope ?? getMailboxFilingScope(session);
   const restrictAgencyId = conn.agencyId ?? null;
   const pass = decryptSecret(conn.encryptedPassword);
 
@@ -54,18 +55,21 @@ export async function syncImapMailbox(conn: ImapConnRow, session: Session): Prom
       }
     );
 
+    if (control) await control.authorize([]);
     const summary = await runMailboxSync({
+      control,
       messages,
       mailboxEmail: conn.email,
       scope,
       source: conn.provider || "imap",
       scannedFolderNames: scannedFolders,
       mailboxUserId: session.user.id,
-      mailboxAgencyId: restrictAgencyId ?? session.user.agencyId ?? null,
+      mailboxAgencyId: restrictAgencyId ?? (control ? session.user.agencyId || null : session.user.agencyId ?? null),
       mailboxUserRole: session.user.role ?? null,
       restrictAgencyId,
     });
 
+    if (control) await control.authorize([]);
     await prisma.imapConnection.update({
       where: { id: conn.id },
       data: {
@@ -76,6 +80,8 @@ export async function syncImapMailbox(conn: ImapConnRow, session: Session): Prom
     });
     return summary;
   } catch (err) {
+    if (err instanceof FilingAccessChanged) throw err;
+    if (control) await control.authorize([]);
     // Record a short reason so the UI can nudge a reconnect, then rethrow so the
     // caller (route/cron) can decide how to surface it.
     const reason = ((err as Error)?.message ?? "sync failed").slice(0, 300);

@@ -5331,7 +5331,7 @@ async function main() {
         console.log("CLIENT INBOX CHECKS PASSED",passed);
         return;
       }
-      if (process.argv.includes("--account-setup")) {
+      if (process.argv.includes("--account-setup") || process.argv.includes("--check-mail")) {
         const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
         const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
         const scopes = "sales:read sales:write personal:settings";
@@ -5396,6 +5396,105 @@ async function main() {
             c.address==="own-inbox@example.invalid" && c.syncProblem && c.needsReconnect) &&
           status.imap.some((c:{address:string;syncProblem:boolean})=>c.address==="personal@example.invalid" && c.syncProblem) &&
           !/private-host|Private sync error|office-inbox|outreach-inbox|fictional|credential|Hidden error|accessToken|refreshToken|smtpHost|lastError/i.test(JSON.stringify(status)));
+        if (process.argv.includes("--check-mail")) {
+          const { runMailboxSync } = await import("@/lib/integrations/mail/ingest");
+          const { resolveMcpIdentity } = await import("@/lib/mcp/oauth/identity");
+          const { getMcpDb } = await import("@/lib/mcp/db/restricted");
+          const { FilingAccessChanged } = await import("@/lib/integrations/mail/operation");
+          const inbox = async () => (await get("mailboxStatus")).mailboxStatus;
+          const imapRef = async () => (await inbox()).imap.find((c:{address:string})=>c.address==="regular@example.invalid").syncRef;
+          const propose=(change:object,t=token)=>invoke("preview_change_personal_settings",{change},t);
+          const apply=(change:object,approvalRef:string,t=token)=>invoke("change_personal_settings",{change,approvalRef},t);
+          const approve=async(change:object)=>{
+            const p=await propose(change);
+            assert(p.approvalRef);
+            const record=await loadApproval(prisma,p.approvalRef);
+            assert(record && await canReviewApproval(record,actor.id) && !await canReviewApproval(record,id));
+            assert(!JSON.stringify(record.display).match(/private-host|password|fake-only|credential|private sync error/i));
+            assert(await activatePersistentApproval((sql,params)=>prisma.$queryRawUnsafe(sql,...params),p.approvalRef,actor.id));
+            return {ref:p.approvalRef,record};
+          };
+          const imap={operation:"syncInbox",provider:"imap",syncRef:await imapRef()};
+          const disabled=await inbox();
+          const invalid=async (change:object,grant:string)=>(await rpc("tools/call",{
+            name:"preview_change_personal_settings",arguments:{change},
+          },grant)).json();
+          const extra=await invalid({...imap,address:"foreign@example.invalid"},token);
+          check("A supplied address is rejected by the schema and read-only access cannot dispatch a check",
+            !!(extra.error || extra.result?.isError) && /disabled|not found/i.test(JSON.stringify(await invalid(imap,view))));
+          check("No invented inbox, contact, alternative provider, foreign user or read-only check",
+            !!imap.syncRef && disabled.outlook.every((c:{syncRef?:string})=>!c.syncRef) &&
+            !(await propose({...imap,syncRef:"other"})).approvalRef && !(await propose({...imap,provider:"outlook"})).approvalRef &&
+            !(await propose(imap,director)).approvalRef);
+          const before=await approve(imap);
+          await prisma.imapConnection.update({where:{userId_email:{userId:actor.id,email:"regular@example.invalid"}},
+            data:{lastSyncedAt:new Date()}});
+          check("A completed sync after approval closes the old check",
+            !await canReviewApproval(before.record,actor.id) && !(await apply(imap,before.ref)).executed);
+          const next={...imap,syncRef:await imapRef()};
+          const accepted=await approve(next);
+          const other=(await personal(actor.id,actor.sessionVersion)).access_token;
+          check("Another grant and a different mailbox cannot spend this approval",
+            !(await apply(next,accepted.ref,other)).executed && !(await apply({...next,provider:"outlook"},accepted.ref)).executed);
+          const results=await Promise.all([apply(next,accepted.ref),apply(next,accepted.ref)]);
+          check("Two simultaneous checks only consume once. Held checks do not use the provider",
+            results.filter(r=>r.mailboxSync?.status==="held").length===1 && next.syncRef===await imapRef() &&
+            !(await apply(next,accepted.ref)).executed);
+          // Dummy configuration, no network. Hold the check even after signed approval.
+          const config=["MICROSOFT_CLIENT_ID","MICROSOFT_CLIENT_SECRET","MICROSOFT_TENANT_ID","MICROSOFT_REDIRECT_URI"];
+          const previous=config.map(key=>process.env[key]);
+          try {
+            config.forEach(key=>{process.env[key]="fictional-configuration";});
+            await prisma.outlookConnection.update({where:{id:unpinned.id},data:{needsReconnect:false,lastError:null}});
+            const outlook=(await inbox()).outlook.find((c:{address:string})=>c.address===unpinned.email);
+            const change={operation:"syncInbox",provider:"outlook",syncRef:outlook.syncRef};
+            const outlookReview=await approve(change);
+            check("Outlook uses a separate decision. Interception discloses no message content",
+              (await apply(change,outlookReview.ref)).mailboxSync.status==="held" &&
+              !(await prisma.outlookConnection.findUniqueOrThrow({where:{id:unpinned.id}})).lastSyncedAt);
+            const repurposed=await approve(change);
+            await prisma.outlookConnection.update({where:{id:unpinned.id},data:{purpose:"outreach"}});
+            check("Changing the Outlook purpose closes the review",
+              !await canReviewApproval(repurposed.record,actor.id) && !(await apply(change,repurposed.ref)).executed);
+          } finally {
+            config.forEach((key,i)=>{if(previous[i]===undefined)delete process.env[key];else process.env[key]=previous[i];});
+          }
+          const owned=await prisma.propertyTransaction.create({data:{agencyId:FIC.agencyA,status:"active",serviceType:"self_managed",
+            propertyAddress:"42 Fictional Street, Test Town, TE1 2AB",agentUserId:actor.id}});
+          const { checkFilingTargets } = await import("@/lib/services/mcp-mailbox-sync");
+          const {identity,scope}=await resolveMcpIdentity(getMcpDb(),actor.id,actor.sessionVersion);
+          const hidden = await prisma.propertyTransaction.update({where:{id:selected.id},
+            data:{propertyAddress:"18 Other Street, Fictional, TE3 4AB"}});
+          const message=(suffix:string,subject=owned.propertyAddress)=>({id:"example-inbox-"+suffix,subject,
+            from:"example-sender@fic.example",fromName:"Example",to:["regular@example.invalid"],cc:[],folder:"Inbox",
+            receivedDateTime:new Date().toISOString(),body:subject,bodyPreview:"Test input",conversationId:null,
+            internetMessageId:null,inReplyTo:null,references:null});
+          const handle=async (messages:ReturnType<typeof message>[],authorize:(ids:string[])=>Promise<void>)=>
+            runMailboxSync({messages,scope,source:"imap",mailboxEmail:"regular@example.invalid",mailboxUserId:actor.id,
+              mailboxAgencyId:FIC.agencyA,control:{scope,authorize}});
+          const visible=async (ids:string[])=>{
+            if (ids.some(item=>item!==owned.id)) throw new Error("Unexpected match");
+            await checkFilingTargets(identity,scope,ids);
+          };
+          const matched=await handle([message("1"),message("2",hidden.propertyAddress)],visible);
+          const repeated=await handle([message("1")],visible);
+          check("Real matcher files only the accessible sale and suppresses a repeat",
+            matched.logged.length===1 && matched.logged[0].transactionId===owned.id && repeated.alreadyLogged.length===1 &&
+            await prisma.outboundMessage.count({where:{transactionId:owned.id}})===1 &&
+            await prisma.outboundMessage.count({where:{transactionId:selected.id}})===0);
+          let checks=0;
+          await assert.rejects(checkFilingTargets(identity,scope,[selected.id]),FilingAccessChanged);
+          await assert.rejects(handle([message("3","Changed subject for "+owned.propertyAddress)],async ids=>{
+            if(ids.includes(owned.id) && ++checks===2) {
+              await prisma.propertyTransaction.update({where:{id:owned.id},data:{agentUserId:id}});
+            }
+            await checkFilingTargets(identity,scope,ids);
+          }),FilingAccessChanged);
+          check("Lost file access immediately before storage prevents the write",
+            checks===2 && await prisma.outboundMessage.count({where:{transactionId:owned.id}})===1);
+          console.log("MAIL CHECKS PASSED",passed);
+          return;
+        }
         const style = (await get("writingStyle")).writingStyle;
         const clear = { operation:"resetWritingStyle" };
         const plan=()=>invoke("preview_change_personal_settings",{change:clear});

@@ -59,6 +59,12 @@ export type TeamNote = z.infer<typeof teamNote>;
 export const taskRequest = z.object({ operation: z.literal("taskRequest"), handover: handover.or(teamNote) }).strict();
 export type Handover = z.infer<typeof handover>;
 
+export const syncInbox = z.object({
+  operation: z.literal("syncInbox"),
+  provider: z.enum(["outlook","imap"]).describe("Choose the list the mailbox appears in, even if IMAP has a provider name."),
+  syncRef: id.describe("Fresh reference for one personal filing inbox from mailboxStatus. Ask which inbox if unclear."),
+}).strict();
+export type SyncInbox = z.infer<typeof syncInbox>;
 export const unfiledMail = z.object({
   operation: z.literal("unfiledMail"),
   choice: z.discriminatedUnion("type", [
@@ -85,7 +91,7 @@ export type SignatureChange = z.infer<typeof signature> | z.infer<typeof clientS
 export const personalChange = z.discriminatedUnion("operation", [
   signature,
   z.object({ operation: z.literal("resetWritingStyle") }).strict(),
-  privateTask, taskRequest, unfiledMail,
+  privateTask, taskRequest, unfiledMail, syncInbox,
   welcomeCall, saveTemplate, duplicateTemplate, removeTemplate,
   z.object({ operation: z.literal("weatherPostcode"), postcode: z.string().trim().max(32).nullable()
     .describe("Your UK postcode. Use null to clear this Hub setting.") }).strict(),
@@ -297,6 +303,7 @@ export type AccountPlan = {
   bodyLabel?: string;
   apply: (ref: string) => Promise<{
     signatureTest?: { version: string; live: boolean };
+    inboxCheck?: { version: string; live: boolean };
     invoiceIssue?: { businessId: string; live: boolean };
     templateRef?: string;
     report?: {

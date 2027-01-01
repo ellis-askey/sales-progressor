@@ -9,6 +9,7 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import type { PendingInboundEmail, Prisma } from "@prisma/client";
 import { mailboxFilingTransactionWhere, type MailboxFilingScope } from "@/lib/security/access-scope";
+import { FilingAccessChanged, type FilingControl } from "./operation";
 import { touchLastActivity } from "@/lib/services/activity";
 import { cleanIngestedEmail } from "@/lib/email/clean-inbound";
 import { looksForwarded, extractInnerEmails } from "./forwarded";
@@ -37,7 +38,7 @@ import type {
 // Attribution + direction for a logged message. mailboxUserId/Role identify the
 // agent whose connected mailbox produced a SENT (outbound) email, so it renders
 // as "<agent> · <agency> · Your team". (Complete Email History, Phase 2.)
-type LogOpts = { mailboxUserId?: string | null; mailboxUserRole?: string | null };
+type LogOpts = { control?: FilingControl; mailboxUserId?: string | null; mailboxUserRole?: string | null };
 
 // The Hub keeps a text fallback when the original message cannot be
 // retrieved. Keep the same direction, sender and history on both surfaces.
@@ -79,6 +80,7 @@ async function logMessage(
   opts: LogOpts = {},
   db: Prisma.TransactionClient = prisma,
 ): Promise<{ status: "logged" | "already"; address: string }> {
+  if (opts.control) await opts.control.authorize([txId]);
   const tx = await db.propertyTransaction.findUnique({
     where: { id: txId },
     select: { agencyId: true, propertyAddress: true },
@@ -161,6 +163,7 @@ async function logMessage(
   // sender's message/signature). Never run for our own sent mail.
   let read: EmailReadResult | null = null;
   if (!outbound && !autoReply && process.env.EMAIL_AI_READ_ENABLED === "true") {
+    if (opts.control) await opts.control.authorize([txId]);
     read = await readInboundEmail(txId, tx?.agencyId ?? null, {
       subject: msg.subject || "(no subject)",
       body: cleaned,
@@ -180,6 +183,7 @@ async function logMessage(
   // same filtered list is then stored, so the marker and the Documents tab agree.
   const storable = filterStorableAttachments(msg.attachments);
 
+  if (opts.control) await opts.control.authorize([txId]);
   await db.outboundMessage.create({
     data: {
       transactionId: txId,
@@ -230,7 +234,8 @@ async function logMessage(
   // on the "logged" path (a de-duped re-sync returns early above, so files aren't
   // stored twice). Best-effort per attachment — a single bad upload never blocks
   // the email being logged or the other attachments.
-  await storeInboundAttachments(txId, storable);
+  await storeInboundAttachments(txId, storable, opts.control);
+  if (opts.control) await opts.control.authorize([txId]);
   await touchLastActivity(txId, db);
   return { status: "logged", address };
 }
@@ -271,9 +276,10 @@ async function buildContactPhoneSuggestion(
 // document bucket and creates a TransactionDocument row for each (source
 // "email"). Inline logos, disallowed types, oversized and tiny-image parts are
 // filtered out by the caller via filterStorableAttachments.
-async function storeInboundAttachments(txId: string, files: StorableAttachment[]): Promise<void> {
+async function storeInboundAttachments(txId: string, files: StorableAttachment[], control?: FilingControl): Promise<void> {
   if (files.length === 0) return;
   for (const file of files) {
+    if (control) await control.authorize([txId]);
     try {
       // Document dedup (Phase 2, §8): skip if the same file (name + size) is
       // already on this property — whether from a prior sync or the app's own
@@ -286,6 +292,7 @@ async function storeInboundAttachments(txId: string, files: StorableAttachment[]
       if (dupe) continue;
       const storagePath = buildDocumentStoragePath(txId, file.filename);
       await uploadToStorage(storagePath, file.content, file.contentType);
+      if (control) await control.authorize([txId]);
       await prisma.transactionDocument.create({
         data: {
           transactionId: txId,
@@ -299,6 +306,7 @@ async function storeInboundAttachments(txId: string, files: StorableAttachment[]
         },
       });
     } catch (err) {
+      if (err instanceof FilingAccessChanged) throw err;
       console.error(
         `[mail] attachment store failed (${file.filename}) on ${txId}:`,
         (err as Error).message
@@ -355,6 +363,7 @@ async function conversationFile(conversationId: string, scope: MailboxFilingScop
 // normalised batch here. Optionally passes precomputed folderHints; when it
 // doesn't, we derive them from the folders present in the batch.
 export async function runMailboxSync(opts: {
+  control?: FilingControl;
   messages: IngestMessage[];
   mailboxEmail: string;
   scope: MailboxFilingScope;
@@ -454,6 +463,7 @@ export async function runMailboxSync(opts: {
       // re-queue on the next sync. Best-effort; never breaks the sync.
       if (mailboxUserId && !detectAutoReply(msg)) {
         const raw = (msg.body || msg.bodyPreview || "").trim();
+        if (opts.control) await opts.control.authorize(candidates);
         await prisma.pendingInboundEmail
           .createMany({
             data: [{
@@ -482,7 +492,7 @@ export async function runMailboxSync(opts: {
       continue;
     }
 
-    const { status, address } = await logMessage(txId, msg, source, { mailboxUserId, mailboxUserRole });
+    const { status, address } = await logMessage(txId, msg, source, { mailboxUserId, mailboxUserRole, control: opts.control });
     const item: LoggedItem = { ...info, transactionId: txId, address };
     if (status === "logged") summary.logged.push(item);
     else summary.alreadyLogged.push(item);
@@ -494,6 +504,7 @@ export async function runMailboxSync(opts: {
     // can't match it — but the RFC Message-ID is the same across the move, so we
     // close the card on that. Owner-scoped, Message-ID-keyed, best-effort.
     if (mailboxUserId && msg.internetMessageId) {
+      if (opts.control) await opts.control.authorize([txId]);
       await prisma.pendingInboundEmail
         .updateMany({
           where: {
