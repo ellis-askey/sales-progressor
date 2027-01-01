@@ -366,6 +366,115 @@ async function main() {
       check("The queue drain leaves one unsent email on hold with a correspondence record", drained.sent === 0 &&
         drained.skipped === 1 && row.sentAt === null && row.errorAt === null && !!row.outboundMessageId);
       const other = await login();
+      if (process.argv.includes("--help-feedback")) {
+        const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+        const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+        const scope = "sales:read sales:write support:messages";
+        const connect = (who = id, version = user.sessionVersion, grant = scope) => login(who, version, grant, ["support:messages"]);
+        const firstGrant = await connect();
+        const token = firstGrant.access_token;
+        const another = (await connect()).access_token;
+        const read = (await connect(id, user.sessionVersion, "sales:read support:messages")).access_token;
+        const staleGrant = await connect();
+        await prisma.mcpOAuthGrant.update({ where: { id: staleGrant.grantId },
+          data: { accountBinding: JSON.stringify(["agency", FIC.agencyA, "director", 19]) } });
+        const operation = "manage_support";
+        const invoke = async (change: object, ref?: string, access = token) => {
+          const response = await rpc("tools/call", { name: ref ? operation : "preview_" + operation,
+            arguments: { change, approvalRef: ref } }, access);
+          if (response.status !== 200) return {};
+          const result = await response.json();
+          return JSON.parse(result.result?.content?.[1]?.text ?? "{}");
+        };
+        const preview = async (choice: object, access = token) => (await invoke(choice, undefined, access)).approvalRef;
+        const review = async (choice: object, access = token, uid = id) => {
+          const ref = await preview(choice, access);
+          assert(ref, "Missing review for " + JSON.stringify(choice));
+          const record = await loadApproval(prisma, ref);
+          assert(record && await canReviewApproval(record, uid) && !await canReviewApproval(record, FIC.userBDirector));
+          assert(await activatePersistentApproval((sql, params) => prisma.$queryRawUnsafe(sql, ...params), ref, uid));
+          return ref;
+        };
+        const vote = { operation: "rateGuide", guide, version: fixture.version, helpful: true };
+        const issue = { operation: "reportProblem", tryingToDo: "Check a sample estimate", happenedInstead: "The sample date was blank" };
+        const idea = { operation: "suggestChange", improvement: "Example idea for a counter" };
+        const entries = () => prisma.feedbackSubmission.findMany({ where: { userId:id } });
+        const votes = async () => (await prisma.helpMetric.aggregate({ where:{guide, version:fixture.version, event:"helpful"},
+          _sum:{total:true} }))._sum.total ?? 0;
+        const count = await votes();
+        const initial = (await entries()).length;
+        const chats = await prisma.supportConversation.count();
+        check("Require renewed Support permission and permission to make changes for reports and ratings",
+          !await preview(issue, first.access_token) && !await preview(vote, read) &&
+          (await rpc("tools/list", {}, staleGrant.access_token)).status === 401);
+        check("Only an explicit rating for a current eligible guide, with no private note or invented version",
+          !await preview({ ...vote, helpful: "maybe" }) && !await preview({ ...vote, version: 0 }) &&
+          !await preview({ ...vote, guide:"help.w035" }) && !await preview({ ...vote, saleRef: FIC.saleB1 }) &&
+          !await preview({ ...vote, guide:"unknown" }) && !await preview({ ...vote, comment:"Private" }) && await votes() === count);
+        const pending = await loadApproval(prisma, await preview(vote));
+        const original = await review(vote);
+        assert(pending && JSON.stringify(pending.display).includes("Example visibility"));
+        await prisma.helpRevision.update({ where: { guide_version: guideVersion }, data: { fingerprint: "old-build" } });
+        check("Stale publication evidence closes review and execution",
+          !await canReviewApproval(pending, id) && !(await invoke(vote, original)).executed && await votes() === count);
+        await prisma.helpRevision.update({ where: { guide_version: guideVersion }, data: { fingerprint: fingerprints[guide] } });
+        const rating = await review(vote);
+        check("Another answer or connection cannot use this decision",
+          !(await invoke({ ...vote, helpful: false }, rating)).executed && !(await invoke(vote, rating, another)).executed);
+        const results = await Promise.all([invoke(vote, rating), invoke(vote, rating)]);
+        check("A simultaneous repeat adds one answer only, without a support chat or report",
+          results.filter(row=>row.executed).length === 1 && await votes() === count + 1 &&
+          await prisma.supportConversation.count() === chats && (await entries()).length === initial);
+        const no = { ...vote, helpful: false, saleRef: FIC.saleA1 };
+        const prior = await prisma.helpMetric.count({ where: { guide, version: fixture.version, event:"unhelpful" } });
+        const negative = await review(no);
+        check("A visible sale can supply context but the daily count contains only guide, version, day and choice",
+          (await invoke(no, negative)).executed &&
+          (await prisma.helpMetric.count({ where: { guide, version: fixture.version, event:"unhelpful" } })) === prior + 1);
+        check("The report rejects incomplete text, impersonation, hidden attachments and browser history",
+          !await preview({ ...issue, happenedInstead: " " }) && !await preview({ ...idea, improvement:" " }) &&
+          !await preview({ ...idea, userId:FIC.userBDirector }) && !await preview({ ...issue, screenshotBase64:"fake" }) &&
+          !await preview({ ...issue, url:"https://other.invalid/private" }));
+        const report = await preview(issue);
+        const reviewPage = await loadApproval(prisma, report);
+        const text = JSON.stringify(reviewPage?.display);
+        const sender = await prisma.user.findFirstOrThrow({ where:{id} });
+        check("Review shows the exact reporter, recipient, words and no-send state before submission",
+          text.includes("TSP feedback") && text.includes(sender.email) && text.includes("No notification email") &&
+          text.includes(issue.tryingToDo) && text.includes(issue.happenedInstead) &&
+          !(await invoke(issue, report)).executed && (await entries()).length === initial);
+        const accepted = await review(issue);
+        check("A changed message, category or connection needs another review",
+          !(await invoke({ ...issue, happenedInstead:"Different" }, accepted)).executed &&
+          !(await invoke(idea, accepted)).executed && !(await invoke(issue, accepted, another)).executed);
+        const submitted = await Promise.all([invoke(issue, accepted),invoke(issue, accepted)]);
+        const list = await entries();
+        const saved = list.find(entry=>entry.field1===issue.tryingToDo);
+        check("One exact issue, one audit event, no screenshot, delivery or shared conversation",
+          list.length === initial + 1 && submitted.filter(r=>r.reportSaved).length===1 && !!saved &&
+          saved.userEmail === sender.email && saved.agencyId === FIC.agencyA && saved.category === "bug" &&
+          saved.field2 === issue.happenedInstead && !saved.emailSent && !saved.screenshotUrl && !saved.userAgent && !saved.url &&
+          await prisma.event.count({ where:{ type:"feedback_submitted",entityId:saved.id } }) === 1 &&
+          await prisma.supportConversation.count() === chats);
+        const business = await prisma.progressionBusiness.create({data:{ name:"Synthetic organisation", mcpEnabled:true }});
+        const member = await prisma.user.create({ data: { name:"Test colleague", email:"report@example.invalid",
+          role:"sales_progressor", progressionBusinessId:business.id, progressionBusinessRole:"progressor", mcpEnabled:true } });
+        const staff = (await connect(member.id,member.sessionVersion)).access_token;
+        const before = await review(idea, staff, member.id);
+        await prisma.user.update({where:{id:member.id},data:{name:"New name"}});
+        check("A changed reporter needs a new decision", !(await invoke(idea, before, staff)).executed);
+        const suggestion = await review(idea, staff, member.id);
+        check("A business member can suggest a change without a reason or an agency",
+          (await invoke(idea,suggestion,staff)).reportSaved &&
+          await prisma.feedbackSubmission.count({where:{userId:member.id,agencyId:null,category:"suggestion",
+            field1:idea.improvement,field2:null,emailSent:false}})===1 && await prisma.supportConversation.count()===chats);
+        const closing = await review(idea);
+        await prisma.mcpOAuthGrant.update({ where:{id:firstGrant.grantId},data:{revokedAt:new Date()} });
+        check("A withdrawn connection cannot submit the approved suggestion",
+          !(await invoke(idea,closing)).executed && (await entries()).length===initial+1);
+        console.log("HELP FEEDBACK CHECKS PASSED",passed);
+        return;
+      }
       if (process.argv.includes("--support-file")) {
         const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
         const { loadApproval } = await import("@/lib/mcp/http/confirm-page");

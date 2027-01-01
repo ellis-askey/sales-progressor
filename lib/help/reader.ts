@@ -14,6 +14,13 @@ function words(input:string){
   return input.toLowerCase().replace(/to[ -]do/g,"todo").split(/[^a-z0-9]+/).filter(w=>w.length>2&&!ignore.has(w))
     .map(w=>w.replace(/s$/,"")).map(w=>Object.hasOwn(synonyms,w)?synonyms[w]:w);
 }
+// Keep the same retirement checks for assistant search and ratings.
+export function assistantArticles(items: Article[]) {
+  return items.filter(article => article.id !== "help.w035" &&
+      (article.id !== "help.w114" || ![article.title, article.answer, ...article.steps, article.retry]
+        .some(text => /whats\s*app/i.test(text))));
+}
+
 export function searchHelp(items:Article[],query:string){
   const terms=[...new Set(words(query.slice(0,250)))];
   if(!terms.length)return query.trim()?[]:items;

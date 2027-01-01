@@ -6,6 +6,7 @@ import { resolveNotificationPrefs, saveNotificationChoice } from "@/lib/agent/no
 import { progressionBusinessesEnabled } from "@/lib/progression/flags";
 import { canUseClientCare, settings } from "./client-care";
 import { applyCareChange, changes } from "./client-care-changes";
+import { feedbackPlan, finishFeedback } from "./mcp-help-feedback";
 import { isMcpDeliveryLive, isMcpEnabledForUser } from "./mcp-controls";
 import { businessPlan, businessSnapshot } from "./mcp-business-settings";
 import { readClientAgencies, readBusinessSender, readOutgoing, finishClient } from "./mcp-client-agencies";
@@ -310,7 +311,7 @@ async function personalPlan(db: Tx, id: string, role: string, change: Exclude<Pe
     } };
 }
 
-async function supportPlan(db: Tx, actor: SupportActor, change: Exclude<SupportChange, { operation: "requestCrm" }>): Promise<AccountPlan> {
+async function supportPlan(db: Tx, actor: SupportActor, change: Extract<SupportChange, { operation: "start" | "reply" | "markRead" }>): Promise<AccountPlan> {
   const audience = { label: "Shared with", value: "Your organisation and TSP support" };
   if (change.operation === "start") {
     return {
@@ -369,7 +370,9 @@ export async function reviewAccountChange(subject: Subject, request: AccountChan
     const { me, org, actor, grantId, binding } = await account(db, subject, request.action, true);
     const plan = request.action === "change_sale_draft" ? await saleDraftPlan(db, me, request.change)
       : request.action === "manage_support" ? request.change.operation === "requestCrm"
-        ? await crmInterestPlan(db, me, request.change) : await supportPlan(db, actor, request.change)
+        ? await crmInterestPlan(db, me, request.change)
+        : request.change.operation === "rateGuide" || request.change.operation === "reportProblem" || request.change.operation === "suggestChange"
+          ? await feedbackPlan(db, subject.identity, request.change) : await supportPlan(db, actor, request.change)
       : request.change.operation === "unfiledMail" ? await unfiledMailPlan(db, subject.identity, request.change)
       : request.change.operation === "taskRequest" ? await requestPlan(db, subject.identity, request.change.handover)
       : request.change.operation === "personalTask" ? await personalTaskPlan(db, me, request.change)
@@ -386,6 +389,9 @@ export async function reviewAccountChange(subject: Subject, request: AccountChan
         ? { invoiceReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
       ...(request.action === "change_business_settings" && request.change.operation === "connectionResponse"
         ? { connectionReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
+      ...(request.action === "manage_support" && (request.change.operation === "rateGuide" ||
+          request.change.operation === "reportProblem" || request.change.operation === "suggestChange")
+        ? { feedbackReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
       ...(request.action === "manage_support" && request.change.operation === "requestCrm"
         ? { crmReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
       ...(request.action === "change_personal_settings" && request.change.operation === "resetWritingStyle"
@@ -427,6 +433,14 @@ export async function reviewAccountChange(subject: Subject, request: AccountChan
       return (await account(prisma, subject, "change_business_settings", false)).me;
     }).catch(() => "unconfirmed" as const);
     return { executed: true as const, clientRef: result.saved.newClient.agencyId, invitation };
+  }
+  if (request.action === "manage_support" && result.saved.report) {
+    await finishFeedback(result.saved.report, async () => {
+      if (!await isMcpEnabledForUser(subject.identity.id)) throw new Error();
+      await account(prisma, subject, "manage_support", false);
+      return subject.identity;
+    }).catch(() => {});
+    return { executed: true as const, reportSaved: true as const };
   }
   if (request.action === "manage_support" && conversationRef && messageId) {
     await afterSupport(subject, result.actor, request.change, conversationRef, messageId).catch(() => {});

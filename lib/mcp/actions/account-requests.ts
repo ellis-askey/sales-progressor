@@ -197,7 +197,28 @@ export const businessChange = z.discriminatedUnion("operation", [
 export const supportFile = z.object({ conversationRef: id, attachmentRef: id }).strict();
 export type SupportFile = z.infer<typeof supportFile>;
 
+export const reportProblem = z.object({
+  operation: z.literal("reportProblem"),
+  tryingToDo: message,
+  happenedInstead: message,
+}).strict();
+export const suggestChange = z.object({
+  operation: z.literal("suggestChange"),
+  improvement: message,
+  why: message.optional(),
+}).strict();
+export const rateGuide = z.object({
+  operation: z.literal("rateGuide"),
+  guide: z.string().min(1).max(80),
+  version: z.number().int().positive().max(2147483647),
+  helpful: z.boolean(),
+  saleRef: id.optional(),
+}).strict();
+export const helpFeedback = z.discriminatedUnion("operation", [reportProblem, suggestChange, rateGuide]);
+export type HelpFeedback = z.infer<typeof helpFeedback>;
+
 export const supportChange = z.discriminatedUnion("operation", [
+  reportProblem, suggestChange, rateGuide,
   crmInterest,
   z.object({ operation: z.literal("start"), subject: z.string().trim().min(1).max(200),
     kind: z.enum(["question", "bug", "suggestion"]), body: message }).strict(),
@@ -224,6 +245,10 @@ export type AccountPlan = {
   bodyLabel?: string;
   apply: (ref: string) => Promise<{
     templateRef?: string;
+    report?: {
+      id: string; live: boolean; category: "bug" | "suggestion"; field1: string; field2: string | null;
+      sender: { userId: string; userName: string; userEmail: string; userRole: string; agencyId: string | null; agencyName: string | null };
+    };
     newClient?: CreatedClient;
     draft?: DraftResult;
     personalTask?: { taskRef: string; version: string };

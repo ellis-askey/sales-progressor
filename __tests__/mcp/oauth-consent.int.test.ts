@@ -89,11 +89,12 @@ it.each([[], ["personal:settings"], ["business:admin"], ["support:messages"], fu
     expect(request.html).toContain("Owners can also review invoice layout and timing. Turning on a schedule can email clients regularly.");
     expect(request.html).toContain("Directors can also share billing totals, pending credits and terms status.");
     expect(request.html).toContain("Agencies can also share CRM requests.");
+    expect(request.html).toContain("You can also approve a guide rating or send text feedback with your account details to TSP.");
     expect(request.html).toContain("Share attachment names and sizes. Sharing one file also needs permission to make changes and separate approval in TSP each time.");
     expect((await decide(request, "allow", base, options)).status).toBe(303);
     const grant = await prisma.mcpOAuthGrant.findUniqueOrThrow({ where: { id: request.grant } });
     expect(grant.scopes).toEqual(["sales:read", "sales:write", ...options]);
-    expect(grant.accountBinding).toEqual(options.length ? JSON.stringify(["agency", agencyId, "director", 19]) : null);
+    expect(grant.accountBinding).toEqual(options.length ? JSON.stringify(["agency", agencyId, "director", 20]) : null);
   });
 it("rejects additional, repeated, unavailable and changed-role options", async () => {
   const request = await parked("sales:read personal:settings");

@@ -128,6 +128,7 @@ async function signInForConsent(page: Page, email: string) {
       await expect(page.getByText(/Owners can check outgoing requests/)).toBeVisible();
       await expect(page.getByText(/Owners can also review invoice layout/)).toBeVisible();
       await expect(page.getByText(/Share attachment names and sizes/)).toBeVisible();
+      await expect(page.getByText(/approve a guide rating/)).toBeVisible();
       await expect(page.getByText(/Directors can also share billing totals, pending credits and terms status/)).toBeVisible();
       await expect(page.getByText(/Agencies can also share CRM requests/)).toBeVisible();
       await expect(page.getByText("Each change needs your approval in TSP.", { exact: false })).toHaveCount(scope.includes("sales:write") ? 1 : 0);

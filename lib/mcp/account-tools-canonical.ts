@@ -61,6 +61,9 @@ export function registerAccountTools(server: McpServer, ctx: Context) {
       if (!permissions.includes(WRITE) || !actor.grantId) throw new Error();
       const result = await reviewAccountChange(subject, request, approvalRef);
       if ("executed" in result) {
+        if ("reportSaved" in result && result.reportSaved) {
+          return fileReply("TSP saved your feedback. No support conversation was opened. This does not confirm email delivery.", result);
+        }
         if (request.change.operation === "requestClient") {
           return fileReply("TSP processed the request. An eligible agency can respond in its Hub. Check outgoingRequests before trying again. No sales are assigned.", result);
         }
@@ -132,7 +135,7 @@ export function registerAccountTools(server: McpServer, ctx: Context) {
     inputSchema: { change: businessChange, approvalRef: ref },
   }, async ({ change, approvalRef }) => review({ action: "change_business_settings", change }, approvalRef));
   server.registerTool("preview_manage_support", {
-    description: "Review a new support conversation, a text reply or marking a thread read for the organisation. Shared with your team and TSP. Agency directors and negotiators can use requestCrm with one listed crmKey or an unlisted product name in other to register interest once per agency. This never starts a sync. Keep credentials and payment information out of messages.",
+    description: "Review a new support conversation, a text reply or marking a thread read for the organisation. Shared with your team and TSP. For the separate Help form, use reportProblem with what you were trying to do and what happened instead, or suggestChange with an improvement and optional reason. A report shares your account details and words with TSP feedback. No screenshot or shared conversation. For an explicit Did this help answer use rateGuide with guide, version and optional saleRef from search_help. Agency directors and negotiators can use requestCrm with one listed crmKey or an unlisted product name in other to register interest once per agency. This never starts a sync. Keep credentials and payment information out of messages.",
     inputSchema: { change: supportChange },
   }, async ({ change }) => review({ action: "manage_support", change }));
   server.registerTool("manage_support", {

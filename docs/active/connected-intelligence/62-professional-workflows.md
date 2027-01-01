@@ -6,8 +6,8 @@ Use the [pilot evidence](61-january-pilot.md) for the earlier local run. Every r
 
 | Current assessment | Guides |
 | --- | ---: |
-| D · Direct operation available for the principal step, variants need verification | 44 |
-| P · Partial support or adjacent evidence only | 56 |
+| D · Direct operation available for the principal step, variants need verification | 46 |
+| P · Partial support or adjacent evidence only | 54 |
 | G · No matching implementation identified | 0 |
 | T · Current signed-in TSP, identity provider or device step | 13 |
 | X · Retired professional workflow, separate from coverage | 1 |
@@ -17,6 +17,16 @@ The table records some local evidence on 114 of 114 rows, including failed compa
 **Zero unmatched guides does not mean full coverage.** For example, an assistant can request a memorandum from a draft. Upload, extraction and submission still happen in TSP. See the [implementation review](#implementation-review) for other open actions and API methods.
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
+
+### Help feedback and guide ratings
+
+- [x] Find a published guide with `search_help`. Use the exact guide, version, explicit yes or no and any saleRef from that search. With Support and permission to make changes, use `preview_manage_support` with rateGuide, review in TSP and apply once with `manage_support`. The [rating](../../../lib/services/mcp-help-feedback.ts) must still match an eligible, published guide. The daily count has no user, account, question or file. The signed decision stays in TSP’s approval history.
+- [x] For a separate [Help form](../../../components/feedback/ReportForm.tsx), use reportProblem with tryingToDo and happenedInstead, or suggestChange with improvement and optional why. Check the reporter, recipient and text before each approval. The report goes to TSP feedback. A live TSP notification can email the feedback inbox. Do not claim delivery. No shared conversation, automatic page address, device data, credentials or screenshot. Use Help in TSP for images. For a shared conversation use start or reply.
+- [x] [beginSupport](../../../app/agent/help/actions.ts) issues a short-lived browser referral with analytics consent. It does not open the conversation. Keep this and automatic views, failed searches and navigation signals in the browser. Opening a conversation through chat requires independent review and does not imply cookie consent.
+- [x] 131 authenticated checks, 517 focused tests, 10 database consent tests, 155 local acceptance checks and TypeScript passed. One of two concurrent ratings counted. A changed publication, another account, an altered vote, a different sender or a revoked grant blocked the old decision. The report created one feedback record and event without starting a conversation. A provider double exposed a sender comparison that depended on field order. After correction the matching sender worked, a changed reporter was blocked and a rejected notification left the email flag clear. No real mail.
+- [x] Checked the linked Help and feedback paths, registry, tests and migration. [Private proposals](../../../prisma/migrations/20270101014000_help_feedback_requests/migration.sql) cover W109 finish, W111 answer and W114 finish. The web form retains its text fields, optional screenshot, recipient and sender. Reused the existing delivery template. Help impact and milestone checks passed.
+- [x] Reviewed the reporter and guide rating disclosure in [light at 360 × 780](evidence/help-feedback/light.png) and [dark at 1280 × 960](evidence/help-feedback/dark.png). Chromium exercised the real connection page renderer and the menu of choices in the [mcp-connection-review specimen](../../../app/dev/canonical/McpConsentSpecimen.tsx) separately in both themes at both widths. The synthetic director could review who would receive access, read the three options, use Space to choose and reach the decision without sideways scrolling. The phone page scrolls vertically. The specimen has no submission. No new controls or layout changes. These were isolated renders. Repeat in the signed-in app and /dev/canonical on the release revision, including screen reader, device and owner review.
+- [ ] Check published guidance and compare the browser form and both hosted assistants after independent review. Confirm no screenshot, browser referral or accidental Support message in chat. Leave drafts private for owner review.
 
 ### One support attachment
 
@@ -520,7 +530,8 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | client-onboarding | `84804ace` | Review new managed clients and requests to independent agencies. Require the current owner and keep account setup links private. |
 | invoice-settings | `31f596a9` + `83e454f2` | Review one client invoice setting while keeping tax details, payment details and free text in TSP. The second commit identifies the verified Help checksum only. |
 | expected-exchange | `fce77179` | Check and change an estimate, review the other managed sales and show the exact portal notice. |
-| support-file | This candidate | Show attachments on shared support conversations and require separate approval to share each eligible file. |
+| support-file | `5373d58b` + `354237a9` | Show attachments on shared support conversations and require separate approval to share each eligible file. The second commit records the verified Help checksum. |
+| help-feedback | This candidate | Submit a separate text issue or suggestion and rate the exact published Help version. Keep optional browser analytics in TSP. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -955,7 +966,7 @@ One raw result from that run was `FILE ACCESS assignment removed deny {"list":tr
 
 ## Handover for the next chat
 
-**1 January 2027. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-support-file` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
+**1 January 2027. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-help-feedback` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
 
 ### Decisions already given
 
@@ -1131,9 +1142,9 @@ Record a test reference in the relevant column only after checking the business 
 | help.w106 | Manage account security | T | `get_connection_info` | Business account password, two-factor and sessions | [Directions only](#account-and-device-destinations) | — | — |
 | help.w107 | Choose business alerts | D | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Own choices only. Device permissions in TSP | [Personal choices and business gate](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w108 | Ask for help and find a reply | D | `get_support` `preview_manage_support` `manage_support` `preview_read_support_attachment` `read_support_attachment` | Start, reply, mark read and share one approved attachment. Upload in TSP | [Shared receipts and later replies](#shared-support-read-receipts) · [One attachment](#one-support-attachment) | — | — |
-| help.w109 | Report an issue or suggest a change | P | `preview_manage_support` `manage_support` | A support suggestion creates linked feedback. The separate feedback widget and screenshot are open | [One linked suggestion](../../../scripts/mcp-pilot-verify.ts) | — | — |
+| help.w109 | Report an issue or suggest a change | D | `preview_manage_support` `manage_support` | Text issue and suggestion forms. Keep screenshots in TSP | [One linked suggestion](../../../scripts/mcp-pilot-verify.ts) · [Help feedback](#help-feedback-and-guide-ratings) | — | — |
 | help.w110 | Change cookie preferences | T | `get_connection_info` | Local consent and cookie preferences | [Directions only](#account-and-device-destinations) | — | — |
-| help.w111 | Find relevant guidance | P | `search_help` | Search published role-eligible guides and open support | [Pilot](../../../scripts/mcp-pilot-verify.ts) publication, evidence, file and audience | — | — |
+| help.w111 | Find relevant guidance | D | `search_help` `preview_manage_support` `manage_support` | Search eligible guides, rate a published version and open support. Replay welcome in TSP | [Pilot](../../../scripts/mcp-pilot-verify.ts) publication, evidence, file and audience · [Help feedback](#help-feedback-and-guide-ratings) | — | — |
 | help.w114 | Connect an assistant | P | `get_connection_info` `list_pending_approvals` `check_approval_status` | Account links only. Sign in, connect, revoke and approve in TSP | [Consent, refresh, role and revocation](../../../scripts/mcp-pilot-verify.ts) · [Directions only](#account-and-device-destinations) | — | — |
 
 ## Additional work found in the application
@@ -1154,9 +1165,9 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 245 | 36 |
-| G | 77 | 78 |
-| H | 61 | 34 |
+| R | 246 | 37 |
+| G | 75 | 77 |
+| H | 62 | 34 |
 | X | 10 | 27 |
 
 - **R** has a related MCP operation to investigate. It can be a subset. For example, a chain can be created through MCP. Starting a chain and connecting its first neighbour atomically from the Hub needs a separate check.
@@ -1293,7 +1304,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [file-surveyors](../../../app/actions/file-surveyors.ts) | `getSavedSurveyors` | — | — | `preview_manage_booking` `preview_milestone_confirmation` `confirm_milestone` |
 | [forecast-target](../../../app/actions/forecast-target.ts) | `setAgencyMonthlyFeeTarget` | — | — | `change_business_settings` `get_business_settings` `get_reporting` `preview_change_business_settings` |
 | [future-glass-automated-emails](../../../app/actions/future-glass-automated-emails.ts) | `getFutureGlassEmailPreview` `getFutureGlassForecastPreview` | — | — | `get_email_activity` |
-| [help (page)](../../../app/agent/help/actions.ts) | `loadHelp` | `beginSupport` `helpSignal` | — | `search_help` |
+| [help (page)](../../../app/agent/help/actions.ts) | `helpSignal` `loadHelp` | — | `beginSupport` | `manage_support` `preview_manage_support` `search_help` |
 | [hub-cards](../../../app/actions/hub-cards.ts) | — | `dismissHubCardAction` | — | — |
 | [intro-call](../../../app/actions/intro-call.ts) | `completeIntroCallAction` `getIntroCallDataAction` `saveIntroCallNotesAction` `saveMoveInfoAgentAction` | `saveClientCostsAgentAction` | — | `get_handover` `record_handover` |
 | [invite-director](../../../app/actions/invite-director.ts) | — | — | `cancelDirectorInvitation` `inviteDirector` `resendInvitation` | — |
@@ -1573,7 +1584,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | `POST /api/consent` | H | — |
 | `GET /api/cron/client-chase` | X | — |
 | `GET /api/cron/solicitor-chase` | X | — |
-| `POST /api/feedback` | G | — |
+| `POST /api/feedback` | R | `manage_support` `preview_manage_support` |
 | `POST /api/file-time/end` | X | — |
 | `POST /api/file-time/heartbeat` | X | — |
 | `POST /api/file-time/start` | X | — |
@@ -1651,6 +1662,8 @@ After branch review and staging approval, use two separate disposable sales and 
 | “Add this phone number to the second buyer. Keep the email.” | Check the named person and phone in TSP. Verify the email, portal link and other people stay unchanged. Repeat with a duplicate and with access withdrawn. | — | — |
 | “Read the latest reply in Support and mark what you showed me as read.” | Add a reply after reading. The newer message must stay unread. Try the same request without Support access. | — | — |
 | “Read the screenshot on my support conversation.” | Check the exact organisation, filename, conversation and destination before sharing. Try changing file or connection, withdrawing the permission during transfer and reusing approval. Keep team receipts unchanged. | — | — |
+| “Report an issue to TSP. I was checking a date and the value was empty.” | Use a separate text report. Verify sender details and both answers before approval. Check no shared conversation, page data or screenshot. | — | — |
+| “That Help article was useful. Please record Yes.” | Review the exact guide, version and choice. Unpublish it before confirming. No vote should be recorded. Repeat with a fresh published guide. | — | — |
 | “Show my sales needing attention and explain the evidence for each.” | Count the same files and sides in the Hub. Repeat after removing an assignment. No address, name, search result or count from a hidden file. | — | — |
 | “Find all my completed sales matching this postcode. Show the next page.” | Keep the search and status. Verify all results are authorised. Repeat after removing a colleague’s assignment. Two identical save times must not hide a sale. | — | — |
 | “Where is Reminders? I can see my colleague’s file.” | Match TSP for a director, a negotiator with a colleague’s sale, a new assignment, past in-house work and a progressor. Compare Search on a phone and keyboard. Check New sale before and after adding a client. | — | — |
