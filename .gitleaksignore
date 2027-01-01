@@ -97,3 +97,6 @@ b154df3143f61e1cd5f1c61c28dccb7cca15c496:lib/command/help/decisions.jsonl:generi
 
 # Verified the review-access.ts checksum for automated client wording.
 cb608af283f1a23e9a1319db88fc3a05540373af:lib/command/help/decisions.jsonl:generic-api-key:278
+
+# Verified the review-access.ts checksum for chain agent email approvals.
+9ec4f29bd5166c716203ec1c915fc9e14e2073c9:lib/command/help/decisions.jsonl:generic-api-key:282
