@@ -25,8 +25,8 @@ const shape = {
       agent: name.optional(), email: email.optional(), phone: phone.optional() }).strict(),
   ]).optional().describe("Required for a chain. Omit for a standalone file. A supplied agent email is an invitation destination."),
 };
-const input = z.object(shape);
-export type ReplacementRequest = z.infer<typeof input>;
+export const replacementInput = z.object(shape).strict();
+export type ReplacementRequest = z.infer<typeof replacementInput>;
 
 export function registerReplacementTools(server: McpServer, ctx: ReplacementContext) {
   async function run(request: ReplacementRequest, approvalRef?: string) {
@@ -45,10 +45,9 @@ export function registerReplacementTools(server: McpServer, ctx: ReplacementCont
         return fileReply("The new buyer is on the active file. Check the chain, reminder settings and memorandum in TSP. " +
           (result.notificationsHeld ? "External notifications were held." : "Check delivery in TSP."), { executed: true, ...result });
       }
-      const { binding, heading, rows, consequence, propertyAddress } = await reviewReplacement(ctx, request);
-      const { ref, expiresInS } = await createPersistentApproval(ctx.mcp, ctx.actor.userId, binding, {
-        kind: "generic", propertyAddress, heading, rows, body: consequence, bodyLabel: "What will change",
-      }, undefined, ctx.actor.grantId);
+      const { binding, display } = await reviewReplacement(ctx, request);
+      const { propertyAddress,rows,body:consequence }=display;
+      const { ref, expiresInS } = await createPersistentApproval(ctx.mcp, ctx.actor.userId, binding, display, undefined, ctx.actor.grantId);
       const approvalUrl = new URL("/confirm-action?ref=" + encodeURIComponent(ref), ctx.baseUrl).href;
       await audit("proposed");
       return fileReply(consequence + "\nNo change yet. [Review this buyer change](" + approvalUrl + ")", {
@@ -65,7 +64,7 @@ export function registerReplacementTools(server: McpServer, ctx: ReplacementCont
   }
   server.registerTool("preview_replace_buyer", {
     description: "Prepare one replacement on an existing withdrawn or on-hold sale before exchange. Use only on an explicit request. " +
-      "Confirm the new buyer, payment method, price, professionals and any related sale. Never infer consent from a previous approval. For joint buyers or a draft transfer, continue in TSP.",
+      "Confirm the new buyer, payment method, price, professionals, referral effects and any related sale. Earned or received buyer broker fees stay with the former buyer. Only agency directors see amounts. Never infer consent from a previous approval. For joint buyers or a draft transfer, continue in TSP.",
     inputSchema: shape,
   }, async request => run(request));
   server.registerTool("replace_buyer", {

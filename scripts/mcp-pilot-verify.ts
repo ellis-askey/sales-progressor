@@ -380,6 +380,103 @@ async function main() {
       check("The queue drain leaves one unsent email on hold with a correspondence record", drained.sent === 0 &&
         drained.skipped === 1 && row.sentAt === null && row.errorAt === null && !!row.outboundMessageId);
       const other = await login();
+      if (process.argv.includes("--replacement-fees")) {
+        const {loadApproval}=await import("@/lib/mcp/http/confirm-page");
+        const {canReviewApproval}=await import("@/lib/mcp/http/review-access");
+        const member=await prisma.user.create({data:{agencyId:FIC.agencyA,name:"Draft colleague",role:"negotiator",mcpEnabled:true,
+          email:"fee-colleague@fic.example",canViewAllFiles:true}});
+        const token=(await login(member.id,member.sessionVersion)).access_token;
+        const api=async(name:string,args:object,t=first.access_token)=>{
+          const res=await (await rpc("tools/call",{name,arguments:args},t)).json();
+          return JSON.parse(res.result?.content?.[1]?.text??"{}");
+        };
+        const saleRef=FIC.saleA2;
+        const old=await prisma.buyerRound.create({data:{transactionId:saleRef,roundNumber:1}});
+        await prisma.propertyTransaction.update({where:{id:saleRef},data:{status:"withdrawn",activeBuyerRoundId:old.id,
+          agentUserId:member.id,tenure:"freehold",purchaseType:"mortgage",brokerReferralFee:12345,brokerReferralFeeReceived:true}});
+        await prisma.contact.create({data:{propertyTransactionId:saleRef,buyerRoundId:old.id,roleType:"purchaser",name:"Prior Example"}});
+        const base={transactionId:saleRef,firmNameSnapshot:"Historic firm",notes:"Confidential agency notes"};
+        const fee=await prisma.referral.create({data:{...base,kind:"buyer_broker",buyerRoundId:old.id,feePence:12345,vat:"inc"}});
+        const legal=await prisma.referral.create({data:{...base,kind:"buyer_solicitor",buyerRoundId:old.id,feePence:30000}});
+        const seller=await prisma.referral.create({data:{...base,kind:"seller_solicitor",feePence:99999}});
+        const onward=await prisma.referral.create({data:{...base,kind:"onward_broker",feePence:11000}});
+        const buyer={saleRef,purchaseType:"mortgage",buyer:{name:"Incoming Sample"}};
+        const preview=(extra:object={},t?:string)=>api("preview_replace_buyer",{...buyer,...extra},t);
+        const commit=(approvalRef:string,t?:string)=>api("replace_buyer",{...buyer,approvalRef},t);
+        const review=async(ref:string,uid=id)=>{
+          const record=await loadApproval(prisma,ref);
+          assert(record && await canReviewApproval(record,uid) && !await canReviewApproval(record,FIC.userBDirector));
+          return record;
+        };
+        const pending=await preview();
+        const rows=JSON.stringify(pending.rows);
+        check("Pending and buyer solicitor removals are explicit. No fee notes, seller fees or unrelated amounts",
+          rows.includes("Pending") && rows.includes("solicitor referral") && !/Confidential|999|123.45|300.00/.test(rows));
+        const before=await review(pending.approvalRef);
+        const earned=async(data:object)=>prisma.referral.update({where:{id:fee.id},data});
+        await earned({status:"earned",earnedAt:new Date()});
+        check("A newly earned broker fee prevents review of the old removal",!await canReviewApproval(before,id));
+        const kept=await preview();
+        const approved=await review(kept.approvalRef);
+        check("The same property and outgoing buyer identify a preserved earned fee with VAT",
+          JSON.stringify(kept.rows).includes("£123.45 including VAT") && JSON.stringify(approved.display).includes("stays on their record"));
+        await prisma.user.update({where:{id},data:{role:"negotiator",canViewAllFiles:true}});
+        check("Losing director access closes an earlier amount review",!await canReviewApproval(approved,id));
+        await prisma.user.update({where:{id},data:{role:"director"}});
+        assert(await simulateReview(kept.approvalRef));
+        await earned({feePence:23456});
+        check("A corrected fee invalidates an approved replacement without moving the buyer",!(await commit(kept.approvalRef)).executed &&
+          (await prisma.propertyTransaction.findUniqueOrThrow({where:{id:saleRef}})).activeBuyerRoundId===old.id);
+        const changed=await preview();
+        await simulateReview(changed.approvalRef);
+        await earned({status:"received",receivedAt:new Date()});
+        check("Recording receipt requires fresh approval",!(await commit(changed.approvalRef)).executed &&
+          JSON.stringify((await preview()).rows).includes("Received · £234.56"));
+        const firm=await prisma.brokerFirm.create({data:{name:"Temporary broker"}});
+        const handler=await prisma.brokerContact.create({data:{firmId:firm.id,name:"Demo Person",isDemo:true}});
+        const choice={broker:{firmId:firm.id,handlerId:handler.id}};
+        const solicitorFirm=await prisma.solicitorFirm.create({data:{name:"Fictional Practice"}});
+        const solicitorHandler=await prisma.solicitorContact.create({data:{firmId:solicitorFirm.id,name:"Demo Handler",isDemo:true}});
+        check("Demo solicitor and broker contacts do not reach the preview",!(await preview(choice)).approvalRef &&
+          !(await preview({solicitor:{firmId:solicitorFirm.id,handlerId:solicitorHandler.id}})).approvalRef);
+        await prisma.brokerContact.update({where:{id:handler.id},data:{isDemo:false}});
+        const selected=await review((await preview(choice)).approvalRef);
+        await prisma.brokerFirm.update({where:{id:firm.id},data:{isDemo:true}});
+        check("A broker firm moved into demo cannot be reviewed or selected",!await canReviewApproval(selected,id) && !(await preview(choice)).approvalRef);
+        const memberReview=await preview({},token);
+        const named=await review(memberReview.approvalRef,member.id);
+        check("An authorised negotiator sees the consequence without any commercial amounts",
+          JSON.stringify(memberReview.rows).includes("stays on their record") && !/234.56|23456|999.99|Confidential/.test(JSON.stringify(named.display)));
+        const fresh=await preview();
+        assert(await simulateReview(fresh.approvalRef));
+        const result=await commit(fresh.approvalRef);
+        const after=await prisma.propertyTransaction.findUniqueOrThrow({where:{id:saleRef}});
+        const remaining=await prisma.referral.findMany({where:{transactionId:saleRef}});
+        check("One replacement keeps the paid row on the former buyer, leaves both seller rows, clears the solicitor and starts fresh",
+          result.executed && !(await commit(fresh.approvalRef)).executed && after.activeBuyerRoundId!==old.id &&
+          after.brokerReferralFee===null && remaining.some(r=>r.id===fee.id && r.buyerRoundId===old.id && r.status==="received") &&
+          remaining.some(r=>r.id===seller.id) && remaining.some(r=>r.id===onward.id) && !remaining.some(r=>r.id===legal.id || r.buyerRoundId===after.activeBuyerRoundId));
+        const history=(t?:string)=>api("get_buyer_history",{saleRef,roundRef:old.id},t);
+        const record=await history();
+        const limited=await history(token);
+        check("The file director can check the archived fee. No private notes or amount for a negotiator",
+          record.brokerReferrals?.[0]?.feePence===23456 && !JSON.stringify(record).includes("Confidential agency") &&
+          limited.historical && !limited.brokerReferrals && !JSON.stringify(limited).includes("23456"));
+        await prisma.propertyTransaction.update({where:{id:saleRef},data:{status:"withdrawn"}});
+        const secondFee=await prisma.referral.create({data:{...base,kind:"buyer_broker",buyerRoundId:after.activeBuyerRoundId,
+          feePence:7000,status:"pending"}});
+        const next={...buyer,buyer:{name:"Next Example"}};
+        const another=await preview(next,token);
+        const shown=await review(another.approvalRef,member.id);
+        assert(JSON.stringify(shown.display).includes("Pending · removed"));
+        assert(await activatePersistentApproval((sql,p)=>prisma.$queryRawUnsafe(sql,...p),another.approvalRef,member.id));
+        const again=await api("replace_buyer",{...next,approvalRef:another.approvalRef},token);
+        check("A second restart by a negotiator removes only the new pending fee. The first received fee stays with its original buyer",
+          again.executed && !await prisma.referral.findUnique({where:{id:secondFee.id}}) &&
+          (await history()).brokerReferrals[0].feePence===23456 && (await prisma.referral.count({where:{transactionId:saleRef}}))===3);
+        console.log("REPLACEMENT FEE CHECKS PASSED",passed);
+        return;
+      }
       if (process.argv.includes("--earlier-drafts")) {
         const {loadApproval}=await import("@/lib/mcp/http/confirm-page");
         const {canReviewApproval}=await import("@/lib/mcp/http/review-access");

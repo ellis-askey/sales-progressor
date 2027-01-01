@@ -61,6 +61,8 @@ async function main() {
         data: { status: "withdrawn", activeBuyerRoundId: previous.id } });
       await app.contact.create({ data: { propertyTransactionId: FIC.saleA2, buyerRoundId: previous.id,
         roleType: "purchaser", name: "Former Example" } });
+      await app.referral.create({data:{transactionId:FIC.saleA2,buyerRoundId:previous.id,kind:"buyer_broker",
+        firmNameSnapshot:"Fictional broker",status:"earned",earnedAt:new Date(),feePence:16725,vat:"plus"}});
       const pilot = await app.user.create({ data: { email, name: "TOTP Pilot", role: "director", agencyId: FIC.agencyA,
         mcpEnabled: true, canViewAllFiles: true, password: await hash(password, 10), totpSecret,
         agentPreferences: { agentBellClearedAt: new Date().toISOString(), notifications: { morningDigest: false, clientConfirmationEmails: true,

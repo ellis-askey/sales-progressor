@@ -87,6 +87,16 @@ export async function canReviewApproval(a: ApprovalRecord, uid: string): Promise
       const fresh = await currentSetupChoice({ mcp, scope, actor: { ...actor, grantId: a.grant_id } }, a.display.setupChoice.request);
       return isDeepStrictEqual(fresh, a.display);
     }
+    if (live.action==="replace_buyer") {
+      const selection=a.display?.replacementReview;
+      if (!selection || selection.request.saleRef!==live.saleId) return false;
+      const { replacementInput }=await import("../replacement-tools-canonical");
+      const { reviewReplacement }=await import("@/lib/services/mcp-replacement");
+      const { canAgentAccessFile }=await import("@/lib/security/agent-file-access");
+      const fresh=await reviewReplacement({mcp,scope,identity,actor:{...actor,grantId:a.grant_id},baseUrl:"",
+        canOpen:file=>canAgentAccessFile({user:identity},file)},replacementInput.parse(selection.request));
+      return isDeepStrictEqual(fresh.display,a.display);
+    }
     if (live.action === "contact_remove" || a.display?.partyEdit) {
       const remove = live.action === "contact_remove";
       const selection = remove ? a.display?.contactRemoval : a.display?.partyEdit;

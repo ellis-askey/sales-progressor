@@ -2,6 +2,7 @@ import "server-only";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { FileRefusal } from "@/lib/mcp/actions/reviewed-file";
+import { safeActivityInput } from "@/lib/mcp/secure-copy";
 import { consumeApprovalOnTx, hashPayload } from "@/lib/mcp/actions/persistence";
 import { scopeOwnershipWhere } from "@/lib/security/access-scope";
 import { titleCase } from "@/lib/utils";
@@ -53,7 +54,7 @@ const pounds = (value: number | null) => value == null ? "Unset"
 async function plan(db: Tx, ctx: Context, request: Request) {
   const input = prepareInput(request);
   const file = await db.propertyTransaction.findFirst({
-    where: scopeOwnershipWhere(ctx.scope, request.saleRef),
+    where: {AND:[scopeOwnershipWhere(ctx.scope, request.saleRef),{isDemo:false}]},
     select: {
       id: true, status: true, agentUserId: true, assignedUserId: true, agencyId: true, progressionBusinessId: true,
       propertyAddress: true, purchasePrice: true, tenure: true, purchaseType: true, exchangedAt: true,
@@ -90,10 +91,10 @@ async function plan(db: Tx, ctx: Context, request: Request) {
   });
   const handler = { id: true, name: true, updatedAt: true, firm: { select: { name: true } } } as const;
   const solicitor = request.solicitor && await db.solicitorContact.findFirst({
-    where: { id: request.solicitor.handlerId, firmId: request.solicitor.firmId, firm: { isDemo: false } }, select: handler,
+    where: { id: request.solicitor.handlerId, firmId: request.solicitor.firmId, isDemo:false, firm: { isDemo: false } }, select: handler,
   });
   const broker = request.broker && await db.brokerContact.findFirst({
-    where: { id: request.broker.handlerId, firmId: request.broker.firmId }, select: handler,
+    where: { id: request.broker.handlerId, firmId: request.broker.firmId, isDemo:false, firm:{isDemo:false} }, select: handler,
   });
   if ((request.solicitor && !solicitor) || (request.broker && !broker)) {
     refuse("Check each professional and their firm in the directory.");
@@ -125,8 +126,27 @@ async function plan(db: Tx, ctx: Context, request: Request) {
       ? [related.stubPropertyAddress, related.stubAgencyName, related.stubAgentName, related.stubAgentEmail, related.stubAgentPhone].filter(Boolean).join(", ")
       : related.kind === "none" ? "None" : "Unknown, follow up in TSP" },
   ];
-  const consequence = "Restart the sale with this buyer. Archive the previous round and its introduction notes. " +
-    "Reset buyer details, milestones, referrals and reminders under TSP’s relisting rules. The seller stays on the file and can see the restart. " +
+  // Same buyer attribution as applyRelistReferralRules. The director-only
+  // amount must never widen who is allowed to make a buyer change.
+  const director = ctx.scope.kind==="agency" && ctx.identity.role==="director" && ctx.identity.agencyId===file.agencyId;
+  const referrals=await db.referral.findMany({where:{transactionId:file.id,buyerRoundId:round.id,
+    kind:{in:["buyer_broker","buyer_solicitor"]}},orderBy:{id:"asc"},
+    select:{id:true,kind:true,status:true,feePence:true,vat:true,updatedAt:true}});
+  if (new Set(referrals.map(r=>r.kind)).size!==referrals.length)
+    refuse("Review the duplicate buyer referrals in TSP before restarting this sale.");
+  const outgoing=referrals.find(r=>r.kind==="buyer_broker");
+  if (outgoing && outgoing.status!=="pending") {
+    const fee=director && outgoing.feePence!=null ? pounds(outgoing.feePence)+(outgoing.vat==="inc"?" including VAT":" plus VAT") :
+      director ? "Amount unset" : "Amount kept in TSP";
+    rows.push({label:"Previous buyer’s broker referral",value:(outgoing.status==="received"?"Received":"Earned")+" · "+fee+" · stays on their record"});
+  } else if (outgoing) {
+    rows.push({label:"Previous buyer’s broker referral",value:"Pending · removed when the buyer changes"});
+  }
+  if (referrals.some(r=>r.kind==="buyer_solicitor"))
+    rows.push({label:"Previous buyer’s solicitor referral",value:"Removed when the buyer changes"});
+  if (rows.some(r=>!safeActivityInput(r.value) || /[<>\r\n]/.test(r.value))) refuse("Check the people and property in TSP.");
+  const consequence = "Restart the sale with this buyer. Archive the previous buyer and their introduction notes. " +
+    "Reset buyer details, milestones and reminders. The new buyer starts without referrals. Seller referrals stay in place. The seller can see the restart. " +
     (link ? "Update the chain and detach the previous buyer’s related sale where applicable. " : "") +
     (holdNotifications ? "External notifications for this change are held."
       : "Notify the file owner." + (file.serviceType === "outsourced" ? " TSP can send the new buyer an introduction." : "") +
@@ -135,10 +155,12 @@ async function plan(db: Tx, ctx: Context, request: Request) {
   const binding = {
     action: "replace_buyer", saleId: file.id, agencyId: file.agencyId ?? file.progressionBusinessId ?? ctx.actor.agency,
     payloadHash: hashPayload({ request, input, rows, consequence }),
-    stateVersion: hashPayload({ file, round, people, milestones, link, chain, solicitor, broker, holdNotifications }),
+    stateVersion: hashPayload({ file, round, people, milestones, link, chain, solicitor, broker, holdNotifications, director, referrals }),
   };
-  return { binding, input, holdNotifications, propertyAddress: file.propertyAddress, rows, consequence,
-    heading: "Replace the buyer on " + file.propertyAddress + "?" };
+  const display={kind:"generic" as const,propertyAddress:file.propertyAddress,rows,body:consequence,bodyLabel:"What will change",
+    heading:"Replace the buyer on "+file.propertyAddress+"?",
+    replacementReview:{request,snapshot:hashPayload(binding)}};
+  return { binding,input,holdNotifications,display };
 }
 
 export async function reviewReplacement(ctx: Context, request: Request) {
@@ -155,6 +177,7 @@ export async function replaceBuyer(ctx: Context, request: Request, ref: string) 
     async authorize(db) {
       await db.$queryRaw`SELECT id FROM "PropertyTransaction" WHERE id = ${request.saleRef} FOR UPDATE`;
       await eligible(ctx, request.saleRef);
+      await db.$queryRaw`SELECT id FROM "Referral" WHERE "transactionId"=${request.saleRef} ORDER BY id FOR UPDATE`;
       const fresh = await plan(db, ctx, request);
       if (hashPayload(fresh.binding) !== hashPayload(before.binding)) refuse("The file changed. Start a fresh review.");
       const consumed = await consumeApprovalOnTx(db, {

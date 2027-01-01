@@ -1018,6 +1018,7 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     await page.goto(review.approvalUrl);
     await expect(page.getByText("Incoming Example", { exact: true })).toBeVisible();
     await expect(page.getByText("Former Example", { exact: true })).toBeVisible();
+    await expect(page.getByText("Earned · £167.25 plus VAT · stays on their record",{exact:true})).toBeVisible();
     await page.getByRole("button", { name: "Approve", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Action approved" })).toBeVisible({ timeout: 30000 });
     expect(await replace()).toMatchObject({ executed: true, round: 2, notificationsHeld: true });
@@ -1033,7 +1034,12 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
       arguments: { saleRef: env.replacementRef, roundRef: history.rounds[0].roundRef } }));
     expect(archived).toContain("Former Example");
     expect(archived).not.toContain("Incoming Example");
-    console.log("Replacement reviewed and executed once. Previous buyer is separate.");
+    const priorRecord=js<{brokerReferrals:{feePence:number;status:string}[]}>(await client.callTool({
+      name:"get_buyer_history",arguments:{saleRef:env.replacementRef,roundRef:history.rounds[0].roundRef},
+    }));
+    expect(priorRecord.brokerReferrals).toHaveLength(1);
+    expect(priorRecord.brokerReferrals[0]).toMatchObject({feePence:16725,status:"earned"});
+    console.log("Replacement approved once. Earned fee remains against the previous buyer.");
     {
       // Compare a real signed-in tool call with the file itself. A recorded
       // phone call must not have an email receipt or an email viewer.
