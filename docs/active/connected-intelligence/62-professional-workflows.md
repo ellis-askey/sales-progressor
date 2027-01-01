@@ -18,6 +18,15 @@ The table records some local evidence on 114 of 114 rows, including failed compa
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
 
+### Email signatures and sign-offs
+
+- [x] Reconnect for updated optional permissions. In `get_personal_settings`, use section signature for your own wording, missing fields, styles and template footer. Give saleRef for [Compose](../../../app/api/agent/compose-signature-preview/route.ts) and [Chase](../../../app/api/chase/signature-preview/route.ts) previews. A progression file uses the client agency’s sign-off. The preview has text only. Images and links stay in TSP.
+- [x] For your own changes use `preview_change_personal_settings` and `change_personal_settings` with signature. A progression owner can use section clientSignature and one active clientRef in `get_business_settings`, then the corresponding Business administration preview and change. Review the target and one option at a time. Choose a sign-off phrase or saved mode, replace custom wording with plain text, apply a source formatting correction or request one test. Approve each separately. Tests go to the signed-in person only. A held test sends nothing.
+- [x] The [local signature pilot](../../../scripts/mcp-pilot-verify.ts) passed 144 checks, including old consent, cross-connection refusal, edited signature, both file contexts, removed client and lost assignment. Other local runs passed 448 general, 46 HTTP, 615 focused and 164 acceptance checks. Counts overlap. Ten [provider simulations](../../../__tests__/mcp/signature.test.ts) covered sender, recipient, greeting, signature and delivery changes, revoked access and uncertain results. No real messages sent.
+- [x] Both signed-in Chromium scenarios passed. The new phrase appeared on the template footer. Checked the keyboard choices and permissions on [phone](evidence/email-signatures/light.png), [desktop](evidence/email-signatures/dark.png) and [Canonical](evidence/email-signatures/canonical.png). The existing mcp-connection-review specimen uses the same renderer. The text fits, though reading all opt-ins takes several screens on a phone.
+- [x] **Help impact** W031, W077, W093, W105 and W114 finish have [private proposals](../../../prisma/migrations/20270101051500_help_email_signatures/migration.sql). Checked other shared handlers, registry and migration. Nothing approved or published.
+- [ ] Verify in hosted Claude and ChatGPT. Check file settings and actual test delivery with designated addresses. Rich paste, image upload, import and permanent image removal remain in TSP. The [image route](../../../app/api/agent/signature-image/route.ts) reuses object paths. An approved removal must never delete a later replacement.
+
 ### File Summary
 
 - [x] Ask for the File Summary already saved in TSP. `get_sale_details` view fileSummary reads the same cache and stale rule as the [file button](../../../components/transaction/FileSummaryButton.tsx). A missing summary triggers no AI call. Content from before the current buyer or containing private details is withheld. Check current steps independently.
@@ -614,7 +623,8 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | activity-alerts | `86f3840a` | Only alert the requested original author and eligible named colleagues on the current discussion. |
 | activity-sharing | `fdb05748` | Explicit conversation sharing, portal audience and reviewed delivery. |
 | client-updates | `961fb702` | Read saved client updates and distinguish the final record from alert delivery. |
-| file-summary | This candidate | Read the saved summary and approve an AI refresh for this file. |
+| file-summary | `098aa9a8` | Read the saved summary and approve an AI refresh for this file. |
+| email-signatures | This candidate | Preview personal and client sign-offs and approve changes and tests. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -1145,7 +1155,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w028 | Pause or withdraw a sale | D | `get_automation_state` `preview_change_status` `change_status` | Test hold, withdraw and resume against chain and reminder effects | [Hold, resume, withdrawal and restored buyer reminder](#sale-outcome-checks) and [hold details](#hold-details-verification) | — | — |
 | help.w029 | Handle a replacement buyer | P | `preview_replace_buyer` `replace_buyer` `get_buyer_history` | Relist with a new buyer and retain isolated previous rounds | [Pilot](../../../scripts/mcp-pilot-verify.ts) subset | — | — |
 | help.w030 | Record the introductory call | P | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` `get_handover` `preview_record_handover` `record_handover` | Check costs in TSP. Recheck care timing and notifications after approval | [Pilot](../../../scripts/mcp-pilot-verify.ts) covers separate notes, moves, completion and stale approvals | — | — |
-| help.w031 | Keep a note or send email | P | `get_sticky_notes` `preview_manage_sticky_note` `manage_sticky_note` `add_sale_note` `get_sale_activity` `preview_manage_sale_activity` `manage_sale_activity` `prepare_email` `preview_email` `send_email` `get_correspondence` `preview_resolve_email_suggestion` `resolve_email_suggestion` | Personal contact history, positioning sticky notes and follow-ups | [Pilot](../../../scripts/mcp-pilot-verify.ts) sticky changes and held email · [Suggestions](#suggestions-on-incoming-emails) · [Discussions](#file-activity-discussions) · [Activity privacy](#activity-privacy-on-a-shared-sale) · [Reply alerts](#activity-reply-alerts) · [Client sharing](#sharing-a-conversation-with-clients) · [Saved updates](#saved-client-updates) | — | — |
+| help.w031 | Keep a note or send email | P | `get_personal_settings` `get_sticky_notes` `preview_manage_sticky_note` `manage_sticky_note` `add_sale_note` `get_sale_activity` `preview_manage_sale_activity` `manage_sale_activity` `prepare_email` `preview_email` `send_email` `get_correspondence` `preview_resolve_email_suggestion` `resolve_email_suggestion` | Personal contact history, positioning sticky notes and follow-ups | [Pilot](../../../scripts/mcp-pilot-verify.ts) sticky changes and held email · [Suggestions](#suggestions-on-incoming-emails) · [Discussions](#file-activity-discussions) · [Activity privacy](#activity-privacy-on-a-shared-sale) · [Reply alerts](#activity-reply-alerts) · [Client sharing](#sharing-a-conversation-with-clients) · [Saved updates](#saved-client-updates) · [Signatures](#email-signatures-and-sign-offs) | — | — |
 | help.w032 | Invite or re-invite a client | P | `preview_invite_to_portal` `invite_to_portal` `get_portal_engagement` | Check resend, invite mode, expiry and recipient changes | [Single held invite, replay and portal link rotation](../../../scripts/mcp-canonical-verify.ts) | — | — |
 | help.w033 | Add and find documents | P | `get_documents` `preview_read_document` `read_document` | Upload, large files and native rendering after per-document consent | [Sharing subset](../../../scripts/mcp-pilot-verify.ts), simulated storage | — | — |
 | help.w034 | Find file conversations | P | `get_correspondence` `search_inbound_correspondence` | Verify eligible message channels and thread replies | [Filed email, other agency denial and loss of access](#sale-outcome-checks) | — | — |
@@ -1193,7 +1203,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w074 | Find a solicitor or broker | D | `find_solicitor` `find_broker` | Verify directory results under both scopes | [Director and negotiator, demo people and firms excluded](#sale-outcome-checks) | — | — |
 | help.w075 | Maintain a preferred partner | P | `get_business_settings` `preview_change_business_settings` `change_business_settings` `find_solicitor` | Verify shared contact, file visibility, fee agreements and partner profiles in each client | [Director checks](#preferred-partners) | — | — |
 | help.w076 | Understand performance and time periods | P | `get_reporting` `get_business_settings` `preview_change_business_settings` `change_business_settings` | Verify team, period and referral statistics and the fee audience | [Performance periods and fee comparison](#completion-diary-and-performance) · [Forecast](#monthly-fee-target) | — | — |
-| help.w077 | Maintain personal details | P | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Profile fields with review. Sign-in address and photos stay in TSP | [Job title](../../../scripts/mcp-pilot-verify.ts) · [Personal connections and setup](#account-setup-and-connections) | — | — |
+| help.w077 | Maintain personal details | P | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Profile fields with review. Sign-in address and photos stay in TSP | [Job title](../../../scripts/mcp-pilot-verify.ts) · [Personal connections and setup](#account-setup-and-connections) · [Signatures](#email-signatures-and-sign-offs) | — | — |
 | help.w078 | Secure or recover access | T | `get_connection_info` | Password, two-factor and session management | [Directions only](#account-and-device-destinations) | — | — |
 | help.w079 | Request data or account changes | T | `get_connection_info` | Export personal data or request deletion | [Directions only](#account-and-device-destinations) | — | — |
 | help.w080 | Invite and manage colleagues | P | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Agency rename and file visibility. Invitations, membership and other changes open | [Team scope](../../../scripts/mcp-pilot-verify.ts) | — | — |
@@ -1209,7 +1219,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w090 | Configure the client experience | P | `get_business_settings` `preview_change_business_settings` `change_business_settings` `get_automation_state` `preview_amend_sale_details` `amend_sale_details` | Check defaults and file overrides in the integrated pages | [Key dates](#client-settings-verification) | — | — |
 | help.w091 | Prepare the welcome call | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Check personal and agency scripts and resets separately | [Director and negotiator](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | clients.first | Add a first client | D | `list_client_agencies` `get_business_settings` `preview_change_business_settings` `change_business_settings` | Managed setup or independent request. Director activation stays in TSP | [Client onboarding](#first-client-agency) | — | — |
-| help.w093 | Maintain a client relationship | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Incoming agency introductions, pending name, removal and reinstatement | [Owner checks](#client-agencies) · [Agency introductions](#incoming-agency-introductions) | — | — |
+| help.w093 | Maintain a client relationship | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Incoming agency introductions, pending name, removal and reinstatement | [Owner checks](#client-agencies) · [Agency introductions](#incoming-agency-introductions) · [Signatures](#email-signatures-and-sign-offs) | — | — |
 | help.w094 | Manage agency contacts | P | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Names, visibility, main contact, pending removal and reinstatement. Invitation lifecycle and address changes stay open | [Owner checks](#client-agencies) | — | — |
 | help.w095 | Set client terms and defaults | P | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Client rates. Check service settings, links and mailboxes separately | [Owner checks](#client-agencies) | — | — |
 | help.w096 | Manage the progression team | P | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Team list and file access. Trial invites, removal and reactivation separately | [Owner access](../../../scripts/mcp-pilot-verify.ts) | — | — |
@@ -1221,14 +1231,14 @@ Record a test reference in the relevant column only after checking the business 
 | help.w102 | Verify a business sender | P | `get_business_settings` | Check sender and domain status. Verification remains in TSP | [Owner status](#business-sender-status) | — | — |
 | templates.share | Share templates | D | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` `get_business_settings` `preview_change_business_settings` `change_business_settings` | Test all owner and director variations. Sending an email is separate | [Private and shared copies](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w104 | Check personal integrations | D | `get_personal_settings` | Own sync status. Provider setup, repair and credentials stay in TSP | [Personal connections and setup](#account-setup-and-connections) | — | — |
-| help.w105 | Change personal details | D | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Profile fields. Sign-in address and photos stay in TSP | [Four profile fields](#property-and-personal-details) · [Personal connections and setup](#account-setup-and-connections) | — | — |
+| help.w105 | Change personal details | D | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Profile fields. Sign-in address and photos stay in TSP | [Four profile fields](#property-and-personal-details) · [Personal connections and setup](#account-setup-and-connections) · [Signatures](#email-signatures-and-sign-offs) | — | — |
 | help.w106 | Manage account security | T | `get_connection_info` | Business account password, two-factor and sessions | [Directions only](#account-and-device-destinations) | — | — |
 | help.w107 | Choose business alerts | D | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Own choices only. Device permissions in TSP | [Personal choices and business gate](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w108 | Ask for help and find a reply | D | `get_support` `preview_manage_support` `manage_support` `preview_read_support_attachment` `read_support_attachment` | Start, reply, mark read and share one approved attachment. Upload in TSP | [Shared receipts and later replies](#shared-support-read-receipts) · [One attachment](#one-support-attachment) | — | — |
 | help.w109 | Report an issue or suggest a change | D | `preview_manage_support` `manage_support` | Text issue and suggestion forms. Keep screenshots in TSP | [One linked suggestion](../../../scripts/mcp-pilot-verify.ts) · [Help feedback](#help-feedback-and-guide-ratings) | — | — |
 | help.w110 | Change cookie preferences | T | `get_connection_info` | Local consent and cookie preferences | [Directions only](#account-and-device-destinations) | — | — |
 | help.w111 | Find relevant guidance | D | `search_help` `preview_manage_support` `manage_support` | Search eligible guides, rate a published version and open support. Replay welcome in TSP | [Pilot](../../../scripts/mcp-pilot-verify.ts) publication, evidence, file and audience · [Help feedback](#help-feedback-and-guide-ratings) | — | — |
-| help.w114 | Connect an assistant | P | `get_connection_info` `list_pending_approvals` `check_approval_status` | Account links only. Sign in, connect, revoke and approve in TSP | [Consent, refresh, role and revocation](../../../scripts/mcp-pilot-verify.ts) · [Directions only](#account-and-device-destinations) · [Approved refresh](#file-summary) | — | — |
+| help.w114 | Connect an assistant | P | `get_connection_info` `list_pending_approvals` `check_approval_status` | Account links only. Sign in, connect, revoke and approve in TSP | [Consent, refresh, role and revocation](../../../scripts/mcp-pilot-verify.ts) · [Directions only](#account-and-device-destinations) · [Approved refresh](#file-summary) · [Signatures](#email-signatures-and-sign-offs) | — | — |
 
 ## Additional work found in the application
 
@@ -1248,8 +1258,8 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 260 | 38 |
-| G | 55 | 76 |
+| R | 266 | 40 |
+| G | 49 | 74 |
 | H | 63 | 34 |
 | X | 15 | 27 |
 
@@ -1376,7 +1386,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [dismiss-chain-decline](../../../app/actions/dismiss-chain-decline.ts) | — | `dismissChainDecline` | — | — |
 | [draft-update](../../../app/actions/draft-update.ts) | `saveDraftNoteAction` | `sendDraftClientUpdateAction` | — | `preview_manage_sale_activity` `manage_sale_activity` |
 | [email-suggestions](../../../app/actions/email-suggestions.ts) | `applyEmailSuggestionAction` `dismissEmailSuggestionAction` | — | — | `get_correspondence` `preview_resolve_email_suggestion` `resolve_email_suggestion` `preview_milestone_confirmation` `confirm_milestone` `preview_grow_chain` `grow_chain` |
-| [email-templates](../../../app/actions/email-templates.ts) | `createEmailTemplate` `deleteEmailTemplate` `duplicateEmailTemplate` `getTemplatePreviewContext` `listEmailTemplates` `updateEmailTemplate` | `getMyTemplateFooter` | — | `get_personal_settings` `get_business_settings` `change_personal_settings` `change_business_settings` |
+| [email-templates](../../../app/actions/email-templates.ts) | `createEmailTemplate` `deleteEmailTemplate` `duplicateEmailTemplate` `getMyTemplateFooter` `getTemplatePreviewContext` `listEmailTemplates` `updateEmailTemplate` | — | — | `get_personal_settings` `get_business_settings` `change_personal_settings` `change_business_settings` |
 | [enquiries](../../../app/actions/enquiries.ts) | `getEnquiryChaseEmailAction` `getEnquiryHistoryAction` `logEnquiryChaseAction` `logEnquiryMovementAction` `markEnquiriesRaisedAction` `markEnquiriesSatisfiedAction` `markEnquiryChasedAction` `markRaiseChasedAction` `sendEnquiryChaseAction` `setEnquiryExpectedDateAction` `setEnquiryPackHoldAction` `setEnquiryOutstandingAction` `setEnquirySnoozeAction` `snoozeEnquiryRaiseAction` | — | — | `get_enquiries` `manage_enquiry` `send_enquiry_chase` `confirm_milestone` |
 | [exchange-day](../../../app/actions/exchange-day.ts) | — | `cancelExchangeDayAction` `startExchangeDayAction` | — | — |
 | [experimental-appearance](../../../app/actions/experimental-appearance.ts) | — | — | `setExperimentalAppearanceAction` | — |
@@ -1418,7 +1428,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [send-quote-link](../../../app/actions/send-quote-link.ts) | — | `sendQuoteLinkToBuyerAction` | — | — |
 | [sent-chase-email](../../../app/actions/sent-chase-email.ts) | `getSentChaseEmailAction` | — | — | `get_automation_state` `get_email_activity` |
 | [sessions](../../../app/actions/sessions.ts) | — | — | `signOutAllDevicesAction` | — |
-| [signature](../../../app/actions/signature.ts) | — | `applySignatureSourceAction` `previewSignatureAction` `saveSignOffAction` `saveSignatureAction` `sendSignatureTestAction` | — | — |
+| [signature](../../../app/actions/signature.ts) | `applySignatureSourceAction` `previewSignatureAction` `saveSignOffAction` `saveSignatureAction` `sendSignatureTestAction` | — | — | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` `get_business_settings` `preview_change_business_settings` `change_business_settings` |
 | [solicitors](../../../app/actions/solicitors.ts) | `getSolicitorFirmHandlersAction` `addRecommendedSolicitorWithContactAction` `removeRecommendedSolicitorAction` `saveAgencyFirmNoteAction` `upsertRecommendedSolicitorAction` | — | — | `find_solicitor` `get_business_settings` `change_business_settings` |
 | [start-hub-chain](../../../app/actions/start-hub-chain.ts) | `startHubChain` | — | — | `grow_chain` |
 | [sticky-notes](../../../app/actions/sticky-notes.ts) | `createStickyNote` `deleteStickyNote` `updateStickyNote` | — | — | `get_sticky_notes` `manage_sticky_note` |
@@ -1565,7 +1575,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | `POST /api/agent/clients/[agencyId]/sender/domain` | H | — |
 | `POST /api/agent/clients/[agencyId]/sender/domain/[id]/check` | H | — |
 | `POST /api/agent/clients/[agencyId]/sender/single` | H | — |
-| `GET /api/agent/compose-signature-preview` | G | — |
+| `GET /api/agent/compose-signature-preview` | R | `get_personal_settings` |
 | `POST /api/agent/email-studio/test` | G | — |
 | `POST /api/agent/email-templates/reset` | G | — |
 | `GET /api/agent/email-templates/resolve` | G | — |
@@ -1661,7 +1671,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | `GET /api/chains/link-candidates` | G | — |
 | `POST /api/chains/notifications/[notificationId]/respond` | G | — |
 | `POST /api/chase/send-email` | R | `send_email` `send_enquiry_chase` |
-| `GET /api/chase/signature-preview` | G | — |
+| `GET /api/chase/signature-preview` | R | `get_personal_settings` |
 | `DELETE /api/comms` | R | `preview_manage_sale_activity` `manage_sale_activity` |
 | `POST /api/comms` | R | `preview_manage_sale_activity` `manage_sale_activity` |
 | `POST /api/consent` | H | — |

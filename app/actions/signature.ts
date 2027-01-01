@@ -13,6 +13,7 @@ import { sanitizeSignatureHtml, MAX_SIGNATURE_HTML } from "@/lib/email/sanitize-
 import { processSignatureImages } from "@/lib/email/signature-images";
 import { detectSignatureSource, normalizeBySource, type SignatureSource } from "@/lib/email/signature-source";
 import { normalizeSignOff } from "@/lib/email/sign-off";
+import { clientSignatureTest, londonGreeting, personalSignatureTest } from "@/lib/email/signature-test";
 import { resolveEmailSignature } from "@/lib/email/signature";
 import { resolveAgencySender } from "@/lib/email/agency-sender";
 import { sendEmail } from "@/lib/email";
@@ -199,15 +200,6 @@ export async function previewSignatureAction(input: {
   return { html: sig.html, missing: sig.missing, mode: sig.mode };
 }
 
-function londonGreeting(): string {
-  const h = Number(
-    new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hour: "2-digit", hour12: false }).format(new Date()),
-  );
-  if (h < 12) return "Good morning";
-  if (h < 18) return "Good afternoon";
-  return "Good evening";
-}
-
 // Send the signed-in user a real email built from their CURRENT saved signature,
 // so they can see exactly how it lands in an inbox before trusting it on live
 // chases. Resolves the signature the same way the live send path does (logo band
@@ -228,26 +220,12 @@ export async function sendSignatureTestAction(target?: SignatureTarget): Promise
   const firstName = user.name ? extractFirstName(user.name) : undefined;
   const sender = await resolveAgencySender(user.agencyId ?? null, firstName ? { personFirstName: firstName } : undefined);
 
-  const bodyHtml =
-    `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#1a1a1a">` +
-    `<p>${greeting},</p>` +
-    `<p>I hope you're well. This is a quick test so you can see exactly how your signature appears to the people you email.</p>` +
-    `<p>If the sign-off below looks the way you want, you're all set.</p>` +
-    sig.html +
-    `</div>`;
-  const text =
-    `${greeting},\n\n` +
-    `I hope you're well. This is a quick test so you can see exactly how your signature appears to the people you email.\n\n` +
-    `If the sign-off below looks the way you want, you're all set.`;
-
   try {
     await sendEmail({
       to: user.email,
       from: sender.from,
       replyTo: sender.replyTo,
-      subject: "Your email signature (test)",
-      text,
-      html: bodyHtml,
+      ...personalSignatureTest(greeting, sig),
       emailType: "signature_test",
     });
     return { ok: true };
@@ -337,32 +315,15 @@ async function sendClientSignatureTest(agencyId: string): Promise<{ ok: true } |
   const identity = await clientSignoffIdentity(owner.userId, agencyId);
   const sig = await resolveClientSignoff({ businessId: owner.businessId, agencyId, identity });
 
-  const escHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const greeting = londonGreeting();
   const firstName = ownerUser.name ? extractFirstName(ownerUser.name) : undefined;
   const sender = await resolveAgencySender(null, firstName ? { personFirstName: firstName } : undefined);
-  const company = identity.company || "this client";
-
-  const bodyHtml =
-    `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#1a1a1a">` +
-    `<p>${greeting},</p>` +
-    `<p>This is a quick test so you can see how your sign-off for ${escHtml(company)} appears to the people you email.</p>` +
-    `<p>If the sign-off below looks the way you want, you're all set.</p>` +
-    sig.html +
-    `</div>`;
-  const text =
-    `${greeting},\n\n` +
-    `This is a quick test so you can see how your sign-off for ${company} appears to the people you email.\n\n` +
-    `If the sign-off below looks the way you want, you're all set.${sig.text}`;
-
   try {
     await sendEmail({
       to: ownerUser.email,
       from: sender.from,
       replyTo: sender.replyTo,
-      subject: "Your client sign-off (test)",
-      text,
-      html: bodyHtml,
+      ...clientSignatureTest(greeting, sig, identity),
       emailType: "signature_test",
     });
     return { ok: true };

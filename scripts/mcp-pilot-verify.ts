@@ -380,6 +380,144 @@ async function main() {
       check("The queue drain leaves one unsent email on hold with a correspondence record", drained.sent === 0 &&
         drained.skipped === 1 && row.sentAt === null && row.errorAt === null && !!row.outboundMessageId);
       const other = await login();
+      if (process.argv.includes("--signatures")) {
+        const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+        const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+        const { resolveEmailSignature } = await import("@/lib/email/signature");
+        const { resolveClientSignoff } = await import("@/lib/email/client-signoff");
+        const { resolveSignOffPhrase } = await import("@/lib/email/resolve-sign-off");
+        const { renderClientSignoff } = await import("@/lib/email/client-signoff");
+        const personal = "personal:settings", admin = "business:admin";
+        const access = (uid = id as string, version = user.sessionVersion, opt = personal, write = true) =>
+          login(uid, version, (write ? "sales:read sales:write " : "sales:read ") + opt, [opt]);
+        const self = await access();
+        const view = await access(id, user.sessionVersion, personal, false);
+        const director = await access(id, user.sessionVersion, admin);
+        const stale = await access();
+        await prisma.mcpOAuthGrant.update({ where: { id: stale.grantId },
+          data: { accountBinding: JSON.stringify(["agency", FIC.agencyA, "director", 21]) } });
+        const invoke = async (name: string, args: object, token: string) => {
+          const res = await rpc("tools/call", { name, arguments: args }, token);
+          if (res.status !== 200) return { blocked: true };
+          const body = await res.json();
+          if (body.error || body.result?.isError) return { blocked: true };
+          return JSON.parse(body.result.content[1]?.text ?? "{}");
+        };
+        const read = async (token = view.access_token, clientRef?: string) =>
+          (await invoke(clientRef ? "get_business_settings" : "get_personal_settings",
+            clientRef ? { section:"clientSignature",clientRef } : { section:"signature" }, token)).signature;
+        const change = (option: object, approvalRef?: string, token = self.access_token, clientRef?: string) =>
+          invoke((approvalRef ? "" : "preview_") + (clientRef ? "change_business_settings" : "change_personal_settings"),
+            { change: clientRef ? {operation:"clientSignature",clientRef,option} : {operation:"signature",option}, approvalRef }, token);
+        const review = async (option: object, token = self.access_token, clientRef?: string, actor: string = id) => {
+          const { approvalRef: ref } = await change(option, undefined, token, clientRef);
+          assert(ref, "Review unavailable for " + JSON.stringify(option));
+          const record = await loadApproval(prisma, ref);
+          assert(record && await canReviewApproval(record, actor) && !await canReviewApproval(record, FIC.userBDirector));
+          return { record, ref, display: JSON.stringify(record.display),
+            approve: () => activatePersistentApproval((sql, params) => prisma.$queryRawUnsafe(sql, ...params), ref, actor) };
+        };
+        const sign = { type:"signOff", phrase:"Best wishes," };
+        const test = { type:"sendTest" };
+        const custom = { type:"text", text:"The sales team\nLocal office" };
+        const select = (mode: string) => ({ type:"select", mode });
+        const prior = await read();
+        check("Signature text requires the updated personal opt-in, and a change requires write permission",
+          prior.savedMode === "BASIC" && prior.phrases.length === 4 && !await read(first.access_token) &&
+          !await read(director.access_token) && !await read(stale.access_token) && !(await change(sign,undefined,view.access_token)).approvalRef);
+        for (const bad of [select("IMAGE"), select("CUSTOM"), select("BASIC"), {type:"signOff",phrase:"Regards"},
+          {type:"text",text:"<img src='anything'>"}, {type:"text",text:"My account number"}, {type:"text",text:"/portal/test-secret"},
+          {...test,to:"another@example.invalid"}]) {
+          check("Reject an unavailable, unsafe or redirected signature option", !(await change(bad)).approvalRef);
+        }
+        const a = await review(sign);
+        check("Phrase changes show the actual wording without sending and require matching approval",
+          a.display.includes(sign.phrase) && !(await change(sign,a.ref)).executed && await a.approve() &&
+          !(await change(sign,a.ref,(await access()).access_token)).executed && !(await change(custom,a.ref)).executed &&
+          (await change(sign,a.ref)).executed && !(await change(sign,a.ref)).executed &&
+          (await read()).templateFooter.signOff === await resolveSignOffPhrase({userId:id}) &&
+          (await read()).signOff === sign.phrase);
+        const saved = await review(custom);
+        assert(await saved.approve());
+        check("A custom plain-text replacement preserves separate sign-off choices",
+          (await change(custom,saved.ref)).executed && (await read()).current.wording === custom.text &&
+          (await read()).signOff === sign.phrase && (await resolveEmailSignature({ userId:id })).mode === "CUSTOM");
+        const planned = await review(test);
+        const secret = "https://private.example.invalid/portal/fixture";
+        await prisma.user.update({ where: { id }, data: { emailSignatureHtml:
+          '<table><tr><td><a href="' + secret + '">The office</a></td><td><img src="' + secret + '"></td></tr></table>' } });
+        check("The stored layout and private link never reach chat. A change invalidates the previous test",
+          !await canReviewApproval(planned.record,id) && !JSON.stringify(await read()).includes(secret) &&
+          (await read()).current.wording === "The office" && !(await change(test,planned.ref)).executed);
+        const style = { type:"format",source:"wisestamp" };
+        const layout = await review(style);
+        check("Only a selected source reprocesses existing custom markup", !layout.display.includes(secret) &&
+          await layout.approve() && (await change(style,layout.ref)).executed &&
+          (await resolveEmailSignature({userId:id})).html.includes("The office"));
+        const restored = await review(select("BASIC"));
+        assert(await restored.approve());
+        check("Selecting Basic preserves the existing custom style as an option",
+          (await change(select("BASIC"),restored.ref)).executed && (await read()).savedMode === "BASIC" &&
+          (await read()).choices.some((s:{effectiveMode:string})=>s.effectiveMode === "CUSTOM"));
+        const held = await review(test);
+        assert(await held.approve());
+        check("A personal test addresses this user only, is held and cannot be replayed",
+          held.display.includes("Your email signature (test)") && held.display.includes("Held.") &&
+          (await change(test,held.ref)).signatureDelivery === "held" && !(await change(test,held.ref)).executed);
+        const business = await prisma.progressionBusiness.create({ data:{ name:"Signature practice", isTsp:false, mcpEnabled:true } });
+        const make = (role:"owner"|"progressor") => prisma.user.create({data:{name:"Signature "+role,
+          email:"signature-"+role+"@fic.example",role:"sales_progressor",progressionBusinessId:business.id,
+          progressionBusinessRole:role,mcpEnabled:true}});
+        const owner = await make("owner"), member = await make("progressor");
+        const client = await prisma.progressionBusinessClient.create({data:{progressionBusinessId:business.id,agencyId:FIC.agencyA}});
+        const token = (await access(owner.id, owner.sessionVersion, admin)).access_token;
+        const staffToken = (await access(member.id, member.sessionVersion)).access_token;
+        const ref = FIC.agencyA;
+        check("Only an owner with an active link and business permission can review a client sign-off",
+          !!await read(token,ref) && !await read(token) && !await read(staffToken,ref) &&
+          !await read(token,FIC.agencyB) && !await read(director.access_token,ref) &&
+          !(await change(custom,undefined,token,FIC.agencyB)).approvalRef);
+        const logo = await review(custom,token,ref,owner.id);
+        assert(await logo.approve());
+        const wrote = await change(custom,logo.ref,token,ref);
+        const identity = { name:owner.name!, company:"Agency", phone:null };
+        const signoff = await resolveClientSignoff({ businessId:business.id,agencyId:ref,identity });
+        check("A client update uses the real signature renderer and never changes the owner's own settings",
+          wrote.executed && signoff.custom && signoff.html.includes("Local office") &&
+          (await read(token,ref)).current.wording === custom.text && !renderClientSignoff({mode:"BASIC",identity}).custom &&
+          (await prisma.user.findUniqueOrThrow({where:{id:owner.id}})).emailSignatureMode === "BASIC");
+        const onFile = (token = view.access_token, saleRef: string = FIC.saleX1) =>
+          invoke("get_personal_settings", {section:"signature",saleRef}, token);
+        const basic = await onFile();
+        check("New email and chase show the current sign-off. An inaccessible file or unconsented reader gets nothing",
+          basic.compose.signOff === sign.phrase && basic.chase.signOff === sign.phrase &&
+          basic.compose.source === "personal" && !JSON.stringify(basic).includes(secret) &&
+          !(await onFile(view.access_token,FIC.saleB1)).compose && !(await onFile(first.access_token)).chase);
+        await prisma.propertyTransaction.update({ where: {id:FIC.saleX1}, data: {
+          progressionBusinessId:business.id,serviceType:"outsourced",assignedUserId:member.id } });
+        const managed = await onFile(staffToken);
+        check("An assigned progressor sees the client sign-off on their file and cannot manage the owner's setting",
+          managed.chase.source === "client" && managed.compose.selected === "custom" &&
+          managed.chase.previews.some((item:{wording:string})=>item.wording === custom.text) &&
+          !(await change(sign,undefined,staffToken,ref)).approvalRef);
+        await prisma.propertyTransaction.update({where:{id:FIC.saleX1},data:{assignedUserId:null}});
+        check("Reassignment closes the signature preview", !(await onFile(staffToken)).compose);
+        const sample = await review(test,token,ref,owner.id);
+        assert(await sample.approve());
+        check("A client test goes only to the owner. No delivery on staging",
+          sample.display.includes(owner.email!) && sample.display.includes("Your client sign-off (test)") &&
+          (await change(test,sample.ref,token,ref)).signatureDelivery === "held");
+        const revoke = await review(sign,token,ref,owner.id);
+        assert(await revoke.approve());
+        await prisma.progressionBusinessClient.update({where:{id:client.id},data:{removedAt:new Date()}});
+        check("A removed client loses read, review and write access immediately",
+          !await read(token,ref) && !await canReviewApproval(revoke.record,owner.id) &&
+          !(await change(sign,revoke.ref,token,ref)).executed &&
+          (await prisma.progressionBusinessClient.findUniqueOrThrow({where:{id:client.id}})).signOff !== sign.phrase &&
+          await prisma.outboundEmailQueue.count() === 1);
+        console.log("SIGNATURE CHECKS PASSED", passed);
+        return;
+      }
       if (process.argv.includes("--file-summary")) {
         // Keep the SDK's master switch in the path. Replace its transport
         // with a local fake before calling the real TSP service.

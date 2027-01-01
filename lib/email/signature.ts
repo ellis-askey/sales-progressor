@@ -13,7 +13,7 @@
 // See docs/active/email-signature/00-audit-and-plan.md.
 
 import { prisma } from "@/lib/prisma";
-import type { EmailSignatureMode } from "@prisma/client";
+import type { EmailSignatureMode, Prisma } from "@prisma/client";
 import {
   buildChaseSignatureHtml,
   buildChaseSignatureText,
@@ -103,8 +103,8 @@ export async function resolveEmailSignature(opts: {
   // "image"/"custom" force those modes (so the picker can offer them even when
   // they aren't the saved default). Independent of `override` (settings preview).
   signatureStyle?: "default" | "basic" | "logo" | "image" | "custom";
-}): Promise<ResolvedSignature> {
-  const user = await prisma.user.findUnique({
+}, db: Pick<Prisma.TransactionClient, "user"> = prisma): Promise<ResolvedSignature> {
+  const user = await db.user.findUnique({
     where: { id: opts.userId },
     select: {
       name: true,

@@ -841,6 +841,13 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       AND source='jan04-file-summary' AND ((guide='help.w022' AND version=9) OR (guide='help.w114' AND version=39))`)).rows.length === 2 &&
       (await count()) === original + ids.length + 200 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
 
+    const signatureDraft = migration("20270101051500_help_email_signatures");
+    await admin.query(signatureDraft);
+    await admin.query(signatureDraft);
+    check("Help: Signature permissions and tests", (await admin.query(`SELECT guide FROM "HelpRevision" WHERE decision='draft' AND actor IS NULL
+      AND source='jan04-email-signatures' AND ((guide='help.w031' AND version=11) OR (guide='help.w077' AND version=5) OR (guide='help.w093' AND version=4) OR (guide='help.w105' AND version=4) OR (guide='help.w114' AND version=40))`)).rows.length === 5 &&
+      (await count()) === original + ids.length + 205 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
+
     const { guides, validCopy } = await import("../lib/command/help/registry");
     const proposals = await admin.query(`SELECT * FROM (
       SELECT DISTINCT ON (guide) guide, copy, source FROM "HelpRevision" ORDER BY guide,version DESC
@@ -857,6 +864,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       /document/i.test(connection.copy.finish) && /separate approval/i.test(connection.copy.finish));
 
     await admin.query("ROLLBACK TO SAVEPOINT seeded");
+    newGuides.push("help.w031", "help.w077", "help.w093", "help.w105", "help.w114");
     newGuides.push("help.w022", "help.w114");
     newGuides.push("help.w022", "help.w031", "help.w114");
     newGuides.push("help.w022", "help.w031", "help.w114");
@@ -1014,6 +1022,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     await admin.query(activitySharingDraft);
     await admin.query(clientUpdatesDraft);
     await admin.query(fileSummaryDraft);
+    await admin.query(signatureDraft);
     check("Help: edited or released assistant guidance is protected", (await count()) === protectedCount);
     check("Help: no changes to edited, released, rejected, stale or superseded guides",
       JSON.stringify(before) === JSON.stringify(await history()));

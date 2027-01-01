@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { SIGN_OFF_CHOICES } from "@/lib/email/sign-off";
 import type { DraftChange, DraftResult } from "./sale-draft-requests";
 import { MAX_WELCOME_CALL_POINTS } from "@/lib/intro-call/script";
 
@@ -65,7 +66,21 @@ export const unfiledMail = z.object({
 }).strict();
 export type UnfiledMail = z.infer<typeof unfiledMail>;
 
+const signatureOption = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("signOff"), phrase: z.enum(SIGN_OFF_CHOICES) }).strict(),
+  z.object({ type: z.literal("select"), mode: z.enum(["BASIC", "IMAGE", "CUSTOM"]) }).strict(),
+  z.object({ type: z.literal("text"), text: z.string().trim().min(1).max(1600).regex(/^[^<>]+$/) }).strict(),
+  z.object({ type: z.literal("format"), source: z.enum(["outlook", "gmail", "wisestamp", "exclaimer", "other"]) }).strict(),
+  z.object({ type: z.literal("sendTest") }).strict(),
+]);
+export const signature = z.object({ operation: z.literal("signature"), option: signatureOption }).strict();
+export const clientSignature = z.object({
+  operation: z.literal("clientSignature"), clientRef: id, option: signatureOption,
+}).strict();
+export type SignatureChange = z.infer<typeof signature> | z.infer<typeof clientSignature>;
+
 export const personalChange = z.discriminatedUnion("operation", [
+  signature,
   z.object({ operation: z.literal("resetWritingStyle") }).strict(),
   privateTask, taskRequest, unfiledMail,
   welcomeCall, saveTemplate, duplicateTemplate, removeTemplate,
@@ -170,6 +185,7 @@ export const crmInterest = z.object({
 }).strict();
 
 export const businessChange = z.discriminatedUnion("operation", [
+  clientSignature,
   connectionResponse, invoicePayment, invoiceOption,
   partner,
   ...clientActions,
@@ -245,6 +261,7 @@ export type AccountPlan = {
   body?: string;
   bodyLabel?: string;
   apply: (ref: string) => Promise<{
+    signatureTest?: { version: string; live: boolean };
     templateRef?: string;
     report?: {
       id: string; live: boolean; category: "bug" | "suggestion"; field1: string; field2: string | null;

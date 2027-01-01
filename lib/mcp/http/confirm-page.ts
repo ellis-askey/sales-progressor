@@ -79,6 +79,7 @@ export interface ApprovalDisplay {
   memoReview?: { ref: import("../actions/sale-draft-requests").DraftMemo; stateVersion: string };
   importReview?: { change: import("../actions/sale-import").SaleImport; state: string };
   draftReview?: { change: import("../actions/sale-draft-requests").DraftChange; snapshot: string };
+  signatureReview?: { change: import("../actions/account-requests").SignatureChange; snapshot: string };
   clientReview?: { change: import("../actions/account-requests").ClientChange; snapshot: string };
   invoiceReview?: { change: Extract<import("../actions/account-requests").BusinessChange, { operation: "invoicePayment" | "invoiceOption" }>; snapshot: string };
   connectionReview?: { change: Extract<import("../actions/account-requests").BusinessChange, { operation: "connectionResponse" }>; snapshot: string };

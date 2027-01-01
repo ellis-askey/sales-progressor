@@ -25,6 +25,7 @@ import { getConversation, listMyConversations, markRead, sendMessage, startConve
   type SupportActor } from "./support/service";
 import { consumeApprovalOnTx, hashPayload } from "@/lib/mcp/actions/persistence";
 import { readTemplates, templatePlan } from "./mcp-email-templates";
+import { finishSignatureTest, readSignature, signaturePlan } from "./mcp-signature";
 import { isClientOnboarding, isTemplateChange, type TemplateChange } from "@/lib/mcp/actions/account-requests";
 import { ownSetup, ownConnections, writingStatus, resetStylePlan } from "./mcp-account-setup";
 import { sessionForIdentity } from "@/lib/mcp/oauth/identity";
@@ -95,9 +96,19 @@ async function sendingAddresses(db: Tx, me: { id: string; agencyId: string | nul
   } };
 }
 
+export async function readFileSignatures(subject: Subject, ctx: import("./mcp-reviewed-sale").SaleClient, ref: string) {
+  if (subject.identity.id !== ctx.actor.userId || subject.grantId !== ctx.actor.grantId ||
+      !await isMcpEnabledForUser(subject.identity.id)) throw new Error();
+  return prisma.$transaction(async db => {
+    await account(db, subject, "get_personal_settings", false);
+    const { fileSignatures } = await import("./mcp-signature");
+    return fileSignatures(db, ctx, ref);
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+}
+
 export type AccountRead = {
   conversationRef?: string;
-  section?: "setup" | "mailboxStatus" | "writingStyle" | "welcomeCall" | "weather" | "productUpdates" | "emailTemplates" | "clients" | "incomingRequests" | "outgoingRequests" | "partners" | "sender" | "sendingAddresses" | "crm" | "connections" | "invoices" | "invoiceSettings" | "agencyBilling" | "personalTasks" | "taskRequests" | "unfiledMail";
+  section?: "signature" | "clientSignature" | "setup" | "mailboxStatus" | "writingStyle" | "welcomeCall" | "weather" | "productUpdates" | "emailTemplates" | "clients" | "incomingRequests" | "outgoingRequests" | "partners" | "sender" | "sendingAddresses" | "crm" | "connections" | "invoices" | "invoiceSettings" | "agencyBilling" | "personalTasks" | "taskRequests" | "unfiledMail";
   taskRef?: string;
   solicitorRef?: string;
   brokerRef?: string;
@@ -113,7 +124,7 @@ export async function readAccount(subject: Subject, tool: "get_sale_drafts" | "g
   options: AccountRead = {}, values?: TemplateVarValues): Promise<Record<string, unknown>> {
   if (options.section !== "emailTemplates" && (options.templateRef || options.saleRef || values)) throw new Error();
   if (options.section !== "partners" && (options.solicitorRef || options.brokerRef)) throw new Error();
-  if (options.section !== "clients" && options.section !== "sender" && options.clientRef) throw new Error();
+  if (options.section !== "clients" && options.section !== "sender" && options.section !== "clientSignature" && options.clientRef) throw new Error();
   if (options.draftRef && tool !== "get_sale_drafts") throw new Error();
   if (options.taskRef && options.section !== "personalTasks" && options.section !== "taskRequests") throw new Error();
   if (tool !== "get_sale_drafts" && options.section !== "personalTasks" && options.section !== "taskRequests" && options.section !== "emailTemplates" && options.section !== "clients" && options.section !== "partners" &&
@@ -148,6 +159,11 @@ export async function readAccount(subject: Subject, tool: "get_sale_drafts" | "g
     const { me, actor } = await account(db, subject, tool, false);
     if (tool === "get_sale_drafts") return readSaleDrafts(db, me, options);
     const { section, conversationRef } = options;
+    if (section === "signature" || section === "clientSignature") {
+      if (conversationRef || (section === "signature" ? tool !== "get_personal_settings" || !!options.clientRef
+        : tool !== "get_business_settings" || !options.clientRef)) throw new Error();
+      return readSignature(db, me, options.clientRef);
+    }
     if (section === "setup" || section === "writingStyle") {
       if (tool !== "get_personal_settings" || conversationRef || (me.progressionBusinessId && !progressionBusinessesEnabled())) throw new Error();
       return section === "setup" ? ownSetup(db, subject.identity) : writingStatus(db, me.id);
@@ -245,7 +261,7 @@ export async function readAccount(subject: Subject, tool: "get_sale_drafts" | "g
   }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
 }
 
-async function personalPlan(db: Tx, id: string, role: string, change: Exclude<PersonalChange, TemplateChange | { operation: "welcomeCall" | "personalTask" | "taskRequest" | "unfiledMail" }>): Promise<AccountPlan> {
+async function personalPlan(db: Tx, id: string, role: string, change: Exclude<PersonalChange, TemplateChange | { operation: "signature" | "welcomeCall" | "personalTask" | "taskRequest" | "unfiledMail" }>): Promise<AccountPlan> {
   if (change.operation === "weatherPostcode" || change.operation === "markUpdatesSeen" || change.operation === "markBellRead") {
     return hubPlan(db, id, role === "sales_progressor", change);
   }
@@ -380,6 +396,8 @@ export async function reviewAccountChange(subject: Subject, request: AccountChan
       : request.change.operation === "unfiledMail" ? await unfiledMailPlan(db, subject.identity, request.change)
       : request.change.operation === "taskRequest" ? await requestPlan(db, subject.identity, request.change.handover)
       : request.change.operation === "personalTask" ? await personalTaskPlan(db, me, request.change)
+      : request.change.operation === "signature" || request.change.operation === "clientSignature"
+        ? await signaturePlan(db, me, request.change)
       : isTemplateChange(request.change)
         ? await templatePlan(db, sessionForIdentity(subject.identity),
           request.action === "change_personal_settings" ? "personal" : "company", request.change, subject.permissions.includes(PERSONAL))
@@ -410,7 +428,9 @@ export async function reviewAccountChange(subject: Subject, request: AccountChan
         ? { draftReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
       ...(request.action === "change_business_settings" && request.change.operation === "partner"
         ? { partnerReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
-      ...(request.action === "change_business_settings" && (isClientOnboarding(request.change) || "clientRef" in request.change)
+      ...(request.change.operation === "signature" || request.change.operation === "clientSignature"
+        ? { signatureReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
+      ...(request.action === "change_business_settings" && request.change.operation !== "clientSignature" && (isClientOnboarding(request.change) || "clientRef" in request.change)
         ? { clientReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
       ...(plan.body ? { body: plan.body, bodyLabel: plan.bodyLabel ?? "Message to support" } : {}),
     };
@@ -430,6 +450,14 @@ export async function reviewAccountChange(subject: Subject, request: AccountChan
   const { paths, conversationRef, messageId, templateRef, draft, personalTask } = result.saved;
   for (const [path, type] of paths ?? []) {
     try { revalidatePath(path, type); } catch { /* Outside Next in the isolated acceptance runner. */ }
+  }
+  if ((request.action === "change_business_settings" || request.action === "change_personal_settings") &&
+      (request.change.operation === "signature" || request.change.operation === "clientSignature") && result.saved.signatureTest) {
+    const signatureDelivery = await finishSignatureTest(request.change, result.saved.signatureTest, async () => {
+      if (!await isMcpEnabledForUser(subject.identity.id)) throw new Error();
+      return (await account(prisma, subject, request.action, false)).me;
+    }).catch(() => "unconfirmed" as const);
+    return { executed: true as const, signatureDelivery };
   }
   if (request.action === "change_business_settings" && request.change.operation === "networkResponse" && result.saved.networkReply) {
     await finishIntroduction(result.saved.networkReply, async () => {

@@ -121,6 +121,8 @@ async function signInForConsent(page: Page, email: string) {
       await expect(boxes).toHaveCount(3);
       await expect(page.getByText(/reminders, welcome call script, Hub weather postcode, sending addresses and personal and shared email templates/)).toBeVisible();
       await expect(page.getByText(/Your own New sale drafts include property and contact details. Sharing a memorandum needs permission to make changes and your separate approval each time. Your personal to-dos include notes and progress/)).toBeVisible();
+      await expect(page.getByText(/Share your email signature text and sign-off/)).toBeVisible();
+      await expect(page.getByText(/Test emails go to the owner only/)).toBeVisible();
       await expect(page.getByText(/Also share progressor names and your general task requests, notes and updates/)).toBeVisible();
       await expect(page.getByText(/Share setup progress, inbox addresses, sync status and whether your chase writing style has been learned/)).toBeVisible();
       await expect(page.getByText(/preferred partners, referral fees, private firm notes and incoming business requests/)).toBeVisible();
@@ -414,6 +416,25 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     await expect(page.getByText(preference.partner.firmName, { exact: true }).first()).toBeVisible({ timeout: 60000 });
     console.log("Signed-in director checked preferred broker, contact and fees. Partners shows the saved firm.");
 
+    const signOff = { operation: "signature", option: { type: "signOff", phrase: "Best wishes," } };
+    const signaturePreview = js<{ approvalUrl: string; approvalRef: string }>(await account.callTool({
+      name: "preview_change_personal_settings", arguments: { change: signOff },
+    }));
+    expect(new URL(signaturePreview.approvalUrl).origin).toBe(BASE);
+    await page.goto(signaturePreview.approvalUrl);
+    await expect(page.getByText("Best wishes,", { exact: true })).toBeVisible();
+    await expect(page.getByText("No email will be sent now.", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Approve", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Action approved" })).toBeVisible();
+    const saveSignOff = async () => js<{ executed?: boolean }>(await account.callTool({
+      name: "change_personal_settings", arguments: { change: signOff, approvalRef: signaturePreview.approvalRef },
+    }));
+    expect((await saveSignOff()).executed).toBe(true);
+    const footer = js<{ signature: { templateFooter: { signOff: string } } }>(await account.callTool({
+      name: "get_personal_settings", arguments: { section: "signature" },
+    }));
+    expect(footer.signature.templateFooter.signOff).toBe("Best wishes,");
+    console.log("Signed-in review saved the selected sign-off and updated the template footer.");
     const template = { operation: "saveTemplate", name: "Local welcome", subject: "Next steps",
       message: "Hello {{buyer_name}},\n\nPlease call when you have a moment." };
     const templateReview = js<{ approvalRef: string; approvalUrl: string }>(await account.callTool({
