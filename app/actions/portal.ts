@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { requireSession } from "@/lib/session";
 import { getAccessScope, scopeOwnershipWhere } from "@/lib/security/access-scope";
+import { canAgentAccessFile } from "@/lib/security/agent-file-access";
 import { portalCompleteMilestone, portalMarkNotRequired, portalUnmarkNotRequired, PORTAL_AGENT_ONLY_ERROR, PORTAL_DATE_REQUIRED_ERROR } from "@/lib/services/portal";
 import { sendClientPortalMessage, sendProgressorPortalReply } from "@/lib/services/portal-messages";
 import { prisma } from "@/lib/prisma";
@@ -380,9 +381,9 @@ export async function replyPortalMessageAction(input: {
 
   const tx = await prisma.propertyTransaction.findFirst({
     where: scopeOwnershipWhere(scope, input.transactionId),
-    select: { id: true },
+    select: { id: true, assignedUserId: true, agentUserId: true },
   });
-  if (!tx) throw new Error("Transaction not found");
+  if (!tx || !await canAgentAccessFile(session, tx)) throw new Error("Transaction not found");
 
   await sendProgressorPortalReply(
     input.transactionId,

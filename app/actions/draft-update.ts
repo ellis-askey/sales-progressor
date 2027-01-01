@@ -8,7 +8,8 @@
 
 import { requireSession } from "@/lib/session";
 import { revalidatePath } from "next/cache";
-import { getAccessScope, canReadTransaction } from "@/lib/security/access-scope";
+import { getAccessScope, canReadTransaction, scopeOwnershipWhere } from "@/lib/security/access-scope";
+import { canAgentAccessFile } from "@/lib/security/agent-file-access";
 import { prisma } from "@/lib/prisma";
 import { sendProgressorPortalReply } from "@/lib/services/portal-messages";
 import { logCommAction } from "@/app/actions/comms";
@@ -45,19 +46,21 @@ export async function sendDraftClientUpdateAction(input: {
   if (!text) return { ok: false, error: "Empty message." };
   if (input.contactIds.length === 0) return { ok: false, error: "Pick at least one client to send to." };
 
-  const tx = await prisma.propertyTransaction.findUnique({
-    where: { id: input.transactionId },
-    select: { id: true, agencyId: true, assignedUserId: true, agentUserId: true, progressionBusinessId: true, isDemo: true, progressionBusiness: { select: { isTsp: true } }, },
+  const tx = await prisma.propertyTransaction.findFirst({
+    where: scopeOwnershipWhere(scope, input.transactionId),
+    select: { id: true, activeBuyerRoundId: true, agencyId: true, assignedUserId: true, agentUserId: true, progressionBusinessId: true, isDemo: true, progressionBusiness: { select: { isTsp: true } }, },
   });
   if (!tx) return { ok: false, error: "File not found." };
-  if (!canReadTransaction(scope, tx)) return { ok: false, error: "Forbidden" };
+  if (!canReadTransaction(scope, tx) || !await canAgentAccessFile(session, tx)) return { ok: false, error: "Forbidden" };
 
   const me = await prisma.user.findUnique({ where: { id: session.user.id }, select: { name: true } });
   const progressorName = me?.name ?? "Your progressor";
 
   // Only real client contacts on this file (guard against tampered ids).
   const contacts = await prisma.contact.findMany({
-    where: { id: { in: input.contactIds }, propertyTransactionId: input.transactionId, roleType: { in: ["purchaser", "vendor"] } },
+    where: { id: { in: input.contactIds }, propertyTransactionId: input.transactionId,
+      portalEligible: true, portalToken: { not: null },
+      OR: [{ roleType: "vendor" }, { roleType: "purchaser", buyerRoundId: tx.activeBuyerRoundId }] },
     select: { id: true },
   });
 
@@ -71,5 +74,6 @@ export async function sendDraftClientUpdateAction(input: {
     }
   }
   revalidatePath(`/agent/transactions/${input.transactionId}`);
+  if (!count) return { ok: false, error: "Check the current client and their portal access." };
   return { ok: true, count };
 }

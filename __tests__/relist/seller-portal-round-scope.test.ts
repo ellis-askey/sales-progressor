@@ -22,6 +22,7 @@ jest.mock("@/lib/prisma", () => ({
     contact: { findMany: jest.fn(), findUnique: jest.fn() },
     milestoneCompletion: { findMany: jest.fn() },
     outboundMessage: { findMany: jest.fn() },
+    portalMessage: { findMany: jest.fn(async () => []) },
     transactionDocument: { findMany: jest.fn() },
     propertyTransaction: { findUnique: jest.fn() },
   },
@@ -44,6 +45,15 @@ beforeEach(() => {
 });
 
 describe("seller timeline is scoped to the active buyer round", () => {
+  it("looks up only outgoing final text for this seller and this transaction", async () => {
+    await getPortalTimeline("tx1","vendor","firstSeller",{buyerRoundId:null,activeBuyerRoundId:ACTIVE_ROUND});
+    const q = p.portalMessage.findMany.mock.calls[0][0];
+    expect(q.where).toMatchObject({
+      transactionId:"tx1",contactId:"firstSeller",fromClient:false,buyerRoundId:null,
+      contact:{propertyTransactionId:"tx1",roleType:"vendor",portalEligible:true},
+    });
+    expect(q.select).toEqual({id:true,content:true,createdAt:true});
+  });
   it("vendor completion query scopes to the active round only (not every round)", async () => {
     await getPortalTimeline("tx1", "vendor", "vendorContact", {
       buyerRoundId: null,

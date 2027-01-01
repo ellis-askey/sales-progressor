@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { sendEmail } from "@/lib/email";
 import { resolveAgencySenderForTransaction } from "@/lib/email/agency-sender";
@@ -178,6 +179,41 @@ export async function sendClientPortalMessage(token: string, content: string): P
   }).catch(() => {});
 }
 
+// A saved client update is distinct from the alert about it. Resolve the
+// contact on the actual file and live buyer round before either one.
+async function updateRecipient(db: Prisma.TransactionClient, transactionId: string, contactId: string) {
+  const contact = await db.contact.findFirst({
+    where: { id: contactId, propertyTransactionId: transactionId, portalEligible: true, portalToken: { not: null },
+      roleType: { in: ["vendor","purchaser"] } },
+    select: {
+      id: true, name: true, email: true, roleType: true, portalToken: true, buyerRoundId: true,
+      unsubscribedAt: true, emailBouncedAt: true,
+      transaction: { select: {
+        propertyAddress: true, activeBuyerRoundId: true, agency: { select: { name: true } },
+        activeBuyerRound: { select: { transactionId: true, status: true } },
+        buyerRounds: { select: { id: true }, take: 1 },
+      } },
+    },
+  });
+  if (!contact?.portalToken) throw new Error("Check the current client and portal access.");
+  const tx = contact.transaction;
+  if (contact.roleType === "purchaser" && (contact.buyerRoundId !== tx.activeBuyerRoundId ||
+      (tx.activeBuyerRoundId ? tx.activeBuyerRound?.transactionId !== transactionId || tx.activeBuyerRound?.status !== "active"
+        : tx.buyerRounds.length > 0))) throw new Error("Check the current buyer.");
+  return contact;
+}
+
+export async function saveProgressorUpdate(db: Prisma.TransactionClient, transactionId: string, contactId: string,
+  content: string, progressorId: string, generatedText?: string | null) {
+  const contact = await updateRecipient(db, transactionId, contactId);
+  const record = await db.portalMessage.create({
+    data: { transactionId, contactId, content, fromClient: false, sentById: progressorId,
+      generatedText: generatedText ?? null, buyerRoundId: contact.roleType === "purchaser" ? contact.buyerRoundId : null },
+    select: { id: true },
+  });
+  return { contact, id: record.id };
+}
+
 export async function sendProgressorPortalReply(
   transactionId: string,
   contactId: string,
@@ -189,31 +225,16 @@ export async function sendProgressorPortalReply(
   // compare draft vs sent. Omitted for two-way replies (nothing to learn from).
   generatedText?: string | null,
 ): Promise<void> {
-  const contact = await prisma.contact.findFirst({
-    where: { id: contactId, propertyTransactionId: transactionId },
-    select: {
-      id: true,
-      name: true,
-      email: true,
-      roleType: true,
-      portalToken: true,
-      transaction: { select: { propertyAddress: true, activeBuyerRoundId: true, agency: { select: { name: true } } } },
-    },
-  });
-  if (!contact) throw new Error("Contact not found");
-
-  await prisma.portalMessage.create({
-    data: {
-      transactionId,
-      contactId,
-      content,
-      fromClient: false,
-      sentById:   progressorId,
-      generatedText: generatedText ?? null,
-      // Phase 1 commit 4d — same rule as the from-client path above.
-      buyerRoundId: contact.roleType === "purchaser" ? contact.transaction.activeBuyerRoundId : null,
-    },
-  });
+  const saved = await prisma.$transaction(db =>
+    saveProgressorUpdate(db, transactionId, contactId, content, progressorId, generatedText),
+    { isolationLevel: "Serializable" });
+  const { contact } = saved;
+  const stillEligible = async (email = false) => {
+    const current = await updateRecipient(prisma, transactionId, contactId).catch(() => null);
+    return !!current && (!email || !(current.unsubscribedAt || current.emailBouncedAt)) && current.portalToken === contact.portalToken && current.name === contact.name &&
+      current.email === contact.email && current.roleType === contact.roleType &&
+      current.buyerRoundId === contact.buyerRoundId && current.transaction.propertyAddress === contact.transaction.propertyAddress;
+  };
   void trackServerEvent(progressorId, ANALYTICS_EVENTS.PORTAL_MESSAGE_SENT_BY_AGENT, {
     contactId,
     transactionId,
@@ -223,24 +244,29 @@ export async function sendProgressorPortalReply(
   const address   = contact.transaction.propertyAddress;
   const portalUrl = `${base}/portal/${contact.portalToken}/updates`;
 
-  // The portal feed entry above is the record; every client always gets it.
+  // The named portal entry is saved even when an alert cannot be sent.
   // On top, exactly ONE alert: a phone notification if it actually lands on
   // one of their devices, otherwise an email. Never both. A subscription that
   // has gone stale (uninstalled / permission revoked) delivers nothing, so we
   // fall back to email — this is "working notifications right now", not
   // "installed once".
   let alerted = false;
-  if (contact.portalToken) {
+  if (!await stillEligible()) return;
+  try {
     const { delivered } = await pushToContact(contactId, {
       title: `Message from ${progressorName}`,
       body:  content.length > 80 ? content.substring(0, 80) + "…" : content,
       url:   portalUrl,
     });
     alerted = delivered > 0;
+  } catch {
+    // There may already have been a device alert. Do not risk a second one.
+    return;
   }
 
-  if (!alerted && contact.email && contact.portalToken) {
-    const sender = await resolveAgencySenderForTransaction(transactionId, { persona: "personal" });
+  if (!alerted && contact.email && !contact.unsubscribedAt && !contact.emailBouncedAt) {
+    const sender = await resolveAgencySenderForTransaction(transactionId, { persona: "personal" }).catch(() => null);
+    if (!sender) return;
     const theme = sender.theme ?? resolveEmailTheme(null);
     const saleWord = contact.roleType === "vendor" ? "sale" : "purchase";
     // Same branded template as the comms-panel update, so every written client
@@ -258,7 +284,8 @@ export async function sendProgressorPortalReply(
       logoUrl: sender.logoUrl,
       tileColor: sender.tileColor,
     });
-    sendEmail({
+    if (!await stillEligible(true)) return;
+    await sendEmail({
       from:    sender.from,
       replyTo: sender.replyTo,
       to:      contact.email,

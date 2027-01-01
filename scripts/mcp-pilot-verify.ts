@@ -3658,6 +3658,8 @@ async function main() {
         const history = async (name = "get_sale_activity") => JSON.stringify(await call(name, { saleRef }, readonly.access_token));
         const agent = (await history()).includes(text);
         console.log("Client draft comparison. Saved message, visible on client Updates, visible in MCP history", shown, portal, agent);
+        check("A single final update is visible to the chosen buyer with no generated draft",
+          portal && timeline.filter(r => r.id.startsWith("pm_")).length === 1 && !JSON.stringify(timeline).includes("Internal comparison"));
         check("Professional update is stored once with no delivery or provider calls", shown &&
           sent.filter(row => row.content === text).length === 1 && await prisma.outboundEmailQueue.count() === 1);
         const first = sent.find(row => row.content === text)!;
@@ -3733,6 +3735,99 @@ async function main() {
         check("Engagement counts agree across the book and file without adding incoming client replies to professional Activity",
           perFile.messages.fromClient === 1 && perFile.messages.toClient === 4 &&
           book.files.find((file: {saleRef: string}) => file.saleRef === saleRef)?.clientMessages === perFile.messages.total);
+        // Client access is independent of a professional's read access.
+        await prisma.contact.update({ where: { id: old.id }, data: { portalEligible: true, portalToken: "already-withdrawn" } });
+        await prisma.contact.update({ where: { id: vendor.id }, data: {
+          portalEligible: true, portalToken: "private-seller-locally", email: "safe-seller@example.invalid" } });
+        const other = await prisma.contact.create({ data: { propertyTransactionId: saleRef, name: "Joint purchaser",
+          buyerRoundId: FIC.roundX1, roleType: "purchaser", portalEligible: true, portalToken: "other-local" } });
+        const feed = (forId: string, role: "purchaser" | "vendor" = "purchaser", round: string | null = FIC.roundX1) =>
+          getPortalTimeline(saleRef, role, forId, {buyerRoundId: round, activeBuyerRoundId: FIC.roundX1})
+            .then(records => records.filter(row => row.id.startsWith("pm_")).map(row => row.id.slice(3)));
+        const feedItems = await feed(buyer.id);
+        check("The chosen buyer sees final posts only. Wrong-round and incoming messages never appear.",
+          feedItems.length === 3 && feedItems.includes(first.id) && feedItems.includes(saved.id) &&
+          !(await feed(other.id)).length && !(await feed(old.id,"purchaser",earlier.id)).length &&
+          !(await feed(otherContact.id)).length && (await feed(vendor.id,"vendor",null)).join() === seller.id);
+        const messageCount = () => prisma.portalMessage.count({where:{transactionId:saleRef}});
+        const previous = await messageCount();
+        const post = (ref: string) => sendProgressorPortalReply(saleRef, ref, "Should never be saved", id, "Test director")
+          .then(() => true, () => false);
+        await prisma.contact.update({where:{id:other.id},data:{portalEligible:false}});
+        check("The native service refuses a previous buyer, wrong file or closed portal before saving or alerting",
+          !await post(old.id) && !await post(otherContact.id) && !await post(other.id) && await messageCount() === previous);
+        await prisma.contact.update({where:{id:other.id},data:{portalEligible:true}});
+        const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+        const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+        const invoke = async (name: string, args: object, token?: string) => {
+          const r = await call(name, { saleRef, ...args }, token);
+          return { text: r[0].text, ...JSON.parse(r[1]?.text ?? "{}") };
+        };
+        const act = "manage_sale_activity";
+        const preview = (change: object) => invoke("preview_" + act, { change });
+        const apply = (change: object, approvalRef: string, token?: string) => invoke(act, { change, approvalRef }, token);
+        const review = async (change: object) => {
+          const response = await preview(change);
+          const ref = response.approvalRef;
+          assert(ref, response.text);
+          const record = await loadApproval(prisma, ref);
+          assert(record && await canReviewApproval(record, id) && !await canReviewApproval(record, FIC.userBDirector));
+          return { ref, record, display: JSON.stringify(record.display) };
+        };
+        const direct = {type:"clientUpdate",content:"Our last appointment is confirmed.",shareWithRefs:[vendor.id,buyer.id]};
+        const draft = (...shareWithRefs:string[]) => ({...direct,shareWithRefs});
+        const refusedPost = async (change: object, token?: string) => {
+          const response = await rpc("tools/call",{name:"preview_"+act,arguments:{saleRef,change}},token);
+          const envelope = await response.json();
+          return response.status===200 && !!(envelope.error || envelope.result?.isError) && !JSON.stringify(envelope).includes("approvalRef");
+        };
+        check("Reject unselected or invalid audiences, private links, forged text and read-only grants",
+          await refusedPost(draft()) && !(await preview(draft(buyer.id,old.id))).approvalRef &&
+          !(await preview(draft(buyer.id,buyer.id))).approvalRef && !(await preview(draft(otherContact.id))).approvalRef &&
+          await refusedPost({...direct,generatedText:"Internal comparison text"}) &&
+          !(await preview({...direct,content:"/portal/token"})).approvalRef &&
+          await refusedPost(direct,readonly.access_token));
+        const pending = await review(direct);
+        check("The approval shows the two names, fallback email, exact text and held alerts without any private link",
+          pending.display.includes(direct.content) && pending.display.includes("safe-seller@example.invalid") &&
+          pending.display.includes("held") && pending.display.includes("private portal link") &&
+          !/fixture-local-only|private-seller-locally|Internal comparison text/.test(pending.display));
+        assert(await simulateReview(pending.ref));
+        check("No change of wording or audience is allowed between review and save",
+          !(await apply({...direct,content:"Different words"},pending.ref)).executed &&
+          !(await apply(draft(other.id),pending.ref)).executed && await messageCount() === previous);
+        const changed = await review(direct);
+        assert(await simulateReview(changed.ref));
+        await prisma.contact.update({where:{id:vendor.id},data:{unsubscribedAt:new Date()}});
+        check("The new opt-out cancels approval for both recipients before either post",
+          !(await apply(direct,changed.ref)).executed && await messageCount() === previous &&
+          !(await review(direct)).display.includes("safe-seller@example.invalid"));
+        await prisma.contact.update({where:{id:vendor.id},data:{unsubscribedAt:null}});
+        const ready = await review(direct);
+        assert(await simulateReview(ready.ref));
+        const races = await Promise.all([apply(direct,ready.ref),apply(direct,ready.ref)]);
+        const winner = races.find(r=>r.executed);
+        assert(winner,JSON.stringify(races.map(r=>r.text)));
+        const posts = await prisma.portalMessage.findMany({where:{transactionId:saleRef,content:direct.content}});
+        const incoming = posts.find(p=>p.contactId===buyer.id)!;
+        const forVendor = posts.find(p=>p.contactId===vendor.id)!;
+        check("Two clicks produce one post per chosen client, no email or phone send and no saved draft",
+          races.filter(r=>r.executed).length === 1 && (await apply(direct,ready.ref)).duplicate &&
+          winner.delivery === "intercepted_held" && winner.heldEmails === 1 && winner.audienceCount === 2 &&
+          winner.deviceRequests === 0 && posts.length === 2 && await messageCount() === previous+2 &&
+          posts.every(row=>!row.generatedText && !row.fromClient && row.sentById===id) &&
+          incoming.buyerRoundId===FIC.roundX1 && forVendor.buyerRoundId===null && await prisma.outboundEmailQueue.count()===1);
+        check("Each named client sees just their own copy. Joint and previous buyers see nothing",
+          (await feed(buyer.id)).includes(incoming.id) && !(await feed(buyer.id)).includes(forVendor.id) &&
+          (await feed(vendor.id,"vendor",null)).includes(forVendor.id) && !(await feed(vendor.id,"vendor",null)).includes(incoming.id) &&
+          !(await feed(other.id)).length && !(await feed(old.id,"purchaser",earlier.id)).length);
+        const replace = await review(draft(buyer.id));
+        assert(await simulateReview(replace.ref));
+        await prisma.propertyTransaction.update({where:{id:saleRef},data:{activeBuyerRoundId:next.id}});
+        check("A changed buyer cannot receive or retrieve the previous direct update, even via an old review",
+          !(await apply(draft(buyer.id),replace.ref)).executed && !await post(buyer.id) && !(await feed(buyer.id)).length &&
+          (await feed(vendor.id,"vendor",null)).includes(forVendor.id) && await messageCount()===previous+2);
+        await prisma.propertyTransaction.update({where:{id:saleRef},data:{activeBuyerRoundId:FIC.roundX1}});
         const business = await prisma.progressionBusiness.create({ data: {
           name: "Local updates business", mcpEnabled: true, isTsp: false,
         } });

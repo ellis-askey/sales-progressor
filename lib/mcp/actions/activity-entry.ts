@@ -38,6 +38,8 @@ export const activityChange = z.object({
     z.object({ type: z.literal("note"), audience: z.enum(["file", "business"]), content }).strict(),
     z.object({ type: z.literal("log"), method: z.enum(["phone", "voicemail", "email", "sms", "post"]),
       direction: z.enum(["inbound", "outbound"]), contactRefs, content }).strict(),
+    z.object({ type: z.literal("clientUpdate"), shareWithRefs: contactRefs,
+      content: content.refine(text => !/[<>]/.test(text), "Use plain text for a client update.") }).strict(),
     z.object({ type: z.literal("shareLog"), method: z.enum(["phone", "voicemail", "email", "sms", "post"]),
       direction: z.enum(["inbound", "outbound"]), contactRefs, shareWithRefs: contactRefs,
       content: content.refine(text => !/[<>]/.test(text), "Use plain text for a shared update.") }).strict(),

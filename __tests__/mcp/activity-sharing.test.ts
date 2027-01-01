@@ -31,6 +31,28 @@ beforeEach(() => {
   fresh.mockResolvedValue(approved);
 });
 
+it("sends no backup email when a direct update already reached a device", async () => {
+  push.mockResolvedValueOnce({ delivered: 1 });
+  expect(await deliverActivityUpdate(approved, null, "sale", fresh)).toMatchObject({ deviceRequests: 1, acceptedEmails: 0 });
+  expect(send).not.toHaveBeenCalled();
+  expect(saved).not.toHaveBeenCalled();
+});
+it("uses email once for a direct update with no working device, without stamping a shared log", async () => {
+  expect(await deliverActivityUpdate(approved, null, "sale", fresh)).toMatchObject({ deviceRequests: 1, acceptedEmails: 1 });
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(fresh).toHaveBeenCalledTimes(2);
+  expect(saved).not.toHaveBeenCalled();
+});
+it("does not guess that a failed device request means no device received a direct update", async () => {
+  push.mockRejectedValueOnce(new Error("ambiguous"));
+  expect(await deliverActivityUpdate(approved, null, "sale", fresh)).toMatchObject({ unconfirmed: 1, acceptedEmails: 0 });
+  expect(send).not.toHaveBeenCalled();
+});
+it("closes a direct update notification if the buyer changed before fallback", async () => {
+  fresh.mockResolvedValueOnce(approved).mockResolvedValueOnce({ ...approved, version: "replaced" });
+  expect(await deliverActivityUpdate(approved, null, "sale", fresh)).toMatchObject({ skippedEmails: 1, acceptedEmails: 0 });
+  expect(send).not.toHaveBeenCalled();
+});
 it("requests one explicit push and email and keeps a copy only after acceptance", async () => {
   expect(await run()).toMatchObject({ acceptedEmails: 1, delivery: "check_separately", deviceRequests: 1 });
   expect(send).toHaveBeenCalledWith({ ...approved.sender, ...person.notification, to: person.to, audienceBucket: approved.bucket });

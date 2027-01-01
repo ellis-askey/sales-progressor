@@ -188,6 +188,7 @@ async function prepare(db: SaleDb, ctx: SaleClient, request: ActivityChange): Pr
   const transactionId = sale.id;
   const a = request.change;
   if ("content" in a && !safeActivityInput(a.content)) throw new FileRefusal("Keep links, credentials and payment details in TSP.");
+  if (a.type === "clientUpdate") return reviewSharedActivity(db, ctx, sale, request, a, [], who.role);
   const rows = [{ label: "Property", value: sale.propertyAddress }];
   const audience = (privateNote: boolean) => rows.push({ label: "Audience", value: privateNote
     ? "Progression team and authorised administrators only" : "Professionals with file access, including the agency" });

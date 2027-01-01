@@ -3434,7 +3434,7 @@ export async function getPortalTimeline(
     const documentWhere = side === "purchaser"
       ? { transactionId, contact: { roleType: "purchaser" as const }, buyerRoundId: opts.buyerRoundId }
       : { transactionId, contact: { roleType: "vendor" as const } };
-    const [completions, updates, documents] = await Promise.all([
+    const [completions, directUpdates, updates, documents] = await Promise.all([
       prisma.milestoneCompletion.findMany({
         // Enquiries rework: never surface the retired granular enquiry steps to a
         // client. Migrated in-flight files still carry completed rows for them,
@@ -3452,6 +3452,23 @@ export async function getPortalTimeline(
           confirmedBySolicitorFirm: { select: { name: true } },
         },
         orderBy: { completedAt: "desc" },
+      }),
+      // PortalMessage is separate from a log shared in Activity. The final
+      // text belongs to one client on one file. Never surface a draft,
+      // incoming client text or a previous buyer's update.
+      prisma.portalMessage.findMany({
+        where: { transactionId, contactId, fromClient: false,
+          buyerRoundId: side === "vendor" ? null : opts.buyerRoundId,
+          contact: {
+            propertyTransactionId: transactionId, roleType: side, portalEligible: true,
+            ...(side === "purchaser" ? { buyerRoundId: opts.buyerRoundId, transaction: {
+              activeBuyerRoundId: opts.buyerRoundId,
+              ...(opts.buyerRoundId ? { activeBuyerRound: { transactionId, status: "active" as const } }
+                : { buyerRounds: { none: {} } }),
+            } } : {}),
+          },
+        },
+        select: { id: true, content: true, createdAt: true },
       }),
       prisma.outboundMessage.findMany({
         where: messageWhere,
@@ -3580,7 +3597,10 @@ export async function getPortalTimeline(
       })),
     );
 
-    const all = [...milestoneEntries, ...updateEntries, ...documentEntries];
+    const clientEntries: TimelineEntry[] = directUpdates.map(row => ({
+      type: "update", id: "pm_" + row.id, content: row.content, method: null, createdAt: row.createdAt,
+    }));
+    const all = [...milestoneEntries, ...updateEntries, ...clientEntries, ...documentEntries];
     all.sort((a, b) => (b.createdAt?.getTime() ?? 0) - (a.createdAt?.getTime() ?? 0));
     return all;
   });
