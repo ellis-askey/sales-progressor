@@ -380,6 +380,106 @@ async function main() {
       check("The queue drain leaves one unsent email on hold with a correspondence record", drained.sent === 0 &&
         drained.skipped === 1 && row.sentAt === null && row.errorAt === null && !!row.outboundMessageId);
       const other = await login();
+      if (process.argv.includes("--relist-setup")) {
+        const {loadApproval}=await import("@/lib/mcp/http/confirm-page");
+        const {canReviewApproval}=await import("@/lib/mcp/http/review-access");
+        const member=await prisma.user.create({data:{agencyId:FIC.agencyA,name:"Setup colleague",role:"negotiator",mcpEnabled:true,
+          email:"setup-colleague@fic.example",canViewAllFiles:false}});
+        const token=(await login(member.id,member.sessionVersion)).access_token;
+        const saleRef=FIC.saleX1;
+        const api=async(name:string,args:object,t=first.access_token)=>{
+          const res=await (await rpc("tools/call",{name,arguments:args},t)).json();
+          return JSON.parse(res.result?.content?.[1]?.text??"{}");
+        };
+        const setup=async(t?:string)=>(await api("get_sale_details",{saleRef,view:"setup"},t)).relistSetup;
+        const prompt=async()=>(await api("get_work_queue",{lens:"hub",saleRef})).items.find((i:{card:string})=>i.card==="setup");
+        const preview=(change:object,t?:string,ref=saleRef)=>api("preview_manage_sale_activity",{saleRef:ref,change},t);
+        const save=(change:object,approvalRef:string,t?:string)=>api("manage_sale_activity",{saleRef,change,approvalRef},t);
+        const change={type:"relistSetup",content:"Confirm where the seller is moving.",checkSellerOnward:true,version:"unset"};
+        check("No restart action on first round", !await setup() && !(await preview(change)).approvalRef);
+        await prisma.buyerRound.update({where:{id:FIC.roundX1},data:{archivedAt:new Date()}});
+        const round=await prisma.buyerRound.create({data:{transactionId:saleRef,roundNumber:2}});
+        const write=async(data:object)=>prisma.propertyTransaction.update({where:{id:saleRef},data});
+        const row=await write({activeBuyerRoundId:round.id,agentUserId:member.id,chainSetupPending:false});
+        const buyer=await prisma.contact.create({data:{propertyTransactionId:saleRef,buyerRoundId:round.id,name:"New Example",
+          roleType:"purchaser",email:"private-restart@fic.example"}});
+        const state=await setup();
+        change.version=state.version;
+        check("Only current buyer names for eligible file, no contact routes",state.buyers.join()==="New Example" &&
+          !JSON.stringify(state).includes("private-restart") && state.buyerRound===2 && !state.checkChain && (await setup(token)).version===state.version);
+        check("Reject stale, unsafe, empty, cross-agency, raw assignment and unauthorised instructions",
+          !(await preview({...change,version:"lost"})).approvalRef &&
+          !(await preview({...change,content:"https://example.invalid/portal/private"})).approvalRef &&
+          !(await preview({type:change.type,version:state.version})).approvalRef &&
+          !(await preview(change,undefined,FIC.saleB1)).approvalRef &&
+          !(await preview({...change,assignToUserId:member.id})).approvalRef &&
+          !(await preview(change,readonly.access_token)).approvalRef);
+        const notes=()=>prisma.outboundMessage.findMany({where:{transactionId:saleRef,subject:"Setup note"}});
+        const pending=await preview(change,token);
+        const record=await loadApproval(prisma,pending.approvalRef);
+        assert(record && await canReviewApproval(record,member.id));
+        await write({agentUserId:id});
+        check("Removal before signing stops the negotiator’s review and further reads",
+          !await canReviewApproval(record,member.id) && !await setup(token));
+        const current=async()=>({...change,version:(await setup()).version});
+        const approve=async(input:object)=>{
+          const {approvalRef}=await preview(input);
+          const review=await loadApproval(prisma,approvalRef);
+          assert(review && await canReviewApproval(review,id) && !await canReviewApproval(review,member.id));
+          assert(await simulateReview(approvalRef));
+          return {approvalRef,shown:JSON.stringify(review.display)};
+        };
+        const stale=await current();
+        const old=await approve(stale);
+        await prisma.contact.update({where:{id:buyer.id},data:{name:"Current Example"}});
+        check("Buyer changes after approval stop both writes",!(await save(stale,old.approvalRef)).executed &&
+          !(await notes()).length && !await prompt());
+        const both=await current();
+        const {approvalRef,shown}=await approve(both);
+        const count=await prisma.outboundEmailQueue.count();
+        const before=await prisma.chainLink.findMany({where:{chainId:FIC.chainCX},orderBy:{id:"asc"}});
+        check("Named buyer, file-wide audience, exact note and reminder are shown before approval",
+          shown.includes("Current Example") && shown.includes(change.content) && shown.includes("including the agency") &&
+          shown.includes("manual chain setup") && !shown.includes("private-restart"));
+        check("Cannot change either approved detail",!(await save({...both,checkSellerOnward:undefined},approvalRef)).executed &&
+          !(await save({...both,content:"Other text"},approvalRef)).executed);
+        const result=await save(both,approvalRef);
+        const opened=await api("get_sale_activity",{saleRef,view:"thread",activityRef:result.activityRef});
+        const note=(await notes())[0];
+        const next=await setup();
+        const item=await prompt();
+        const {getPortalTimeline}=await import("@/lib/services/portal");
+        const seller=await prisma.contact.findFirstOrThrow({where:{propertyTransactionId:saleRef,roleType:"vendor"}});
+        const clients=await Promise.all([
+          getPortalTimeline(saleRef,"vendor",seller.id,{buyerRoundId:null,activeBuyerRoundId:round.id}),
+          getPortalTimeline(saleRef,"purchaser",buyer.id,{buyerRoundId:round.id,activeBuyerRoundId:round.id}),
+        ]);
+        check("Neither portal timeline includes the setup note",clients.every(list=>
+          !JSON.stringify(list).includes(change.content) && !list.some(entry=>entry.id.includes(note.id))));
+        check("One setup note and one manual chain reminder on the Hub, visible in file setup",
+          result.executed && result.chainSetupPending && next.checkChain && item?.change?.action==="clearSetupPrompt" &&
+          note.createdById===id && note.agencyId===FIC.agencyA && !note.visibleToClient && !note.businessOnly && !note.contactIds.length &&
+          note.type==="internal_note" && JSON.stringify(opened).includes(change.content));
+        check("No duplicate reminder or note, no chain edits, emails or reassignment",
+          !(await save(both,approvalRef)).executed && (await notes()).length===1 &&
+          !(await preview(await current())).approvalRef &&
+          (await prisma.outboundEmailQueue.count())===count &&
+          JSON.stringify(before)===JSON.stringify(await prisma.chainLink.findMany({where:{chainId:FIC.chainCX},orderBy:{id:"asc"}})) &&
+          (await prisma.propertyTransaction.findUniqueOrThrow({where:{id:saleRef}})).assignedUserId===row.assignedUserId);
+        const noteOnly={type:"relistSetup",content:"Leave the chain reminder open.",version:next.version};
+        const another=await approve(noteOnly);
+        check("Note alone preserves the reminder",(await save(noteOnly,another.approvalRef)).executed && !!await prompt());
+        const clear=(await prompt()).change;
+        check("Clearing the Hub prompt needs another decision",
+          (await save(clear,(await approve(clear)).approvalRef)).executed && !await prompt());
+        const flag={type:"relistSetup",checkSellerOnward:true,version:(await setup()).version};
+        check("The reminder works on its own without adding a note",
+          (await save(flag,(await approve(flag)).approvalRef)).executed && !!await prompt() && (await notes()).length===2);
+        await write({exchangedAt:new Date()});
+        check("No restart action after exchange", !await setup() && !(await preview(flag)).approvalRef);
+        console.log("RELIST SETUP CHECKS PASSED",passed);
+        return;
+      }
       if (process.argv.includes("--replacement-draft")) {
         const {loadApproval}=await import("@/lib/mcp/http/confirm-page");
         const {canReviewApproval}=await import("@/lib/mcp/http/review-access");

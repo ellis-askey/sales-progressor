@@ -1068,6 +1068,34 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     expect(priorRecord.brokerReferrals[0]).toMatchObject({feePence:16725,status:"earned"});
     console.log("Replacement approved once. Earned fee remains against the previous buyer.");
     {
+      const saleRef=env.replacementRef;
+      const setup=async()=>js<{relistSetup:{buyers:string[];version:string;checkChain:boolean}}>(
+        await client.callTool({name:"get_sale_details",arguments:{saleRef,view:"setup"}})).relistSetup;
+      const view=await setup();
+      expect(view.buyers.sort()).toEqual(["Incoming Example","Joint Example"]);
+      expect(view.checkChain).toBe(false);
+      const change={type:"relistSetup",version:view.version,checkSellerOnward:true,content:"Check the seller’s onward purchase."};
+      const proposal=js<{approvalUrl:string;approvalRef:string}>(await client.callTool({
+        name:"preview_manage_sale_activity",arguments:{saleRef,change},
+      }));
+      await page.goto(proposal.approvalUrl);
+      await expect(page.getByRole("heading",{name:"Check setup after a buyer change"})).toBeVisible();
+      await expect(page.getByText(change.content,{exact:true})).toBeVisible();
+      await expect(page.getByText(/Existing links stay in place/)).toBeVisible();
+      await page.getByRole("button",{name:"Approve",exact:true}).click();
+      await expect(page.getByRole("heading",{name:"Action approved"})).toBeVisible();
+      const saved=js<{executed:boolean;activityRef:string}>(await client.callTool({
+        name:"manage_sale_activity",arguments:{saleRef,change,approvalRef:proposal.approvalRef},
+      }));
+      expect(saved.executed).toBe(true);
+      expect((await setup()).checkChain).toBe(true);
+      const thread=txt(await client.callTool({name:"get_sale_activity",arguments:{
+        saleRef,view:"thread",activityRef:saved.activityRef,
+      }}));
+      expect(thread).toContain(change.content);
+      console.log("Restart note and manual chain setup reminder reviewed and saved separately from the buyer.");
+    }
+    {
       // Compare a real signed-in tool call with the file itself. A recorded
       // phone call must not have an email receipt or an email viewer.
       const taskList = async () => js<{ tasks: Array<{ kind: string; id: string; status: string; milestoneCode: string }> }>(

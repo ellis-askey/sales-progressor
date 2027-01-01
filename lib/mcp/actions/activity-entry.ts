@@ -8,6 +8,9 @@ export const reactions = ["👍", "❤️", "🎉", "👀", "🚀", "✅"] as co
 export const activityChange = z.object({
   saleRef: ref,
   change: z.discriminatedUnion("type", [
+    z.object({ type: z.literal("relistSetup"), version: ref.describe("From get_sale_details view setup, relistSetup.version."),
+      content: content.optional().describe("Setup note for professionals with file access, including the agency."),
+      checkSellerOnward: z.literal(true).optional().describe("Put a manual chain setup reminder on the Hub.") }).strict(),
     z.object({ type: z.literal("propertyInformation"), version: ref }).strict(),
     z.object({ type: z.literal("areaSales"), months: z.number().int().min(1).max(60), version: ref }).strict(),
     z.object({ type: z.literal("chainJourneys"), version: ref }).strict(),
