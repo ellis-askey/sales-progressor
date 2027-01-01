@@ -2,6 +2,8 @@ import "server-only";
 import { revalidatePath } from "next/cache";
 import { planAction, type ExchangePlanAction } from "@/lib/mcp/actions/exchange-plan";
 import { isExchangeDayActive } from "./exchange-day";
+import { EXCHANGE_DAY_GATE_CODE, EXCHANGE_READY_CODES, resolveExchangeDayGate } from "@/lib/milestones/display-stages";
+import { isWorkingDay } from "@/lib/emails/working-hours";
 import { prisma } from "@/lib/prisma";
 import { scopeTransactionWhere } from "@/lib/security/access-scope";
 import { hashPayload } from "@/lib/mcp/actions/persistence";
@@ -57,15 +59,53 @@ async function primary(db: SaleDb, ctx: SaleClient, saleRef: string) {
   return { ...main, reminder, ready };
 }
 
+// Match the file header's current-round milestone view. This is separate from
+// the Hub's overdue reminder and from clients giving authority to solicitors.
+async function exchangeReadiness(ctx: SaleClient, sale: Awaited<ReturnType<typeof currentSale>>["sale"]) {
+  const row = await prisma.propertyTransaction.findFirst({
+    where: { AND: [scopeTransactionWhere(ctx.scope), {
+      id: sale.id, activeBuyerRoundId: sale.activeBuyerRoundId, isDemo: false, status: "active", exchangedAt: null,
+    }] },
+    select: {
+      completionDate: true, exchangeDayStartedAt: true, exchangeDayCancelledAt: true, exchangedAt: true,
+      milestoneCompletions: {
+        where: {
+          AND: [milestoneScopeWhere(forRound(sale.activeBuyerRoundId, sale.id)),
+            { milestoneDefinition: { code: { in: [EXCHANGE_DAY_GATE_CODE, ...EXCHANGE_READY_CODES] } } }],
+        },
+        select: { state: true, milestoneDefinition: { select: { code: true } } },
+      },
+    },
+  });
+  if (!row) throw refuse();
+  const now = new Date();
+  const steps = row.milestoneCompletions.map(m => ({
+    code: m.milestoneDefinition.code, isComplete: m.state === "complete", isNotRequired: m.state === "not_required",
+  }));
+  const gate = resolveExchangeDayGate(steps);
+  const completionDate = row.completionDate ? toUKDateStr(row.completionDate) : null;
+  return {
+    exchangeDayActive: isExchangeDayActive(row, now),
+    exchangeReadiness: {
+      ...gate,
+      enquiriesSettled: steps.some(step => step.code === EXCHANGE_DAY_GATE_CODE && (step.isComplete || step.isNotRequired)),
+      workingDay: isWorkingDay(now), asOfUK: toUKDateStr(now), completionDate,
+      completionDateNeeded: !completionDate || completionDate < toUKDateStr(now),
+      nextStepInTsp: true,
+    },
+  };
+}
+
 export async function readExchangePlan(ctx: SaleClient, saleRef: string) {
   try {
     const main = await primary(prisma, ctx, saleRef);
+    const readiness = await exchangeReadiness(ctx, main.sale);
     const fresh = await currentSale(prisma, ctx, saleRef);
     if (hashPayload(main.sale) !== hashPayload(fresh.sale)) return null;
     return {
       storedEstimate: day(main.dates.expectedExchangeDate), manualDate: day(main.dates.overridePredictedDate),
       overdue: main.overdue, reminder: main.reminder, snoozedUntil: main.dates.exchangeReminderSnoozedUntil,
-      exchangeDayActive: isExchangeDayActive(main.dates),
+      ...readiness,
       canRecalculateReminder: main.reminder && !main.ready, readyOnHub: main.ready,
     };
   } catch (error) {

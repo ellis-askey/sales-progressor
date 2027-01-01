@@ -7827,6 +7827,55 @@ async function main() {
         const prior = await messages();
         const queue = await prisma.outboundEmailQueue.count();
         const activation = new Date();
+        if (process.argv.includes("--check-exchange-readiness")) {
+          const {isWorkingDay} = await import("@/lib/emails/working-hours");
+          const {toUKDateStr} = await import("@/lib/utils");
+          const file = await prisma.propertyTransaction.findUniqueOrThrow({
+            where:{ id:a }, select:{ activeBuyerRoundId:true,completionDate:true },
+          });
+          assert(file.activeBuyerRoundId === FIC.roundX1);
+          const date = async (completionDate:Date|null) => prisma.propertyTransaction.update({where:{id:a},data:{completionDate}});
+          await date(null);
+          const previous = await prisma.buyerRound.create({data:{transactionId:a,roundNumber:2}});
+          const step = async(code:string,buyerRoundId:string|null,state:"complete"|"not_required") => {
+            const def = await prisma.milestoneDefinition.upsert({ where:{code}, update:{}, create:{
+              code, side:code.startsWith("VM")?"vendor":"purchaser", orderIndex:80,name:code,
+            }});
+            return prisma.milestoneCompletion.create({data:{
+              transactionId:a,milestoneDefinitionId:def.id,buyerRoundId,state,
+              completedAt:state === "complete"?new Date():null,
+            }});
+          };
+          const old = await step("PM25",previous.id,"complete");
+          const status = async () => (await read(a)).exchangeReadiness;
+          const first = await status();
+          check("A former buyer cannot unlock the current Exchange Day control or supply a completion date",
+            first && !first.unlocked && !first.buyerReady && !first.sellerReady && !first.enquiriesSettled &&
+            first.completionDate===null && first.completionDateNeeded && first.asOfUK===toUKDateStr(new Date()) &&
+            first.workingDay===isWorkingDay(new Date()) && !(await read(FIC.saleB1)).exchangeReadiness);
+          const enquiries = await step("PM20",FIC.roundX1,"not_required");
+          await date(oldDate);
+          const through = await status();
+          check("A skipped enquiry gate unlocks the control without making either side ready. A past completion date needs review",
+            through.unlocked && through.enquiriesSettled && !through.buyerReady && !through.sellerReady &&
+            through.completionDateNeeded && through.completionDate===testDate(oldDate));
+          await prisma.milestoneCompletion.delete({where:{id:enquiries.id}});
+          const vendor = await step("VM18",null,"complete");
+          await date(new Date());
+          const seller = await status();
+          check("Seller readiness alone can unlock the control. Completion today is allowed", seller.unlocked &&
+            seller.sellerReady && !seller.buyerReady && !seller.enquiriesSettled && !seller.completionDateNeeded);
+          await prisma.milestoneCompletion.delete({where:{id:vendor.id}});
+          const buyer = await step("PM25",FIC.roundX1,"complete");
+          const purchaser = await status();
+          check("Buyer readiness belongs to the active round. No authority, exchange, client message or scheduled email",
+            purchaser.unlocked && !purchaser.sellerReady && purchaser.buyerReady && !purchaser.enquiriesSettled &&
+            !("authority" in purchaser) && !(await current(a)).exchangedAt && (await messages()).length===prior.length &&
+            await prisma.outboundEmailQueue.count()===queue);
+          await prisma.milestoneCompletion.deleteMany({where:{id:{in:[old.id,buyer.id]}}});
+          await prisma.buyerRound.delete({where:{id:previous.id}});
+          await date(file.completionDate);
+        }
         await prisma.propertyTransaction.update({where:{id:solo},data:{
           exchangeDayStartedAt:activation,exchangeDayCancelledAt:null}});
         const activated = await read(solo);

@@ -1296,6 +1296,13 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       AND source='jan04-personal-address' AND ((guide='help.w087' AND version=4))`)).rows.length === 1 &&
       (await count()) === original + ids.length + 326 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
 
+    const exchangeReadinessProposal = migration("20270102020000_help_mcp_exchange_readiness");
+    await admin.query(exchangeReadinessProposal);
+    await admin.query(exchangeReadinessProposal);
+    check("Help: Exchange Day readiness under current file access", (await admin.query(`SELECT guide FROM "HelpRevision" WHERE decision='draft' AND actor IS NULL
+      AND source='jan04-exchange-readiness' AND ((guide='help.w040' AND version=5))`)).rows.length === 1 &&
+      (await count()) === original + ids.length + 327 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
+
     const { guides, validCopy } = await import("../lib/command/help/registry");
     const proposals = await admin.query(`SELECT * FROM (
       SELECT DISTINCT ON (guide) guide, copy, source FROM "HelpRevision" ORDER BY guide,version DESC
@@ -1312,6 +1319,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       /document/i.test(connection.copy.finish) && /separate approval/i.test(connection.copy.finish));
 
     await admin.query("ROLLBACK TO SAVEPOINT seeded");
+    newGuides.push("help.w040");
     newGuides.push("help.w087");
     newGuides.push("help.w033");
     newGuides.push("help.w018", "help.w019");
@@ -1599,6 +1607,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     await admin.query(savedChecksProposal);
     await admin.query(documentCheckProposal);
     await admin.query(personalAddressProposal);
+    await admin.query(exchangeReadinessProposal);
     check("Help: edited or released assistant guidance is protected", (await count()) === protectedCount);
     check("Help: no changes to edited, released, rejected, stale or superseded guides",
       JSON.stringify(before) === JSON.stringify(await history()));
