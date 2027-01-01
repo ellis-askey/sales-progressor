@@ -164,6 +164,19 @@ export async function saleDraftPlan(db: Tx, user: Author, change: DraftChange): 
     rows.push({ label: "Draft", value: [d.street, d.town, d.pc].map(value).filter(Boolean).join(", ") || "New sale" },
       { label: "Saved", value: existing.updatedAt.toISOString() });
   }
+  if (change.operation === "propertyInformation") {
+    if (!existing || !saved || saved.legacy) throw new Error();
+    const { locationForLookup, lookupRows } = await import("./mcp-property-information");
+    const { isMcpDeliveryLive } = await import("./mcp-controls");
+    const { hashPayload } = await import("@/lib/mcp/actions/persistence");
+    const place = locationForLookup(value(d.street)+", "+value(d.pc));
+    const live = await isMcpDeliveryLive();
+    const version = { ...state, place, live };
+    rows.push(...lookupRows(place,live,false));
+    return { heading:"Check public records for this draft", rows, state:version,
+      bodyLabel:"New sale", body:"Only the listed details go to the registers. Check the building and flat. A match may be approximate. No document, client or offer details are sent. The draft stays unchanged.",
+      apply:async()=>({draftLookup:{live,snapshot:hashPayload(version)}}) };
+  }
   if (change.operation === "discard") {
     // Storage cleanup and legacy retirement belong to the signed-in notebook.
     if (!existing || !saved || saved.attached || saved.legacy) throw new Error();

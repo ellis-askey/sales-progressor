@@ -68,6 +68,8 @@ export function registerAccountTools(server: McpServer, ctx: Context) {
       if (!permissions.includes(WRITE) || !actor.grantId) throw new Error();
       const result = await reviewAccountChange(subject, request, approvalRef);
       if ("executed" in result) {
+        if ("lookup" in result) return fileReply(result.lookup==="held"?"Lookup held for testing. No location sent.":
+          "Check lookup and verify any match. Your draft has not changed. Do not repeat an unconfirmed lookup.",result);
         if ("signatureDelivery" in result) {
           return fileReply("Check signatureDelivery. Held, blocked and suppressed mean no test email left TSP. Accepted does not confirm receipt. Never retry an unknown result automatically.", result);
         }
@@ -101,7 +103,7 @@ export function registerAccountTools(server: McpServer, ctx: Context) {
       inputSchema: { draftRef: draftRef.optional(), offset: z.number().int().nonnegative().optional() },
     }, async args => read("get_sale_drafts", args));
     server.registerTool("preview_change_sale_draft", {
-      description: "Review starting a private New sale draft, editing property details or one person, or permanently discarding a draft without attachments. Use the latest revision. Omit unchanged fields. Use an empty string to clear a field. No live sale, messages or charges. Finish the sale in TSP.",
+      description: "To check public prices and EPC information for your own saved draft, review propertyInformation separately with its draftRef and revision. Review starting a private New sale draft, editing property details or one person, or permanently discarding a draft without attachments. Use the latest revision. Omit unchanged fields. Use an empty string to clear a field. No live sale, messages or charges. Finish the sale in TSP.",
       inputSchema: { change: draftChange },
     }, async ({ change }) => review({ action: "change_sale_draft", change }));
     server.registerTool("change_sale_draft", {

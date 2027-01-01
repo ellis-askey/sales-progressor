@@ -298,6 +298,7 @@ export type AccountPlan = {
       requesterUserId: string; accepted: boolean; live: boolean; to: { name: string; email: string };
     };
     newClient?: CreatedClient;
+    draftLookup?: { live:boolean; snapshot:string };
     draft?: DraftResult;
     personalTask?: { taskRef: string; version: string };
     conversationRef?: string;

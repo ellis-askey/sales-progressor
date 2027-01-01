@@ -18,6 +18,18 @@ The table records some local evidence on 114 of 114 rows, including failed compa
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
 
+### Property information
+
+- [x] [Sale parties](https://github.com/ellis-askey/sales-progressor/commit/1d1c3580) and the [verified evidence checksum](https://github.com/ellis-askey/sales-progressor/commit/12e46937) matched GitHub.
+- [x] W022 `get_sale_details` now offers propertyInformation and areaSales on an accessible file. The [reader](../../../lib/services/mcp-property-information.ts) returns agreed price in pence or a saved district count with its age. A stale count, unknown count and zero are distinct. One district at a time, 1–60 months, default 12. Agency map only, as in the [Files workspace](../../../components/transactions/FilesWorkspace.tsx). A district total alone cannot measure an agency’s share.
+- [x] For an external query pass the returned lookup as change on `preview_manage_sale_activity`, review the property, identifiers and destinations then `manage_sale_activity`. No provider request on an ordinary read. A property needs a building number or name and a postcode. Prices paid are in pounds. Planning uses postcode coordinates. An apparent match, particularly a flat, needs checking. Link-outs stay in TSP. W018 uses propertyInformation on `preview_change_sale_draft` and `change_sale_draft` with the author’s current draftRef and revision. Only the price and energy registers. A lookup leaves the draft unchanged.
+- [x] W025 view solicitorRecord uses the [same aggregate](../../../lib/services/solicitor-intel.ts) as the [solicitor card](../../../components/solicitors/SolicitorSection.tsx). Only firms on this file. No directory-wide report, demo firm or underlying sale data. The sample size follows the viewer’s role, rates need five resolved sales and stalled deals stay separate.
+- [x] [Pilot](../../../scripts/mcp-pilot-verify.ts) --property-information passed 137 checks. Restricted reads, different grants, stale address and revision, one approval, no replay, wrong house, isolated provider failures, held requests and cache refresh. Public responses simulated. Real outbound lookups stay held on staging.
+- [x] Signed-in Chromium verified all three separate lookup screens and held results. First run skipped the ledger scenario with its switch off. Both scenarios passed with the invoice switch enabled. Stripe.js unavailable locally.
+- [x] **Help impact** W018 answer, W022 start, W025 start and W114 finish. [Private drafts](../../../prisma/migrations/20270101104500_help_property_information/migration.sql) cover provider review, approximate matches, the agency map and firm record. Shared settings, activity and sales actions, source routes, registry, tests and migration reviewed. Unpublished.
+- [x] Passed 448 general, 46 HTTP, 282 canonical, 176 acceptance and 615 focused checks. TypeScript passed after regenerating local Next.js declarations.
+- [ ] Independent review, staging and both hosted clients. Live service response times and address matches need separate authorised verification.
+
 ### Sale parties
 
 - [x] [Service handover](https://github.com/ellis-askey/sales-progressor/commit/be92878e) matched GitHub. W024 and W030 use `get_handover` with section housing_association or buyer_position, then `preview_record_handover` and `record_handover` with the matching reviewRef. The [review](../../../lib/services/mcp-sale-parties.ts) lists changed fields. Only shared ownership files have an association. Internal progressors see names and contact availability only. No invitation. Omitted details stay unchanged.
@@ -1248,14 +1260,14 @@ Record a test reference in the relevant column only after checking the business 
 | help.w015 | Find recent changes | D | `get_recent_updates` `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Audience-filtered updates and separate mark seen | [Pilot](../../../scripts/mcp-pilot-verify.ts) agency and business | — | — |
 | help.w016 | Add a sale | P | `preview_create_sale` `create_sale` | Compare assignment, intake options, duplicates and downstream setup | [Joint parties, duplicate checks, price, replay and incomplete setup](../../../scripts/mcp-canonical-verify.ts) | — | — |
 | help.w017 | Start work for a client | P | `list_client_agencies` `preview_create_sale` `create_sale` | Client connection and any billing intervention | [Outsourced file ownership, one fee entry and held introduction](../../../scripts/mcp-canonical-verify.ts) | — | — |
-| help.w018 | Resume or abandon a draft | P | `get_sale_drafts` `preview_change_sale_draft` `change_sale_draft` | Current private drafts only. Older drafts, removal with papers and promotion remain in TSP | [Author and revision checks](#private-new-sale-drafts) | — | — |
+| help.w018 | Resume or abandon a draft | P | `get_sale_drafts` `preview_change_sale_draft` `change_sale_draft` | Current private drafts only. Older drafts, removal with papers and promotion remain in TSP | [Author and revision checks](#private-new-sale-drafts) · [Price history and EPC](#property-information) | — | — |
 | help.w019 | Use a memorandum of sale | P | `get_sale_drafts` `preview_read_draft_memo` `read_draft_memo` | Upload, extraction, relist and promotion stay in TSP. Verify native rendering | [Current draft only](#draft-memorandum) | — | — |
 | help.w020 | Bring in an existing sale | P | `get_import_steps` `preview_import_existing_sale` `import_existing_sale` | Enabled agencies only. Self-managed history. Other agents, documents, fees, chain and professional contacts stay in TSP at import | [Existing sale import](#existing-sale-import) | — | — |
 | files.find | Find and open a file | D | `list_sales` `search_sales` `get_sale_details` | Check on a changing portfolio in both clients | [File search](#finding-sales-across-pages) and [access](#file-access-release-check) | — | — |
-| help.w022 | Understand the property file | P | `get_sale_details` `get_sale_activity` `get_portal_engagement` `preview_manage_sale_activity` `manage_sale_activity` `get_sale_milestones` `get_evidence_log` `get_chain_checkins` `preview_grow_chain` `grow_chain` `prepare_email` `preview_email` `send_email` | Compare all conditional panels and file history | [File overview](#property-and-personal-details) and [linked properties](#linked-sale-reports) · [Client reminders](#linked-move-reminders) · [Discussions](#file-activity-discussions) · [Activity privacy](#activity-privacy-on-a-shared-sale) · [Reply alerts](#activity-reply-alerts) · [Client sharing](#sharing-a-conversation-with-clients) · [Saved updates](#saved-client-updates) · [Summary](#file-summary) | — | — |
+| help.w022 | Understand the property file | P | `get_sale_details` `get_sale_activity` `get_portal_engagement` `preview_manage_sale_activity` `manage_sale_activity` `get_sale_milestones` `get_evidence_log` `get_chain_checkins` `preview_grow_chain` `grow_chain` `prepare_email` `preview_email` `send_email` | Compare all conditional panels and file history | [File overview](#property-and-personal-details) and [linked properties](#linked-sale-reports) · [Client reminders](#linked-move-reminders) · [Discussions](#file-activity-discussions) · [Activity privacy](#activity-privacy-on-a-shared-sale) · [Reply alerts](#activity-reply-alerts) · [Client sharing](#sharing-a-conversation-with-clients) · [Saved updates](#saved-client-updates) · [Summary](#file-summary) · [Property and district](#property-information) | — | — |
 | help.w023 | Finish setup | D | `get_sale_details` `preview_amend_sale_details` `amend_sale_details` | Check the current buyer and one missing detail at a time | [Existing sale setup](#existing-sale-setup) | — | — |
 | help.w024 | Correct property details | D | `get_handover` `preview_record_handover` `record_handover` `preview_amend_sale_details` `amend_sale_details` `preview_amend_sale_price` `amend_sale_price` `preview_amend_share_of_freehold` `amend_share_of_freehold` | Check refreshed steps and reminders on staging | [Price, address, tenure and purchase variants](#property-and-personal-details) · [Housing association](#sale-parties) | — | — |
-| help.w025 | Update people or solicitors | P | `get_sale_contacts` `preview_contact_change` `manage_contact` `preview_assign_solicitor` `assign_solicitor` `preview_assign_broker` `assign_broker` `get_chain_checkins` `preview_grow_chain` `grow_chain` | Check each contact role, partner and onward relationship | [Named approvals, wrong firm, demo, changed person and fees](#sale-outcome-checks) · [Same person](#matching-one-person) · [Unused contacts](#sale-parties) | — | — |
+| help.w025 | Update people or solicitors | P | `get_sale_details` `get_sale_contacts` `preview_contact_change` `manage_contact` `preview_assign_solicitor` `assign_solicitor` `preview_assign_broker` `assign_broker` `get_chain_checkins` `preview_grow_chain` `grow_chain` | Check each contact role, partner and onward relationship | [Named approvals, wrong firm, demo, changed person and fees](#sale-outcome-checks) · [Same person](#matching-one-person) · [Unused contacts](#sale-parties) · [Firm history](#property-information) | — | — |
 | help.w026 | Record fees and referrals | P | `get_sale_details` `preview_amend_sale_details` `amend_sale_details` `get_referral` `preview_amend_referral_fee` `amend_referral_fee` | Check broker and solicitor earnings locks | [Selling fee and roles](#property-and-personal-details) | — | — |
 | help.w027 | Change who handles a sale | D | `get_sale_tasks` `preview_assign_file` `assign_file` | Retest actual fees and changes in access on staging | [Director transfer, changed owner, invalid agency and replay](../../../scripts/mcp-canonical-verify.ts) · [People](#team-assignments) · [Company handover](#progression-service-changes) | — | — |
 | help.w028 | Pause or withdraw a sale | D | `get_chain_checkins` `preview_manage_sale_activity` `manage_sale_activity` `get_automation_state` `preview_change_status` `change_status` | Test hold, withdraw and resume against chain and reminder effects | [Hold, resume, withdrawal and restored buyer reminder](#sale-outcome-checks) and [hold details](#hold-details-verification) · [Chain notices](#personal-chain-notices) | — | — |
@@ -1364,8 +1376,8 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 287 | 59 |
-| G | 20 | 52 |
+| R | 287 | 63 |
+| G | 20 | 48 |
 | H | 65 | 35 |
 | X | 21 | 29 |
 
@@ -1745,7 +1757,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | `POST /api/ai/generate-chase` | G | — |
 | `POST /api/ai/generate-enquiry-chase` | G | — |
 | `POST /api/ai/refine-email` | G | — |
-| `GET /api/area-sales` | G | — |
+| `GET /api/area-sales` | R | `get_sale_details` `preview_manage_sale_activity` `manage_sale_activity` |
 | `POST /api/billing/acknowledge` | G | — |
 | `POST /api/billing/business/setup-intent` | H | — |
 | `GET /api/billing/invoice-pdf/[invoiceId]` | G | — |
@@ -1816,14 +1828,14 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | `POST /api/portal/milestone` | X | — |
 | `DELETE /api/portal/push-subscribe` | X | — |
 | `POST /api/portal/push-subscribe` | X | — |
-| `GET /api/property-intel` | G | — |
-| `POST /api/property-intel-lookup` | G | — |
+| `GET /api/property-intel` | R | `get_sale_details` `preview_manage_sale_activity` `manage_sale_activity` |
+| `POST /api/property-intel-lookup` | R | `get_sale_drafts` `preview_change_sale_draft` `change_sale_draft` |
 | `GET /api/solicitor-firms` | R | `find_solicitor` |
 | `POST /api/solicitor-firms` | G | — |
 | `GET /api/solicitor-firms/[id]/handlers` | R | `find_solicitor` |
 | `POST /api/solicitor-firms/[id]/handlers` | G | — |
 | `PATCH /api/solicitor-handlers/[id]` | G | — |
-| `GET /api/solicitor-intel` | G | — |
+| `GET /api/solicitor-intel` | R | `get_sale_details` |
 | `GET /api/support/attachments/[attachmentId]` | R | `preview_read_support_attachment` `read_support_attachment` |
 | `POST /api/support/attachments/upload-url` | G | — |
 | `PATCH /api/transactions/[id]` | R | `amend_sale_details` |

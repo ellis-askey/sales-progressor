@@ -462,6 +462,28 @@ export async function reviewAccountChange(subject: Subject, request: AccountChan
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
   if (!result.saved) return { binding: result.binding, display: result.display };
+  if (request.action==="change_sale_draft" && request.change.operation==="propertyInformation" && result.saved.draftLookup) {
+    const { live,snapshot }=result.saved.draftLookup;
+    if (!live) return {executed:true as const,lookup:"held" as const};
+    const change=request.change;
+    async function checkedPlace() {
+      if (!await isMcpEnabledForUser(subject.identity.id)) throw new Error();
+      return prisma.$transaction(async db=>{
+        const {me}=await account(db,subject,"change_sale_draft",true);
+        const plan=await saleDraftPlan(db,me,change);
+        if (hashPayload(plan.state)!==snapshot) throw new Error();
+        return (plan.state as {place:{building:string;postcode:string}}).place;
+      },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+    }
+    try {
+      const { draftInformation }=await import("./mcp-property-information");
+      const property=await draftInformation(await checkedPlace());
+      await checkedPlace();
+      return {executed:true as const,lookup:"checked" as const,property};
+    } catch {
+      return {executed:true as const,lookup:"unconfirmed" as const};
+    }
+  }
   const { paths, conversationRef, messageId, templateRef, draft, personalTask } = result.saved;
   for (const [path, type] of paths ?? []) {
     try { revalidatePath(path, type); } catch { /* Outside Next in the isolated acceptance runner. */ }

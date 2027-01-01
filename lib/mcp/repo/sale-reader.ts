@@ -65,6 +65,7 @@ export interface SaleReader {
   getContacts(ref: string): Promise<unknown | null>;
   getAutomationState(ref: string): Promise<unknown | null>;
   getFileSummary?(ref: string): Promise<unknown | null>;
+  getInformation?(ref: string, view: import("@/lib/services/mcp-property-information").FileInformation, months?: number): Promise<unknown | null>;
   getSetup?(ref: string): Promise<unknown | null>;
   getClientSettings?(ref: string): Promise<unknown | null>;
   getReminderHistory?(ref: string, taskId: string): Promise<{ entries: unknown[] } | null>;
@@ -288,6 +289,13 @@ export class CanonicalSaleReader implements SaleReader {
     return readFileSummary({ mcp: this.db, scope: this.scope, actor: {
       userId: this.actor, scopeKind: this.scope.kind, agency: this.scope.kind === "agency" ? this.scope.agencyIds[0] : "(TSP internal)",
     } }, ref);
+  }
+  async getInformation(ref: string, view: import("@/lib/services/mcp-property-information").FileInformation, months?: number) {
+    if (!this.actor) return null;
+    const { readInformation } = await import("@/lib/services/mcp-property-information");
+    return readInformation({mcp:this.db,scope:this.scope,actor:{
+      userId:this.actor,scopeKind:this.scope.kind,agency:this.scope.kind==="agency"?this.scope.agencyIds[0]:"(TSP internal)",
+    }},ref,view,months);
   }
   async getSetup(ref: string) {
     if (!this.actor) return null;

@@ -380,6 +380,139 @@ async function main() {
       check("The queue drain leaves one unsent email on hold with a correspondence record", drained.sent === 0 &&
         drained.skipped === 1 && row.sentAt === null && row.errorAt === null && !!row.outboundMessageId);
       const other = await login();
+      if (process.argv.includes("--property-information")) {
+        const {loadApproval}=await import("@/lib/mcp/http/confirm-page");
+        const {canReviewApproval}=await import("@/lib/mcp/http/review-access");
+        const {fileInformation,draftInformation,locationForLookup}=await import("@/lib/services/mcp-property-information");
+        const {getAreaSalesCached}=await import("@/lib/services/area-sales");
+        const saleRef=FIC.saleX1;
+        const api=async(name:string,args:object,token=first.access_token)=>{
+          const res=await (await rpc("tools/call",{name,arguments:args},token)).json();
+          return JSON.parse(res.result?.content?.[1]?.text??"{}");
+        };
+        const read=(view:string,extra:object={},token=readonly.access_token)=>api("get_sale_details",{saleRef,view,...extra},token);
+        const preview=(change:object,token?:string)=>api("preview_manage_sale_activity",{saleRef,change},token);
+        const execute=(change:object,approvalRef:string,token?:string)=>api("manage_sale_activity",{saleRef,change,approvalRef},token);
+        const approve=async(ref:string)=>{
+          const record=await loadApproval(prisma,ref);
+          assert(record && await canReviewApproval(record,id) && !await canReviewApproval(record,FIC.userBDirector));
+          assert(await simulateReview(ref));
+          return JSON.stringify(record.display);
+        };
+        const update=(data:object)=>prisma.propertyTransaction.update({where:{id:saleRef},data});
+        const firm=await prisma.solicitorFirm.create({data:{name:"Fictional Conveyancers"}});
+        const demo=await prisma.solicitorFirm.create({data:{name:"Sample Omitted",isDemo:true}});
+        await update({propertyAddress:"21 Alder Way, Fictiontown, ZZ1 1AA",purchasePrice:27100000,
+          purchaserSolicitorFirmId:firm.id,vendorSolicitorFirmId:demo.id,isMigrated:false,agentUserId:id});
+        const personal=await login(id,user.sessionVersion,"sales:read sales:write personal:settings",["personal:settings"]);
+        const draftPreview=(change:object,token=personal.access_token)=>api("preview_change_sale_draft",{change},token);
+        const draftExecute=(change:object,approvalRef:string)=>api("change_sale_draft",{change,approvalRef},personal.access_token);
+        const outgoing:string[]=[];
+        const original=globalThis.fetch,epcKey=process.env.EPC_API_KEY;
+        let outage=false;
+        try {
+          process.env.EPC_API_KEY="local-test-only";
+          globalThis.fetch=async input=>{
+            const url=decodeURIComponent(String(input));
+            outgoing.push(url);
+            if (url.startsWith("https://api.get-energy-performance-data.communities.gov.uk/api/domestic/search")) {
+              if (outage) return new Response(null,{status:503});
+              return Response.json({data:[{addressLine1:"22 Alder Way",currentEnergyEfficiencyBand:"A"},
+                {addressLine1:"21 Alder Way",currentEnergyEfficiencyBand:"C",registrationDate:"2022-11-06",uprn:"9000000999"}]});
+            }
+            if (url.startsWith("https://api.postcodes.io/postcodes/")) return Response.json({result:{
+              latitude:52.12345,longitude:-1.99887,admin_district:"Example district"}});
+            if (url.startsWith("https://www.planning.data.gov.uk/entity.json")) return outage?new Response(null,{status:502}):
+              Response.json({entities:[{dataset:"conservation-area",name:"Alder town",reference:"https://private.example"}]});
+            if (!url.startsWith("https://landregistry.data.gov.uk/")) throw new Error("Unexpected location request");
+            const area=url.includes("COUNT(?tx)");
+            return Response.json({results:{bindings:area?[{n:{value:"88"}}]:["21","22"].map(paon=>({
+              paon:{value:paon},date:{value:"2012-07-15"},estateType:{value:"Freehold"},amount:{value:"218000"}}))}});
+          };
+          const file=await read("propertyInformation");
+          const firms=await read("solicitorRecord");
+          check("Information reads use the agreed pence and active firms, without demo entries, hidden rates or IDs",
+            file.agreedPricePence===27100000 && !!file.lookup && firms.buyer?.firm===firm.name && firms.seller===null &&
+            firms.buyer.fallThrough===null && !JSON.stringify(firms).includes(firm.id) && !JSON.stringify(file).includes("ZZ1"));
+          check("No information across agencies, unexpected months or a caller-selected firm",
+            !(await read("areaSales",{saleRef:FIC.saleB1})).lookup && !(await read("propertyInformation",{months:6})).lookup &&
+            !(await read("solicitorRecord",{saleRef:FIC.saleB1})).buyer &&
+            !JSON.stringify(await read("solicitorRecord",{firmId:demo.id})).includes(demo.name) && !outgoing.length);
+          const lookup=file.lookup;
+          const ref=(await preview(lookup)).approvalRef;
+          const review=await approve(ref);
+          check("Address, provider names and testing hold are in the private review. Sales reads cannot approve",
+            review.includes("21 Alder Way") && review.includes("ZZ1 1AA") && review.includes("postcodes.io") &&
+            review.includes("planning.data.gov.uk") && review.includes("HM Land Registry") && review.includes("Testing only") &&
+            !(await preview(lookup,readonly.access_token)).approvalRef);
+          await update({propertyAddress:"21 New Road, ZZ1 1AA"});
+          check("Changing even the street in the same postcode invalidates the approval",!(await execute(lookup,ref)).executed &&
+            !(await preview(lookup)).approvalRef);
+          const current=(await read("propertyInformation")).lookup;
+          const approved=(await preview(current)).approvalRef;
+          await approve(approved);
+          check("Different grant, extra location and replay blocked. Staging lookup consumes one approval",
+            !(await execute(current,approved,other.access_token)).executed &&
+            !(await preview({...current,postcode:"XX1 1AA"})).approvalRef &&
+            (await execute(current,approved)).lookup==="held" && !(await execute(current,approved)).executed);
+          await prisma.areaSalesCount.create({data:{outcode:"ZZ1",months:12,count:0}});
+          await prisma.areaSalesCount.create({data:{outcode:"ZZ1",months:24,count:60,fetchedAt:new Date("2021-01-01")}});
+          const box=await read("areaSales");
+          const stale=await read("areaSales",{months:24});
+          const missing=await read("areaSales",{months:6});
+          check("A zero count differs from unavailable and stale counts. No area refresh on read",
+            box.count===0 && box.current && !box.lookup && stale.count===60 && !stale.current && !!stale.lookup &&
+            missing.count===null && !!missing.lookup && !(await read("areaSales",{months:61})).lookup && !outgoing.length);
+          const area=(await preview(stale.lookup)).approvalRef;
+          const terms=await approve(area);
+          check("Only district and period are offered to Land Registry. Cannot switch period after approval",
+            terms.includes("ZZ1 · 24 months") && !(await execute({...stale.lookup,months:6},area)).executed &&
+            (await execute(stale.lookup,area)).lookup==="held");
+          const start={operation:"start",street:"21 Alder Way",town:"Fictiontown",postcode:"ZZ1 1AA"};
+          const initial=(await draftPreview(start)).approvalRef;
+          await approve(initial);
+          const draft=(await draftExecute(start,initial)).draft;
+          const request={operation:"propertyInformation",...draft};
+          const pending=(await draftPreview(request)).approvalRef;
+          const displayed=await approve(pending);
+          check("Only the author with draft consent may review a draft and its two registers",
+            displayed.includes("HM Land Registry") && displayed.includes("energy certificates") && !displayed.includes("postcodes.io") &&
+            !(await draftPreview(request,first.access_token)).approvalRef && (await draftExecute(request,pending)).lookup==="held" &&
+            !(await draftExecute(request,pending)).executed && !outgoing.length);
+          const later=(await draftPreview(request)).approvalRef;
+          await approve(later);
+          await prisma.saleIntake.update({where:{id:draft.draftRef},data:{revision:{increment:1}}});
+          check("A new draft revision stops the approved lookup",!(await draftExecute(request,later)).executed && !outgoing.length);
+          const place=locationForLookup("21 Alder Way, Fictiontown, ZZ1 1AA");
+          const draftInfo=await draftInformation(place);
+          check("New sale contacts two simulated registers. The matched certificate and sales exclude the neighbour",
+            outgoing.length===2 && draftInfo.epc.certificate?.rating==="C" && draftInfo.sold.entries.length===1 &&
+            draftInfo.sold.entries[0]?.pricePounds===218000);
+          const info=await fileInformation(place);
+          check("File also checks geocode and planning. No coordinates, private links or certificate identifiers in chat",
+            Number(outgoing.length)===6 && info.planning.conservationArea?.found && info.localAuthority==="Example district" &&
+            !/private.example|9000000999|52.12345|local-test-only/.test(JSON.stringify(info)) &&
+            outgoing.every(url=>!/Alder Way|Fictiontown|271000|fic-sale/.test(url)) &&
+            outgoing.some(url=>url.includes("lrcommon:paon \"21\"")) && outgoing.some(url=>url.includes("latitude=52.12345")));
+          outage=true;
+          const partial=await fileInformation(place);
+          check("Unavailable energy and planning services leave the sold price usable, with both failures explicit",
+            partial.planning.status==="error" && partial.epc.status==="error" && partial.sold.entries.length===1);
+          check("District refresh uses only an outcode, then reuses the stored response",
+            await getAreaSalesCached("ZZ1",24)===88 && (await read("areaSales",{months:24})).count===88 &&
+            !outgoing.at(-1)?.includes("1AA") && outgoing.at(-1)?.includes("ZZ1 ")===true);
+          await update({propertyAddress:"ZZ1 1AA"});
+          check("Postcode alone cannot prove an individual property match",!(await read("propertyInformation")).lookup);
+          await update({propertyAddress:"21 Alder Way, ZZ1 1AA",isDemo:true});
+          check("Demo sale never reveals an existing firm or market",!(await read("solicitorRecord")).buyer &&
+            !(await read("areaSales")).district);
+        } finally {
+          globalThis.fetch=original;
+          if(epcKey===undefined) delete process.env.EPC_API_KEY; else process.env.EPC_API_KEY=epcKey;
+        }
+        console.log("PROPERTY INFORMATION CHECKS PASSED",passed);
+        return;
+      }
       if (process.argv.includes("--sale-parties")) {
         const {loadApproval}=await import("@/lib/mcp/http/confirm-page");
         const {canReviewApproval}=await import("@/lib/mcp/http/review-access");

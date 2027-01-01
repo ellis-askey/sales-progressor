@@ -711,6 +711,36 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     expect(listedDraft.draft).toMatchObject({ street: draftInput.street, pricePounds: draftInput.pricePounds });
     console.log("A separately approved private draft reopened in New sale with the same property and price.");
 
+    const draftSearch = {change:{ operation:"propertyInformation",...savedDraft.draft }};
+    const draftCheck = js<{approvalRef:string;approvalUrl:string}>(await account.callTool({
+      name:"preview_change_sale_draft",arguments:draftSearch,
+    }));
+    await page.goto(draftCheck.approvalUrl);
+    await expect(page.getByRole("heading",{name:"Check public records for this draft"})).toBeVisible();
+    await expect(page.getByText("17, AB1 2CD",{exact:true})).toBeVisible();
+    await expect(page.locator("body")).not.toContainText("postcodes.io");
+    await page.getByRole("button",{name:"Approve",exact:true}).click();
+    await expect(page.getByRole("heading",{name:"Action approved"})).toBeVisible();
+    expect(js(await account.callTool({name:"change_sale_draft",arguments:{...draftSearch,approvalRef:draftCheck.approvalRef}})))
+      .toMatchObject({executed:true,lookup:"held"});
+    for (const [view,heading,detail] of [["propertyInformation","Look up property information","2, ZZ2 2BB"],
+      ["areaSales","Check sales in this district","ZZ2 · 12 months"]]) {
+      const saleRef=env.hubRef;
+      const query=js<{lookup:object}>(await account.callTool({name:"get_sale_details",arguments:{saleRef,view}}));
+      const proposed={saleRef,change:query.lookup};
+      const lookup=js<{approvalRef:string;approvalUrl:string}>(await account.callTool({
+        name:"preview_manage_sale_activity",arguments:proposed,
+      }));
+      await page.goto(lookup.approvalUrl);
+      await expect(page.getByRole("heading",{name:heading})).toBeVisible();
+      await expect(page.getByText(detail,{exact:true})).toBeVisible();
+      await page.getByRole("button",{name:"Approve",exact:true}).click();
+      await expect(page.getByRole("heading",{name:"Action approved"})).toBeVisible();
+      expect(js(await account.callTool({name:"manage_sale_activity",arguments:{...proposed,approvalRef:lookup.approvalRef}})))
+        .toMatchObject({executed:true,lookup:"held"});
+    }
+    console.log("Signed-in draft, file and district lookups each listed their own location and stayed held.");
+
     const partyRead=async(saleRef:string,section:string)=>js<{reviewRef:string;firstTimeBuyer?:boolean;contactName?:string}>(
       await account.callTool({name:"get_handover",arguments:{saleRef,section}}));
     const partySave=async(selection:Record<string,unknown>,heading:string,expected:string)=>{
