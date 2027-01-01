@@ -133,6 +133,14 @@ Guide counts cannot establish a percentage of professional functionality. Use th
 - [x] **Help impact** W026 finish [private proposal](../../../prisma/migrations/20270102010610_help_broker_application/migration.sql). No release.
 - [ ] Check the fee label, receipt, history and restricted roles on reviewed staging in both hosted clients.
 
+### Nudge help reference
+
+- [x] [Broker fee](https://github.com/ellis-askey/sales-progressor/commit/27870563) matched GitHub. W065. The [task action](../../../app/actions/manual-tasks.ts) and assistant use [the same Nudge service](../../../lib/services/task-alerts.ts) to create a TSP bell alert. The Boardwalk reminder job is separate. No schedule, app behaviour or customer text changed.
+- [x] The [task request pilot](../../../scripts/mcp-pilot-verify.ts) passed 135 checks. Tested the current recipient after handover, refused stale approval, two competing approvals and the 24 hour wait.
+- [x] Local checks passed. The task pilot checked colleague routing and the existing Nudge limit. No messages were sent. Also 222 acceptance checks, 760 tests in 81 suites and TypeScript. Counts overlap. Hosted checks remain open.
+- [x] **Help impact** W065 [internal evidence only](../../../lib/command/help/workflows.ts). Removed the Boardwalk job and corrected the reason. No changed string keys. No approval, release or evidence refresh.
+- [ ] Owner to verify the changed evidence in Command on the matching staging build. Compare handover and bell in both clients.
+
 ### Approved corrections on 1 January
 
 The founder approved all 17 items below. An unchecked item needs implementation or verification. No repeat decision is required. Keep credentials and payments in TSP and the 6am schedule as it is. Earlier failed comparisons are historical evidence. The current status here supersedes previous requests for these decisions.
@@ -151,7 +159,7 @@ The founder approved all 17 items below. An unchecked item needs implementation 
 - [x] Save the full price in pence for new client imports on the sale and the buyer’s record. Do not change existing sales.
 - [x] Cover older TSP-managed sales in the survey quote action. Check recipient eligibility. Omit private links from new history.
 - [x] A new broker fee needs a real application to count as earned. Keep received payments and older records.
-- [ ] Correct the Nudge evidence in Help only. The colleague gets a bell alert. Boardwalk is separate.
+- [x] Correct the Nudge evidence in Help only. The colleague gets a bell alert. Boardwalk is separate.
 - [ ] Use current buyer survey quotes when booking and undoing. Preserve older quotes and settled fees.
 - [ ] Show the existing File setup, Reminders and To-Do counts on first open.
 
@@ -234,7 +242,7 @@ The founder approved all 17 items below. An unchecked item needs implementation 
 - [x] Check one handover with `get_sale_tasks` or one personal task or general request with `get_personal_settings`. Task history follows the account setting and records the people and dates. Reading leaves the task and the alert alone. Personal tasks require their own opt-in and never count towards the file totals.
 - [x] Passed 167 isolated task checks, 46 HTTP, 448 general, 284 database and 201 acceptance checks, plus 1,114 tests in 129 suites. Both browser cases passed. The signed-in director saw the same overdue task in TSP. A second enabled agency saw nothing. Losing file access hid the counts and history. The addressed colleague needed active agency coverage for a general request. Reopening preserved the date and alerted the author once. The first general run used an invalid buyer introduction section for the queue. The corrected run checks open tasks explicitly. Stripe.js was offline and the Canonical link expiry example logged a repeat rendering warning.
 - [x] **Help impact** W065 start. [Private draft](../../../prisma/migrations/20270101220000_help_mcp_todo_workspace/migration.sql) only.
-- [ ] Compare the lists and eligible accounts in both hosted clients. The existing W065 Help reference to the Boardwalk scheduled reminder is under review. [Nudge](../../../lib/services/task-alerts.ts) creates a TSP alert. No change to reminder delivery or the 6am schedule.
+- [ ] Compare the lists and eligible accounts in both hosted clients. The [Nudge evidence](#nudge-help-reference) was corrected. The bell alert and the 6am schedule are unchanged.
 
 ### Putting an overdue date back
 
