@@ -140,6 +140,12 @@ async function main() {
         const office = await app.progressionBusiness.create({
           data: { name: "Example Progression", isTsp: false, mcpEnabled: true },
         });
+        if (process.env.MCP_COMPARE_IMPORT_PRICE==="1" || process.env.MCP_CHECK_CLIENT_IMPORT==="1") {
+          if (!(await app.progressionBusiness.count({where:{isTsp:true}})))
+            await app.progressionBusiness.create({data:{name:"Synthetic internal progression",isTsp:true}});
+          await app.progressionBusinessClient.create({ data:{agencyId:FIC.agencyA,progressionBusinessId:office.id,
+            feeModel:{type:"flat",pence:29500}} });
+        }
         await app.user.create({ data: { email: ownerEmail, name: "Pilot Owner", role: "sales_progressor",
           progressionBusinessId: office.id, progressionBusinessRole: "owner", mcpEnabled: true,
           password: await hash(password, 10), totpSecret, totpActivatedAt: new Date(), totpBackupCodes: [] } });
@@ -209,6 +215,14 @@ async function main() {
         env: { ...env, MCP_BROWSER_FIXTURE: JSON.stringify({ email, ownerEmail, password, totpSecret, baseUrl, compareNotice, saleRef: FIC.saleX1, hubRef: FIC.saleX2, replacementRef: FIC.saleA2 }) },
       });
       const code = await new Promise<number | null>((ok, fail) => browser!.once("exit", ok).once("error", fail));
+      if (process.env.MCP_COMPARE_IMPORT_PRICE==="1" && code===0) {
+        try {
+          const saved=await app.propertyTransaction.findFirstOrThrow({where:{agencyId:FIC.agencyA,isMigrated:true,
+            propertyAddress:{contains:"Comparison"}},select:{purchasePrice:true,activeBuyerRound:{select:{purchasePrice:true}}}});
+          console.log("Client import in TSP. Entered pounds, stored file pence, stored buyer pence",
+            425000,saved.purchasePrice,saved.activeBuyerRound?.purchasePrice);
+        } finally { await app.$disconnect(); }
+      }
       if (compareNotice && code===0) {
         try {
           const transactionId=FIC.saleX1;

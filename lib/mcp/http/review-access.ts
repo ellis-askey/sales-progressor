@@ -44,6 +44,15 @@ export async function canReviewApproval(a: ApprovalRecord, uid: string): Promise
       return isDeepStrictEqual(fresh.display, a.display);
     }
     if (live.action === "import_existing_sale") {
+      if (scope.kind === "business") {
+        const selected = a.display?.clientImportReview;
+        if (!selected || a.display?.importReview || scope.businessId !== identity.progressionBusinessId) return false;
+        const { clientImport } = await import("../actions/sale-import");
+        const { reviewClientImport } = await import("@/lib/services/mcp-client-import");
+        const fresh = await reviewClientImport({ identity, grantId: a.grant_id, permissions: grant.scopes },
+          clientImport.parse(selected.change));
+        return live.saleId === fresh.binding.saleId && isDeepStrictEqual(fresh.display, a.display);
+      }
       if (!a.display?.importReview) return false;
       const { prepareImport } = await import("@/lib/services/mcp-sale-import");
       const { saleImport } = await import("@/lib/mcp/actions/sale-import");

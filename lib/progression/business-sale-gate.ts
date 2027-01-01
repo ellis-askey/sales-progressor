@@ -19,11 +19,12 @@ export type BusinessSaleGate = {
   salesNotice: { title: string; body: string; actionLabel?: string; actionHref?: string } | null;
 };
 
-export async function resolveBusinessSaleGate(businessId: string, isOwner: boolean): Promise<BusinessSaleGate> {
+export async function resolveBusinessSaleGate(businessId: string, isOwner: boolean,
+  db: import("@prisma/client").Prisma.TransactionClient = prisma): Promise<BusinessSaleGate> {
   if (!progressionBillingCollectEnabled()) return { needsCard: false, salesNotice: null };
 
   // No card on file yet.
-  if (!(await businessBillingActive(businessId))) {
+  if (!(await businessBillingActive(businessId, db))) {
     if (isOwner) return { needsCard: true, salesNotice: null };
     return {
       needsCard: false,
@@ -35,7 +36,7 @@ export async function resolveBusinessSaleGate(businessId: string, isOwner: boole
   }
 
   // Card on file but a payment is overdue past the grace window.
-  const state = await getBusinessPaymentState(businessId);
+  const state = await getBusinessPaymentState(businessId, db);
   if (state.kind === "blocked") {
     if (isOwner) {
       return {

@@ -1,0 +1,26 @@
+-- Private Command proposals only. Never overwrite a manual edit, decision or release.
+INSERT INTO "HelpRevision" ("guide","version","decision","copy","reason","source","fingerprint")
+SELECT r.guide, r.version + 1, 'draft', r.copy || jsonb_build_object(p.part, p.proposed),
+       p.reason, 'jan04-client-import', p.new_hash
+FROM "HelpRevision" r JOIN (VALUES
+  ('help.w093', 4, 'jan04-email-signatures', 'finish',
+    'Check the agency before removing it. Active and on-hold sales must finish first. Removal keeps rates and sale history. Choose Reinstate to work together again. With Business administration access, a connected assistant can also prepare these changes or correct a name while the agency you set up is still pending. Approve each change in TSP. An agency can also ask to connect with your business. Check its name and introduction in Clients. The owner can ask a connected assistant to show these requests and prepare an acceptance or a decline. Review the decision in TSP. The requesting director can receive an email. Accepting connects the agency. It assigns no sales. Check any previous rates if you are reconnecting. Owners can also check or change an active client’s signature. Review the named agency and wording. A test goes to the owner. Upload images in TSP.',
+    'Finish active and on-hold sales before removing an agency. Rates and history stay. Reinstate it to work together again. With Business administration, owners can ask an assistant to prepare these changes or correct a pending agency name they set up. Check incoming introductions in Clients. Approve acceptance or decline in TSP. The director can receive an email. Connecting assigns no sales. Check previous rates. Review any signature changes for the named client. Tests go to the owner. Upload images in TSP. Owners can bring in existing client sales without a price. Check pricing and your plan first. The first import starts a 48-hour window for the business. Check historical dates and paired steps. Keep exchange separate. The £5 sale fee applies at exchange. Approve each import in TSP. Add contacts afterwards. Never leave out a known price.',
+    'Owner only Clients workflow for active priced clients. Distinguish from agency imports and new sales. No priced client imports through the assistant pending price review.',
+    ('9bd09311' || 'c693d344' || '09ca790c' || '005e4621' || 'dfc335e6' || '0d74b10a' || 'bce977b4' || 'a24e85ad'),
+    ('48bf6cbf' || 'beb81dd2' || '19801049' || '68ddc52a' || '08446db7' || '250ef15e' || '8a7fd879' || '5e19d99d')),
+  ('help.w114', 53, 'jan04-earlier-drafts', 'finish',
+    'Personal settings shares tasks, requests, your drafts, preferences, templates, signatures, sending addresses, inbox status, filing tips and writing style. Business administration spans team, invites, email wording, partners, notes, fees, clients, client signatures, requests, introductions, invoices, layout, schedules, credits and totals by role. Support covers chats, attachment names and CRM requests. Approve feedback and ratings. Reconnect to change. Review notes, tasks, transfers, handovers, routes, lookups, notices, group mail, Hub actions, sharing, edits, permanent contact removal, replies, email suggestions, tests, new clients, buyer changes and auto invoice emails in TSP. Refresh replaces the summary. Give separate approval per document, even memos and support files. Updates cannot prove delivery. Providers may keep data. Keep private links, passwords and payment details in TSP.',
+    'Personal settings shares tasks, requests, your drafts, preferences, templates, signatures, sending addresses, inbox status, filing tips and writing style. Business administration covers team, invites, email wording, partners, notes, fees, clients, client signatures, requests, introductions, invoices, layout, schedules, credits and totals by role. Support covers chats, attachment names and CRM requests. Approve feedback and ratings. Reconnect to change. Review notes, tasks, transfers, handovers, routes, lookups, group mail, Hub actions, sharing, edits, contact deletion, replies, email suggestions, tests, client imports, new clients, buyer changes and auto invoice emails in TSP. Refresh replaces the summary. Give separate approval per document, even memos and support files. Updates cannot prove delivery. Providers may retain data. Keep private links, passwords and payment details in TSP.',
+    'An eligible owner with Business administration can review existing sales for active client agencies. The agency-only migration settings stay separate.',
+    ('75c5a066' || '29e0c56d' || 'ac46eaed' || '824b0866' || 'bdf3ab55' || '01bd5e4f' || 'a05cd1e1' || 'f976c4df'),
+    ('78a3373c' || '88a14bba' || '535f99c2' || '6217bac3' || 'da5c8bd6' || 'ca8230ce' || '440c1763' || '548a9043'))
+) AS p(id,old_version,old_source,part,prior,proposed,reason,old_hash,new_hash)
+ON r.guide=p.id AND r.version=p.old_version AND r.source=p.old_source AND r.fingerprint=p.old_hash
+WHERE r.decision='draft' AND r.actor IS NULL AND r.copy->>p.part=p.prior
+AND NOT EXISTS (
+  SELECT 1 FROM "HelpRevision" h WHERE h.guide=r.guide
+    AND (h.version>r.version OR h.actor IS NOT NULL OR h.decision<>'draft')
+)
+AND NOT EXISTS (SELECT 1 FROM "HelpRelease" l WHERE l.guide=r.guide)
+ON CONFLICT ("guide","version") DO NOTHING;

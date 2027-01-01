@@ -380,6 +380,149 @@ async function main() {
       check("The queue drain leaves one unsent email on hold with a correspondence record", drained.sent === 0 &&
         drained.skipped === 1 && row.sentAt === null && row.errorAt === null && !!row.outboundMessageId);
       const other = await login();
+      if (process.argv.includes("--client-import")) {
+        const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+        const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+        const { getMigrationWindow } = await import("@/lib/progression/business-migration");
+        const { maybeStampExchange } = await import("@/lib/services/billing-trigger");
+        if (!await prisma.progressionBusiness.count({where:{isTsp:true}}))
+          await prisma.progressionBusiness.create({data:{name:"Synthetic internal progression",isTsp:true}});
+        const company=await prisma.progressionBusiness.create({data:{name:"Example client business",isTsp:false,mcpEnabled:true}});
+        const businessId=company.id;
+        const make=(role:"owner"|"progressor")=>prisma.user.create({data:{role:"sales_progressor",name:"Client import "+role,
+          progressionBusinessId:businessId,progressionBusinessRole:role,email:role+"-import@fic.example",mcpEnabled:true}});
+        const owner=await make("owner"),staff=await make("progressor");
+        const clientAgencyId=FIC.agencyA;
+        // Both seeded directors otherwise share a creation timestamp. Make
+        // the second director the earliest, independently of insertion order.
+        await prisma.user.update({where:{id:FIC.user2fa},data:{createdAt:new Date("2020-01-01")}});
+        const link=await prisma.progressionBusinessClient.create({data:{progressionBusinessId:businessId,agencyId:clientAgencyId}});
+        const business=async(write=true)=>login(owner.id,owner.sessionVersion,"sales:read "+(write?"sales:write ":"")+"business:admin",["business:admin"]);
+        const grant=await business(), token=grant.access_token, read=(await business(false)).access_token;
+        const standard=(await login(owner.id,owner.sessionVersion)).access_token;
+        const staffToken=(await login(staff.id,staff.sessionVersion)).access_token;
+        const catalogue=async(t:string)=>((await (await rpc("tools/list",{},t)).json()).result.tools as Tool[]).map(t=>t.name);
+        const api=async(name:string,args:object,t=token)=>{
+          const response=await (await rpc("tools/call",{name,arguments:args},t)).json();
+          return JSON.parse(response.result?.content?.[1]?.text??"{}");
+        };
+        const type={clientAgencyId,tenure:"freehold",purchaseType:"cash_buyer"};
+        const sale={...type,propertyAddress:"14 Existing Lane, Alderford, ZZ1 1AA",purchasePricePence:null,
+          history:["VM1","VM3","VM4","VM5","VM6","VM7"].map((code,i)=>({code,date:i===0?null:"2026-01-1"+i}))};
+        const get=(input:object={},t?:string)=>api("get_import_steps",{...type,...input},t);
+        const preview=(input:object={},t?:string)=>api("preview_import_existing_sale",{sale:{...sale,...input}},t);
+        const execute=(approvalRef:string,input:object={},t?:string)=>api("import_existing_sale",{sale:{...sale,...input},approvalRef},t);
+        const approve=async(approvalRef:string)=>activatePersistentApproval((sql,p)=>prisma.$queryRawUnsafe(sql,...p),approvalRef,owner.id);
+        const count=()=>prisma.propertyTransaction.count({where:{progressionBusinessId:businessId,isMigrated:true}});
+        const terms=(pence:number)=>prisma.progressionBusinessClient.update({where:{id:link.id},data:{feeModel:{type:"flat",pence}}});
+        const plan=(data:object)=>prisma.progressionBusiness.update({where:{id:businessId},data});
+        const manager=await catalogue(token), reads=await catalogue(read);
+        check("Import appears only for the owner with Business administration and write permission",
+          manager.includes("import_existing_sale") && reads.includes("get_import_steps") && !reads.includes("preview_import_existing_sale") &&
+          !(await catalogue(standard)).includes("get_import_steps") && !(await catalogue(staffToken)).includes("get_import_steps") &&
+          !(await preview({},standard)).approvalRef && !(await preview({},staffToken)).approvalRef && !(await preview({},read)).approvalRef);
+        check("No pricing and unrelated clients refuse reads and proposed sales",!(await get()).steps && !(await preview()).approvalRef);
+        await terms(0);
+        check("Confirmed zero fee works. A different agency stays unavailable",!!(await get()).steps &&
+          !(await get({clientAgencyId:FIC.agencyB})).steps && !(await preview({clientAgencyId:FIC.agencyB})).approvalRef);
+        process.env.PROGRESSION_BILLING_COLLECT="true";
+        check("Collection without an active plan blocks import without sharing payment details",!(await get()).steps && !(await preview()).approvalRef);
+        await plan({stripeSubscriptionId:"synthetic-plan",paymentFailedAt:new Date(),newFileCreationBlockedAt:new Date()});
+        check("Paused plans cannot start new imports",!(await preview()).approvalRef);
+        await plan({paymentFailedAt:null,newFileCreationBlockedAt:null});
+        const info=await get({},read);
+        const codes=info.steps.map((s:{code:string})=>s.code);
+        check("Window, prerequisites and eligible steps match the historical picker without starting the timer",
+          info.startsOnFirstImport && codes.includes("VM1") && codes.includes("PM7") &&
+          !["PM5","PM6","VM19","PM26","VM20","VM8","PM12","VM21"].some(c=>codes.includes(c)) &&
+          !JSON.stringify(info).includes("synthetic-plan") && (await get({tenure:"leasehold",purchaseType:"mortgage"})).steps
+            .some((s:{code:string})=>s.code==="PM5"));
+        const step=(code:string,date:string|null=null)=>({code,date});
+        for(const [why,extra] of Object.entries({
+          duplicate:{propertyAddress:"5 Maple Close, Alderford"},pastExchange:{history:[step("VM19")]},
+          completed:{history:[step("PM27")]},autoNR:{history:[step("PM6")]},readiness:{history:[step("VM18")]},
+          prerequisite:{history:[step("VM3")]},invalidDate:{history:[step("PM1","2026-02-30")]},
+          future:{history:[step("VM1","2099-02-01")]},repeated:{history:[step("VM1"),step("VM1")]},
+          foreign:{businessId:"another"},staff:{assignedUserId:staff.id},invite:{sendInvites:true},
+          unsafe:{propertyAddress:"https://example.invalid/claim/private"},price:{purchasePricePence:-1},
+        })) check("Client import refused for "+why,!(await preview(extra)).approvalRef);
+        const unapproved=await preview();
+        const held=await loadApproval(prisma,unapproved.approvalRef);
+        assert(held && await canReviewApproval(held,owner.id) && !await canReviewApproval(held,staff.id));
+        const presented=JSON.stringify(held.display);
+        check("Approval names both businesses, new window, linked step and unknown date with no payment details",
+          presented.includes(company.name) && presented.includes("48-hour") && presented.includes("Date unknown") &&
+          presented.includes("paired with VM7") && !presented.includes("synthetic-plan"));
+        check("Preview and premature execution never create a sale or open the 48-hour window",
+          !(await execute(held.id)).created && !await count() && !(await getMigrationWindow(businessId)).everStarted);
+        await terms(29500);
+        check("Changing the client's confirmed terms invalidates a pending review",!await canReviewApproval(held,owner.id));
+        const removed=await preview();
+        assert(await approve(removed.approvalRef));
+        await prisma.progressionBusinessClient.update({where:{id:link.id},data:{removedAt:new Date()}});
+        check("A removed client cannot receive an approved sale",!(await execute(removed.approvalRef)).created && !await count());
+        await prisma.progressionBusinessClient.update({where:{id:link.id},data:{removedAt:null}});
+        const ok=await preview();
+        const pending=await loadApproval(prisma,ok.approvalRef);
+        assert(pending && await canReviewApproval(pending,owner.id) && await approve(ok.approvalRef));
+        const other=(await business()).access_token;
+        check("Approval is single-connection and exact even if the client and owner match",
+          !(await execute(ok.approvalRef,{},other)).created && !(await execute(ok.approvalRef,{history:[]})).created && !await count());
+        const before=await prisma.outboundEmailQueue.count();
+        const saved=await execute(ok.approvalRef);
+        check("One imported sale with seven historical steps and successful reminder check",
+          saved.created && saved.recorded===7 && saved.chargedOnImport===false && saved.reminders==="checked" && !!saved.saleRef);
+        const where={id:saved.saleRef};
+        const file=await prisma.propertyTransaction.findUniqueOrThrow({where,include:{
+          activeBuyerRound:true,contacts:true,
+        }});
+        const events=await prisma.milestoneCompletion.findMany({where:{transactionId:file.id,state:"complete"},include:{milestoneDefinition:true}});
+        const director=await prisma.user.findFirstOrThrow({where:{agencyId:clientAgencyId,role:"director"},orderBy:{createdAt:"asc"}});
+        check("Client, business and assigned owner match",file.agencyId===clientAgencyId &&
+          file.assignedUserId===owner.id && file.progressionBusinessId===businessId);
+        check("Original client director selected by date",file.agentUserId===director.id && director.id===FIC.user2fa &&
+          JSON.stringify(pending.display).includes(director.name!));
+        check("Migrated with first buyer round",file.isMigrated && file.claimedInProgress && file.activeBuyerRound?.roundNumber===1);
+        check("No customer accounts or invitations",!file.contacts.length && (await prisma.outboundEmailQueue.count())===before);
+        check("No exchange or charge at import",!file.exchangedAt && !file.businessPerSaleChargedAt && !file.billedAtExchange);
+        check("Dates, sides and claim attribution are saved. PM7 is linked without inventing an unknown date",
+          events.length===7 && events.every(e=>e.reconciledAtClaim && e.completedById===owner.id &&
+            e.buyerRoundId===(e.milestoneDefinition.side==="purchaser"?file.activeBuyerRoundId:null)) &&
+          events.some(e=>e.milestoneDefinition.code==="VM1" && e.eventDate===null) &&
+          events.some(e=>e.milestoneDefinition.code==="PM7" && e.eventDate?.toISOString().slice(0,10)==="2026-01-15"));
+        check("Same address and replay cannot produce a second file",
+          !(await execute(ok.approvalRef)).created && !(await preview()).approvalRef && (await count())===1);
+        const window=await getMigrationWindow(businessId);
+        check("The 48-hour window begins only after a successful import",window.everStarted && window.open &&
+          window.hoursLeft===48 && (await get()).closesAt===new Date(+file.createdAt+48*3600000).toISOString());
+        const second={propertyAddress:"29 Client Lane, Alderford",history:[step("PM7")]};
+        const secondPreview=await preview(second);
+        assert(secondPreview.approvalRef && await approve(secondPreview.approvalRef));
+        const next=await execute(secondPreview.approvalRef,second);
+        check("A locked counterpart stays unticked even for a bilateral event",next.created && next.recorded===1);
+        const third={propertyAddress:"30 Client Lane, Alderford",history:[]};
+        const parallel={...third,propertyAddress:"31 Client Lane, Alderford"};
+        const proposals=await Promise.all([preview(parallel),preview(parallel)]);
+        for (const p of proposals) assert(await approve(p.approvalRef));
+        const outcomes=await Promise.all(proposals.map(p=>execute(p.approvalRef,parallel)));
+        check("Two independent approved requests for the same address create only one sale",
+          outcomes.filter(r=>r.created && !r.recorded).length===1 && await count()===3);
+        const late=await preview(third);
+        assert(late.approvalRef && await approve(late.approvalRef));
+        await prisma.propertyTransaction.update({where,data:{createdAt:new Date(Date.now()-49*3600000)}});
+        check("The first sale controls the whole window. Expiry after approval blocks execution and every new preview",
+          !(await execute(late.approvalRef,third)).created && !(await preview(third)).approvalRef && !((await get()).steps) &&
+          (await count())===3);
+        await maybeStampExchange(file.id,"VM19");
+        const exchanged=await prisma.propertyTransaction.findUniqueOrThrow({where});
+        await maybeStampExchange(file.id,"PM26");
+        const stamp=await prisma.propertyTransaction.findUniqueOrThrow({where});
+        check("Existing exchange rule accrues the business sale fee once only on exchange, with no agency charge",
+          !!exchanged.exchangedAt && !!exchanged.businessPerSaleChargedAt && !exchanged.billedAtExchange &&
+          +exchanged.businessPerSaleChargedAt===+stamp.businessPerSaleChargedAt!);
+        console.log("CLIENT IMPORT CHECKS PASSED",passed);
+        return;
+      }
       if (process.argv.includes("--relist-setup")) {
         const {loadApproval}=await import("@/lib/mcp/http/confirm-page");
         const {canReviewApproval}=await import("@/lib/mcp/http/review-access");

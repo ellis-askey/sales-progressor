@@ -23,9 +23,12 @@ export type MigrationWindow = {
   hoursLeft: number;
 };
 
-export async function getMigrationWindow(businessId: string, now: Date = new Date()): Promise<MigrationWindow> {
-  const first = await prisma.propertyTransaction.findFirst({
-    where: { progressionBusinessId: businessId, isMigrated: true },
+export async function getMigrationWindow(businessId: string, now: Date = new Date(),
+  creating?: { db: import("@prisma/client").Prisma.TransactionClient; id: string }): Promise<MigrationWindow> {
+  // An approval inside createTransaction must check the window immediately
+  // before this new row. The new sale itself starts the first window.
+  const first = await (creating?.db ?? prisma).propertyTransaction.findFirst({
+    where: { progressionBusinessId: businessId, isMigrated: true, ...(creating ? { id: { not: creating.id } } : {}) },
     orderBy: { createdAt: "asc" },
     select: { createdAt: true },
   });

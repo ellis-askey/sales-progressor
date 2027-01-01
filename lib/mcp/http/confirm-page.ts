@@ -84,6 +84,7 @@ export interface ApprovalDisplay {
   supportFileReview?: { ref: import("../actions/account-requests").SupportFile; stateVersion: string };
   memoReview?: { ref: import("../actions/sale-draft-requests").DraftMemo; stateVersion: string };
   importReview?: { change: import("../actions/sale-import").SaleImport; state: string };
+  clientImportReview?: { change: import("../actions/sale-import").ClientImport; state: string };
   draftReview?: { change: import("../actions/sale-draft-requests").DraftChange; snapshot: string };
   signatureReview?: { change: import("../actions/account-requests").SignatureChange; snapshot: string };
   wordingReview?: { change: import("../actions/account-requests").WordingChange; snapshot: string };

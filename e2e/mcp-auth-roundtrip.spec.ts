@@ -185,6 +185,7 @@ async function signInForConsent(page: Page, email: string) {
 }
 
 test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> human approval -> execute", async ({ page, context }) => {
+  test.skip(process.env.MCP_COMPARE_IMPORT_PRICE==="1");
   test.setTimeout(900000);
   expect(BASE).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
   page.setDefaultTimeout(180000);
@@ -1253,6 +1254,21 @@ test("owner ledger keeps cancelled invoices for history and restricts payment ch
     return origin === BASE || origin === new URL(REDIRECT).origin ? route.continue() : route.abort();
   });
   const consent = await signInForConsent(page, env.ownerEmail);
+  if (process.env.MCP_COMPARE_IMPORT_PRICE==="1") {
+    await page.goto(BASE+"/agent/clients/fic-agency-a?tab=sales",{timeout:180000});
+    const essential=page.getByRole("button",{name:"Essential only",exact:true});
+    if (await essential.waitFor({state:"visible",timeout:5000}).then(()=>true,()=>false)) await essential.click();
+    await page.getByRole("button",{name:"Bring in a sale",exact:true}).click({timeout:30000});
+    const drawer=page.getByRole("dialog",{name:"Bring in an existing sale"});
+    await drawer.locator("#bis-address").fill("18 Comparison Place, Alderford");
+    const price=drawer.getByPlaceholder("425,000");
+    await price.fill("425000");
+    await expect(price).toHaveValue("425,000");
+    await drawer.getByRole("button",{name:"Bring in sale",exact:true}).click();
+    await expect(drawer).not.toBeVisible({timeout:50000});
+    console.log("Signed-in business owner entered £425,000 in the Clients import form.");
+    return;
+  }
   await page.goto(BASE + "/agent/settings/invoices", { timeout: 240000 });
   const essential = page.getByRole("button", { name: "Essential only", exact: true });
   if (await essential.isVisible() || await essential.waitFor({ state: "visible", timeout: 5000 }).then(() => true, () => false)) {
@@ -1331,6 +1347,35 @@ test("owner ledger keeps cancelled invoices for history and restricts payment ch
       await expect(row.getByText(paid ? "Paid" : "Awaiting payment", { exact: true })).toBeVisible();
     }
     console.log("Owner granted Business administration. Separate payment and correction approvals matched TSP.");
+    if (process.env.MCP_CHECK_CLIENT_IMPORT==="1") {
+      const type={clientAgencyId:"fic-agency-a",tenure:"freehold",purchaseType:"cash_buyer"};
+      const checkWindow=async()=>js<{startsOnFirstImport:boolean;closesAt:string|null}>(await account.callTool({
+        name:"get_import_steps",arguments:type,
+      }));
+      expect((await checkWindow()).startsOnFirstImport).toBe(true);
+      const sale={...type,propertyAddress:"34 Existing Approach, Alderford",purchasePricePence:null,
+        history:[{code:"VM1",date:null},{code:"VM3",date:"2026-12-02"}]};
+      const proposed=js<{approvalRef:string;approvalUrl:string}>(await account.callTool({
+        name:"preview_import_existing_sale",arguments:{sale},
+      }));
+      expect(proposed.approvalRef).toBeTruthy();
+      const save=async()=>js<{created:boolean;recorded:number;saleRef:string}>(await account.callTool({
+        name:"import_existing_sale",arguments:{sale,approvalRef:proposed.approvalRef},
+      }));
+      await page.goto(proposed.approvalUrl);
+      await expect(page.getByRole("heading",{name:"Bring in an existing client sale"})).toBeVisible();
+      await expect(page.getByText(/48-hour window/)).toBeVisible();
+      await expect(page.getByText("Date unknown",{exact:true})).toBeVisible();
+      await expect(page.getByText(/£5 sale fee applies if this sale exchanges/)).toBeVisible();
+      await page.getByRole("button",{name:"Approve",exact:true}).click();
+      await expect(page.getByRole("heading",{name:"Action approved"})).toBeVisible();
+      const saved=await save();
+      expect(saved).toMatchObject({created:true,recorded:2,chargedOnImport:false});
+      expect((await save()).created).not.toBe(true);
+      expect((await checkWindow()).closesAt).toBeTruthy();
+      expect(txt(await account.callTool({name:"get_sale_details",arguments:{saleRef:saved.saleRef}}))).toContain("34 Existing Approach");
+      console.log("Owner approved two historical steps once. First import opened the 48-hour window.");
+    }
 
     const returning = {saleRef:"fic-browser-return",view:"serviceOptions"};
     const options = js<{destinations:{selection:Record<string,string>}[]}>(await account.callTool({name:"get_sale_tasks",arguments:returning}));

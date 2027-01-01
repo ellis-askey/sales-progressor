@@ -14,7 +14,7 @@ import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import type { AccessScope } from "@/lib/security/access-scope";
 import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
-import { accountActions, WRITE } from "@/lib/mcp/oauth/permissions";
+import { accountActions, BUSINESS, WRITE } from "@/lib/mcp/oauth/permissions";
 import { migrateSaleAgencyIds } from "@/lib/agency-features/migrate-sale";
 import { hashPayload } from "@/lib/mcp/actions/approval";
 
@@ -110,6 +110,8 @@ function approvalAccess(access?: ApprovalAccess) {
     ? Object.keys(accountActions).filter(action => permissions.includes(accountActions[action])) : [];
   const eligibleImports = scope.kind === "agency" && grantId && permissions.includes(WRITE)
     ? scope.agencyIds.filter(id => migrateSaleAgencyIds().has(id)) : [];
+  const clientImports = scope.kind === "business" && grantId && permissions.includes(WRITE) && permissions.includes(BUSINESS)
+    ? [scope.businessId] : [];
   const creation = scope.kind === "agency"
     ? Prisma.sql`agency_id = ANY(${scope.agencyIds}::text[])`
     : Prisma.sql`${scope.kind === "business"}`;
@@ -117,6 +119,7 @@ function approvalAccess(access?: ApprovalAccess) {
     AND ((action = ANY(${permitted}::text[]) AND sale_id = 'account:' || action)
       OR (action = 'create_sale' AND sale_id LIKE 'create:%' AND ${creation})
       OR (action = 'import_existing_sale' AND sale_id LIKE 'import:%' AND agency_id = ANY(${eligibleImports}::text[]))
+      OR (action = 'import_existing_sale' AND sale_id LIKE 'client-import:%' AND agency_id = ANY(${clientImports}::text[]))
       OR EXISTS (SELECT 1 FROM "PropertyTransaction" file WHERE file.id = "McpApproval".sale_id))`;
 }
 

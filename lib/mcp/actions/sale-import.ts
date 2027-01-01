@@ -21,3 +21,20 @@ export const saleImport = importType.extend({
 
 export type SaleImport = z.infer<typeof saleImport>;
 export type ImportType = z.infer<typeof importType>;
+
+// The owner’s Clients screen has no party, original-date or upload fields.
+// Unknown historical dates are explicit. Never guess a past date.
+export const claimHistory = z.array(z.object({
+  code: z.string().regex(/^[PV]M\d{1,3}$/),
+  date: day.nullable().describe("Date in YYYY-MM-DD, or null only if the step is confirmed but the date is unknown."),
+}).strict()).max(60);
+export const clientImportType = importType.extend({
+  clientAgencyId: z.string().trim().min(1).max(128).describe("Current client agency reference from list_client_agencies."),
+}).strict();
+export const clientImport = clientImportType.extend({
+  propertyAddress: text.min(3),
+  purchasePricePence: z.null().describe("Only if no price was supplied. Do not omit a known price to proceed."),
+  history: claimHistory.describe("Only confirmed past steps. Use get_import_steps for the client first. An empty list means no recorded progress."),
+}).strict();
+export type ClientImport = z.infer<typeof clientImport>;
+export type ClientImportType = z.infer<typeof clientImportType>;

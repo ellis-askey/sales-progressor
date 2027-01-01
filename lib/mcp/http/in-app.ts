@@ -89,7 +89,7 @@ export async function handleMcpRequest(
     canOpen: async (file: { agentUserId: string | null; assignedUserId: string | null }) => !!(await canRelease(identity, file)),
   };
   registerAccountTools(server, { ...fileContext, permissions: authInfo.scopes });
-  registerSaleImportTools(server, fileContext);
+  registerSaleImportTools(server, { ...fileContext, permissions: authInfo.scopes });
   registerCareTools(server, fileContext);
   registerStickyTools(server, fileContext);
   registerReplacementTools(server, { ...fileContext, permissions: authInfo.scopes });
