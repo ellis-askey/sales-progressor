@@ -1,0 +1,20 @@
+import { z } from "zod";
+
+const ref = z.string().min(1).max(200);
+const content = z.string().trim().min(1).max(4000);
+const contactRefs = z.array(ref).min(1).max(40);
+const entry = { activityRef: ref, version: ref };
+export const reactions = ["👍", "❤️", "🎉", "👀", "🚀", "✅"] as const;
+export const activityChange = z.object({
+  saleRef: ref,
+  change: z.discriminatedUnion("type", [
+    z.object({ type: z.literal("note"), audience: z.enum(["file", "business"]), content }).strict(),
+    z.object({ type: z.literal("log"), method: z.enum(["phone", "voicemail", "email", "sms", "post"]),
+      direction: z.enum(["inbound", "outbound"]), contactRefs, content }).strict(),
+    z.object({ type: z.literal("reply"), ...entry, content }).strict(),
+    z.object({ type: z.literal("edit"), ...entry, content }).strict(),
+    z.object({ type: z.literal("remove"), ...entry }).strict(),
+    z.object({ type: z.literal("reaction"), ...entry, emoji: z.enum(reactions), selected: z.boolean() }).strict(),
+  ]),
+}).strict();
+export type ActivityChange = z.infer<typeof activityChange>;

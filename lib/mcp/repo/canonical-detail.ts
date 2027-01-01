@@ -351,7 +351,8 @@ export async function canonicalActivity(mcp: McpPrisma, scope: AccessScope, ref:
     const items = [
       ...notes.map((n) => ({ id: n.id, at: n.createdAt.toISOString(), type: "note" as const, summary: n.content.slice(0, 280) })),
       ...messages.map((m) => {
-        if (m.type === "internal_note") return { id: m.id, at: m.createdAt.toISOString(), type: "note" as const, summary: (m.content ?? "").slice(0, 280) };
+        const activityRef = "message:" + m.id;
+        if (m.type === "internal_note") return { id: m.id, activityRef, at: m.createdAt.toISOString(), type: "note" as const, summary: (m.content ?? "").slice(0, 280) };
         // A manually-recorded chase (recordManualChase / the UI "↻ Chased" button) writes an
         // outbound row bound to a chaseTask with the fixed marker content and NO delivery stamps.
         // It is an INTERNAL record that a chase happened (e.g. a phone call) — NOT a sent email.
@@ -360,6 +361,7 @@ export async function canonicalActivity(mcp: McpPrisma, scope: AccessScope, ref:
         const isManualChaseRecord = m.type === "outbound" && m.chaseTaskId != null && (m.content ?? "") === "Manual chase recorded." && !m.sentAt && !m.deliveredAt && !m.openedAt && !m.failedAt;
         if (isManualChaseRecord) {
           return {
+            activityRef,
             id: m.id,
             at: m.createdAt.toISOString(),
             type: "correspondence" as const,
@@ -369,6 +371,7 @@ export async function canonicalActivity(mcp: McpPrisma, scope: AccessScope, ref:
           };
         }
         return {
+          activityRef,
           id: m.id,
           at: m.createdAt.toISOString(),
           type: "correspondence" as const,
@@ -378,13 +381,14 @@ export async function canonicalActivity(mcp: McpPrisma, scope: AccessScope, ref:
           recipient: m.recipientName ?? undefined,
           summary: (m.content ?? "").slice(0, 280),
           // delivery state applies only to outbound mail we sent; inbound has none.
-          ...(m.type !== "inbound" ? { delivery: deliveryOf(m) } : {}),
+          ...(m.type !== "inbound" && (!m.method || m.method === "email") ? { delivery: deliveryOf(m) } : {}),
         };
       }),
       ...confirmations.map((mc) => {
         const who = confirmerLabelFor(mc, confirmerNames);
         return {
           id: mc.id,
+          activityRef: "milestone:" + mc.id,
           at: (mc.completedAt as Date).toISOString(),
           type: "milestone" as const,
           summary: `${mc.milestoneDefinition.name} confirmed${who ? ` by ${who}` : ""}`,

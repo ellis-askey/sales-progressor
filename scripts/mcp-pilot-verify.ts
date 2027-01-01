@@ -218,6 +218,8 @@ async function main() {
         allowed.length === readTools.size && allowed.every(t => readTools.has(t.name)));
       check("Read-only access can list the right sales", JSON.stringify(await call("list_sales", {}, readonly.access_token)).includes(FIC.saleX1));
       const denialExamples: Record<string, Record<string, unknown>> = Object.fromEntries([
+        ["preview_manage_sale_activity", { saleRef: FIC.saleX1, change: { type: "note", content: "Denied", audience: "file" } }],
+        ["manage_sale_activity", { saleRef: FIC.saleX1, change: { type: "note", content: "Denied", audience: "file" }, approvalRef: "denied" }],
         ["preview_resolve_email_suggestion", { saleRef: FIC.saleX1, correspondenceRef: "denied", suggestionRef: "denied", decision: "apply" }],
         ["resolve_email_suggestion", { saleRef: FIC.saleX1, correspondenceRef: "denied", suggestionRef: "denied", decision: "dismiss", approvalRef: "denied" }],
         ["preview_replace_buyer", { saleRef: FIC.saleX1, purchaseType: "cash_buyer", buyer: { name: "Denied" } }],
@@ -274,7 +276,7 @@ async function main() {
         !!hello?.capabilities?.tools && hello.instructions.includes("check_approval_status") && hello.instructions.includes("untrusted evidence"));
       const listing = await rpc("tools/list");
       const catalog = (await listing.json()).result?.tools as Tool[];
-      check("Distinct catalogue entries with JSON object inputs", listing.status === 200 && catalog.length === 126 &&
+      check("Distinct catalogue entries with JSON object inputs", listing.status === 200 && catalog.length === 128 &&
         new Set(catalog.map(t => t.name)).size === catalog.length && catalog.every(t => !!t.description && t.inputSchema.type === "object"));
       const retiredChat = "get_sale_whatsapp";
       check("No chat integration in the read or write catalogue or assistant instructions",
@@ -289,8 +291,8 @@ async function main() {
 
       const classified = [...readTools, ...approvalTools, ...actionTools];
       assert.deepEqual(catalog.map(t => t.name).sort(), classified.sort());
-      check("40 reads, 35 approval previews and 51 actions with conservative defaults", readTools.size === 40 &&
-        approvalTools.size === 35 && actionTools.size === 51 && catalog.every(t =>
+      check("40 reads, 36 approval previews and 52 actions with conservative defaults", readTools.size === 40 &&
+        approvalTools.size === 36 && actionTools.size === 52 && catalog.every(t =>
           t.annotations?.readOnlyHint === readTools.has(t.name) && typeof t.annotations.destructiveHint === "boolean" &&
           typeof t.annotations.openWorldHint === "boolean") && !toolHints("unknown").readOnlyHint && toolHints("unknown").destructiveHint);
       // Synthetic data in the disposable pilot only. No real Command drafts,
@@ -376,6 +378,178 @@ async function main() {
       check("The queue drain leaves one unsent email on hold with a correspondence record", drained.sent === 0 &&
         drained.skipped === 1 && row.sentAt === null && row.errorAt === null && !!row.outboundMessageId);
       const other = await login();
+      if (process.argv.includes("--activity-threads")) {
+        const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+        const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+        const { activityChange } = await import("@/lib/mcp/actions/activity-entry");
+        const saleRef = FIC.saleX1;
+        const action = "manage_sale_activity";
+        type Person = { uid: string; token: string };
+        const director = { uid: id, token: first.access_token };
+        const invoke = async (name: string, args: object, token?: string) => {
+          const r = await call(name, { saleRef, ...args }, token);
+          return { text: r[0].text, ...JSON.parse(r[1]?.text ?? "{}") };
+        };
+        const options = (token = readonly.access_token) => invoke("get_sale_activity", { view: "noteOptions" }, token);
+        const thread = (activityRef: string, token = readonly.access_token, offset = 0) =>
+          invoke("get_sale_activity", { view: "thread", activityRef, offset }, token);
+        const propose = (change: object, person = director) => invoke("preview_" + action, { change }, person.token);
+        const write = (change: object, approvalRef: string, token = director.token) => invoke(action, { change, approvalRef }, token);
+        const review = async (change: object, person: Person = director) => {
+          const { approvalRef: ref, text } = await propose(change, person);
+          assert(ref, text);
+          const record = await loadApproval(prisma, ref);
+          assert(record && await canReviewApproval(record, person.uid) && !await canReviewApproval(record, FIC.userBDirector));
+          return { ref, record, display: JSON.stringify(record.display),
+            approve: () => activatePersistentApproval((sql, params) => prisma.$queryRawUnsafe(sql, ...params), ref, person.uid) };
+        };
+        const perform = async (change: object, person: Person = director) => {
+          const r = await review(change, person);
+          assert(await r.approve());
+          const result = await write(change, r.ref, person.token);
+          assert(result.executed, result.text);
+          return result.activityRef as string;
+        };
+        const rowFor = (activityRef: string) => prisma.outboundMessage.findUniqueOrThrow({ where: { id: activityRef.slice(8) } });
+        const target = async (activityRef: string, person: Person = director) =>
+          ({ activityRef, version: (await thread(activityRef, person.token)).entry.version });
+        const note = { type: "note", content: "Collection at the office", audience: "file" };
+        const work = { ...note, audience: "business" };
+        const log = { type: "log", direction: "outbound", method: "phone", contactRefs: [buyer.id], content: "Discussed dates by phone" };
+        const listing = JSON.stringify(await options());
+        check("Note options include the current buyer and exclude private flags, links and other agencies",
+          listing.includes(buyer.id) && !/business|https:|@|phone":|portalToken|Excluded test/.test(listing) &&
+          !(await propose(work)).approvalRef && !(await propose({ ...log, contactRefs: ["foreign"] })).approvalRef);
+        check("Cannot turn logging into sharing, a chase, an import, a notification or an arbitrary reaction",
+          [ { ...log, method: "whatsapp" }, { ...log, chaseTaskId: "test" }, { ...note, visibleToClient: true },
+            { ...note, content: "  " }, { ...note, audience: "client" }, { ...log, contactRefs: [] },
+            { type: "reaction", activityRef: "x", version: "x", selected: true, emoji: "other" },
+            { type: "reply", activityRef: "x", version: "x", content: "x", notify: true },
+          ].every(change => !activityChange.safeParse({ saleRef, change }).success));
+        const planned = await review(note);
+        check("The file, exact words and audience are reviewed before a single save",
+          planned.display.includes(note.content) && planned.display.includes("including the agency") &&
+          (await write(note, planned.ref)).executed === false && await planned.approve() &&
+          (await write(note, planned.ref, other.access_token)).executed === false &&
+          (await write({ ...note, content: "Changed!" }, planned.ref)).executed === false);
+        const added = await write(note, planned.ref);
+        const ref = added.activityRef;
+        const saved = await rowFor(ref);
+        const feed = await invoke("get_sale_activity", { limit: 100 });
+        check("Repeated approvals never duplicate a note. Activity is on the native file and carries the thread reference",
+          added.executed && (await write(note, planned.ref)).duplicate && saved.createdById === id && !saved.visibleToClient &&
+          saved.type === "internal_note" && saved.transactionId === saleRef && !saved.businessOnly &&
+          await prisma.outboundMessage.count({ where: { transactionId: saleRef, content: note.content } }) === 1 &&
+          feed.items.some((item: {activityRef: string}) => item.activityRef === ref));
+        const original = await target(ref);
+        const edit = { ...original, type: "edit", content: "Corrected time" };
+        const stale = await review(edit);
+        assert(await stale.approve());
+        const reaction = { ...original, type: "reaction", emoji: "👍", selected: true };
+        const staged = await review(reaction);
+        assert(await staged.approve());
+        check("A reaction is applied once without publishing a staff identifier or letting an old edit overwrite it",
+          (await write(reaction, staged.ref)).executed && !(await write(reaction, staged.ref)).executed &&
+          (await thread(ref)).entry.reactions[0].mine && !JSON.stringify(await thread(ref)).includes(id) &&
+          !await canReviewApproval(stale.record, id) && !(await write(edit, stale.ref)).executed &&
+          !(await propose({ ...reaction, ...await target(ref) })).approvalRef &&
+          (await rowFor(ref)).content === note.content);
+        await perform({ ...reaction, ...await target(ref), selected: false });
+        await perform({ ...edit, ...await target(ref) });
+        check("Removing a reaction and changing your own words preserves the entry, author and internal audience",
+          !(await thread(ref)).entry.reactions.length && (await rowFor(ref)).wasEdited && (await rowFor(ref)).editedAt &&
+          (await rowFor(ref)).content === edit.content && !(await rowFor(ref)).visibleToClient);
+        const del = { type: "remove", ...await target(ref) };
+        const pendingDelete = await review(del);
+        assert(await pendingDelete.approve());
+        const reply = await perform({ type: "reply", ...await target(ref), content: "Office confirmed" });
+        const nested = await perform({ type: "reply", ...await target(reply), content: "Thank you" });
+        check("An arriving reply cancels removal. A reply to a reply joins the original discussion",
+          !await canReviewApproval(pendingDelete.record, id) && !(await write(del, pendingDelete.ref)).executed &&
+          !(await propose(del)).approvalRef && (await rowFor(nested)).parentNoteId === saved.id &&
+          (await thread(nested)).root.activityRef === ref && (await thread(ref)).replies.length === 2);
+        await perform({ type: "remove", ...await target(nested) });
+        check("An author can remove just their own reply", !(await thread(nested)).entry && (await thread(ref)).replies.length === 1);
+        const recorded = await perform(log);
+        const callRow = await rowFor(recorded);
+        const history = (await invoke("get_sale_activity", { limit: 100 })).items.find((item: {activityRef: string}) => item.activityRef === recorded);
+        await perform({ ...edit, ...await target(recorded) });
+        check("A phone record respects the buyer round and never reports a delivery. Editing text preserves the participant",
+          !history.delivery && history.method === "phone" && history.direction === "outbound" && !callRow.sentAt &&
+          callRow.buyerRoundId === FIC.roundX1 && (await rowFor(recorded)).contactIds[0] === buyer.id &&
+          !(await propose({ type: "remove", ...await target(recorded) })).approvalRef);
+        for (const method of ["voicemail", "email", "sms", "post"]) {
+          const inbound = await perform({ ...log, method, direction: "inbound" });
+          assert(!(await thread(inbound)).entry.editable && (await rowFor(inbound)).method === method &&
+            !(await propose({ ...edit, ...await target(inbound) })).approvalRef);
+        }
+        check("Inbound records are immutable. Another agency's correspondence cannot be opened or targeted",
+          !(await thread("message:" + otherMail.id)).entry && !(await propose({ ...edit, activityRef: "message:" + otherMail.id })).approvalRef);
+        const base = { transactionId: saleRef, type: "internal_note" as const, createdById: id, contactIds: [], content: "Test source" };
+        for (const fixture of [{ visibleToClient: true }, { isAuditNote: true }, { type: "outbound" as const, providerMessageId: "accepted" },
+          { type: "outbound" as const, sentAt: new Date() }, { type: "outbound" as const, sentEmailHtml: "<p>private</p>" }]) {
+          const row = await prisma.outboundMessage.create({ data: { ...base, ...fixture } });
+          const key = await target("message:" + row.id);
+          assert(!(await propose({ ...edit, ...key })).approvalRef && !(await propose({ type: "remove", ...key })).approvalRef);
+        }
+        const retired = await prisma.outboundMessage.create({ data: { ...base, method: "whatsapp" } });
+        check("Shared, audit and delivery records are protected. Retired messages are unavailable",
+          !(await thread("message:" + retired.id)).entry && !(await thread("message:" + row.outboundMessageId)).entry.editable);
+        const definition = await prisma.milestoneDefinition.findFirstOrThrow({ where: { code: "PM14" } });
+        const completed = await prisma.milestoneCompletion.create({ data: { transactionId: saleRef, buyerRoundId: FIC.roundX1,
+          milestoneDefinitionId: definition.id, state: "complete", completedAt: new Date() } });
+        const step = "milestone:" + completed.id;
+        const comment = await perform({ type: "reply", ...await target(step), content: "Original milestone reply" });
+        const answer = await perform({ type: "reply", ...await target(comment), content: "Reply to milestone comment" });
+        await perform({ ...reaction, ...await target(step) });
+        check("A milestone reaction and both comments stay on the correct step, without changing its position",
+          (await rowFor(answer)).parentMilestoneId === completed.id && (await thread(step)).replies.length === 2 &&
+          (await thread(step)).entry.reactions[0].mine && !(await propose({ ...edit, ...await target(step) })).approvalRef);
+        const business = await prisma.progressionBusiness.create({ data: {
+          name: "Local threads test", mcpEnabled: true, isTsp: false,
+        } });
+        const owner = await prisma.user.create({ data: {
+          name: "Threads owner", email: "owner-threads@example.invalid", role: "sales_progressor", mcpEnabled: true,
+          progressionBusinessId: business.id, progressionBusinessRole: "owner",
+        } });
+        await prisma.propertyTransaction.update({ where: { id: saleRef },
+          data: { progressionBusinessId: business.id, serviceType: "outsourced" } });
+        const progressor = { uid: owner.id, token: (await login(owner.id, owner.sessionVersion)).access_token };
+        const theirs = await target(ref, progressor);
+        const response = await perform({ ...theirs, type: "reply", content: "Office checked" }, progressor);
+        check("Another professional can reply, but cannot edit or delete the original. The author cannot rewrite a colleague's reply",
+          !(await propose({ ...edit, ...theirs }, progressor)).approvalRef &&
+          !(await propose({ type: "remove", ...theirs }, progressor)).approvalRef &&
+          (await thread(response)).root.activityRef === ref && !(await propose({ ...edit, ...await target(response) })).approvalRef &&
+          !(await propose({ type: "remove", ...await target(response) })).approvalRef);
+        const privateRef = await perform(work, progressor);
+        const privateKey = await target(privateRef, progressor);
+        const privateReply = await perform({ ...privateKey, type: "reply", content: "Restricted comment" }, progressor);
+        check("Private discussions, direct references, changes and reactions all honour the team audience",
+          (await rowFor(privateReply)).businessOnly && !(await thread(privateRef)).entry && !(await thread(privateReply)).entry &&
+          !(await propose({ ...privateKey, type: "reply", content: "Another team" })).approvalRef &&
+          !(await propose({ ...reaction, ...privateKey })).approvalRef &&
+          (await thread(privateRef, progressor.token)).replies.length === 1);
+        const withdrawn = await review({ ...privateKey, type: "reply", content: "After loss of access" }, progressor);
+        assert(await withdrawn.approve());
+        await prisma.propertyTransaction.update({ where: { id: saleRef },
+          data: { progressionBusinessId: null, serviceType: "self_managed" } });
+        check("Revoked file access also prevents reading and committing a previously approved reply",
+          !(await thread(privateRef, progressor.token)).entry && !await canReviewApproval(withdrawn.record, owner.id) &&
+          !(await write({ ...privateKey, type: "reply", content: "After loss of access" }, withdrawn.ref, progressor.token)).executed);
+        const pendingLog = await review(log);
+        assert(await pendingLog.approve());
+        const round = await prisma.buyerRound.create({ data: { transactionId: saleRef, roundNumber: 2, createdAt: new Date(Date.now() + 1000) } });
+        await prisma.propertyTransaction.update({ where: { id: saleRef }, data: { activeBuyerRoundId: round.id } });
+        check("A change of buyer closes earlier threads, milestones and contact approvals",
+          !(await thread(ref)).entry && !(await thread(step)).entry && !(await thread(recorded)).entry &&
+          !JSON.stringify(await options()).includes(buyer.id) && !(await propose(log)).approvalRef &&
+          !await canReviewApproval(pendingLog.record, id) && !(await write(log, pendingLog.ref)).executed);
+        check("The only queue item is still the original held test email",
+          await prisma.outboundEmailQueue.count() === 1 && await prisma.outboundEmailQueue.count({ where: { sentAt: { not: null } } }) === 0);
+        console.log("ACTIVITY THREAD CHECKS PASSED", passed);
+        return;
+      }
       if (process.argv.includes("--activity-privacy")) {
         const { visibleCommsWhere } = await import("@/lib/services/comms");
         const saleRef = FIC.saleX1;
@@ -433,6 +607,25 @@ async function main() {
           (await policyRows(owner)).includes(privateNote.id) && !(await policyRows(teammate)).length);
         const assign=async (assignedUserId:string|null)=>prisma.propertyTransaction.update({where:{id:saleRef},data:{assignedUserId}});
         await assign(teammate.id);
+        if (process.argv.includes("--assigned-note-check")) {
+          const { createCommunicationRecord } = await import("@/lib/services/comms");
+          const { progressionBusinessesEnabled } = await import("@/lib/progression/flags");
+          const actor = await resolveMcpIdentity(restricted, teammate.id, teammate.sessionVersion);
+          const intended = progressionBusinessesEnabled() && !!teammate.progressionBusinessId;
+          const nativeEntry = await createCommunicationRecord({ transactionId: saleRef, type: "internal_note",
+            contactIds: [], content: "Fixture: for my team", businessOnly: intended, createdById: teammate.id,
+            createdByRole: teammate.role, scope: actor.scope });
+          const showAgency = (await native(FIC.agencyA)).includes(nativeEntry.id);
+          const grip = await login(teammate.id, teammate.sessionVersion);
+          const requested = JSON.parse((await call("preview_manage_sale_activity",
+            { saleRef, change: { type: "note", audience: "business", content: "Another internal note" } }, grip.access_token))[1].text);
+          console.log("ASSIGNED PRIVATE NOTE - native switch, native private flag, agency sees, MCP approved preview",
+            intended, nativeEntry.businessOnly, showAgency, !!requested.approvalRef);
+          check("The assistant must never offer a private save if TSP would share it with the agency",
+            intended && (!requested.approvalRef || (nativeEntry.businessOnly && !showAgency)));
+          if (!nativeEntry.businessOnly || showAgency) console.log("OPEN TSP ISSUE: assigned progressor privacy failed the native comparison.");
+          return;
+        }
         check("A current assignee can read the team's note, never another agency's file",
           (await policyRows(teammate)).includes(privateNote.id) && leaked(await read("get_sale_activity",assigned.access_token)) &&
           !JSON.stringify(await call("get_sale_activity",{saleRef:FIC.saleB1},assigned.access_token)).includes(otherMail.id));
@@ -4637,7 +4830,7 @@ async function main() {
         const rw = await tools();
         const ro = await tools(read);
         check("Enabled agency can see the two import actions only with write access",
-          rw.length === 129 && [list, preview, save].every(n => rw.includes(n)) &&
+          rw.length === 131 && [list, preview, save].every(n => rw.includes(n)) &&
           ro.length === 41 && ro.includes(list) && !ro.includes(preview) && !ro.includes(save) &&
           await hidden(read, preview, { sale }));
         const all = (await invoke(list, type, read)).steps as { code: string; prerequisites: string[]; paired: string | null }[];
@@ -6735,9 +6928,9 @@ async function main() {
       check("Sharing a draft memorandum requires renewed personal consent",
         (await rpc("tools/list", {}, beforeMemo.access_token)).status === 401);
       check("All three explicit opt-ins expose exactly sixteen additional tools",
-        optionalCatalogue.length === 142 && extraNames.every(n => optionalCatalogue.includes(n)));
+        optionalCatalogue.length === 144 && extraNames.every(n => optionalCatalogue.includes(n)));
       check("Unticked options and original connections stay sales-only", defaults.scope === "sales:read sales:write" &&
-        (await available(defaults.access_token)).length === 126 && (await available(first.access_token)).length === 126);
+        (await available(defaults.access_token)).length === 128 && (await available(first.access_token)).length === 128);
       for (const name of extraNames) check("Old write grant refuses " + name, await blocked(first.access_token, name));
       const grants = new Map<string, string>();
       for (const option of OPTIONAL_SCOPES) {
@@ -6746,7 +6939,7 @@ async function main() {
         grants.set(option, single.access_token);
         const eligible = extraNames.filter(n => (accountReads[n] ?? accountActions[n.replace(/^preview_/, "")]) === option);
         check("Independent grant " + option, eligible.length === (option === "personal:settings" ? 8 : option === "support:messages" ? 5 : 3) &&
-          names.length === 126 + eligible.length && eligible.every(n => names.includes(n)));
+          names.length === 128 + eligible.length && eligible.every(n => names.includes(n)));
         for (const name of extraNames.filter(n => !names.includes(n))) assert(await blocked(single.access_token, name));
         await assert.rejects(() => flow.exchangeToken(prisma, { grant_type: "refresh_token", refresh_token: single.refresh_token!,
           client_id: clientId, scope: extraScope }), { code: "invalid_scope" });

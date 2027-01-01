@@ -1483,6 +1483,19 @@ export async function writeCareCallback(input: CreateCommInput, db: Prisma.Trans
   return (await writeCommunicationRecord(input, db, true)).record;
 }
 
+// An internal log in a caller-owned transaction. Never bypass the separate
+// chase, client sharing or mail delivery paths for a record with side effects.
+export async function writeInternalActivity(input: CreateCommInput, db: Prisma.TransactionClient) {
+  if (input.visibleToClient || input.chaseTaskId || input.sharedWithContactIds?.length || input.isAutomated ||
+      (input.type !== "internal_note" && (!input.method || input.method === "whatsapp" || !input.contactIds.length)) ||
+      (input.businessOnly && (input.type !== "internal_note" || input.scope.kind !== "business"))) {
+    throw new Error("Check the activity and its audience.");
+  }
+  const { record } = await writeCommunicationRecord(input, db, true);
+  await touchLastActivity(input.transactionId, db);
+  return record;
+}
+
 export async function createCommunicationRecord(input: CreateCommInput) {
   if (input.chaseTaskId && input.type === "outbound" && !input.chaseOperationId && !input.id) {
     throw new Error("A chase operation identity is required");
@@ -1671,7 +1684,7 @@ export async function getGlobalCommsLog(agencyId: string, limit = 150): Promise<
     .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
 }
 
-export async function deleteCommunicationRecord(id: string, scope: AccessScope, userId: string) {
+export async function deleteCommunicationRecord(id: string, scope: AccessScope, userId: string, db: Prisma.TransactionClient = prisma) {
   // Verify the comm's transaction is in scope before deleting.
   const where =
     scope.kind === "all"      ? { id, transaction: TSP_ONLY_TX_WHERE } :
@@ -1680,7 +1693,7 @@ export async function deleteCommunicationRecord(id: string, scope: AccessScope, 
     scope.kind === "business" ? { id, transaction: { progressionBusinessId: scope.businessId } } :
     scope.kind === "demo"     ? { id, transaction: { id: { in: scope.transactionIds }, isDemo: true } } :
                                 { id, transaction: { agencyId: scope.agencyIds[0] } };
-  const comm = await prisma.outboundMessage.findFirst({
+  const comm = await db.outboundMessage.findFirst({
     where,
     select: { id: true, type: true, isAutomated: true, createdById: true, parentNoteId: true },
   });
@@ -1695,14 +1708,14 @@ export async function deleteCommunicationRecord(id: string, scope: AccessScope, 
   // Removing a reply itself (parentNoteId set) stays allowed under the own-only
   // guard above.
   if (comm.parentNoteId === null) {
-    const replyCount = await prisma.outboundMessage.count({
+    const replyCount = await db.outboundMessage.count({
       where: { parentNoteId: id, type: "internal_note" },
     });
     if (replyCount > 0) {
       throw new Error("Remove the replies first.");
     }
   }
-  return prisma.outboundMessage.delete({ where: { id } });
+  return db.outboundMessage.delete({ where: { id } });
 }
 
 // ─── Emoji reactions (Activity comment thread) ──────────────────────────────────
@@ -1750,20 +1763,22 @@ function scopeByTransactionWhere(id: string, scope: AccessScope) {
   );
 }
 
-export async function toggleCommReaction(id: string, emoji: string, userId: string, scope: AccessScope): Promise<CommReaction[]> {
-  const comm = await prisma.outboundMessage.findFirst({ where: scopeByTransactionWhere(id, scope), select: { id: true, reactions: true } });
+export async function toggleCommReaction(id: string, emoji: string, userId: string, scope: AccessScope,
+  db: Prisma.TransactionClient = prisma): Promise<CommReaction[]> {
+  const comm = await db.outboundMessage.findFirst({ where: scopeByTransactionWhere(id, scope), select: { id: true, reactions: true } });
   if (!comm) throw new Error("Not found");
   const next = nextReactionList(parseReactions(comm.reactions), emoji, userId);
-  await prisma.outboundMessage.update({ where: { id }, data: { reactions: next } });
+  await db.outboundMessage.update({ where: { id }, data: { reactions: next } });
   return next;
 }
 
 // Same as toggleCommReaction, but the target is a MilestoneCompletion row.
-export async function toggleMilestoneReaction(id: string, emoji: string, userId: string, scope: AccessScope): Promise<CommReaction[]> {
-  const milestone = await prisma.milestoneCompletion.findFirst({ where: scopeByTransactionWhere(id, scope), select: { id: true, reactions: true } });
+export async function toggleMilestoneReaction(id: string, emoji: string, userId: string, scope: AccessScope,
+  db: Prisma.TransactionClient = prisma): Promise<CommReaction[]> {
+  const milestone = await db.milestoneCompletion.findFirst({ where: scopeByTransactionWhere(id, scope), select: { id: true, reactions: true } });
   if (!milestone) throw new Error("Not found");
   const next = nextReactionList(parseReactions(milestone.reactions), emoji, userId);
-  await prisma.milestoneCompletion.update({ where: { id }, data: { reactions: next } });
+  await db.milestoneCompletion.update({ where: { id }, data: { reactions: next } });
   return next;
 }
 
@@ -1789,7 +1804,7 @@ export type UpdateCommInput = {
 // `wasEdited` flips to true on the first edit and stays true (no audit
 // trail of individual edits in v1 — updatedAt + the flag is enough).
 // Returns the updated row.
-export async function updateCommunicationRecord(input: UpdateCommInput) {
+export async function updateCommunicationRecord(input: UpdateCommInput, db: Prisma.TransactionClient = prisma) {
   const { id, content, contactIds, visibleToClient, scope, userId } = input;
   const where =
     scope.kind === "all"      ? { id, transaction: TSP_ONLY_TX_WHERE } :
@@ -1798,7 +1813,7 @@ export async function updateCommunicationRecord(input: UpdateCommInput) {
     scope.kind === "business" ? { id, transaction: { progressionBusinessId: scope.businessId } } :
     scope.kind === "demo"     ? { id, transaction: { id: { in: scope.transactionIds }, isDemo: true } } :
                                 { id, transaction: { agencyId: scope.agencyIds[0] } };
-  const comm = await prisma.outboundMessage.findFirst({
+  const comm = await db.outboundMessage.findFirst({
     where,
     select: { id: true, type: true, isAutomated: true, providerMessageId: true, sentEmailHtml: true, createdById: true, transactionId: true },
   });
@@ -1810,7 +1825,7 @@ export async function updateCommunicationRecord(input: UpdateCommInput) {
   if (comm.createdById !== userId || !isAuthorEditableComm(comm)) {
     throw new Error("You can only edit updates you logged yourself.");
   }
-  const updated = await prisma.outboundMessage.update({
+  const updated = await db.outboundMessage.update({
     where: { id },
     data: {
       content,
@@ -1823,7 +1838,8 @@ export async function updateCommunicationRecord(input: UpdateCommInput) {
     },
   });
   if (comm.transactionId) {
-    touchLastActivity(comm.transactionId).catch(() => {});
+    if (db === prisma) touchLastActivity(comm.transactionId).catch(() => {});
+    else await touchLastActivity(comm.transactionId, db);
   }
   return updated;
 }
@@ -1859,9 +1875,10 @@ export type AddNoteReplyInput = {
 // already on this file).
 export async function addNoteReply(
   input: AddNoteReplyInput,
+  db: Prisma.TransactionClient = prisma,
 ): Promise<{ reply: NoteReply; noteAuthorId: string | null; notePreview: string; propertyAddress: string }> {
   // Same access-scope / ownership gate as createCommunicationRecord.
-  const tx = await prisma.propertyTransaction.findFirst({
+  const tx = await db.propertyTransaction.findFirst({
     where: scopeOwnershipWhere(input.scope, input.transactionId),
     select: { id: true, propertyAddress: true },
   });
@@ -1897,12 +1914,12 @@ export async function addNoteReply(
   // (via parentMilestoneId). No flatten, no author-notify (a milestone has no
   // single author); the preview is the milestone's name.
   if (input.parentMilestoneId) {
-    const milestone = await prisma.milestoneCompletion.findFirst({
+    const milestone = await db.milestoneCompletion.findFirst({
       where: { id: input.parentMilestoneId, transactionId: input.transactionId },
       select: { id: true, milestoneDefinition: { select: { name: true } } },
     });
     if (!milestone) throw new Error("Milestone not found");
-    const record = await prisma.outboundMessage.create({
+    const record = await db.outboundMessage.create({
       data: {
         transactionId: input.transactionId,
         type: "internal_note",
@@ -1915,7 +1932,8 @@ export async function addNoteReply(
       },
       include: { createdBy: { select: { name: true, image: true } } },
     });
-    touchLastActivity(input.transactionId).catch(() => {});
+    if (db === prisma) touchLastActivity(input.transactionId).catch(() => {});
+    else await touchLastActivity(input.transactionId, db);
     return { reply: buildReply(record), noteAuthorId: null, notePreview: milestone.milestoneDefinition.name, propertyAddress: tx.propertyAddress };
   }
 
@@ -1925,7 +1943,7 @@ export async function addNoteReply(
   // row — a note, an email, a logged call/text, WhatsApp — so the whole feed is
   // commentable; the child we create is always an internal_note. (Only a reply's
   // own parent must resolve; the flatten step below handles replies-of-replies.)
-  const parent = await prisma.outboundMessage.findFirst({
+  const parent = await db.outboundMessage.findFirst({
     where: { id: input.parentNoteId, transactionId: input.transactionId },
     select: { id: true, type: true, parentNoteId: true, businessOnly: true, createdById: true, content: true },
   });
@@ -1941,7 +1959,7 @@ export async function addNoteReply(
   let noteAuthorId = parent.createdById ?? null;
   let topLevelContent = parent.content;
   if (parent.parentNoteId) {
-    const root = await prisma.outboundMessage.findFirst({
+    const root = await db.outboundMessage.findFirst({
       where: { id: parent.parentNoteId, transactionId: input.transactionId },
       select: { id: true, businessOnly: true, createdById: true, content: true },
     });
@@ -1952,7 +1970,7 @@ export async function addNoteReply(
     topLevelContent = root.content;
   }
 
-  const record = await prisma.outboundMessage.create({
+  const record = await db.outboundMessage.create({
     data: {
       transactionId: input.transactionId,
       type: "internal_note",
@@ -1967,7 +1985,8 @@ export async function addNoteReply(
     include: { createdBy: { select: { name: true, image: true } } },
   });
 
-  touchLastActivity(input.transactionId).catch(() => {});
+  if (db === prisma) touchLastActivity(input.transactionId).catch(() => {});
+  else await touchLastActivity(input.transactionId, db);
 
   const reply = buildReply(record);
 

@@ -10,6 +10,7 @@
 
 import { toUKDateStr } from "@/lib/utils";
 import { directBooking } from "./direct-booking";
+import { activityChange } from "./actions/activity-entry";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -58,10 +59,34 @@ export function registerCanonicalWriteTools(server: McpServer, scope: AccessScop
   };
 
   server.registerTool(
+    "preview_manage_sale_activity",
+    {
+      description: "Review one change to file Activity in TSP. Use get_sale_activity view noteOptions for a new note or a manual log with named participants. For a reply, edit, removal or reaction use activityRef and version from view thread. Choose selected true to react, false to undo. Removal permanently deletes your own internal note or reply with no replies. No client sharing, email, alert or chase.",
+      inputSchema: activityChange.shape,
+    },
+    async request => {
+      const { manageSaleActivity } = await import("@/lib/services/mcp-activity-threads");
+      return manageSaleActivity({ mcp, scope, actor, baseUrl }, request);
+    },
+  );
+
+  server.registerTool(
+    "manage_sale_activity",
+    {
+      description: "Save only the exact file Activity change approved in TSP. Each change needs its own approval on this connection. Reopen the thread to check the result.",
+      inputSchema: { ...activityChange.shape, approvalRef: z.string().min(1) },
+    },
+    async ({ approvalRef, ...request }) => {
+      const { manageSaleActivity } = await import("@/lib/services/mcp-activity-threads");
+      return manageSaleActivity({ mcp, scope, actor, baseUrl }, request, approvalRef);
+    },
+  );
+
+  server.registerTool(
     "add_sale_note",
     {
-      title: "Add a note or telephone record",
-      description: "Record a note, or a telephone-conversation record (kind:'call'), on a sale. Canonical write to the real file through the restricted role; idempotent via idempotencyKey.",
+      title: "Save a basic sale note",
+      description: "Directly record a basic transaction note or call record without a discussion thread. Use preview_manage_sale_activity for TSP’s Activity screen, private team notes, conversations with named people and replies. Never use this shortcut to avoid an approval.",
       inputSchema: { ...saleRef, content: z.string().min(1), kind: z.enum(["note", "call"]).optional(), ...idem },
     },
     async (a) => {

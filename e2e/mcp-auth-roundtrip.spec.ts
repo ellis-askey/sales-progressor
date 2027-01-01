@@ -279,7 +279,7 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
   expect(complete.scope).toBe("sales:read sales:write" + options);
   const account = await mcpClient(complete.access_token);
   try {
-    expect((await account.listTools()).tools).toHaveLength(withImport ? 145 : 142);
+    expect((await account.listTools()).tools).toHaveLength(withImport ? 147 : 144);
     const totals = js<{ agencyBilling: { month: string; current: { beforeCreditPence: number; pendingCreditPence: number; afterCreditPence: number } } }>(
       await account.callTool({ name: "get_business_settings", arguments: { section: "agencyBilling" } }));
     expect(totals.agencyBilling.month).toMatch(/^\d{4}-\d{2}$/);
@@ -520,8 +520,8 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
   // ── Bearer MCP call via the SDK (genuine resource request) ──
   const client = await mcpClient(tok.access_token);
   try {
-    expect((await client.listTools()).tools).toHaveLength(withImport ? 129 : 126);
-    console.log("Write client listed", withImport ? 129 : 126, "tools");
+    expect((await client.listTools()).tools).toHaveLength(withImport ? 131 : 128);
+    console.log("Write client listed", withImport ? 131 : 128, "tools");
     type FilePage = { sales: Array<{ saleRef: string; address: string; status: string }>; nextCursor: string | null };
     const sales = js<FilePage>(await client.callTool({ name: "list_sales", arguments: {} }));
     const baseline = sales.sales.find(file => file.saleRef === env.saleRef);
@@ -605,6 +605,29 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     expect(await pending()).toHaveLength(0);
     expect((await recordTask()).executed).toBe(false);
     console.log("One stored email suggestion approved in the signed-in browser, saved and cleared once.");
+    const addActivity = { saleRef: env.saleRef, change: { type: "note", audience: "file",
+      content: "Confirm the collection time with the office." } };
+    const noteReview = js<{ approvalUrl: string; approvalRef: string }>(await client.callTool({
+      name: "preview_manage_sale_activity", arguments: addActivity,
+    }));
+    expect(new URL(noteReview.approvalUrl).origin).toBe(BASE);
+    const addEntry = async () => js<{ executed: boolean; activityRef: string; duplicate?: boolean }>(await client.callTool({
+      name: "manage_sale_activity", arguments: { ...addActivity, approvalRef: noteReview.approvalRef },
+    }));
+    expect((await addEntry()).executed).toBe(false);
+    await page.goto(noteReview.approvalUrl);
+    await expect(page.getByText(addActivity.change.content, { exact: true })).toBeVisible();
+    await expect(page.getByText(/Professionals with file access/)).toBeVisible();
+    await page.getByRole("button", { name: "Approve", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Action approved" })).toBeVisible();
+    const newEntry = await addEntry();
+    expect(newEntry.executed).toBe(true);
+    const thread = js<{ entry: { content: string; mine: boolean; visibleToClient: boolean } }>(await client.callTool({
+      name: "get_sale_activity", arguments: { saleRef: env.saleRef, view: "thread", activityRef: newEntry.activityRef },
+    }));
+    expect(thread.entry).toMatchObject({ content: addActivity.change.content, mine: true, visibleToClient: false });
+    expect((await addEntry()).duplicate).toBe(true);
+    console.log("Signed-in approval created one internal file Activity entry.");
     // Use a separate withdrawn property for a real, independent buyer approval.
     const replacement = { saleRef: env.replacementRef, buyer: { name: "Incoming Example" },
       purchaseType: "mortgage", pricePounds: 312500 };

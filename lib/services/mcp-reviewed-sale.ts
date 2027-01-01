@@ -26,6 +26,7 @@ export type SaleReview = {
   queueEdit?: import("./mcp-mail-preview").QueueEdit;
   feeReply?: import("./mcp-billing-adjustment").FeeReply;
   emailDecision?: import("@/lib/mcp/actions/email-decision").EmailDecision;
+  activityChange?: import("@/lib/mcp/actions/activity-entry").ActivityChange;
   exchangePlan?: import("@/lib/mcp/actions/exchange-plan").ExchangePlanAction;
   chaseReview?: import("./mcp-chase-steps").ChaseReview;
   save: (approvalRef: string, auditCorrelationId: string) => Promise<{ note: string; result: Record<string, unknown> }>;
@@ -56,7 +57,7 @@ export async function currentSale(db: SaleDb, ctx: SaleClient, saleId: string) {
   const sale = await db.propertyTransaction.findFirst({
     where: { AND: [scopeTransactionWhere(ctx.scope), { id: saleId, isDemo: false, status: { not: "draft" } }] },
     select: { id: true, propertyAddress: true, agencyId: true, serviceType: true, status: true,
-      activeBuyerRoundId: true, activeBuyerRound: { select: { createdAt: true, roundNumber: true } },
+      activeBuyerRoundId: true, activeBuyerRound: { select: { createdAt: true, roundNumber: true, transactionId: true } },
       progressionBusinessId: true, agentUserId: true, assignedUserId: true },
   });
   if (!who || who.deactivatedAt || !sale || !await canAgentAccessFile({ user: who }, sale)) throw denied();
@@ -72,6 +73,7 @@ export function reviewedState(review: Omit<SaleReview, "save">) {
     ...(review.queueEdit ? { queueEdit: { request: review.queueEdit, snapshot: hashPayload(state) } } : {}),
     ...(review.feeReply ? { feeReply: { request: review.feeReply, snapshot: hashPayload(state) } } : {}),
     ...(review.emailDecision ? { emailDecision: { request: review.emailDecision, snapshot: hashPayload(state) } } : {}),
+    ...(review.activityChange ? { activityChange: { request: review.activityChange, snapshot: hashPayload(state) } } : {}),
     ...(review.exchangePlan ? { exchangePlan: { request: review.exchangePlan, snapshot: hashPayload(state) } } : {}),
     ...(review.personMatch ? { personMatch: { request: review.personMatch, snapshot: hashPayload(state) } } : {}) };
   return { display, stateVersion: hashPayload({ state, display }) };

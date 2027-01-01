@@ -75,6 +75,13 @@ export async function canReviewApproval(a: ApprovalRecord, uid: string): Promise
       const fresh = await currentSetupChoice({ mcp, scope, actor: { ...actor, grantId: a.grant_id } }, a.display.setupChoice.request);
       return isDeepStrictEqual(fresh, a.display);
     }
+    if (live.action === "manage_sale_activity") {
+      const selection = a.display?.activityChange;
+      if (!selection || selection.request.saleRef !== live.saleId) return false;
+      const { currentActivityReview } = await import("@/lib/services/mcp-activity-threads");
+      const fresh = await currentActivityReview({ mcp, scope, actor: { ...actor, grantId: a.grant_id } }, selection.request);
+      return isDeepStrictEqual(fresh, a.display);
+    }
     if (live.action === "resolve_email_suggestion") {
       const selection = a.display?.emailDecision;
       if (!selection || selection.request.saleRef !== live.saleId) return false;

@@ -18,6 +18,16 @@ The table records some local evidence on 114 of 114 rows, including failed compa
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
 
+### File Activity discussions
+
+- [x] Use `get_sale_activity` with view noteOptions for current people and allowed note audiences. Open a visible activityRef with view thread. A new basic `add_sale_note` is separate from the Activity discussion. Current buyer, file, team and assigned progressor restrictions still apply. A copied portal sign-in link is a TSP clipboard event and stays in TSP.
+- [x] Use `preview_manage_sale_activity` then `manage_sale_activity` once for an internal note, conversation log, reply, reaction, edit or permanent removal. Check the property, words, audience, conversation participants and effect in TSP. Shared file professionals can reply. Only the author can change their unshared manual note or outgoing log. The [screen](../../../components/activity/ActivityTimeline.tsx) and [service](../../../lib/services/comms.ts) enforce authorship, despite the older comment on editCommAction. Enforce the approved stricter permissions. No changes to existing native behaviour.
+- [x] The [authenticated pilot](../../../scripts/mcp-pilot-verify.ts) with --activity-threads passed 139 checks including common controls. It opened a completed step, kept both replies on that step, refused a second reaction, prevented a stale deletion after a reply, retained the correct caller on edit, excluded retired chat and refused old buyer, other agency, private and revoked records. The only queue item was the original intercepted test message.
+- [x] Two signed-in Chromium cases passed on the isolated app. The assistant connection showed the file audience and full note, refused a save before approval, wrote one note, read it back and stopped replay. In a separate test the owner still had only a PDF available for a void invoice. Also passed 448 general pilot checks, 130 privacy checks, 145 import checks, 282 canonical integration checks, 586 focused tests, 46 HTTP checks, 159 acceptance checks and TypeScript. Counts overlap.
+- [x] **Help impact** W022 start, W031 finish and W114 finish have [private proposals](../../../prisma/migrations/20270101025000_help_activity_threads/migration.sql). Reviewed the registry, migration, review records and shared tools. Other file panels, task instructions, contact settings, milestones and account permissions are unchanged. Help gate and milestone checks passed. No Help was published.
+- [ ] **Release hold for assigned progressors.** Run --activity-privacy --assigned-note-check on the isolated pilot. With a real service write to a fictional outsourced file the private switch was available, the saved private flag was false and the agency could see it. The MCP refused to prepare that write. This differs from a correctly saved private note, which both reads protect. The native writer checks business-wide scope and omits assigned members. Founder decision requested. No existing files inspected or changed.
+- [ ] Check opt-in author alerts and mentions, explicit portal audiences, and the remaining personal contact history controls. Repeat each approved result and refusal on the reviewed build in both hosted clients.
+
 ### Activity privacy on a shared sale
 
 - [x] Before the correction a synthetic director could read a private progression note in `get_sale_activity` and in the latest update returned by `get_sale_details`. The native [file timeline](../../../lib/services/comms.ts) hid the note. The same four checks for agency timeline, agency MCP history, agency MCP overview and owner timeline returned `false true true true`. The [repeatable comparison](../../../scripts/mcp-pilot-verify.ts) with --activity-privacy now returns `false false false true`. No customer data was used.
@@ -563,7 +573,8 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | help-feedback | `56509c62` | Submit a separate text issue or suggestion and rate the exact published Help version. Keep optional browser analytics in TSP. |
 | agency-introductions | `c65c95c8` | Review incoming agency introductions as the business owner. Keep discovery restricted. |
 | email-suggestions | `4e7927bf` and `ce618148` | Review one stored suggestion from an incoming email. The second commit identifies a verified Help source checksum. |
-| activity-privacy | This candidate | Hide private progression activity from agency accounts across the connector. |
+| activity-privacy | `5faeb206` | Hide private progression activity from agency accounts across the connector. |
+| activity-threads | This candidate | File activity notes, logs, replies, reactions and author corrections. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -1085,7 +1096,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w019 | Use a memorandum of sale | P | `get_sale_drafts` `preview_read_draft_memo` `read_draft_memo` | Upload, extraction, relist and promotion stay in TSP. Verify native rendering | [Current draft only](#draft-memorandum) | — | — |
 | help.w020 | Bring in an existing sale | P | `get_import_steps` `preview_import_existing_sale` `import_existing_sale` | Enabled agencies only. Self-managed history. Other agents, documents, fees, chain and professional contacts stay in TSP at import | [Existing sale import](#existing-sale-import) | — | — |
 | files.find | Find and open a file | D | `list_sales` `search_sales` `get_sale_details` | Check on a changing portfolio in both clients | [File search](#finding-sales-across-pages) and [access](#file-access-release-check) | — | — |
-| help.w022 | Understand the property file | P | `get_sale_details` `get_sale_activity` `get_sale_milestones` `get_evidence_log` `get_chain_checkins` `preview_grow_chain` `grow_chain` `prepare_email` `preview_email` `send_email` | Compare all conditional panels and file history | [File overview](#property-and-personal-details) and [linked properties](#linked-sale-reports) · [Client reminders](#linked-move-reminders) · [Activity privacy](#activity-privacy-on-a-shared-sale) | — | — |
+| help.w022 | Understand the property file | P | `get_sale_details` `get_sale_activity` `preview_manage_sale_activity` `manage_sale_activity` `get_sale_milestones` `get_evidence_log` `get_chain_checkins` `preview_grow_chain` `grow_chain` `prepare_email` `preview_email` `send_email` | Compare all conditional panels and file history | [File overview](#property-and-personal-details) and [linked properties](#linked-sale-reports) · [Client reminders](#linked-move-reminders) · [Discussions](#file-activity-discussions) · [Activity privacy](#activity-privacy-on-a-shared-sale) | — | — |
 | help.w023 | Finish setup | D | `get_sale_details` `preview_amend_sale_details` `amend_sale_details` | Check the current buyer and one missing detail at a time | [Existing sale setup](#existing-sale-setup) | — | — |
 | help.w024 | Correct property details | D | `preview_amend_sale_details` `amend_sale_details` `preview_amend_sale_price` `amend_sale_price` `preview_amend_share_of_freehold` `amend_share_of_freehold` | Check refreshed steps and reminders on staging | [Price, address, tenure and purchase variants](#property-and-personal-details) | — | — |
 | help.w025 | Update people or solicitors | P | `get_sale_contacts` `preview_contact_change` `manage_contact` `preview_assign_solicitor` `assign_solicitor` `preview_assign_broker` `assign_broker` `get_chain_checkins` `preview_grow_chain` `grow_chain` | Check each contact role, partner and onward relationship | [Named approvals, wrong firm, demo, changed person and fees](#sale-outcome-checks) · [Same person](#matching-one-person) | — | — |
@@ -1094,7 +1105,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w028 | Pause or withdraw a sale | D | `get_automation_state` `preview_change_status` `change_status` | Test hold, withdraw and resume against chain and reminder effects | [Hold, resume, withdrawal and restored buyer reminder](#sale-outcome-checks) and [hold details](#hold-details-verification) | — | — |
 | help.w029 | Handle a replacement buyer | P | `preview_replace_buyer` `replace_buyer` `get_buyer_history` | Relist with a new buyer and retain isolated previous rounds | [Pilot](../../../scripts/mcp-pilot-verify.ts) subset | — | — |
 | help.w030 | Record the introductory call | P | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` `get_handover` `preview_record_handover` `record_handover` | Check costs in TSP. Recheck care timing and notifications after approval | [Pilot](../../../scripts/mcp-pilot-verify.ts) covers separate notes, moves, completion and stale approvals | — | — |
-| help.w031 | Keep a note or send email | P | `get_sticky_notes` `preview_manage_sticky_note` `manage_sticky_note` `add_sale_note` `prepare_email` `preview_email` `send_email` `get_correspondence` `preview_resolve_email_suggestion` `resolve_email_suggestion` | Personal contact history, positioning sticky notes and follow-ups | [Pilot](../../../scripts/mcp-pilot-verify.ts) sticky changes and held email · [Suggestions](#suggestions-on-incoming-emails) · [Activity privacy](#activity-privacy-on-a-shared-sale) | — | — |
+| help.w031 | Keep a note or send email | P | `get_sticky_notes` `preview_manage_sticky_note` `manage_sticky_note` `add_sale_note` `get_sale_activity` `preview_manage_sale_activity` `manage_sale_activity` `prepare_email` `preview_email` `send_email` `get_correspondence` `preview_resolve_email_suggestion` `resolve_email_suggestion` | Personal contact history, positioning sticky notes and follow-ups | [Pilot](../../../scripts/mcp-pilot-verify.ts) sticky changes and held email · [Suggestions](#suggestions-on-incoming-emails) · [Discussions](#file-activity-discussions) · [Activity privacy](#activity-privacy-on-a-shared-sale) | — | — |
 | help.w032 | Invite or re-invite a client | P | `preview_invite_to_portal` `invite_to_portal` `get_portal_engagement` | Check resend, invite mode, expiry and recipient changes | [Single held invite, replay and portal link rotation](../../../scripts/mcp-canonical-verify.ts) | — | — |
 | help.w033 | Add and find documents | P | `get_documents` `preview_read_document` `read_document` | Upload, large files and native rendering after per-document consent | [Sharing subset](../../../scripts/mcp-pilot-verify.ts), simulated storage | — | — |
 | help.w034 | Find file conversations | P | `get_correspondence` `search_inbound_correspondence` | Verify eligible message channels and thread replies | [Filed email, other agency denial and loss of access](#sale-outcome-checks) | — | — |
@@ -1197,9 +1208,9 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 251 | 37 |
-| G | 66 | 77 |
-| H | 62 | 34 |
+| R | 257 | 38 |
+| G | 59 | 76 |
+| H | 63 | 34 |
 | X | 14 | 27 |
 
 - **R** has a related MCP operation to investigate. It can be a subset. For example, a chain can be created through MCP. Starting a chain and connecting its first neighbour atomically from the Hub needs a separate check.
@@ -1312,7 +1323,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [chase-voice](../../../app/actions/chase-voice.ts) | `resetVoiceProfileAction` | — | — | `change_personal_settings` `get_personal_settings` `preview_change_personal_settings` |
 | [checkpoints](../../../app/actions/checkpoints.ts) | `archiveCheckpointAction` `confirmCheckpointAction` `createCheckpointAction` `nudgeCheckpointAction` | — | — | `manage_checkpoint` |
 | [client-care](../../../app/actions/client-care.ts) | `changeCare` `promiseCallback` `readHubCareSide` `updateCareContacts` | — | — | `get_client_care` `preview_manage_client_care` `manage_client_care` `manage_contact` |
-| [comms](../../../app/actions/comms.ts) | `logCommAction` | `deleteCommAction` `editCommAction` `getNoteContextAction` `logPortalLinkCopiedAction` `reactToCommAction` `reactToMilestoneAction` `replyToNoteAction` | — | `add_sale_note` | `importWhatsAppChatAction` `undoWhatsAppImportAction` |
+| [comms](../../../app/actions/comms.ts) | `deleteCommAction` `editCommAction` `getNoteContextAction` `logCommAction` `reactToCommAction` `reactToMilestoneAction` `replyToNoteAction` | — | `logPortalLinkCopiedAction` | `get_sale_activity` `preview_manage_sale_activity` `manage_sale_activity` | `importWhatsAppChatAction` `undoWhatsAppImportAction` |
 | [completions](../../../app/actions/completions.ts) | `completeFileAction` `setKeysReleasedAction` | — | — | `confirm_completion` `record_handover` |
 | [compose](../../../app/actions/compose.ts) | `getComposeContextAction` `searchComposeSales` `sendComposedEmail` `cancelScheduledComposeEmailAction` `findContinuableThreadAction` `listScheduledComposeEmailsAction` | — | — | `prepare_email` `search_sales` `send_email` `get_pending_emails` `preview_manage_pending_email` `manage_pending_email` |
 | [confirm-review-queue](../../../app/actions/confirm-review-queue.ts) | `cancelPendingConfirmEmails` `getPendingConfirmQueueForFile` `sendPendingConfirmEmailsNow` `updateDigestForRecipient` | — | — | `get_pending_emails` `manage_pending_email` `preview_manage_pending_email` |
@@ -1611,8 +1622,8 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | `POST /api/chains/notifications/[notificationId]/respond` | G | — |
 | `POST /api/chase/send-email` | R | `send_email` `send_enquiry_chase` |
 | `GET /api/chase/signature-preview` | G | — |
-| `DELETE /api/comms` | G | — |
-| `POST /api/comms` | R | `add_sale_note` |
+| `DELETE /api/comms` | R | `preview_manage_sale_activity` `manage_sale_activity` |
+| `POST /api/comms` | R | `preview_manage_sale_activity` `manage_sale_activity` |
 | `POST /api/consent` | H | — |
 | `GET /api/cron/client-chase` | X | — |
 | `GET /api/cron/solicitor-chase` | X | — |
