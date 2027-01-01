@@ -86,6 +86,12 @@ async function main() {
         agentPreferences: { agentBellClearedAt: new Date().toISOString(), notifications: { morningDigest: false, clientConfirmationEmails: true,
           push: { clientConfirmation: true, fileAssigned: false } } },
         totpActivatedAt: new Date(), totpBackupCodes: [] } });
+      if (process.env.MCP_CHECK_FIRST_SALE === "1") {
+        const starter = await app.agency.create({ data: { name: "Example starter agency", mcpEnabled: true } });
+        await app.user.create({ data: { email: "pilot.starter@fic.example", name: "First sale pilot",
+          role: "director", agencyId: starter.id, mcpEnabled: true, canViewAllFiles: true,
+          password: await hash(password, 10), totpSecret, totpActivatedAt: new Date(), totpBackupCodes: [] } });
+      }
       if (process.env.MCP_CHECK_CLAIM_HISTORY === "1") {
         const file=await app.propertyTransaction.create({data:{agencyId:FIC.agencyA,agentUserId:pilot.id,status:"active",
           propertyAddress:"42 History Lane, Alderford",serviceType:"self_managed",tenure:"freehold",purchaseType:"mortgage"}});

@@ -242,6 +242,30 @@ async function checkEmailDesign(page: import("@playwright/test").Page,account: A
   }
 }
 
+if (process.env.MCP_CHECK_FIRST_SALE === "1") {
+  test("read-only first sale guidance matches a new director’s signed-in Hub", async ({page, context}) => {
+    test.setTimeout(480000);
+    expect(BASE).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+    page.setDefaultTimeout(180000);
+    await context.route("**/*", route => {
+      const origin = new URL(route.request().url()).origin;
+      return origin === BASE || origin === new URL(REDIRECT).origin ? route.continue() : route.abort();
+    });
+    const consent = await signInForConsent(page, "pilot.starter@fic.example");
+    const reader = await mcpClient((await consent("sales:read")).access_token);
+    try {
+      const direction = js<{page:string}>(await reader.callTool({name:"get_connection_info", arguments:{accountStep:"firstSale"}}));
+      expect(direction).toMatchObject({page:BASE+"/agent/transactions/new", state:"newSale", canPreviewInChat:false, actionTaken:false});
+      await page.goto(BASE+"/agent/hub");
+      const empty = page.locator('[data-testid="hub-empty-state"]').first();
+      await expect(empty).toBeVisible({timeout:90000});
+      await expect(empty.getByRole("link",{name:"Add your first sale"})).toHaveAttribute("href",new URL(direction.page).pathname,{timeout:90000});
+      await expect(empty.getByRole("button",{name:/view demo|explore demo/i})).toBeVisible();
+      console.log("First-sale destination matched the empty Hub and separate demo. No file created.");
+    } finally { await reader.close(); }
+  });
+}
+
 test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> human approval -> execute", async ({ page, context }) => {
   test.skip(process.env.MCP_COMPARE_IMPORT_PRICE==="1");
   test.setTimeout(900000);

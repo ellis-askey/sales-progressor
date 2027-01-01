@@ -6,7 +6,8 @@ import { agencyUserHasSelfManagedFiles } from "@/lib/agent/self-managed-nav";
 import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
 import type { AccessScope } from "@/lib/security/access-scope";
 import { mcpActivityScope } from "./mcp-bell";
-import { businessHasClients, resolveBusinessMember } from "./progression-clients";
+import { businessHasClients, getClientAgenciesForBusiness, resolveBusinessMember } from "./progression-clients";
+import { WRITE } from "@/lib/mcp/oauth/permissions";
 
 // Search offers destinations. A shortcut never grants access to a page, a file
 // or a write operation. Only explain the entry conditions, never sample files.
@@ -49,11 +50,55 @@ export async function readPageShortcuts(mcp: McpPrisma, scope: AccessScope, user
   }));
 }
 
+// The Hub can look empty because of a filter or because nobody has assigned
+// this person a file yet. Check their complete permitted list under RLS. Never
+// infer whether colleagues have files, or treat a failed read as an empty list.
+async function firstSale(mcp: McpPrisma, scope: AccessScope, userId: string, baseUrl: string,
+  access: Awaited<ReturnType<typeof mcpActivityScope>>, write: boolean) {
+  const { files, vis, live } = access;
+  const agency = scope.kind === "agency";
+  const owner = live.progressionBusinessRole === "owner";
+  const target = (state: string, path: string, note: string, canPreviewInChat = false) => ({
+    accountStep: "firstSale", state, page: new URL(path, baseUrl).href, actionTaken: false, canPreviewInChat, note,
+  });
+  const visible = (where: typeof files, id?: string) => mcp.withScopeAndActor(scope, userId, db =>
+    db.propertyTransaction.findFirst({ where: { ...where, id, isDemo: false, status: { not: "draft" } },
+      select: { id: true } }));
+  const file = await visible(files);
+  if (file) {
+    // TSP's welcome card is personal, even when the whole agency is visible.
+    const claim = agency ? await (await import("./hub")).getClaimedFirstSale(vis) : null;
+    const fresh = await mcpActivityScope(mcp, scope, userId);
+    if (!await visible(fresh.files, claim?.id ?? file.id)) throw new Error("Check file access");
+    if (claim) return target("claimedFile", "/agent/transactions/" + encodeURIComponent(claim.id),
+      "You already claimed this sale. Open the file and check File setup before adding anything. Avoid creating the same sale twice.");
+    return target("existingFiles", "/agent/transactions",
+      "You can already see real sales. Check the file list and its filters, including completed and withdrawn sales. Check for an existing file before adding another.");
+  }
+  const sample = "Hub examples are for practice. Drafts and demos do not count as real sales. ";
+  const start = "/agent/transactions/new";
+  if (agency) return target("newSale", start, sample +
+    "No real sales are visible to you. If you expected a file, check your assignment with the director. For a new instruction, use New sale." +
+    (write ? " You can ask for a preview of a sale your agency will progress in-house. Check for duplicates and approve in TSP." : ""), write);
+  if ((scope.kind !== "business" && scope.kind !== "assigned") || !scope.businessId) throw new Error("Unavailable");
+  const clients = await getClientAgenciesForBusiness(scope.businessId);
+  if (!clients.length) return owner
+    ? target("needsClient", "/agent/clients", sample + "Add or connect your first client agency in Clients before starting a sale.")
+    : target("askOwner", "/agent/hub", sample + "Ask your business owner to add or connect a client agency first.");
+  if (!clients.some(client => client.feeSet)) return target("needsRate", owner ? "/agent/clients" : "/agent/hub",
+    owner ? "Set the client agency’s rate in Clients before starting a sale." : "Ask your business owner to set the client agency’s rate first.");
+  const preview = write && scope.kind === "business";
+  return target("newSale", start, sample +
+    "No real sales are visible to you. Check your assignments if you expected a file. For a new instruction, choose a client with a rate in New sale. TSP checks the business account." +
+    (preview ? " You can ask for a preview for an eligible client. Confirm the client and review any charges in TSP." : ""), preview);
+}
+
 // A destination, never an action. Do not accept invitation or recovery
 // links from an assistant or reproduce them in a response.
 export async function accountDestination(mcp: McpPrisma, scope: AccessScope, userId: string,
-  baseUrl: string, step: AccountStep) {
-  const { live, session } = await mcpActivityScope(mcp, scope, userId);
+  baseUrl: string, step: AccountStep, permissions: readonly string[] = []) {
+  const access = await mcpActivityScope(mcp, scope, userId);
+  const { live, session } = access;
   const agency = scope.kind === "agency" && !!live.agencyId &&
     scope.agencyIds.length === 1 && scope.agencyIds[0] === live.agencyId &&
     (live.role === "director" || live.role === "negotiator");
@@ -97,6 +142,7 @@ export async function accountDestination(mcp: McpPrisma, scope: AccessScope, use
         member.isOwner !== (live.progressionBusinessRole === "owner")) return denied();
     prefix = "/agent/settings";
   }
+  if (step === "firstSale") return firstSale(mcp, scope, userId, baseUrl, access, permissions.includes(WRITE));
   return security
     ? target(prefix + "/security", "Check sign-in security and active sessions in TSP. Keep passwords, codes and recovery details there.")
     : target(prefix + "/notifications", "Open Notifications on the device you want to use. Complete installation and any permission prompts there.");

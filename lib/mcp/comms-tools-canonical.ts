@@ -30,7 +30,7 @@ import { extractFirstName } from "@/lib/contacts/displayName";
 
 const accountSteps = [
   "register", "signIn", "password", "providerSignup", "directorInvite", "teamInvite",
-  "moveInvite", "chainInvite", "security", "data", "mobileAlerts", "cookies",
+  "moveInvite", "chainInvite", "security", "data", "mobileAlerts", "cookies", "firstSale",
 ] as const;
 export type AccountStep = (typeof accountSteps)[number];
 
@@ -329,7 +329,7 @@ export function registerCanonicalCommsTools(server: McpServer, scope: AccessScop
     "get_connection_info",
     {
       title: "Who am I connected as, and in which environment",
-      description: "Report the authenticated identity this connection acts as (your name, agency/business and visibility scope), and the environment it is operating in, including whether MCP-originated emails are delivered or intercepted. Use this to confirm you are acting as the right person and to set expectations about whether sends actually go out. To check a safe place to continue in TSP, use accountStep instead. Returns a destination or directions only. Never pass an invitation link, email, password, code or any payment details. Read-only.",
+      description: "Report the authenticated identity this connection acts as (your name, agency/business and visibility scope), and the environment it is operating in, including whether MCP-originated emails are delivered or intercepted. Use this to confirm you are acting as the right person and to set expectations about whether sends actually go out. To check a safe place to continue in TSP, use accountStep instead. Use firstSale for an empty Hub, first sale or claimed file. This gives guidance only. Never pass an invitation link, email, password, code or any payment details. Read-only.",
       inputSchema: { accountStep: z.enum(accountSteps).optional() },
     },
     async ({ accountStep }) => {
@@ -337,7 +337,7 @@ export function registerCanonicalCommsTools(server: McpServer, scope: AccessScop
         if (!baseUrl) return out("Open TSP directly. No action taken.", { actionTaken: false });
         try {
           const { accountDestination } = await import("@/lib/services/mcp-page-shortcuts");
-          const destination = await accountDestination(mcp, scope, actor.userId, baseUrl, accountStep);
+          const destination = await accountDestination(mcp, scope, actor.userId, baseUrl, accountStep, permissions);
           return out(destination.note, destination);
         } catch {
           return out("Check the account in TSP. No action taken.", { page: null, actionTaken: false });

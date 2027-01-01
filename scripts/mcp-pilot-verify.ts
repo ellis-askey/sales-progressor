@@ -7423,6 +7423,76 @@ async function main() {
         console.log("EXCHANGE FEE CHECKS PASSED", passed);
         return;
       }
+      if (process.argv.includes("--first-sale")) {
+        const open = async (token: string) =>
+          JSON.parse((await call("get_connection_info", { accountStep: "firstSale" }, token))[1].text);
+        const firm = await prisma.agency.create({ data: { name: "Example starters", mcpEnabled: true } });
+        const staff = (role: "director" | "negotiator") => prisma.user.create({ data: {
+          name: role, agencyId: firm.id, email: role + "@starters.example.invalid", role, canViewAllFiles: false, mcpEnabled: true } });
+        const director = await staff("director");
+        const member = await staff("negotiator");
+        const grant = async (user: typeof member, write = true) =>
+          (await login(user.id, user.sessionVersion, write ? "sales:read sales:write" : "sales:read")).access_token;
+        const all = await grant(director);
+        const own = await grant(member);
+        const start = await open(all);
+        check("Only permitted sales count. First sale offers a preview, never creates",
+          start.state === "newSale" && start.canPreviewInChat && start.page === origin + "/agent/transactions/new" &&
+          start.actionTaken === false && !await prisma.propertyTransaction.count({where:{agencyId:firm.id}}));
+        const data = { agencyId:firm.id, agentUserId:director.id, propertyAddress:"Example only", serviceType:"self_managed" as const,
+          tenure:"freehold" as const, purchaseType:"mortgage" as const };
+        await prisma.propertyTransaction.createMany({data:[{...data, status:"draft"}, {...data,status:"active", isDemo:true}]});
+        const reader = await open(await grant(director,false));
+        check("Practice and drafts are separate, read-only offers no preview", reader.state === "newSale" &&
+          reader.note.includes("practice") && !reader.canPreviewInChat && !reader.note.includes("preview"));
+        const sale = await prisma.propertyTransaction.create({data:{...data, status:"completed"}});
+        check("Completed work still counts, restricted colleague gets no hint of the file",
+          (await open(all)).state === "existingFiles" && JSON.stringify(await open(own)) === JSON.stringify(start));
+        await prisma.propertyTransaction.update({where:{id:sale.id},data:{assignedUserId:member.id,status:"on_hold"}});
+        check("Held assignment counts", (await open(own)).state === "existingFiles");
+        const chain = await prisma.propertyChain.create({data:{agencyId:firm.id,name:"First claim"}});
+        const link = await prisma.chainLink.create({data:{chainId:chain.id, position:0, transactionId:sale.id,
+          claimedByUserId:director.id,claimedAt:new Date(),inviteStatus:"CLAIMED"}});
+        await prisma.propertyTransaction.update({where:{id:sale.id},data:{chainLinkId:link.id,status:"active"}});
+        const claim = await open(all);
+        check("Only the person who claimed it gets the existing file link, no duplicate or client details",
+          claim.state === "claimedFile" && !claim.canPreviewInChat && !claim.actionTaken &&
+          claim.page === origin + "/agent/transactions/" + sale.id && !JSON.stringify(claim).includes(data.propertyAddress) &&
+          (await open(own)).state === "existingFiles");
+        await prisma.propertyTransaction.update({where:{id:sale.id},data:{assignedUserId:null}});
+        check("Loss of the assignment gives no sale history", JSON.stringify(await open(own)) === JSON.stringify(start));
+        await prisma.propertyTransaction.create({data:{...data,status:"withdrawn"}});
+        check("Second real instruction retires the personal claim prompt", (await open(all)).state === "existingFiles");
+        const business = await prisma.progressionBusiness.create({data:{name:"Example progression",mcpEnabled:true,isTsp:false}});
+        const colleague = (role: "owner" | "progressor") => prisma.user.create({data:{
+          name:role,email:role+"@new-team.example.invalid",role:"sales_progressor",progressionBusinessRole:role,
+          progressionBusinessId:business.id,canViewAllFiles:false,mcpEnabled:true}});
+        const owner = await grant(await colleague("owner"));
+        const worker = await colleague("progressor");
+        const assigned = await grant(worker);
+        const wait = await open(assigned);
+        check("Owner adds the first client, assigned team asks the owner", (await open(owner)).page === origin + "/agent/clients" &&
+          (await open(owner)).state === "needsClient" && wait.state === "askOwner" && wait.page === origin + "/agent/hub");
+        const client = await prisma.progressionBusinessClient.create({data:{progressionBusinessId:business.id,agencyId:firm.id}});
+        check("Unset rates block both without sharing any agency name",
+          (await open(owner)).state === "needsRate" && (await open(assigned)).state === "needsRate" &&
+          !JSON.stringify(await open(assigned)).includes(firm.name));
+        await prisma.progressionBusinessClient.update({where:{id:client.id},data:{feeModel:{type:"flat",pence:12345}}});
+        const next = await open(assigned);
+        check("Ready client allows New sale in TSP, assigned connection cannot preview",
+          next.state === "newSale" && !next.canPreviewInChat && next.page === start.page && (await open(owner)).canPreviewInChat);
+        await prisma.user.update({where:{id:worker.id},data:{canViewAllFiles:true}});
+        check("Business scope permits a preview", (await open(assigned)).canPreviewInChat);
+        await prisma.progressionBusinessClient.update({where:{id:client.id},data:{removedAt:new Date()}});
+        check("Removed links stop counting immediately", (await open(owner)).state === "needsClient" &&
+          (await open(assigned)).state === "askOwner");
+        process.env.PROGRESSION_BUSINESSES_ENABLED = "false";
+        try {
+          check("No direction or preview with the business feature off", !(await open(owner)).page && !(await open(assigned)).canPreviewInChat);
+        } finally { process.env.PROGRESSION_BUSINESSES_ENABLED = "true"; }
+        console.log("FIRST SALE CHECKS PASSED",passed);
+        return;
+      }
       if (process.argv.includes("--account-destinations")) {
         const open = async (accountStep: string, token = readonly.access_token) =>
           JSON.parse((await call("get_connection_info", { accountStep }, token))[1].text);
