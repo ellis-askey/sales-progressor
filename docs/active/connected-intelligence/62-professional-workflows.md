@@ -18,6 +18,15 @@ The table records some local evidence on 114 of 114 rows, including failed compa
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
 
+### Automated client email wording
+
+- [x] The previous signature review branch is at `c4920b80`. Reconnect for Business administration to include automated wording. In `get_business_settings`, section automatedWording lists the client templates, variants, step names and permitted sides. Give wording to see the effective text, reset result and version. Step examples use TSP’s sample details. A seller is vendor and a buyer is purchaser. The compose library stays in emailTemplates.
+- [x] For a director or an enabled progression business owner, `preview_change_business_settings` with automatedWording takes one version and the changed fields or reset. Check the organisation, recipients and full wording in TSP before `change_business_settings`. Saves and resets need fresh approval. Only your own organisation’s wording changes. The [service](../../../lib/services/mcp-automated-wording.ts) never sends, enables a stream, changes timing or edits the platform default. Post-completion remains preparation only. Solicitor, internal and external-agent copy stays locked. Keep links, private details and markup in TSP.
+- [x] A step save applies across tenures and funding types, even when previewing a specific example. More specific saved versions still take priority. Reset removes the matching version, so another local version may take over. The review shows the before and after wording by affected case. TSP’s existing editor still controls eligibility. The separate Exchange Day recipient issue remains open.
+- [x] Both real local Chromium scenarios passed. A signed-in director saved buyer survey wording, checked the other tenure and funding combination in TSP and reset it through the native API. The same mcp-connection-review renderer was checked at [360px](evidence/automated-wording/light.png), [1280px](evidence/automated-wording/dark.png) and [Canonical](evidence/automated-wording/canonical.png). Keyboard choices worked. The opt-ins still take several phone screens. Stripe.js was unavailable in the isolated browser. Payment collection was outside this test.
+- [x] The [local wording pilot](../../../scripts/mcp-pilot-verify.ts) with --automated-wording passed 188 checks. Inside those checks, 480 seller and buyer scenarios across the two organisations matched TSP’s text and sample preview. Both scopes saved and reset all 13 client template variants. Tests include an older specific version over a general one, switched-off progression, a changed default, cross-connection reuse, lost owner role, links, invalid cases and unchanged queue. Additional local results include 448 general, 46 HTTP, 615 focused and 165 acceptance checks. Counts overlap.
+- [x] **Help impact** W089, W100 and W114 finish have [private proposals](../../../prisma/migrations/20270101055000_help_automated_wording/migration.sql). Manually checked the unmatched registry and migration for scope and preserved owner decisions. W088 composition and W102 sender setup stay separate. No publication. Hosted approvals and both real assistants remain open.
+
 ### Email signatures and sign-offs
 
 - [x] Reconnect for updated optional permissions. In `get_personal_settings`, use section signature for your own wording, missing fields, styles and template footer. Give saleRef for [Compose](../../../app/api/agent/compose-signature-preview/route.ts) and [Chase](../../../app/api/chase/signature-preview/route.ts) previews. A progression file uses the client agency’s sign-off. The preview has text only. Images and links stay in TSP.
@@ -1258,8 +1267,8 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 266 | 40 |
-| G | 49 | 74 |
+| R | 266 | 52 |
+| G | 49 | 62 |
 | H | 63 | 34 |
 | X | 15 | 27 |
 
@@ -1577,15 +1586,15 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | `POST /api/agent/clients/[agencyId]/sender/single` | H | — |
 | `GET /api/agent/compose-signature-preview` | R | `get_personal_settings` |
 | `POST /api/agent/email-studio/test` | G | — |
-| `POST /api/agent/email-templates/reset` | G | — |
-| `GET /api/agent/email-templates/resolve` | G | — |
-| `POST /api/agent/email-templates/save` | G | — |
+| `POST /api/agent/email-templates/reset` | R | `preview_change_business_settings` `change_business_settings` |
+| `GET /api/agent/email-templates/resolve` | R | `get_business_settings` |
+| `POST /api/agent/email-templates/save` | R | `preview_change_business_settings` `change_business_settings` |
 | `POST /api/agent/explain-email` | G | — |
 | `POST /api/agent/flag` | G | — |
 | `POST /api/agent/memo-parse` | G | — |
-| `POST /api/agent/milestone-emails/reset` | G | — |
-| `GET /api/agent/milestone-emails/resolve` | G | — |
-| `POST /api/agent/milestone-emails/save` | G | — |
+| `POST /api/agent/milestone-emails/reset` | R | `preview_change_business_settings` `change_business_settings` |
+| `GET /api/agent/milestone-emails/resolve` | R | `get_business_settings` |
+| `POST /api/agent/milestone-emails/save` | R | `preview_change_business_settings` `change_business_settings` |
 | `GET /api/agent/notifications` | R | `get_notifications` |
 | `GET /api/agent/onboarding-progress` | R | `get_personal_settings` |
 | `POST /api/agent/portal-invite-skip` | G | — |
@@ -1595,13 +1604,13 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | `GET /api/agent/recent-files` | H | — |
 | `GET /api/agent/search` | R | `search_sales` |
 | `POST /api/agent/send-instructions-email` | G | — |
-| `POST /api/agent/settings/email-templates/reset` | G | — |
-| `GET /api/agent/settings/email-templates/resolve` | G | — |
-| `POST /api/agent/settings/email-templates/save` | G | — |
+| `POST /api/agent/settings/email-templates/reset` | R | `preview_change_business_settings` `change_business_settings` |
+| `GET /api/agent/settings/email-templates/resolve` | R | `get_business_settings` |
+| `POST /api/agent/settings/email-templates/save` | R | `preview_change_business_settings` `change_business_settings` |
 | `PATCH /api/agent/settings/email-theme` | G | — |
-| `POST /api/agent/settings/milestone-emails/reset` | G | — |
-| `GET /api/agent/settings/milestone-emails/resolve` | G | — |
-| `POST /api/agent/settings/milestone-emails/save` | G | — |
+| `POST /api/agent/settings/milestone-emails/reset` | R | `preview_change_business_settings` `change_business_settings` |
+| `GET /api/agent/settings/milestone-emails/resolve` | R | `get_business_settings` |
+| `POST /api/agent/settings/milestone-emails/save` | R | `preview_change_business_settings` `change_business_settings` |
 | `GET /api/agent/settings/sender` | R | `get_business_settings` |
 | `POST /api/agent/settings/sender/domain` | H | — |
 | `POST /api/agent/settings/sender/domain/[id]/check` | H | — |

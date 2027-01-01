@@ -10,6 +10,7 @@ import { clientPlan } from "./mcp-client-agencies";
 import { partnerPlan } from "./mcp-partners";
 import { connectionPlan } from "./mcp-agency-requests";
 import { invoicePaymentPlan, invoiceOptionPlan } from "./mcp-client-invoices";
+import { wordingPlan } from "./mcp-automated-wording";
 
 type Operator = Membership & { id: string; firmName: string | null };
 const portal = {
@@ -65,6 +66,7 @@ export async function businessSnapshot(db: Prisma.TransactionClient, user: Opera
 }
 
 export async function businessPlan(db: Prisma.TransactionClient, user: Operator, change: Exclude<BusinessChange, TemplateChange | { operation: "welcomeCall" | "clientSignature" }>): Promise<AccountPlan> {
+  if (change.operation === "automatedWording") return wordingPlan(db, user, change);
   const agencyId = user.agencyId;
   const businessId = user.progressionBusinessId;
   if (change.operation === "invoicePayment") return invoicePaymentPlan(db, user, change);

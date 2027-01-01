@@ -380,6 +380,245 @@ async function main() {
       check("The queue drain leaves one unsent email on hold with a correspondence record", drained.sent === 0 &&
         drained.skipped === 1 && row.sentAt === null && row.errorAt === null && !!row.outboundMessageId);
       const other = await login();
+      if (process.argv.includes("--automated-wording")) {
+        const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+        const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+        const { describeTemplate, describeBusinessTemplate, resolveClientChaseContent, TEMPLATE_FAMILIES } = await import("@/lib/agency-email/templates");
+        const { describeEffectiveForAgency, describeEffectiveForBusiness } = await import("@/lib/services/milestone-copy-overrides");
+        const { renderPreview } = await import("@/lib/milestone-emails/preview");
+        const business = await prisma.progressionBusiness.create({ data:{ name:"Wording practice", isTsp:false, mcpEnabled:true } });
+        const make = (role:"owner"|"progressor") => prisma.user.create({data:{name:"Wording "+role,
+          email:"wording-"+role+"@fic.example",role:"sales_progressor",progressionBusinessId:business.id,
+          progressionBusinessRole:role,mcpEnabled:true}});
+        const owner = await make("owner"), member = await make("progressor");
+        const access = (uid = id as string, version = user.sessionVersion, write = true) =>
+          login(uid, version, (write ? "sales:read sales:write " : "sales:read ") + "business:admin", ["business:admin"]);
+        const self = await access();
+        const token = self.access_token;
+        const another = (await access()).access_token;
+        const view = (await access(id, user.sessionVersion, false)).access_token;
+        const ownerToken = (await access(owner.id,owner.sessionVersion)).access_token;
+        const staffToken = (await login(member.id,member.sessionVersion,"sales:read personal:settings",["personal:settings"])).access_token;
+        const stale = await access();
+        await prisma.mcpOAuthGrant.update({ where: { id: stale.grantId },
+          data: { accountBinding: JSON.stringify(["agency", FIC.agencyA, "director", 22]) } });
+        const invoke = async (name: string, args: object, token: string) => {
+          const res = await rpc("tools/call", { name, arguments: args }, token);
+          if (res.status !== 200) return { blocked: true };
+          const body = await res.json();
+          if (body.error || body.result?.isError) return { blocked: true };
+          return JSON.parse(body.result.content[1]?.text ?? "{}");
+        };
+        const get = (wording?: object, who = token) => invoke("get_business_settings", { section:"automatedWording", wording }, who);
+        const read = async (wording: object, who = token) => (await get(wording, who)).automatedWording;
+        const change = (draft: object, approvalRef?: string, who = token) =>
+          invoke((approvalRef ? "" : "preview_") + "change_business_settings", { change: draft, approvalRef }, who);
+        const save = (row: { wording: object; version: string }, value: string | string[] = "Updated subject for {address}", field = "subject") =>
+          ({ operation:"automatedWording", wording:row.wording, version:row.version, edit:{type:"save",fields:[{field,value}]} });
+        const reset = (row: { wording: object; version: string }) =>
+          ({ operation:"automatedWording", wording:row.wording, version:row.version, edit:{type:"reset"} });
+        const review = async (draft: object, who = token) => {
+          const actor = who === ownerToken ? owner.id : id;
+          const { approvalRef: ref } = await change(draft, undefined, who);
+          assert(ref, "Expected a review");
+          const record = await loadApproval(prisma, ref);
+          assert(record && await canReviewApproval(record, actor) && !await canReviewApproval(record, FIC.userBDirector));
+          return { record, ref, display: JSON.stringify(record.display),
+            approve: () => activatePersistentApproval((sql, params) => prisma.$queryRawUnsafe(sql, ...params), ref, actor) };
+        };
+        const confirm = async (draft: object, who = token) => {
+          const r = await review(draft, who);
+          assert(await r.approve());
+          return (await change(draft, r.ref, who)).executed;
+        };
+        const queued = await prisma.outboundEmailQueue.count();
+        const catalogue = await get(undefined,view);
+        const chase = {kind:"template",templateKey:"client_chase",variant:"default"};
+        const step = {kind:"step",code:"PM9",side:"purchaser",tenure:"freehold",method:"mortgage"} as const;
+        check("Director sees the actual client-only editor with new Business administration consent",
+          catalogue.templates.length === Object.keys(TEMPLATE_FAMILIES).length && catalogue.steps.length > 20 &&
+          catalogue.steps.every((s:{sides:string[]})=>s.sides.every(x=>x==="vendor"||x==="purchaser")) &&
+          !await read(chase,first.access_token) && !await read(chase,staffToken) && !await read(chase,stale.access_token));
+        for (const [templateKey,family] of Object.entries(TEMPLATE_FAMILIES)) {
+          for (const variant of family.variants) {
+            const target = {kind:"template",templateKey,variant};
+            const a = await read(target), b = await read(target,ownerToken);
+            assert.deepEqual(a?.effective,(await describeTemplate(FIC.agencyA,templateKey,variant))?.effective);
+            assert.deepEqual(b?.effective,(await describeBusinessTemplate(business.id,templateKey,variant))?.effective);
+            check("Read and review both scopes for " + templateKey + "/" + variant,
+              a.version !== b.version && (await review(save(a))).display.includes("Updated subject") &&
+              (await review(save(b),ownerToken)).display.includes("Updated subject"));
+          }
+        }
+        for (const bad of [{...step,code:"PM6",method:"cash"},{...step,code:"VM8"},{...step,code:"PM99"},
+          {...step,side:"vendorAgent"},{...step,side:"progressor"},{...step,agencyId:FIC.agencyB},{...chase,templateKey:"__proto__"},
+          {...chase,templateKey:"solicitor_chase"},{...chase,variant:"authority"},{...chase,progressionBusinessId:business.id}]) {
+          check("Reject unavailable step, client, family, variant or organisation", !await read(bad));
+        }
+        // Compare every combination listed by the signed-in editor with both
+        // native resolvers. Exercise the service here so this large matrix
+        // stays independent of the per-connection HTTP rate limit.
+        const { readAutomatedWording, wordingPlan } = await import("@/lib/services/mcp-automated-wording");
+        const { wordingTarget, automatedWording } = await import("@/lib/mcp/actions/account-requests");
+        const { buildStepList } = await import("@/lib/milestone-emails/steps");
+        const director = await prisma.user.findUniqueOrThrow({ where: {id}, select: {
+          id:true,role:true,agencyId:true,progressionBusinessId:true,progressionBusinessRole:true,
+        }});
+        let examples = 0;
+        for (const s of buildStepList()) for (const side of ["purchaser","vendor"] as const) {
+          if (!s.sides.includes(side)) continue;
+          for (const tenure of ["freehold","leasehold"] as const) for (const method of ["cash","mortgage"] as const) {
+            if ((method==="cash" && s.mortgageOnly) || (tenure==="freehold" && s.leaseholdOnly)) continue;
+            const request = wordingTarget.parse({kind:"step",code:s.code,side,tenure,method});
+            for (const me of [director,owner]) {
+              const result = await readAutomatedWording(prisma,me,request);
+              const native = me.id===id ? await describeEffectiveForAgency(s.code,side,{tenure,method},FIC.agencyA)
+                : await describeEffectiveForBusiness(s.code,side,{tenure,method},business.id);
+              const w = result.automatedWording;
+              assert(w && "preview" in w && native.effective);
+              assert.deepEqual(w.effective,native.effective);
+              assert.deepEqual(w.preview,renderPreview(native.effective,s.code,{tenure,method}));
+              const plan = await wordingPlan(prisma,me,automatedWording.parse(save(w)));
+              assert(plan.rows.some(row=>row.label==="Affects" && row.value.includes(tenure+" "+method)));
+              examples++;
+            }
+          }
+        }
+        check("All " + examples + " editor scenarios match native copy, previews and scope", examples > 200);
+        for (const [templateKey,family] of Object.entries(TEMPLATE_FAMILIES)) for (const variant of family.variants) {
+          const request = wordingTarget.parse({kind:"template",templateKey,variant});
+          for (const me of [director,owner]) {
+            const state = async () => (await readAutomatedWording(prisma,me,request)).automatedWording!;
+            const replace = async (action: object) => prisma.$transaction(async db => {
+              const plan = await wordingPlan(db,me,automatedWording.parse(action));
+              await plan.apply("isolated-editor-comparison");
+            });
+            const existing = await state();
+            await replace(save(existing,"Matrix test"));
+            const revised = await state();
+            assert.equal(revised.effective.subject,"Matrix test");
+            await replace(reset(revised));
+            assert.deepEqual((await state()).effective,existing.effective);
+          }
+          check("Both editors save and reset " + templateKey + "/" + variant, true);
+        }
+        const pack = { kind:"template",templateKey:"completion_pack",variant:"vendor" };
+        const original = await read(pack);
+        const previousEdits = await prisma.agencyEmailEdit.count({where:{agencyId:FIC.agencyA,editKey:pack.templateKey,variant:"vendor",editedById:id}});
+        const badEdit = save(original);
+        for (const draft of [save(original,""),save(original,"hello\nBcc: test"),save(original,"<a>"),save(original,"Account number 123"),
+          save(original,"/portal/example"),save(original,["Subject"]),save(original,"x","bullets"),save(original,"x","unknown"),
+          save(original,"x","constructor"),save(original,"x","__proto__"),{...badEdit,edit:{type:"save",fields:[...badEdit.edit.fields,...badEdit.edit.fields]}},
+          reset(original),{...badEdit,version:"stale"}]) {
+          check("Refuse unsafe, malformed or stale wording before review", !(await change(draft)).approvalRef);
+        }
+        const updated = save(original,["Check the completion date","Speak to your solicitor"],"bullets");
+        const a = await review(updated);
+        check("Review includes exact before and after text for the right client side and requires write access",
+          a.display.includes(original.effective.subject) && a.display.includes("Sellers") && a.display.includes("Speak to your solicitor") &&
+          !(await change(updated,undefined,view)).approvalRef && !(await change(updated,a.ref)).executed);
+        assert(await a.approve());
+        check("One approval cannot move grant, audience or text and cannot be reused",
+          !(await change(updated,a.ref,another)).executed && !(await change(badEdit,a.ref)).executed &&
+          (await change(updated,a.ref)).executed && !(await change(updated,a.ref)).executed);
+        const latest = await read(pack);
+        assert.deepEqual(latest.effective.bullets,updated.edit.fields[0].value);
+        check("Agency audit and exact reset leave other agencies and default text unchanged",
+          latest.customised && !((await read({...pack,variant:"purchaser"})).customised) &&
+          (await describeTemplate(FIC.agencyB,"completion_pack","vendor"))?.source==="default" &&
+          await confirm(reset(latest)) && !(await read(pack)).customised &&
+          await prisma.agencyEmailEdit.count({where:{agencyId:FIC.agencyA,editKey:pack.templateKey,variant:"vendor",editedById:id}})===previousEdits+2);
+        const businessChase = save(await read(chase,ownerToken),"The progression team's chase");
+        const businessEdit = await review(businessChase,ownerToken);
+        assert(await businessEdit.approve());
+        check("Owner wording reaches only that business and never edits an agency or the platform",
+          !(await change(businessChase,businessEdit.ref)).executed && (await change(businessChase,businessEdit.ref,ownerToken)).executed &&
+          (await resolveClientChaseContent(FIC.agencyA,business.id)).subject === "The progression team's chase" &&
+          (await resolveClientChaseContent(FIC.agencyA)).subject === "");
+        const revert = reset(await read(chase,ownerToken));
+        const held = await review(revert,ownerToken);
+        assert(await held.approve());
+        process.env.PROGRESSION_BUSINESSES_ENABLED="false";
+        try {
+          check("Switching off external progression stops a pending reset and its review",
+            !await read(chase,ownerToken) && !await canReviewApproval(held.record,owner.id) && !(await change(revert,held.ref,ownerToken)).executed);
+        } finally {process.env.PROGRESSION_BUSINESSES_ENABLED="true";}
+        check("Owner resets to the platform version",await confirm(revert,ownerToken) && !((await read(chase,ownerToken)).customised));
+        const platform = await prisma.platformEmailTemplate.create({ data:{
+          templateKey:chase.templateKey,variant:chase.variant,content:{subject:"Platform reminder"},updatedById:id } });
+        const before = await read(chase);
+        const pending = save(before);
+        const dismiss = await review(pending);
+        assert(await dismiss.approve());
+        await prisma.platformEmailTemplate.update({where:{id:platform.id},data:{content:{subject:"Revised platform reminder"}}});
+        check("A changed platform default invalidates the previous preview, signed page and approval",
+          before.effective.subject === "Platform reminder" && !await canReviewApproval(dismiss.record,id) &&
+          !(await change(pending,dismiss.ref)).executed && !(await change(pending)).approvalRef);
+        const altered = await read(chase);
+        check("Reset follows the real platform override", await confirm(save(altered)) && await confirm(reset(await read(chase))) &&
+          (await resolveClientChaseContent(FIC.agencyA)).subject === "Revised platform reminder");
+        await prisma.agencyEmailTemplate.create({data:{agencyId:FIC.agencyA,templateKey:chase.templateKey,variant:chase.variant,
+          content:{subject:"https://private.example.invalid/private"},updatedById:id}});
+        check("A link in stored copy stays in TSP", !await read(chase) && !JSON.stringify(await get(chase)).includes("private.example"));
+        const initial = await read(step);
+        const initialNative = await describeEffectiveForAgency(step.code, step.side, step, FIC.agencyA);
+        assert.deepEqual(initial.effective,initialNative.effective);
+        assert.deepEqual(initial.preview,renderPreview(initialNative.effective!, step.code, step));
+        const mortgageOnly = await read({...step,code:"PM6"});
+        const possible = await review(save(mortgageOnly));
+        check("A mortgage-only valuation never suggests cash wording", possible.display.includes("leasehold mortgage") && !possible.display.includes("freehold cash"));
+        const key = {code:step.code, side:step.side, tenure:"any", purchaseType:"any"};
+        const sp = await prisma.milestoneEmailOverride.create({data:{...key,...initialNative.effective!,subject:"Platform update",updatedById:id}});
+        const buyer = await read(step);
+        const newBuyer = save(buyer,"Our buyer survey");
+        const general = await review(newBuyer);
+        assert(await general.approve());
+        const cash = {...step,tenure:"leasehold",method:"cash"} as const;
+        check("Review shows recipients, full existing text and all cases affected by a step save",
+          general.display.includes("Platform update") && general.display.includes("Our buyer survey") &&
+          general.display.includes("leasehold cash") && general.display.includes("freehold mortgage") &&
+          (await change(newBuyer,general.ref)).executed &&
+          (await describeEffectiveForAgency(step.code,step.side,cash,FIC.agencyA)).effective?.subject==="Our buyer survey" &&
+          (await describeEffectiveForAgency(step.code,step.side,step,FIC.agencyB)).effective?.subject==="Platform update" &&
+          (await read({...step,side:"vendor"})).effective.subject!=="Our buyer survey");
+        const specific = await prisma.milestoneEmailOverride.create({data:{
+          ...key,agencyId:FIC.agencyA,tenure:"leasehold",purchaseType:"cash",...initialNative.effective!,subject:"Cash only",updatedById:id}});
+        const scenario = await read(cash);
+        const afterReset = reset(scenario);
+        const matched = await review(afterReset);
+        check("Removing a specific override restores the wider local version before the platform default",
+          scenario.effective.subject === "Cash only" && scenario.defaultText.subject === "Platform update" &&
+          scenario.resetTo.subject === "Our buyer survey" && matched.display.includes("Our buyer survey") &&
+          matched.display.includes("Unchanged") && await matched.approve() && (await change(afterReset,matched.ref)).executed &&
+          !(await prisma.milestoneEmailOverride.findUnique({where:{id:specific.id}})) && (await read(cash)).effective.subject==="Our buyer survey");
+        const ownerStep = await read(step,ownerToken);
+        check("Business step save, edit and reset affect that business only",
+          ownerStep.effective.subject==="Platform update" && await confirm(save(ownerStep,"Team survey"),ownerToken) &&
+          await confirm(save(await read(step,ownerToken),"New survey"),ownerToken) &&
+          (await describeEffectiveForBusiness(step.code,step.side,cash,business.id)).effective?.subject==="New survey" &&
+          await confirm(reset(await read(step,ownerToken)),ownerToken) &&
+          (await read(cash,ownerToken)).effective.subject==="Platform update" && (await read(cash)).effective.subject==="Our buyer survey");
+        const pendingStep = save(await read(step),"Revised survey");
+        const staleStep = await review(pendingStep);
+        assert(await staleStep.approve());
+        await prisma.milestoneEmailOverride.updateMany({where:{...key,agencyId:FIC.agencyA},data:{subject:"External change"}});
+        check("Another edit stops a pending approval and survives until separately reset",
+          !await canReviewApproval(staleStep.record,id) && !(await change(pendingStep,staleStep.ref)).executed &&
+          (await read(cash)).effective.subject==="External change" && await confirm(reset(await read(step))) &&
+          (await read(cash)).effective.subject==="Platform update");
+        const demotion = save(await read(step,ownerToken));
+        const last = await review(demotion,ownerToken);
+        assert(await last.approve());
+        await prisma.user.update({where:{id:owner.id},data:{progressionBusinessRole:"progressor"}});
+        check("Role loss blocks read, approval and execution. No email was queued or global default changed",
+          !await read(step,ownerToken) && !await canReviewApproval(last.record,owner.id) && !(await change(demotion,last.ref,ownerToken)).executed &&
+          await prisma.outboundEmailQueue.count() === queued &&
+          (await prisma.milestoneEmailOverride.findUniqueOrThrow({where:{id:sp.id}})).subject === "Platform update" &&
+          await prisma.agencyEmailEdit.count({where:{agencyId:FIC.agencyA,kind:"milestone",editKey:step.code,editedById:id}})===3);
+        console.log("AUTOMATED WORDING CHECKS PASSED", passed);
+        return;
+      }
+
       if (process.argv.includes("--signatures")) {
         const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
         const { loadApproval } = await import("@/lib/mcp/http/confirm-page");

@@ -17,7 +17,7 @@
 // default layer, so it calls with no agencyId).
 
 import "server-only";
-import type { PurchaseType, Tenure } from "@prisma/client";
+import type { Prisma, PurchaseType, Tenure } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getMilestoneCopy } from "@/lib/portal-copy";
 import type { RecipientEmailCopy, MilestoneEmailCopy } from "@/lib/portal-copy";
@@ -37,7 +37,7 @@ export function normalizeTenure(t: Tenure | null | undefined): ScenarioTenure {
   return t ?? null;
 }
 
-type OverrideRow = {
+export type OverrideRow = {
   agencyId: string | null;
   progressionBusinessId: string | null;
   side: string;
@@ -65,7 +65,7 @@ function score(row: OverrideRow): number {
   return s;
 }
 
-function toCopy(row: OverrideRow): RecipientEmailCopy {
+export function toCopy(row: OverrideRow): RecipientEmailCopy {
   return {
     subject: row.subject,
     heroLabel: row.heroLabel,
@@ -77,7 +77,7 @@ function toCopy(row: OverrideRow): RecipientEmailCopy {
 }
 
 /** Picks the most-specific override row matching the scenario for one side. */
-function pickBest(rows: OverrideRow[], side: CopySide, scenario: Scenario): OverrideRow | null {
+export function pickBest(rows: OverrideRow[], side: CopySide, scenario: Scenario): OverrideRow | null {
   const matching = rows.filter(
     (r) =>
       r.side === side &&
@@ -114,6 +114,7 @@ export type OverrideScope = { agencyId?: string | null; progressionBusinessId?: 
 export async function getOverridesForCode(
   code: string,
   scope: OverrideScope = {},
+  db: Prisma.TransactionClient = prisma,
 ): Promise<OverrideRow[]> {
   const tspDefault = { agencyId: null, progressionBusinessId: null };
   const where = scope.progressionBusinessId
@@ -121,7 +122,7 @@ export async function getOverridesForCode(
     : scope.agencyId
       ? { code, OR: [tspDefault, { agencyId: scope.agencyId, progressionBusinessId: null }] }
       : { code, ...tspDefault };
-  return prisma.milestoneEmailOverride.findMany({
+  return db.milestoneEmailOverride.findMany({
     where,
     select: {
       agencyId: true,

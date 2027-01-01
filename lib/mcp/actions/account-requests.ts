@@ -184,7 +184,33 @@ export const crmInterest = z.object({
   operation: z.literal("requestCrm"), crmKey: id.optional(), other: z.string().trim().min(1).max(80).optional(),
 }).strict();
 
+export const wordingTarget = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("template"),
+    templateKey: z.enum(["completion_pack", "post_completion", "exchange_day_client", "client_chase", "weekly_update", "portal_invite", "onward_nudge"]),
+    variant: z.string().min(1).max(40).describe("Use a listed variant from automatedWording."),
+  }).strict(),
+  z.object({
+    kind: z.literal("step"), code: z.string().regex(/^(?:VM|PM)[1-9]\d?$/),
+    side: z.enum(["vendor", "purchaser"]), tenure: z.enum(["leasehold", "freehold"]), method: z.enum(["mortgage", "cash"]),
+  }).strict(),
+]);
+export type WordingTarget = z.infer<typeof wordingTarget>;
+export const automatedWording = z.object({
+  operation: z.literal("automatedWording"), wording: wordingTarget,
+  version: z.string().min(1).max(96).describe("Read this exact version first with get_business_settings section automatedWording."),
+  edit: z.discriminatedUnion("type", [
+    z.object({ type: z.literal("save"), fields: z.array(z.object({
+      field: z.string().min(1).max(32),
+      value: z.union([z.string().max(4000), z.array(z.string().trim().min(1).max(1500)).min(1).max(32)]),
+    }).strict()).min(1).max(6).describe("Only edited fields. Preserve the listed text or list format. Plain text without links. Use an empty string to clear optional wording.") }).strict(),
+    z.object({ type: z.literal("reset") }).strict(),
+  ]),
+}).strict().describe("One client email per approval. Step saves apply across tenure and funding unless a more specific version wins. Reset removes the matched version. Never changes who is emailed or sends anything now.");
+export type WordingChange = z.infer<typeof automatedWording>;
+
 export const businessChange = z.discriminatedUnion("operation", [
+  automatedWording,
   clientSignature,
   connectionResponse, invoicePayment, invoiceOption,
   partner,

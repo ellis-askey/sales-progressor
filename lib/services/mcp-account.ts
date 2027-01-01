@@ -26,6 +26,7 @@ import { getConversation, listMyConversations, markRead, sendMessage, startConve
 import { consumeApprovalOnTx, hashPayload } from "@/lib/mcp/actions/persistence";
 import { readTemplates, templatePlan } from "./mcp-email-templates";
 import { finishSignatureTest, readSignature, signaturePlan } from "./mcp-signature";
+import { readAutomatedWording } from "./mcp-automated-wording";
 import { isClientOnboarding, isTemplateChange, type TemplateChange } from "@/lib/mcp/actions/account-requests";
 import { ownSetup, ownConnections, writingStatus, resetStylePlan } from "./mcp-account-setup";
 import { sessionForIdentity } from "@/lib/mcp/oauth/identity";
@@ -108,7 +109,8 @@ export async function readFileSignatures(subject: Subject, ctx: import("./mcp-re
 
 export type AccountRead = {
   conversationRef?: string;
-  section?: "signature" | "clientSignature" | "setup" | "mailboxStatus" | "writingStyle" | "welcomeCall" | "weather" | "productUpdates" | "emailTemplates" | "clients" | "incomingRequests" | "outgoingRequests" | "partners" | "sender" | "sendingAddresses" | "crm" | "connections" | "invoices" | "invoiceSettings" | "agencyBilling" | "personalTasks" | "taskRequests" | "unfiledMail";
+  section?: "automatedWording" | "signature" | "clientSignature" | "setup" | "mailboxStatus" | "writingStyle" | "welcomeCall" | "weather" | "productUpdates" | "emailTemplates" | "clients" | "incomingRequests" | "outgoingRequests" | "partners" | "sender" | "sendingAddresses" | "crm" | "connections" | "invoices" | "invoiceSettings" | "agencyBilling" | "personalTasks" | "taskRequests" | "unfiledMail";
+  wording?: import("@/lib/mcp/actions/account-requests").WordingTarget;
   taskRef?: string;
   solicitorRef?: string;
   brokerRef?: string;
@@ -122,6 +124,7 @@ export type AccountRead = {
 
 export async function readAccount(subject: Subject, tool: "get_sale_drafts" | "get_personal_settings" | "get_business_settings" | "get_support",
   options: AccountRead = {}, values?: TemplateVarValues): Promise<Record<string, unknown>> {
+  if (options.section !== "automatedWording" && options.wording) throw new Error();
   if (options.section !== "emailTemplates" && (options.templateRef || options.saleRef || values)) throw new Error();
   if (options.section !== "partners" && (options.solicitorRef || options.brokerRef)) throw new Error();
   if (options.section !== "clients" && options.section !== "sender" && options.section !== "clientSignature" && options.clientRef) throw new Error();
@@ -159,6 +162,10 @@ export async function readAccount(subject: Subject, tool: "get_sale_drafts" | "g
     const { me, actor } = await account(db, subject, tool, false);
     if (tool === "get_sale_drafts") return readSaleDrafts(db, me, options);
     const { section, conversationRef } = options;
+    if (section === "automatedWording") {
+      if (conversationRef || tool !== "get_business_settings") throw new Error();
+      return readAutomatedWording(db, me, options.wording);
+    }
     if (section === "signature" || section === "clientSignature") {
       if (conversationRef || (section === "signature" ? tool !== "get_personal_settings" || !!options.clientRef
         : tool !== "get_business_settings" || !options.clientRef)) throw new Error();
@@ -428,6 +435,8 @@ export async function reviewAccountChange(subject: Subject, request: AccountChan
         ? { draftReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
       ...(request.action === "change_business_settings" && request.change.operation === "partner"
         ? { partnerReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
+      ...(request.change.operation === "automatedWording"
+        ? { wordingReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
       ...(request.change.operation === "signature" || request.change.operation === "clientSignature"
         ? { signatureReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
       ...(request.action === "change_business_settings" && request.change.operation !== "clientSignature" && (isClientOnboarding(request.change) || "clientRef" in request.change)

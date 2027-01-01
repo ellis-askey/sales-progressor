@@ -498,14 +498,14 @@ export const TEMPLATE_FAMILIES: Record<string, FamilyDef> = {
 
 export type TemplateDescription = { exists: true; source: "agency" | "default"; effective: unknown; base: unknown };
 
-export async function describeTemplate(agencyId: string, templateKey: string, variant: string): Promise<TemplateDescription | null> {
+export async function describeTemplate(agencyId: string, templateKey: string, variant: string, db: TemplateDb = prisma): Promise<TemplateDescription | null> {
   const fam = TEMPLATE_FAMILIES[templateKey];
   if (!fam || !fam.variants.includes(variant)) return null;
   // The agency's "Sales Progressor default" (and reset target) is our edited
   // platform default if one exists, else the built-in code default.
-  const platformRaw = await getPlatformRow(templateKey, variant);
+  const platformRaw = await getPlatformRow(templateKey, variant, db);
   const base = platformRaw != null ? fam.coalesce(variant, platformRaw) : fam.defaultFor(variant);
-  const raw = await getRow(agencyId, templateKey, variant);
+  const raw = await getRow(agencyId, templateKey, variant, db);
   if (raw == null) return { exists: true, source: "default", effective: base, base };
   return { exists: true, source: "agency", effective: fam.coalesce(variant, raw), base };
 }
@@ -515,22 +515,22 @@ export async function describeTemplate(agencyId: string, templateKey: string, va
 // reset target) is the same Sales Progressor platform default. `source: "agency"`
 // is reused to mean "the business's own version" so the editor UI is shared.
 
-export async function describeBusinessTemplate(progressionBusinessId: string, templateKey: string, variant: string): Promise<TemplateDescription | null> {
+export async function describeBusinessTemplate(progressionBusinessId: string, templateKey: string, variant: string, db: TemplateDb = prisma): Promise<TemplateDescription | null> {
   const fam = TEMPLATE_FAMILIES[templateKey];
   if (!fam || !fam.variants.includes(variant)) return null;
-  const platformRaw = await getPlatformRow(templateKey, variant);
+  const platformRaw = await getPlatformRow(templateKey, variant, db);
   const base = platformRaw != null ? fam.coalesce(variant, platformRaw) : fam.defaultFor(variant);
-  const raw = await getBusinessRow(progressionBusinessId, templateKey, variant);
+  const raw = await getBusinessRow(progressionBusinessId, templateKey, variant, db);
   if (raw == null) return { exists: true, source: "default", effective: base, base };
   return { exists: true, source: "agency", effective: fam.coalesce(variant, raw), base };
 }
 
-export async function saveBusinessTemplate(progressionBusinessId: string, templateKey: string, variant: string, rawContent: unknown, editorId: string | null): Promise<{ ok: boolean }> {
+export async function saveBusinessTemplate(progressionBusinessId: string, templateKey: string, variant: string, rawContent: unknown, editorId: string | null, db: TemplateDb = prisma): Promise<{ ok: boolean }> {
   const fam = TEMPLATE_FAMILIES[templateKey];
   if (!fam || !fam.variants.includes(variant)) return { ok: false };
   const content = fam.validate(variant, rawContent);
   if (!content) return { ok: false };
-  await prisma.businessEmailTemplate.upsert({
+  await db.businessEmailTemplate.upsert({
     where: { progressionBusinessId_templateKey_variant: { progressionBusinessId, templateKey, variant } },
     create: { progressionBusinessId, templateKey, variant, content: content as never, updatedById: editorId },
     update: { content: content as never, updatedById: editorId },
@@ -538,10 +538,10 @@ export async function saveBusinessTemplate(progressionBusinessId: string, templa
   return { ok: true };
 }
 
-export async function resetBusinessTemplate(progressionBusinessId: string, templateKey: string, variant: string): Promise<{ ok: boolean }> {
+export async function resetBusinessTemplate(progressionBusinessId: string, templateKey: string, variant: string, db: TemplateDb = prisma): Promise<{ ok: boolean }> {
   const fam = TEMPLATE_FAMILIES[templateKey];
   if (!fam || !fam.variants.includes(variant)) return { ok: false };
-  await prisma.businessEmailTemplate.deleteMany({ where: { progressionBusinessId, templateKey, variant } });
+  await db.businessEmailTemplate.deleteMany({ where: { progressionBusinessId, templateKey, variant } });
   return { ok: true };
 }
 
@@ -586,25 +586,26 @@ export async function saveTemplate(
   variant: string,
   rawContent: unknown,
   editor: Editor,
+  db: TemplateDb = prisma,
 ): Promise<{ ok: boolean }> {
   const fam = TEMPLATE_FAMILIES[templateKey];
   if (!fam || !fam.variants.includes(variant)) return { ok: false };
   const content = fam.validate(variant, rawContent);
   if (!content) return { ok: false };
-  await prisma.agencyEmailTemplate.upsert({
+  await db.agencyEmailTemplate.upsert({
     where: { agencyId_templateKey_variant: { agencyId, templateKey, variant } },
     create: { agencyId, templateKey, variant, content: content as never, updatedById: editor.id },
     update: { content: content as never, updatedById: editor.id },
   });
-  await recordAgencyEmailEdit({ agencyId, kind: "template", editKey: templateKey, variant, action: "save", contentSnapshot: content, editor });
+  await recordAgencyEmailEdit({ agencyId, kind: "template", editKey: templateKey, variant, action: "save", contentSnapshot: content, editor }, db);
   return { ok: true };
 }
 
-export async function resetTemplate(agencyId: string, templateKey: string, variant: string, editor: Editor): Promise<{ ok: boolean }> {
+export async function resetTemplate(agencyId: string, templateKey: string, variant: string, editor: Editor, db: TemplateDb = prisma): Promise<{ ok: boolean }> {
   const fam = TEMPLATE_FAMILIES[templateKey];
   if (!fam || !fam.variants.includes(variant)) return { ok: false };
-  await prisma.agencyEmailTemplate.deleteMany({ where: { agencyId, templateKey, variant } });
-  await recordAgencyEmailEdit({ agencyId, kind: "template", editKey: templateKey, variant, action: "reset", contentSnapshot: null, editor });
+  await db.agencyEmailTemplate.deleteMany({ where: { agencyId, templateKey, variant } });
+  await recordAgencyEmailEdit({ agencyId, kind: "template", editKey: templateKey, variant, action: "reset", contentSnapshot: null, editor }, db);
   return { ok: true };
 }
 
@@ -619,8 +620,8 @@ export async function recordAgencyEmailEdit(params: {
   action: "save" | "reset";
   contentSnapshot: unknown | null;
   editor: Editor;
-}): Promise<void> {
-  await prisma.agencyEmailEdit
+}, db: TemplateDb = prisma): Promise<void> {
+  await db.agencyEmailEdit
     .create({
       data: {
         agencyId: params.agencyId,

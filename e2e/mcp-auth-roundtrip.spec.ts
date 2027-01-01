@@ -416,6 +416,37 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     await expect(page.getByText(preference.partner.firmName, { exact: true }).first()).toBeVisible({ timeout: 60000 });
     console.log("Signed-in director checked preferred broker, contact and fees. Partners shows the saved firm.");
 
+    const wording = { kind: "step", code: "PM9", side: "purchaser", tenure: "freehold", method: "mortgage" };
+    const readUpdate = async () => js<{ automatedWording: { version: string; effective: { subject: string } } }>(
+      await account.callTool({ name: "get_business_settings", arguments: { section: "automatedWording", wording } })).automatedWording;
+    const originalEmail = await readUpdate();
+    const updateTitle = "Survey arrangements for {address}";
+    const update = { operation: "automatedWording", wording, version: originalEmail.version,
+      edit: { type: "save", fields: [{ field: "subject", value: updateTitle }] } };
+    const wordingPreview = js<{ approvalRef: string; approvalUrl: string }>(await account.callTool({
+      name: "preview_change_business_settings", arguments: { change: update },
+    }));
+    expect(new URL(wordingPreview.approvalUrl).origin).toBe(BASE);
+    await page.goto(wordingPreview.approvalUrl);
+    await expect(page.getByRole("heading", { name: "Save this step update" })).toBeVisible();
+    await expect(page.getByText("Buyers", { exact: true })).toBeVisible();
+    await expect(page.getByText(/freehold mortgage.*leasehold cash/)).toBeVisible();
+    await expect(page.getByText(updateTitle, { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Approve", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Action approved" })).toBeVisible();
+    expect(js<{ executed: boolean }>(await account.callTool({ name: "change_business_settings",
+      arguments: { change: update, approvalRef: wordingPreview.approvalRef } })).executed).toBe(true);
+    expect((await readUpdate()).effective.subject).toBe(updateTitle);
+    const ownCopy = await page.request.get(BASE + "/api/agent/milestone-emails/resolve?code=PM9&side=purchaser&tenure=leasehold&method=cash");
+    expect(ownCopy.status()).toBe(200);
+    expect((await ownCopy.json()).raw.subject).toBe(updateTitle);
+    const revert = await page.request.post(BASE + "/api/agent/milestone-emails/reset", {
+      data: { code: "PM9", side: "purchaser", tenure: "any", purchaseType: "any" },
+    });
+    expect(revert.ok()).toBe(true);
+    expect((await readUpdate()).effective.subject).toBe(originalEmail.effective.subject);
+    console.log("Approved buyer wording reached the other tenure and funding combination. Native reset restored TSP copy.");
+
     const signOff = { operation: "signature", option: { type: "signOff", phrase: "Best wishes," } };
     const signaturePreview = js<{ approvalUrl: string; approvalRef: string }>(await account.callTool({
       name: "preview_change_personal_settings", arguments: { change: signOff },

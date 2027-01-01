@@ -153,6 +153,14 @@ export async function canReviewApproval(a: ApprovalRecord, uid: string): Promise
         { action: "change_sale_draft", change: draftChange.parse(a.display.draftReview.change) });
       return "display" in fresh && isDeepStrictEqual(fresh.display, a.display);
     }
+    if (a.display?.wordingReview) {
+      if (live.action !== "change_business_settings") return false;
+      const { reviewAccountChange } = await import("@/lib/services/mcp-account");
+      const { automatedWording } = await import("../actions/account-requests");
+      const fresh = await reviewAccountChange({ identity, grantId: a.grant_id, permissions: grant.scopes },
+        { action: "change_business_settings", change: automatedWording.parse(a.display.wordingReview.change) });
+      return "display" in fresh && isDeepStrictEqual(fresh.display, a.display);
+    }
     if (a.display?.signatureReview) {
       const { reviewAccountChange } = await import("@/lib/services/mcp-account");
       const { signature, clientSignature } = await import("../actions/account-requests");
