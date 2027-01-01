@@ -50,13 +50,32 @@ export function BringInSaleDrawer({
   const [submitting, setSubmitting] = useState(false);
 
   function onPrice(v: string) {
-    const digits = v.replace(/[^\d]/g, "").slice(0, 9);
-    setPriceStr(digits ? Number(digits).toLocaleString("en-GB") : "");
+    const typed = v.trim().replace(/^£\s*/, "");
+    const editing = Math.abs(typed.length - priceStr.length) === 1 &&
+      (typed.startsWith(priceStr) || priceStr.startsWith(typed));
+    const raw = editing && !typed.endsWith(",") ? typed.replaceAll(",", "") : typed;
+    // Keep unrecognised amounts visible for correction. Stripping arbitrary
+    // punctuation can turn a pasted decimal into a different sale price.
+    if (raw.length > 24 || !/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{0,2})?$/.test(raw)) {
+      setPriceStr(raw);
+      return;
+    }
+    const [whole, pennies] = raw.replaceAll(",", "").split(".");
+    const formatted = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+    setPriceStr(pennies === undefined ? formatted : formatted + "." + pennies);
   }
 
   async function submit() {
     fail("");
     if (!address.trim()) { fail("Enter the property address."); return; }
+    const amount = priceStr.match(/^(\d{1,3}(?:,\d{3})*)(?:\.(\d{1,2}))?$/);
+    const purchasePricePence = amount
+      ? Number(amount[1].replaceAll(",", "")) * 100 + Number((amount[2] ?? "").padEnd(2, "0"))
+      : null;
+    if (priceStr && (!purchasePricePence || purchasePricePence > 2147483647)) {
+      fail("Enter a price between £0.01 and £21,474,836.47 or leave it blank.");
+      return;
+    }
     setSubmitting(true);
     const completions = Object.entries(recon)
       .filter(([, v]) => v.ticked)
@@ -76,7 +95,7 @@ export function BringInSaleDrawer({
     const res = await migrateSaleAction({
       clientAgencyId: agencyId,
       propertyAddress: address.trim(),
-      purchasePrice: Number(priceStr.replace(/[^\d]/g, "")) || null,
+      purchasePricePence,
       tenure,
       purchaseType,
       completions,

@@ -1233,6 +1233,13 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       AND source='jan04-contact-history' AND ((guide='help.w025' AND version=11))`)).rows.length === 1 &&
       (await count()) === original + ids.length + 315 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
 
+    const clientPriceDecision = migration("20270102010458_help_client_price");
+    await admin.query(clientPriceDecision);
+    await admin.query(clientPriceDecision);
+    check("Help: agreed price on an imported sale", (await admin.query(`SELECT guide FROM "HelpRevision" WHERE decision='draft' AND actor IS NULL
+      AND source='jan04-client-price' AND ((guide='help.w093' AND version=6))`)).rows.length === 1 &&
+      (await count()) === original + ids.length + 316 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
+
     const { guides, validCopy } = await import("../lib/command/help/registry");
     const proposals = await admin.query(`SELECT * FROM (
       SELECT DISTINCT ON (guide) guide, copy, source FROM "HelpRevision" ORDER BY guide,version DESC
@@ -1249,6 +1256,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       /document/i.test(connection.copy.finish) && /separate approval/i.test(connection.copy.finish));
 
     await admin.query("ROLLBACK TO SAVEPOINT seeded");
+    newGuides.push("help.w093");
     newGuides.push("help.w025");
     newGuides.push("help.w067", "help.w048");
     newGuides.push("help.w028", "help.w046");
@@ -1518,6 +1526,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     await admin.query(chainReplyDecision);
     await admin.query(chainGroupDecision);
     await admin.query(contactHistoryDecision);
+    await admin.query(clientPriceDecision);
     check("Help: edited or released assistant guidance is protected", (await count()) === protectedCount);
     check("Help: no changes to edited, released, rejected, stale or superseded guides",
       JSON.stringify(before) === JSON.stringify(await history()));

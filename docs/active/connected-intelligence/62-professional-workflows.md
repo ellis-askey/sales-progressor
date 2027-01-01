@@ -109,6 +109,14 @@ Guide counts cannot establish a percentage of professional functionality. Use th
 - [x] **Help impact** W025 start [private proposal](../../../prisma/migrations/20270102010455_help_contact_history/migration.sql). W024, W030, W061 and W114 instructions unchanged. No release.
 - [ ] Confirm the [Contacts roster](../../../components/contacts/ContactsSection.tsx) restores the person and explains the block in both appearances. Check permission loss and concurrent updates in both hosted clients on reviewed staging.
 
+### Price on a new imported client sale
+
+- [x] [Contact history](https://github.com/ellis-askey/sales-progressor/commit/75b22cf5) matched GitHub. W093. The [Clients form](../../../components/progression/BringInSaleDrawer.tsx) converts pounds to pence once. The [import action](../../../app/actions/progression-migration.ts) validates the stored units. The [assistant review](../../../lib/services/mcp-client-import.ts) shows pounds and binds the exact pence to the approved request. Leave the price blank only when unknown. No backfill or fee changes.
+- [x] The [import pilot](../../../scripts/mcp-pilot-verify.ts) passed 170 client and 145 agency checks. Checked amount changes, invalid inputs, unknown prices, exact pennies, timing, duplicate submissions and exchange. Billing was simulated.
+- [x] Local checks passed. In local signed-in Chrome, an out-of-range price was refused. Typing 425000 into Bring in a sale saved 42500000 pence on the sale and buyer. Two targeted browser tests passed. The general connector test was outside this run. Also 220 acceptance checks, 959 tests in 113 suites and TypeScript. Counts overlap. Hosted checks remain open.
+- [x] **Help impact** W093 finish [private proposal](../../../prisma/migrations/20270102010458_help_client_price/migration.sql). W114 permissions unchanged. No release.
+- [ ] Compare both hosted approvals with the reviewed staging form, first buyer round and fee display. Review the existing form and validation in both appearances before release. Review old values separately without changing them.
+
 ### Approved corrections on 1 January
 
 The founder approved all 17 items below. An unchecked item needs implementation or verification. No repeat decision is required. Keep credentials and payments in TSP and the 6am schedule as it is. Earlier failed comparisons are historical evidence. The current status here supersedes previous requests for these decisions.
@@ -124,7 +132,7 @@ The founder approved all 17 items below. An unchecked item needs implementation 
 - [x] Use ordinary withdrawal for new chain replies, reject old or duplicate decisions and record the correct reason for a lost purchase.
 - [x] Use current buyer progress and agents only in new chain group drafts. Keep history.
 - [x] Refuse extra contact removal if it would delete history.
-- [ ] Save the full price in pence for new client imports on the sale and the buyer’s record. Do not change existing sales.
+- [x] Save the full price in pence for new client imports on the sale and the buyer’s record. Do not change existing sales.
 - [ ] Cover older TSP-managed sales in the survey quote action. Check recipient eligibility. Omit private links from new history.
 - [ ] A new broker fee needs a real application to count as earned. Keep received payments and older records.
 - [ ] Correct the Nudge evidence in Help only. The colleague gets a bell alert. Boardwalk is separate.
@@ -417,7 +425,7 @@ The initial count of 47 direct operations left 23 rows marked partial after loca
 - [x] [Buyer follow-up](https://github.com/ellis-askey/sales-progressor/commit/144488ff) matched GitHub. W093 and W114. For an existing sale managed by a progression business, use `list_client_agencies` then `get_import_steps` with the clientAgencyId. Review the exact property, historical steps, dates, paired steps and charges with `preview_import_existing_sale`. After separate approval, `import_existing_sale` creates the sale once. Add people separately. No invitations. W020 remains the separate agency migration.
 - [x] [Owner checks](../../../lib/services/mcp-client-import.ts) follow the narrower Clients screen access. The native action also accepts members. Require Business administration and sales write access to save. Recheck plan, active relationship, pricing and address at execution. The first import opens the business window for 48 hours. Exchange stays separate. [Historical steps](../../../lib/services/mcp-claim-history.ts) use the existing transition and unlock logic with the current buyer round. Unknown dates stay unknown.
 - [x] [Pilot](../../../scripts/mcp-pilot-verify.ts) `--client-import` passed 160 checks including two approved imports competing for the same property, stale consent, expired window and a single business charge recorded at exchange. No real billing. `--sale-import` passed 145 agency checks. Signed-in Chromium verified first import and two historical steps.
-- [ ] **Known prices**. Signed-in [comparison](../../../scripts/mcp-inapp-serve.ts) entered £425,000 on Clients → Sales → Bring in a sale. File and buyer round both stored 425000 pence (£4,250). Awaiting founder decision on new entries. Leave existing records alone. Only allow an explicitly unknown price on this assistant path. Never drop a known price.
+- [x] **Previous import limit**. Signed-in [comparison](../../../scripts/mcp-inapp-serve.ts) entered £425,000 on Clients → Sales → Bring in a sale. File and buyer round both stored 425000 pence (£4,250). The founder approved the correction for new imports. See [the retest](#price-on-a-new-imported-client-sale).
 - [x] Both signed-in Chromium scenarios passed with simulated billing and Stripe.js unavailable locally. Passed TypeScript, 686 focused, 448 general, 46 HTTP, 282 canonical and 181 local acceptance checks.
 - [x] **Help impact** W093 and W114 finish. [Private proposals](../../../prisma/migrations/20270101123000_help_client_import/migration.sql) cover owner approval, the window, price limit and separate exchange. Checked shared approval, access, plan gate, latest Help registry and migration. Unpublished.
 - [ ] Independent review, staging and hosted checks.

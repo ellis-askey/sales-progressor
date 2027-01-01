@@ -420,7 +420,7 @@ async function main() {
           return JSON.parse(response.result?.content?.[1]?.text??"{}");
         };
         const type={clientAgencyId,tenure:"freehold",purchaseType:"cash_buyer"};
-        const sale={...type,propertyAddress:"14 Existing Lane, Alderford, ZZ1 1AA",purchasePricePence:null,
+        const sale={...type,propertyAddress:"14 Existing Lane, Alderford, ZZ1 1AA",purchasePricePence:42500000,
           history:["VM1","VM3","VM4","VM5","VM6","VM7"].map((code,i)=>({code,date:i===0?null:"2026-01-1"+i}))};
         const get=(input:object={},t?:string)=>api("get_import_steps",{...type,...input},t);
         const preview=(input:object={},t?:string)=>api("preview_import_existing_sale",{sale:{...sale,...input}},t);
@@ -458,6 +458,8 @@ async function main() {
           future:{history:[step("VM1","2099-02-01")]},repeated:{history:[step("VM1"),step("VM1")]},
           foreign:{businessId:"another"},staff:{assignedUserId:staff.id},invite:{sendInvites:true},
           unsafe:{propertyAddress:"https://example.invalid/claim/private"},price:{purchasePricePence:-1},
+          zero:{purchasePricePence:0},overflow:{purchasePricePence:2147483648},partial:{purchasePricePence:42.5},
+          priceText:{purchasePricePence:"42500000"},missingPrice:{purchasePricePence:undefined},
         })) check("Client import refused for "+why,!(await preview(extra)).approvalRef);
         const unapproved=await preview();
         const held=await loadApproval(prisma,unapproved.approvalRef);
@@ -466,6 +468,7 @@ async function main() {
         check("Approval names both businesses, new window, linked step and unknown date with no payment details",
           presented.includes(company.name) && presented.includes("48-hour") && presented.includes("Date unknown") &&
           presented.includes("paired with VM7") && !presented.includes("synthetic-plan"));
+        check("A price in pence is shown to the owner in pounds before approval",presented.includes("£425,000.00"));
         check("Preview and premature execution never create a sale or open the 48-hour window",
           !(await execute(held.id)).created && !await count() && !(await getMigrationWindow(businessId)).everStarted);
         await terms(29500);
@@ -481,6 +484,9 @@ async function main() {
         const other=(await business()).access_token;
         check("Approval is single-connection and exact even if the client and owner match",
           !(await execute(ok.approvalRef,{},other)).created && !(await execute(ok.approvalRef,{history:[]})).created && !await count());
+        check("The exact approved price cannot be dropped or changed before saving",
+          !(await execute(ok.approvalRef,{purchasePricePence:null})).created &&
+          !(await execute(ok.approvalRef,{purchasePricePence:425000})).created && !await count());
         const before=await prisma.outboundEmailQueue.count();
         const saved=await execute(ok.approvalRef);
         check("One imported sale with seven historical steps and successful reminder check",
@@ -496,6 +502,8 @@ async function main() {
         check("Original client director selected by date",file.agentUserId===director.id && director.id===FIC.user2fa &&
           JSON.stringify(pending.display).includes(director.name!));
         check("Migrated with first buyer round",file.isMigrated && file.claimedInProgress && file.activeBuyerRound?.roundNumber===1);
+        check("Both sale and first buyer round retain 42500000 pence",
+          file.purchasePrice===42500000 && file.activeBuyerRound?.purchasePrice===42500000);
         check("No customer accounts or invitations",!file.contacts.length && (await prisma.outboundEmailQueue.count())===before);
         check("No exchange or charge at import",!file.exchangedAt && !file.businessPerSaleChargedAt && !file.billedAtExchange);
         check("Dates, sides and claim attribution are saved. PM7 is linked without inventing an unknown date",
@@ -508,18 +516,24 @@ async function main() {
         const window=await getMigrationWindow(businessId);
         check("The 48-hour window begins only after a successful import",window.everStarted && window.open &&
           window.hoursLeft===48 && (await get()).closesAt===new Date(+file.createdAt+48*3600000).toISOString());
-        const second={propertyAddress:"29 Client Lane, Alderford",history:[step("PM7")]};
+        const second={propertyAddress:"29 Client Lane, Alderford",purchasePricePence:null,history:[step("PM7")]};
         const secondPreview=await preview(second);
         assert(secondPreview.approvalRef && await approve(secondPreview.approvalRef));
         const next=await execute(secondPreview.approvalRef,second);
         check("A locked counterpart stays unticked even for a bilateral event",next.created && next.recorded===1);
+        const unknown=await prisma.propertyTransaction.findUniqueOrThrow({where:{id:next.saleRef},include:{activeBuyerRound:true}});
+        check("An explicitly unknown price is left blank on the sale and the buyer",
+          unknown.purchasePrice===null && unknown.activeBuyerRound?.purchasePrice===null);
         const third={propertyAddress:"30 Client Lane, Alderford",history:[]};
-        const parallel={...third,propertyAddress:"31 Client Lane, Alderford"};
+        const parallel={...third,purchasePricePence:42500089,propertyAddress:"31 Client Lane, Alderford"};
         const proposals=await Promise.all([preview(parallel),preview(parallel)]);
         for (const p of proposals) assert(await approve(p.approvalRef));
         const outcomes=await Promise.all(proposals.map(p=>execute(p.approvalRef,parallel)));
         check("Two independent approved requests for the same address create only one sale",
           outcomes.filter(r=>r.created && !r.recorded).length===1 && await count()===3);
+        const exact=await prisma.propertyTransaction.findUniqueOrThrow({where:{id:outcomes.find(r=>r.created)!.saleRef},include:{activeBuyerRound:true}});
+        check("A price with pennies keeps the exact amount on both records",
+          exact.purchasePrice===42500089 && exact.activeBuyerRound?.purchasePrice===42500089);
         const late=await preview(third);
         assert(late.approvalRef && await approve(late.approvalRef));
         await prisma.propertyTransaction.update({where,data:{createdAt:new Date(Date.now()-49*3600000)}});

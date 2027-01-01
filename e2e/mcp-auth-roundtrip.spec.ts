@@ -1865,7 +1865,11 @@ test("owner ledger keeps cancelled invoices for history and restricts payment ch
     const drawer=page.getByRole("dialog",{name:"Bring in an existing sale"});
     await drawer.locator("#bis-address").fill("18 Comparison Place, Alderford");
     const price=drawer.getByPlaceholder("425,000");
-    await price.fill("425000");
+    await price.fill("21474836.48");
+    await drawer.getByRole("button",{name:"Bring in sale",exact:true}).click();
+    await expect(drawer.getByText(/Enter a price between/)).toBeVisible();
+    await price.fill("");
+    await price.pressSequentially("425000");
     await expect(price).toHaveValue("425,000");
     await drawer.getByRole("button",{name:"Bring in sale",exact:true}).click();
     await expect(drawer).not.toBeVisible({timeout:50000});
@@ -2023,7 +2027,7 @@ test("owner ledger keeps cancelled invoices for history and restricts payment ch
         name:"get_import_steps",arguments:type,
       }));
       expect((await checkWindow()).startsOnFirstImport).toBe(true);
-      const sale={...type,propertyAddress:"34 Existing Approach, Alderford",purchasePricePence:null,
+      const sale={...type,propertyAddress:"34 Existing Approach, Alderford",purchasePricePence:42500000,
         history:[{code:"VM1",date:null},{code:"VM3",date:"2026-12-02"}]};
       const proposed=js<{approvalRef:string;approvalUrl:string}>(await account.callTool({
         name:"preview_import_existing_sale",arguments:{sale},
@@ -2035,6 +2039,7 @@ test("owner ledger keeps cancelled invoices for history and restricts payment ch
       await page.goto(proposed.approvalUrl);
       await expect(page.getByRole("heading",{name:"Bring in an existing client sale"})).toBeVisible();
       await expect(page.getByText(/48-hour window/)).toBeVisible();
+      await expect(page.getByText("£425,000.00",{exact:true})).toBeVisible();
       await expect(page.getByText("Date unknown",{exact:true})).toBeVisible();
       await expect(page.getByText(/£5 sale fee applies if this sale exchanges/)).toBeVisible();
       await page.getByRole("button",{name:"Approve",exact:true}).click();

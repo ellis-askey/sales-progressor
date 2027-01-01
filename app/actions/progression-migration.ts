@@ -31,7 +31,7 @@ export type MigrateSaleResult =
 export async function migrateSaleAction(input: {
   clientAgencyId: string;
   propertyAddress: string;
-  purchasePrice: number | null;
+  purchasePricePence: number | null;
   tenure: Tenure;
   purchaseType: PurchaseType;
   // The past milestones the business has marked as already done.
@@ -43,6 +43,10 @@ export async function migrateSaleAction(input: {
   if (!member) return { ok: false, error: "Only a progression-business member can bring in a sale." };
 
   if (!input.propertyAddress.trim()) return { ok: false, error: "Enter the property address." };
+  const price = input.purchasePricePence;
+  if (price !== null && (!Number.isSafeInteger(price) || price <= 0 || price > 2147483647)) {
+    return { ok: false, error: "Check the agreed price or leave it blank." };
+  }
 
   // Must be one of the actor's clients, with a fee set (so a brought-in sale can be
   // invoiced to the agency later — same rule as adding a sale for a client).
@@ -89,7 +93,7 @@ export async function migrateSaleAction(input: {
     assignedUserId: session.user.id,
     agentUserId: agencyContact?.id ?? null,
     progressedBy: "progressor",
-    purchasePrice: input.purchasePrice,
+    purchasePrice: price,
     tenure: input.tenure,
     isShareOfFreehold: false,
     purchaseType: input.purchaseType,

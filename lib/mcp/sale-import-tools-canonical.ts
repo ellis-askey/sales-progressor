@@ -60,7 +60,7 @@ export function registerSaleImportTools(server: McpServer, ctx: FileContext & { 
       fileReply("Check dates and paired steps before bringing in a sale.", await getClientImportSteps(subject, args))));
     server.registerTool("preview_import_existing_sale", {
       title: "Review an existing client sale",
-      description: "Only for a progression business owner importing an existing sale for a client. Only when no price is supplied. Do not omit a known price. Use get_import_steps first. Order past steps by prerequisites. No exchange or completion. This can start the business’s 48-hour window. Review separately in TSP.",
+      description: "Only for a progression business owner importing an existing sale for a client. Enter the agreed price in pence or null if unknown. Do not omit a known price. Use get_import_steps first. Order past steps by prerequisites. No exchange or completion. This can start the business’s 48-hour window. Review separately in TSP.",
       inputSchema: { sale: clientImport },
     }, async ({ sale }) => reviewClient(sale));
     server.registerTool("import_existing_sale", {

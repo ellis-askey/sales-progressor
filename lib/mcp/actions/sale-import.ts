@@ -33,7 +33,7 @@ export const clientImportType = importType.extend({
 }).strict();
 export const clientImport = clientImportType.extend({
   propertyAddress: text.min(3),
-  purchasePricePence: z.null().describe("Only if no price was supplied. Do not omit a known price to proceed."),
+  purchasePricePence: saleImport.shape.purchasePricePence.describe("Agreed price in pence. Use 42500000 for £425,000. Use null only if unknown."),
   history: claimHistory.describe("Only confirmed past steps. Use get_import_steps for the client first. An empty list means no recorded progress."),
 }).strict();
 export type ClientImport = z.infer<typeof clientImport>;

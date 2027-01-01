@@ -357,6 +357,8 @@ async function main() {
             propertyAddress:{contains:"Comparison"}},select:{purchasePrice:true,activeBuyerRound:{select:{purchasePrice:true}}}});
           console.log("Client import in TSP. Entered pounds, stored file pence, stored buyer pence",
             425000,saved.purchasePrice,saved.activeBuyerRound?.purchasePrice);
+          assert.equal(saved.purchasePrice,42500000);
+          assert.equal(saved.activeBuyerRound?.purchasePrice,42500000);
         } finally { await app.$disconnect(); }
       }
       if (compareNotice && code===0) {

@@ -92,7 +92,8 @@ async function planImport(db: Tx, subject: Subject, change: ClientImport, create
     { label: "Agency contact", value: agent?.name || (agent ? "Agency contact" : "Unassigned") },
     { label: "Assigned to", value: subject.identity.name || "You" },
     { label: "Property", value: propertyAddress },
-    { label: "Price", value: "No price entered" },
+    { label: "Price", value: change.purchasePricePence === null ? "No price entered" :
+      (change.purchasePricePence / 100).toLocaleString("en-GB", { style: "currency", currency: "GBP" }) },
     { label: "Tenure", value: change.tenure === "leasehold" ? "Leasehold" : "Freehold" },
     { label: "Purchase", value: ({ mortgage: "Mortgage", cash_buyer: "Cash", cash_from_proceeds: "Cash from a sale" })[change.purchaseType] },
     { label: "Import window", value: closesAt ? "Closes " + closesAt : "Starts your business’s 48-hour window" },
