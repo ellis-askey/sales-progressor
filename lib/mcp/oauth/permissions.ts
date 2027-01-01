@@ -38,7 +38,8 @@ export function membershipKey(user: Membership) {
   }
   if (user.role === "sales_progressor" && user.progressionBusinessId && !user.agencyId &&
       (user.progressionBusinessRole === "owner" || user.progressionBusinessRole === "progressor")) {
-    return JSON.stringify(["business", user.progressionBusinessId, user.progressionBusinessRole, CONSENT_VERSION]);
+    return JSON.stringify(["business", user.progressionBusinessId, user.progressionBusinessRole,
+      user.progressionBusinessRole === "owner" ? `${CONSENT_VERSION}:seats` : CONSENT_VERSION]);
   }
   return null;
 }

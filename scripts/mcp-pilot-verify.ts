@@ -5197,6 +5197,99 @@ async function main() {
         const memberToken = (await login(colleague.id, colleague.sessionVersion)).access_token;
 
         const noOptIn = (await login(owner.id, owner.sessionVersion)).access_token;
+        if (process.argv.includes("--progression-team")) {
+          assert(process.env.VERCEL_ENV !== "production" && process.env.PROGRESSION_BILLING_COLLECT !== "true");
+          const list = async () => (await invoke("get_business_settings", {}, read)).team;
+          const find = async (email: string) => (await list()).find((row: { email: string }) => row.email === email);
+          const input = (choice: object) => ({ operation: "progressionMember", choice });
+          const select = (kind: string, { memberRef, version }: { memberRef: string; version: string }) =>
+            input({ kind, memberRef, version });
+          const invitedEmail = "new-colleague@fic.example";
+          const invite = input({ kind: "invite", email: invitedEmail, name: "New Colleague" });
+          const previous = await connect();
+          await prisma.mcpOAuthGrant.update({ where: { id: previous.grantId },
+            data: { accountBinding: JSON.stringify(["business", business.id, "owner", 24]) } });
+          check("Earlier owner consent cannot read the pending roster", !(await invoke("get_business_settings", {}, previous.access_token)).team);
+          const before = await find(colleague.email);
+          check("Read-only owner sees a pending progressor without credentials", before.pending && before.version &&
+            !(await find(owner.email)).version && !JSON.stringify(await list()).match(/password|sessionVersion|setupUrl|verificationToken/i));
+          for (const token of [agencyToken, memberToken, noOptIn, read, previous.access_token]) {
+            check("Progression invite needs current owner opt-in and write access", !(await change(invite, undefined, token)).approvalRef);
+          }
+          check("Pending, foreign and owner targets cannot be removed", !(await change(select("remove", before))).approvalRef &&
+            !(await change(select("resend", before), undefined, foreign)).approvalRef &&
+            !(await change(select("remove", { ...before, memberRef: owner.id }))).approvalRef);
+          check("No setup details accepted from chat", !(await change(input({ ...invite.choice, setupUrl: "unsupported" }))).approvalRef);
+          process.env.PROGRESSION_BILLING_COLLECT = "true";
+          try {
+            check("Held delivery prevents a live seat change", !(await change(invite)).approvalRef);
+          } finally { delete process.env.PROGRESSION_BILLING_COLLECT; }
+          const proposal = await review(invite);
+          const details = JSON.stringify((await loadApproval(prisma, proposal.approvalRef))?.display);
+          check("Owner sees the monthly seat price, immediate cost and address before creation",
+            details.includes("£39.00") && details.includes("immediately") && details.includes(invitedEmail) && !await find(invitedEmail));
+          check("A second grant cannot use this approval", !(await change(invite, proposal.approvalRef, second)).executed);
+          const result = await change(invite, proposal.approvalRef);
+          const pending = await find(invitedEmail);
+          check("Invitation creates one assigned-only seat and holds mail and billing",
+            result.progressionTeam?.setupEmail === "held" && result.progressionTeam.billing === "held" &&
+            pending.pending && !pending.canViewAllFiles && !(await change(invite, proposal.approvalRef)).executed);
+          const duplicate = await review(invite);
+          const retry = await change(invite, duplicate.approvalRef);
+          check("Duplicate does not expose account eligibility or add a seat", (await list()).length === 3 &&
+            JSON.stringify(result.progressionTeam) === JSON.stringify(retry.progressionTeam));
+          const resend = select("resend", pending);
+          const sent = await change(resend, (await review(resend)).approvalRef);
+          check("Resend keeps seat count and does not expose or create a link while held",
+            sent.progressionTeam?.setupEmail === "held" && sent.progressionTeam.billing === "unchanged" &&
+            (await list()).length === 3 && !await prisma.verificationToken.count({ where: { identifier: invitedEmail } }));
+          const cancel = select("cancel", pending);
+          const expired = await review(cancel);
+          await prisma.user.update({ where: { id: pending.memberRef }, data: { password: "synthetic-setup-complete" } });
+          check("Setup during approval blocks cancellation and resend", !(await change(cancel, expired.approvalRef)).executed &&
+            !(await change(resend)).approvalRef && !(await find(invitedEmail)).pending);
+          const release = select("cancel", before);
+          const approved = await review(release);
+          await prisma.verificationToken.create({ data: { identifier: colleague.email, token: "fixture-pending-setup", expires: new Date(Date.now() + 5000) } });
+          check("Cancellation releases the pending account and clears its setup without changing the accepted account",
+            (await change(release, approved.approvalRef)).executed && !await find(colleague.email) &&
+            !await prisma.verificationToken.count({ where: { identifier: colleague.email } }) && !!await find(invitedEmail));
+          const assignedUserId = pending.memberRef;
+          await prisma.user.update({ where: { id: assignedUserId }, data: { canViewAllFiles: true } });
+          const active = await find(invitedEmail);
+          const remove = select("remove", active);
+          const staleRemoval = await review(remove);
+          const sale = await prisma.propertyTransaction.create({ data: { propertyAddress: "Example seat assignment",
+            agencyId: FIC.agencyB, progressionBusinessId: business.id, assignedUserId, serviceType: "outsourced",
+            status: "active", tenure: "freehold", purchaseType: "mortgage" } });
+          const transactionId = sale.id;
+          const rule = await prisma.reminderRule.create({ data: { name: "Team reminder", targetMilestoneCode: "PM3" } });
+          const reminder = await prisma.reminderLog.create({ data: { transactionId, reminderRuleId: rule.id, status: "active", nextDueDate: new Date() } });
+          const chase = await prisma.chaseTask.create({ data: { transactionId, reminderLogId: reminder.id,
+            dueDate: new Date(), assignedToId: assignedUserId } });
+          const seed = { title: "Team check", createdById: owner.id, assignedToId: assignedUserId, dueDate: new Date() };
+          const task = await prisma.manualTask.create({ data: { ...seed, transactionId } });
+          const other = await prisma.manualTask.create({ data: { ...seed, transactionId: FIC.saleX1 } });
+          check("Reassigned work invalidates removal", !(await change(remove, staleRemoval.approvalRef)).executed && !(await find(invitedEmail)).removed);
+          const ready = await review(remove);
+          check("Review lists the work being released", JSON.stringify((await loadApproval(prisma, ready.approvalRef))?.display)
+            .includes("Sales 1, tasks 1, chases 1"));
+          const removed = await change(remove, ready.approvalRef);
+          const after = await find(invitedEmail);
+          check("Removal ends access, releases own business work and leaves another business alone",
+            removed.progressionTeam?.membership === "updated" && after.removed && after.version !== active.version &&
+            (await prisma.user.findUniqueOrThrow({ where: { id: assignedUserId } })).sessionVersion === 1 &&
+            !(await prisma.propertyTransaction.findUniqueOrThrow({ where: { id: transactionId } })).assignedUserId &&
+            !(await prisma.manualTask.findUniqueOrThrow({ where: { id: task.id } })).assignedToId &&
+            !(await prisma.chaseTask.findUniqueOrThrow({ where: { id: chase.id } })).assignedToId &&
+            (await prisma.manualTask.findUniqueOrThrow({ where: { id: other.id } })).assignedToId === assignedUserId);
+          const restore = select("reinstate", after);
+          const restored = await change(restore, (await review(restore)).approvalRef);
+          const now = await find(invitedEmail);
+          check("Reinstatement restores all-file visibility without reassigning released work", restored.executed &&
+            now.canViewAllFiles && !now.removed && !(await change(remove)).approvalRef &&
+            !(await prisma.propertyTransaction.findUniqueOrThrow({ where: { id: transactionId } })).assignedUserId);
+        }
         const loadOwn = () => prisma.progressionBusiness.findUniqueOrThrow({ where: { id: business.id },
           select: { invoiceAutoMonthly: true, invoiceRemindDayBefore: true, invoiceDesign: true,
             billAtCompletion: true, vatNumber: true } });

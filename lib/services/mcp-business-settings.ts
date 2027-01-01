@@ -17,6 +17,7 @@ import { invoicePaymentPlan, invoiceOptionPlan, invoiceLogoPlan } from "./mcp-cl
 import { invoiceIssuePlan } from "./mcp-invoice-issue";
 import { hashPayload } from "@/lib/mcp/actions/persistence";
 import { safeActivityInput, activityCopy as safeTeamField } from "@/lib/mcp/secure-copy";
+import { progressionMemberPlan, progressionStates } from "./mcp-progression-team";
 import { wordingPlan } from "./mcp-automated-wording";
 
 type Operator = Membership & { id: string; firmName: string | null };
@@ -379,7 +380,11 @@ export async function businessSnapshot(db: Prisma.TransactionClient, user: Opera
     memberRef:m.id,name:m.name && safeTeamField(m.name),email:safeTeamField(m.email),removedAt:m.deactivatedAt,canViewAllFiles:m.canViewAllFiles,
     version:memberVersion(agencyId!,m),
   }));
+  const progression = owner ? await progressionStates(db, businessId!) : null;
   const team = members.map(member => ({
+    ...(progression?.has(member.id) ? {
+      pending: progression.get(member.id)!.pending, version: progression.get(member.id)!.version,
+    } : {}),
     ...(director && member.role==="negotiator" && !member.deactivatedAt ? {
       version:memberVersion(agencyId!,member), jobTitle:member.jobTitle && safeTeamField(member.jobTitle), directMobile:member.directMobile && safeTeamField(member.directMobile),
       hasPhoto:!!member.image,
@@ -407,6 +412,7 @@ export async function businessPlan(db: Prisma.TransactionClient, user: Operator,
   if (change.operation === "automatedWording") return wordingPlan(db, user, change);
   const agencyId = user.agencyId;
   const businessId = user.progressionBusinessId;
+  if (change.operation === "progressionMember") return progressionMemberPlan(db, user, change);
   if (change.operation === "teamInvitation") return outgoingInvitePlan(db, user, change);
   if (change.operation === "cancelTeamInvitation") return cancelInvitePlan(db, user, change);
   if (change.operation === "agencyMember") return agencyMemberPlan(db,user,change);

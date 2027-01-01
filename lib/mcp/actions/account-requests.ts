@@ -294,6 +294,14 @@ export const cancelTeamInvite = z.object({
   invitationRef: id,
   version: id.describe("Read pendingInvitations immediately before proposing a cancellation."),
 }).strict();
+export const progressionMemberChange = z.object({
+  operation: z.literal("progressionMember"),
+  choice: z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("invite"), name: z.string().trim().min(1).max(100),
+      email: z.string().trim().email().max(255).toLowerCase() }).strict(),
+    z.object({ kind: z.enum(["resend", "cancel", "remove", "reinstate"]), memberRef: id, version: id }).strict(),
+  ]),
+}).strict();
 export const agencyMemberChange = z.object({
   operation:z.literal("agencyMember"),
   memberRef:id, version:id,
@@ -305,6 +313,7 @@ export const agencyMemberChange = z.object({
 }).strict();
 export const businessChange = z.discriminatedUnion("operation", [
   agencyMemberChange,
+  progressionMemberChange,
   sendTeamInvite,
   cancelTeamInvite,
   emailDesign,
@@ -400,6 +409,8 @@ export type AccountPlan = {
       requestRef: string; businessId: string; businessName: string; userId: string; agencyId: string;
       requesterUserId: string; accepted: boolean; live: boolean; to: { name: string; email: string };
     };
+    progressionTeam?: { businessId: string; live: boolean; collect: boolean;
+      member: { id: string; version: string; businessName: string } | null };
     teamMail?: {live:boolean; version:string; pending: {id:string; version:string} | null};
     newClient?: CreatedClient;
     draftLookup?: { live:boolean; snapshot:string };

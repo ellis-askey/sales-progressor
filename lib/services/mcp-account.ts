@@ -564,7 +564,7 @@ export async function reviewAccountChange(subject: Subject, request: AccountChan
         : await businessPlan(db, me, request.change);
     const display = {
       heading: plan.heading, kind: "account" as const, propertyAddress: org.name, rows: plan.rows,
-      ...(request.action === "change_business_settings" && (request.change.operation === "agencyMember" || request.change.operation === "cancelTeamInvitation" || request.change.operation === "teamInvitation")
+      ...(request.action === "change_business_settings" && (request.change.operation === "progressionMember" || request.change.operation === "agencyMember" || request.change.operation === "cancelTeamInvitation" || request.change.operation === "teamInvitation")
         ? { agencyMemberReview:{change:request.change,snapshot:hashPayload(plan.state)} } : {}),
       ...(request.action === "change_business_settings" && (request.change.operation === "invoicePayment" || request.change.operation === "invoiceOption" || request.change.operation === "removeInvoiceLogo" || request.change.operation === "sendClientInvoice")
         ? { invoiceReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
@@ -614,6 +614,16 @@ export async function reviewAccountChange(subject: Subject, request: AccountChan
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
   if (!result.saved) return { binding: result.binding, display: result.display };
+  if (request.action === "change_business_settings" && request.change.operation === "progressionMember" && result.saved.progressionTeam) {
+    for (const [path, type] of result.saved.paths ?? []) {
+      try { revalidatePath(path, type); } catch { /* Isolated tests do not have Next. */ }
+    }
+    const { finishProgressionTeam } = await import("./mcp-progression-team");
+    const progressionTeam = await finishProgressionTeam(result.saved.progressionTeam, request.change.choice.kind,
+      async db => (await account(db, subject, request.action, true)).me)
+      .catch(() => ({ membership: "checkTeam", setupEmail: "unconfirmed", billing: "checkBilling" }));
+    return { executed: true as const, progressionTeam };
+  }
   if (result.saved.removedLogo) {
     const {path,live} = result.saved.removedLogo;
     let logoCleanup: "held" | "requested" | "unconfirmed" = "held";

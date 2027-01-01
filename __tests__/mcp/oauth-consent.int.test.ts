@@ -86,6 +86,7 @@ it.each([[], ["personal:settings"], ["business:admin"], ["support:messages"], fu
     expect(request.html).toContain("team welcome call script, preferred partners, referral fees, private firm notes and incoming business requests");
     expect(request.html).toContain("Owners also share client agencies, contacts, rates, sending addresses, invoice totals, status and schedules.");
     expect(request.html).toContain("Owners can check outgoing requests. Owners also share client signature text and sign-offs. Test emails go to the owner only. Incoming agency introductions can include a message. A decision can email the requesting director. Creating an agency can email a director a setup link. Each change needs separate approval.");
+    expect(request.html).toContain("Extra seats can affect the bill from the moment of invitation.");
     expect(request.html).toContain("Directors share removed team members, negotiator contact details and whether a photo is set.");
     expect(request.html).toContain("They can review edits, photo resets, removal and reinstatement. Reinstatement restores file access.");
     expect(request.html).toContain("Owners can also review invoice layout and timing. Turning on a schedule can email clients regularly.");
