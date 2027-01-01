@@ -1,4 +1,4 @@
-import { assignedTransactionWhere } from "@/lib/security/access-scope";
+import { canAgentAccessFile } from "@/lib/security/agent-file-access";
 // lib/services/contacts.ts
 // Contact database access.
 // Contacts are always validated against the parent transaction's agencyId
@@ -7,7 +7,7 @@ import { assignedTransactionWhere } from "@/lib/security/access-scope";
 import { randomUUID } from "crypto";
 import { prisma } from "@/lib/prisma";
 import type { ContactRole, Prisma, PrismaClient } from "@prisma/client";
-import { scopeOwnershipWhere, TSP_ONLY_TX_WHERE, type AccessScope } from "@/lib/security/access-scope";
+import { scopeOwnershipWhere, scopeTransactionWhere, TSP_ONLY_TX_WHERE, type AccessScope } from "@/lib/security/access-scope";
 import { findContactConflict, type ContactConflict } from "@/lib/contacts/dedupe";
 
 // Injectable client contract (Phase 2 I-1B / Phase 3): every DB access defaults to the app
@@ -74,22 +74,72 @@ export async function createContact(input: CreateContactInput, scope: AccessScop
   });
 }
 
-/** Delete a contact (scope-verified via transaction join) */
-export async function deleteContact(contactId: string, scope: AccessScope, db: Db = prisma) {
-  const where =
-    scope.kind === "all"      ? { id: contactId, transaction: TSP_ONLY_TX_WHERE } :
-    scope.kind === "platform" ? { id: contactId } :
-    scope.kind === "assigned" ? { id: contactId, transaction: assignedTransactionWhere(scope) } :
-    scope.kind === "business" ? { id: contactId, transaction: { progressionBusinessId: scope.businessId } } :
-    scope.kind === "demo"     ? { id: contactId, transaction: { id: { in: scope.transactionIds }, isDemo: true } } :
-                                { id: contactId, transaction: { agencyId: scope.agencyIds[0] } };
-  const contact = await db.contact.findFirst({ where, select: { id: true } });
+// Use the same history check at review and inside the final transaction.
+// Counts cover portal messages, native messages, documents, confirmations,
+// scheduled email, quotes, visits and other dependent records. Activity
+// stores the recipient ids in an array, without a Contact foreign key.
+export const removalContactSelect = {
+  id: true, propertyTransactionId: true, name: true, roleType: true, email: true, phone: true,
+  isPrincipal: true, portalEligible: true, updatedAt: true,
+  personGroupId: true, exchangeAuthorityGivenAt: true, lastVisitedPortalAt: true, welcomeSeenAt: true,
+  pwaInstalledAt: true, pwaLastOpenedAt: true, unsubscribedAt: true, emailBouncedAt: true, emailsPausedAt: true,
+  stepConfirmPausedAt: true, chasesPausedUntil: true, outsourceIntroSentAt: true, brokerCallbackRequestedAt: true,
+  image: true, overviewLayout: true, portalSettings: true, _count: true,
+} satisfies Prisma.ContactSelect;
 
-  if (!contact) {
-    throw new Error("Contact not found or access denied");
+export async function hasContactHistory(
+  db: Prisma.TransactionClient, row: Prisma.ContactGetPayload<{ select: typeof removalContactSelect }>,
+) {
+  return Object.values(row._count).some(n => n > 0) || !!(
+    row.image || row.overviewLayout != null || row.portalSettings != null || row.personGroupId || row.exchangeAuthorityGivenAt || row.lastVisitedPortalAt || row.welcomeSeenAt ||
+    row.pwaInstalledAt || row.pwaLastOpenedAt || row.unsubscribedAt || row.emailBouncedAt || row.emailsPausedAt ||
+    row.stepConfirmPausedAt || row.chasesPausedUntil || row.outsourceIntroSentAt || row.brokerCallbackRequestedAt
+  ) || !!await db.outboundMessage.findFirst({
+    where: { transactionId: row.propertyTransactionId, contactIds: { has: row.id } }, select: { id: true },
+  });
+}
+
+export class ContactHistoryError extends Error {
+  constructor() {
+    super("This contact has linked records or file history. Keep them on the file to preserve it.");
   }
+}
 
-  return db.contact.delete({ where: { id: contactId } });
+export async function deleteContact(
+  contactId: string,
+  scope: AccessScope,
+  actor: { id: string; role: string; agencyId: string | null },
+  transactionId?: string,
+  client?: Prisma.TransactionClient,
+) {
+  const remove = async (db: Prisma.TransactionClient) => {
+    const denied = () => new Error("Contact not found or access denied");
+    if (actor.role === "viewer") throw denied();
+    if (transactionId !== undefined && !transactionId) throw denied();
+    const where = {
+      id: contactId, transaction: transactionId ? scopeOwnershipWhere(scope, transactionId) :
+        scope.kind === "all" ? TSP_ONLY_TX_WHERE : scope.kind === "platform" ? {} : scopeTransactionWhere(scope),
+    };
+    const found = await db.contact.findFirst({
+      where, select: { propertyTransactionId: true, transaction: { select: { agentUserId: true, assignedUserId: true } } },
+    });
+    if (!found || !await canAgentAccessFile({ user: actor }, found.transaction)) throw denied();
+
+    // Lock before reading history so a concurrent reply cannot be removed
+    // by a cascade between that check and deletion. The assistant already
+    // holds this lock for the complete preview and approval transaction.
+    const locked = await db.$queryRaw<{ id: string }[]>
+      `SELECT id FROM "Contact" WHERE id=${contactId} AND "propertyTransactionId"=${found.propertyTransactionId} FOR UPDATE`;
+    if (locked.length !== 1) throw denied();
+    const row = await db.contact.findFirst({
+      where, select: { ...removalContactSelect, transaction: { select: { agentUserId: true, assignedUserId: true } } },
+    });
+    if (!row || row.propertyTransactionId !== found.propertyTransactionId ||
+        !await canAgentAccessFile({ user: actor }, row.transaction)) throw denied();
+    if (await hasContactHistory(db, row)) throw new ContactHistoryError();
+    return db.contact.delete({ where: { id: row.id }, select: { id: true, name: true } });
+  };
+  return client ? remove(client) : prisma.$transaction(remove);
 }
 
 // ---------------------------------------------------------------------------

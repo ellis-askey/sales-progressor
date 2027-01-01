@@ -101,6 +101,14 @@ Guide counts cannot establish a percentage of professional functionality. Use th
 - [x] **Help impact** W048 finish and W067 start have [private proposals](../../../prisma/migrations/20270102010450_help_chain_group_drafts/migration.sql). No change to W114 permissions. No release.
 - [ ] Check the group composer in TSP and both hosted clients on reviewed staging. Confirm the recipients and progress, then change the buyer before sending.
 
+### Protecting contact history
+
+- [x] [Group drafts](https://github.com/ellis-askey/sales-progressor/commit/6bcc30fe) matched GitHub. W025. The [contact service](../../../lib/services/contacts.ts) checks current file access, locks the contact and refuses to remove linked history. The [assistant](../../../lib/services/mcp-sale-parties.ts) checks again after approval. A new reply must survive. An unused contact added by mistake can still be removed. No historical edits.
+- [x] The [local pilot](../../../scripts/mcp-pilot-verify.ts) passed 134 native and 142 sale party checks. Covered a saved reply, activity held by contact id, linked people, preferences and prior visits, a viewer, another file, lost access, concurrent replies, duplicate removal and a reply after approval. No actual recipients.
+- [x] Local checks passed. A saved reply and linked activity blocked contact removal. The concurrency test retained any reply saved first. An unused contact was removed once. Also 219 acceptance checks, 761 tests in 81 suites and TypeScript. Counts overlap. Hosted checks remain open.
+- [x] **Help impact** W025 start [private proposal](../../../prisma/migrations/20270102010455_help_contact_history/migration.sql). W024, W030, W061 and W114 instructions unchanged. No release.
+- [ ] Confirm the [Contacts roster](../../../components/contacts/ContactsSection.tsx) restores the person and explains the block in both appearances. Check permission loss and concurrent updates in both hosted clients on reviewed staging.
+
 ### Approved corrections on 1 January
 
 The founder approved all 17 items below. An unchecked item needs implementation or verification. No repeat decision is required. Keep credentials and payments in TSP and the 6am schedule as it is. Earlier failed comparisons are historical evidence. The current status here supersedes previous requests for these decisions.
@@ -115,7 +123,7 @@ The founder approved all 17 items below. An unchecked item needs implementation 
 - [x] [Chain chase copies](#client-copies-on-chain-chases) use the current eligible clients. Only accepted email sends count.
 - [x] Use ordinary withdrawal for new chain replies, reject old or duplicate decisions and record the correct reason for a lost purchase.
 - [x] Use current buyer progress and agents only in new chain group drafts. Keep history.
-- [ ] Refuse extra contact removal if it would delete history.
+- [x] Refuse extra contact removal if it would delete history.
 - [ ] Save the full price in pence for new client imports on the sale and the buyer’s record. Do not change existing sales.
 - [ ] Cover older TSP-managed sales in the survey quote action. Check recipient eligibility. Omit private links from new history.
 - [ ] A new broker fee needs a real application to count as earned. Keep received payments and older records.
@@ -470,7 +478,7 @@ The initial count of 47 direct operations left 23 rows marked partial after loca
 - [x] W025 select a current contact from `get_sale_contacts`, use `preview_contact_change` then `manage_contact` with action remove. Review the name, side, contact details and permanent loss of portal access. A fresh check locks the selected contact. Protect the last principal, former buyer, linked people, preferences, activity, messages, sessions and related history. A different buyer requires separate replacement approval.
 - [x] [Pilot](../../../scripts/mcp-pilot-verify.ts) --sale-parties passed 142 checks including access loss, unchanged costs, stale answers, a late reply after approval and concurrent removal with one history entry. Both signed-in Chromium scenarios passed including separate approval and re-read for all three operations. Stripe.js unavailable in the isolated browser.
 - [x] Passed 448 general, 46 HTTP, 282 canonical, 175 acceptance and 615 focused checks. TypeScript passed after regenerating duplicated local Next.js declarations. No generated files included.
-- [ ] **Native comparison** --contact-removal-comparison confirmed [TSP removal](../../../lib/services/contacts.ts) took a made-up portal reply from one to zero. Founder decision requested for TSP. The assistant refused that removal. No customer records touched.
+- [x] **Original native comparison** --contact-removal-comparison confirmed [TSP removal](../../../lib/services/contacts.ts) took a made-up portal reply from one to zero. The founder approved the correction. See [the retest](#protecting-contact-history).
 - [x] **Help impact** W024 finish, W025 start, W030 retry and W114 finish. [Private proposals](../../../prisma/migrations/20270101102500_help_sale_parties/migration.sql) describe the available changes and limits. Reviewed shared sale, call, access and approval dependencies, registry, tests and migration. Unpublished.
 - [ ] Independent review, staging, Claude and ChatGPT checks remain open.
 

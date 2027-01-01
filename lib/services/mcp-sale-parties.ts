@@ -7,7 +7,7 @@ import { safeActivityInput } from "@/lib/mcp/secure-copy";
 import { liveContacts } from "@/lib/mcp/repo/current-buyer";
 import { currentSale, reviewedState, reviewSaleChange, type SaleClient, type SaleDb, type SaleReview } from "./mcp-reviewed-sale";
 import { associationValues, buyerPositionValues } from "./sale-party-details";
-import { deleteContact } from "./contacts";
+import { deleteContact, hasContactHistory, removalContactSelect } from "./contacts";
 
 const refusal = () => new FileRefusal("Check the current people, property and access in TSP. Read the latest details before making a change.");
 const display = (v:string|boolean|null) => v===null ? "Not recorded" : typeof v==="boolean" ? (v ? "Yes" : "No") : v;
@@ -108,16 +108,9 @@ async function removal(db:SaleDb,ctx:SaleClient,request:RemovalRequest):Promise<
   const match=await db.$queryRaw<{id:string}[]>`SELECT id FROM "Contact" WHERE id=${id} AND "propertyTransactionId"=${sale.id} FOR UPDATE`;
   if (match.length!==1) throw refusal();
   const row=await db.contact.findFirst({where:{id,propertyTransactionId:sale.id,...liveContacts(sale.activeBuyerRoundId)},
-    select:{id:true,name:true,roleType:true,email:true,phone:true,isPrincipal:true,portalEligible:true,updatedAt:true,
-      personGroupId:true,exchangeAuthorityGivenAt:true,lastVisitedPortalAt:true,welcomeSeenAt:true,
-      pwaInstalledAt:true,pwaLastOpenedAt:true,unsubscribedAt:true,emailBouncedAt:true,emailsPausedAt:true,
-      stepConfirmPausedAt:true,chasesPausedUntil:true,outsourceIntroSentAt:true,brokerCallbackRequestedAt:true,
-      _count:true}});
+    select:removalContactSelect});
   if (!row || ![sale.propertyAddress,row.name,row.email,row.phone].every(safe)) throw refusal();
-  if (Object.values(row._count).some(n=>n>0) || row.personGroupId || row.exchangeAuthorityGivenAt || row.lastVisitedPortalAt ||
-      row.welcomeSeenAt || row.pwaInstalledAt || row.pwaLastOpenedAt || row.unsubscribedAt || row.emailBouncedAt ||
-      row.emailsPausedAt || row.stepConfirmPausedAt || row.chasesPausedUntil || row.outsourceIntroSentAt || row.brokerCallbackRequestedAt ||
-      await db.outboundMessage.findFirst({where:{transactionId:sale.id,contactIds:{has:id}},select:{id:true}})) throw protectedContact();
+  if (await hasContactHistory(db,row)) throw protectedContact();
   const client=row.roleType==="vendor" || row.roleType==="purchaser";
   const peers=client?await db.contact.findMany({where:{propertyTransactionId:sale.id,roleType:row.roleType,
     id:{not:id},isPrincipal:true,...liveContacts(sale.activeBuyerRoundId)},select:{id:true,name:true},orderBy:{id:"asc"}}):[];
@@ -130,7 +123,7 @@ async function removal(db:SaleDb,ctx:SaleClient,request:RemovalRequest):Promise<
       ...(client?[{label:"Principal contacts left on this side",value:String(peers.length)}]:[])],
     body:"This permanently removes the contact from this file. Their portal link stops working and they stop receiving updates. This cannot be undone. No email is sent.",
     save:async()=>{
-      await deleteContact(id,ctx.scope,db);
+      await deleteContact(id,ctx.scope,who,sale.id,db);
       await db.outboundMessage.create({data:{transactionId:sale.id,type:"internal_note",isAuditNote:true,createdById:who.id,
         content:row.name+" removed from the file.",contactIds:[]}});
       return {note:"Contact removed from this file. No email sent.",result:{removed:true}};

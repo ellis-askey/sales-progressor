@@ -1403,15 +1403,48 @@ async function main() {
         return;
       }
       if (process.argv.includes("--contact-removal-comparison")) {
-        const {deleteContact}=await import("@/lib/services/contacts");
+        const {deleteContact,ContactHistoryError}=await import("@/lib/services/contacts");
         const transactionId=FIC.saleX1;
         const temp=await prisma.contact.create({data:{name:"Temporary helper",roleType:"vendor",
           isPrincipal:false,portalEligible:true,propertyTransactionId:transactionId}});
         const message=await prisma.portalMessage.create({data:{contactId:temp.id,transactionId,content:"Synthetic client reply"}});
-        const count=()=>prisma.portalMessage.count({where:{id:message.id}});
-        const before=await count();
-        await deleteContact(temp.id,{kind:"agency",agencyIds:[FIC.agencyA]});
-        console.log("Native removal comparison. Client reply count before, after",before,await count());
+        const actor=await prisma.user.findUniqueOrThrow({where:{id:FIC.userADirector}});
+        const scope={kind:"agency" as const,agencyIds:[FIC.agencyA]};
+        const attempt=async(id:string,txn:string|undefined=transactionId,who=actor)=>{
+          try { await deleteContact(id,scope,who,txn); return "removed"; }
+          catch(error){return error instanceof ContactHistoryError?"history":"denied";}
+        };
+        const helper=(name:string,fields:object={})=>prisma.contact.create({data:{
+          propertyTransactionId:transactionId,name,roleType:"vendor",isPrincipal:false,portalEligible:true,...fields}});
+        check("TSP protects the contact and the actual saved portal reply",
+          await attempt(temp.id)==="history" && !!(await prisma.portalMessage.findUnique({where:{id:message.id}})) &&
+          !!(await prisma.contact.findUnique({where:{id:temp.id}})));
+        const activity=await helper("Activity recipient");
+        await prisma.outboundMessage.create({data:{transactionId,type:"internal_note",createdById:actor.id,
+          content:"Synthetic activity",contactIds:[activity.id]}});
+        check("Contact ids held on file activity without a foreign key still block removal",await attempt(activity.id)==="history");
+        for(const fields of [{personGroupId:randomUUID()},{lastVisitedPortalAt:new Date()},{outsourceIntroSentAt:new Date()},
+          {unsubscribedAt:new Date()},{brokerCallbackRequestedAt:new Date()},{portalSettings:{theme:"light"}}]){
+          const linked=await helper("Protected helper",fields);
+          check("Protect saved contact field "+Object.keys(fields)[0],await attempt(linked.id)==="history");
+        }
+        const unused=await helper("Spare contact");
+        check("A changed file or viewer cannot remove a contact",
+          await attempt(unused.id,FIC.saleB1)==="denied" && await attempt(unused.id,transactionId,{...actor,role:"viewer"})==="denied" &&
+          !!(await prisma.contact.findUnique({where:{id:unused.id}})));
+        const limitedAgent=await prisma.user.create({data:{name:"Other handler",role:"negotiator",agencyId:FIC.agencyA,
+          canViewAllFiles:false,email:"limited-handler@fic.example"}});
+        check("The negotiator file ceiling still applies",await attempt(unused.id,transactionId,limitedAgent)==="denied");
+        const outcomes=await Promise.all([attempt(unused.id),attempt(unused.id)]);
+        check("A mistaken contact with no history is removable just once",
+          outcomes.filter(x=>x==="removed").length===1 && !await prisma.contact.findUnique({where:{id:unused.id}}));
+        const race=await helper("Incoming reply");
+        const [removed,incoming]=await Promise.all([attempt(race.id),
+          prisma.portalMessage.create({data:{contactId:race.id,transactionId,content:"Arriving as the contact is removed"}})
+            .catch((e:unknown)=>{ if ((e as {code?:string}).code!=="P2003") throw e; return null; })]);
+        check("A reply saved at the same time cannot disappear underneath a deletion",incoming?
+          removed!=="removed" && !!await prisma.portalMessage.findUnique({where:{id:incoming.id}}):removed==="removed");
+        console.log("NATIVE CONTACT PROTECTION CHECKS PASSED",passed);
         return;
       }
       if (process.argv.includes("--service-handover")) {

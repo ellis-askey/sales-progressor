@@ -7,7 +7,7 @@ import { assignedTransactionWhere } from "@/lib/security/access-scope";
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
-import { createContact, deleteContact } from "@/lib/services/contacts";
+import { createContact, deleteContact, ContactHistoryError } from "@/lib/services/contacts";
 import { ContactRole } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getAccessScope } from "@/lib/security/access-scope";
@@ -92,10 +92,10 @@ export async function DELETE(req: NextRequest) {
   }
 
   try {
-    await deleteContact(contactId, getAccessScope(session));
+    await deleteContact(contactId, getAccessScope(session), session.user);
     return NextResponse.json({ success: true });
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Failed to delete contact";
-    return NextResponse.json({ error: message }, { status: 403 });
+    if (err instanceof ContactHistoryError) return NextResponse.json({ error: err.message }, { status: 409 });
+    return NextResponse.json({ error: "Cannot remove this contact." }, { status: 403 });
   }
 }

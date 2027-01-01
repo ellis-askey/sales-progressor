@@ -877,7 +877,11 @@ export function ContactsSection({
     setContacts((list) => list.filter((c) => c.id !== contactId));
     startTransition(async () => {
       try {
-        await deleteContactAction(contactId, transactionId);
+        const result = await deleteContactAction(contactId, transactionId);
+        if (!result.ok) {
+          setContacts(prevContacts);
+          toast.error(result.error);
+        }
         setConfirmDelete(null);
       } catch {
         setContacts(prevContacts);

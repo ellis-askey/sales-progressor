@@ -19,6 +19,7 @@ import { getAccessScope, scopeOwnershipWhere } from "@/lib/security/access-scope
 import {
   createContact,
   deleteContact,
+  ContactHistoryError,
   createContactForScope,
   updateContactForScope,
   reissuePortalTokenForScope,
@@ -97,17 +98,15 @@ export async function updateContactAction(input: {
 
 export async function deleteContactAction(contactId: string, transactionId: string) {
   const session = await requireSession();
-  const scope = getAccessScope(session);
-  const txWhere = scopeOwnershipWhere(scope, transactionId);
-  const contact = await prisma.contact.findFirst({
-    where: { id: contactId, transaction: txWhere },
-    select: { name: true },
-  });
-  await deleteContact(contactId, scope);
-  if (contact) {
+  try {
+    const contact = await deleteContact(contactId, getAccessScope(session), session.user, transactionId);
     await logActivity(transactionId, `${contact.name} removed from the file.`, session.user.id);
+    revalidateTx(transactionId);
+    return { ok: true } as const;
+  } catch (error) {
+    if (error instanceof ContactHistoryError) return { ok: false, error: error.message } as const;
+    throw error;
   }
-  revalidateTx(transactionId);
 }
 
 export async function generatePortalTokenAction(
