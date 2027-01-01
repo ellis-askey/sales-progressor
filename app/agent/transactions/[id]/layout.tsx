@@ -492,16 +492,6 @@ async function FileShell({ id, children }: { id: string; children: React.ReactNo
         purchaseType={transaction.purchaseType ?? null}
       />
 
-      {/* Badge counts (Reminders + To-Do) stream in without blocking paint. */}
-      <Suspense fallback={null}>
-        <TabBadgeCounts
-          transactionId={transaction.id}
-          agencyId={session.user.agencyId ?? ""}
-          transactionStatus={transaction.status}
-          isInternalStaff={isInternalStaff}
-        />
-      </Suspense>
-
       <FileProgressProvider seed={progressSeed} fallbackPercent={progress.percent}>
         {/* ── Zone 1: Hero ── */}
         <div id="file-hero" className="agent-bloom" style={{ marginBottom: 20, scrollMarginTop: 12 }}>
@@ -576,6 +566,15 @@ async function FileShell({ id, children }: { id: string; children: React.ReactNo
             </GlassCard>
           }
         >
+          {/* Stream the existing counts inside the tab bar's provider. */}
+          <Suspense fallback={null}>
+            <TabBadgeCounts
+              transactionId={transaction.id}
+              agencyId={session.user.agencyId}
+              transactionStatus={transaction.status}
+              isInternalStaff={isInternalStaff}
+            />
+          </Suspense>
           {children}
         </FileTabsChrome>
       </FileProgressProvider>

@@ -1019,14 +1019,22 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
       expect(sections[1].count).toBeGreaterThan(0);
       expect(sections[1].count).toBe(details.total - details.done);
       expect(sections[1].count).toBe(details.remaining);
-      // Independently check the actual File setup panel. The overview's initial
-      // badge reporter currently sits outside FileTabsChrome's context provider.
-      const setupBadge = page.locator('.agent-tab-bar a[href="' + file + '/setup"]');
-      const label = (await setupBadge.innerText()).trim();
-      if (/\d/.test(label) || process.env.MCP_CHECK_INITIAL_BADGE === "1") {
-        await expect(setupBadge).toContainText(String(details.remaining));
+      // The first route is Overview. No panel has reported a count yet.
+      for (const key of ["setup","reminders","todos"]) {
+        const section = sections.find(t=>t.key===key)!;
+        const count = section.count ?? 0;
+        if (process.env.MCP_CHECK_INITIAL_BADGE === "1" && key !== "setup") {
+          expect(count).toBe(key==="todos" ? 2 : 1);
+        }
+        if (count) {
+          const link=page.locator('.agent-tab-bar a[href="'+file+'/'+key+'"]');
+          await expect(link).toHaveText(new RegExp("(?:^|\\D)"+count+"\\s*$"),{ timeout: 45000 });
+        }
       }
-      else console.log("TSP comparison: Overview omits the initial File setup badge.");
+      if (process.env.MCP_CHECK_INITIAL_BADGE === "1") {
+        await page.locator(".agent-tab-bar").first().screenshot({path:"../mcp-initial-file-counts.png",animations:"disabled"});
+        console.log("Overview shows setup, Reminders and To-Do before opening any panel.",details.remaining,1,2);
+      }
       await page.goto(sections[1].url, { waitUntil: "domcontentloaded" });
       await expect(page.getByRole("heading", { name: "File setup", exact: true }).first()).toBeVisible();
       await expect(page.getByText(details.done + " of " + details.total, { exact: true }).first()).toBeVisible();

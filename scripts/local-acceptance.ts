@@ -1261,6 +1261,13 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       AND source='jan04-survey-booking' AND ((guide='help.w037' AND version=4) OR (guide='help.w039' AND version=7))`)).rows.length === 2 &&
       (await count()) === original + ids.length + 320 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
 
+    const initialCountsDecision = migration("20270102010630_help_initial_counts");
+    await admin.query(initialCountsDecision);
+    await admin.query(initialCountsDecision);
+    check("Help: file counts on first open", (await admin.query(`SELECT guide FROM "HelpRevision" WHERE decision='draft' AND actor IS NULL
+      AND source='jan04-initial-counts' AND ((guide='help.w022' AND version=15))`)).rows.length === 1 &&
+      (await count()) === original + ids.length + 321 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
+
     const { guides, validCopy } = await import("../lib/command/help/registry");
     const proposals = await admin.query(`SELECT * FROM (
       SELECT DISTINCT ON (guide) guide, copy, source FROM "HelpRevision" ORDER BY guide,version DESC
@@ -1277,6 +1284,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       /document/i.test(connection.copy.finish) && /separate approval/i.test(connection.copy.finish));
 
     await admin.query("ROLLBACK TO SAVEPOINT seeded");
+    newGuides.push("help.w022");
     newGuides.push("help.w037", "help.w039");
     newGuides.push("help.w026");
     newGuides.push("help.w039");
@@ -1554,6 +1562,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     await admin.query(quoteRecipientDecision);
     await admin.query(brokerApplicationDecision);
     await admin.query(surveyBookingDecision);
+    await admin.query(initialCountsDecision);
     check("Help: edited or released assistant guidance is protected", (await count()) === protectedCount);
     check("Help: no changes to edited, released, rejected, stale or superseded guides",
       JSON.stringify(before) === JSON.stringify(await history()));

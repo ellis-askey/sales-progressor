@@ -125,6 +125,20 @@ async function main() {
         await app.propertyTransaction.update({where:{id:sample.id},data:{activeBuyerRoundId:round.id}});
         await app.contact.create({data:{propertyTransactionId:sample.id,buyerRoundId:round.id,
           name:"Avery Example",roleType:"purchaser",isPrincipal:true}});
+        if (process.env.MCP_CHECK_INITIAL_BADGE === "1") {
+          const fields={agencyId:FIC.agencyA,transactionId:sample.id,createdById:pilot.id};
+          await app.manualTask.createMany({data:[
+            {...fields,title:"Open task"},
+            {...fields,title:"Second open task"},
+            {...fields,title:"Already finished",status:"done"},
+            {...fields,title:"Internal work",isInternalSelfAssigned:true},
+          ]});
+          const due=new Date(Date.now()-86400000);
+          const rule=await app.reminderRule.create({data:{name:"Unfinished file step",targetMilestoneCode:"PM9"}});
+          const log=await app.reminderLog.create({data:{transactionId:sample.id,reminderRuleId:rule.id,buyerRoundId:round.id,
+            status:"active",nextDueDate:due}});
+          await app.chaseTask.create({data:{transactionId:sample.id,reminderLogId:log.id,buyerRoundId:round.id,dueDate:due}});
+        }
         for (const code of ["PM9","PM10"]) {
           const def=await app.milestoneDefinition.findFirstOrThrow({where:{code}});
           await app.milestoneCompletion.create({data:{transactionId:sample.id,buyerRoundId:round.id,

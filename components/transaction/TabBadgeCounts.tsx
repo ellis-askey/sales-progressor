@@ -1,12 +1,6 @@
-// Streams the Reminders + To-Do tab badge counts into the tab bar without
-// blocking the file's first paint.
-//
-// 2026-09-20 (Layer 1): tab panels are now separate route segments that only
-// render when their tab is visited, so their in-panel TabBadgeReporter no
-// longer fires on open — the counts would sit at 0 until you clicked the tab.
-// The layout mounts this tiny async loader under <Suspense> instead: it does
-// only the two cheap count queries and pushes the numbers up through the same
-// TabBadgeReporter bridge, a beat after the shell paints.
+// Stream the three existing file counts after the shell paints.
+// FileTabsChrome owns the reporter context. Like the panels, use the
+// session's nullable agency id for staff on an already authorised file.
 
 import type { TransactionStatus } from "@prisma/client";
 import { getReminderLogsCached, listManualTasksCached } from "@/lib/services/cached-fetchers";
@@ -16,7 +10,7 @@ import { TabBadgeReporter } from "@/components/transaction/TabBadgeReporter";
 
 type Props = {
   transactionId: string;
-  agencyId: string;
+  agencyId: string | null;
   transactionStatus: TransactionStatus;
   isInternalStaff: boolean;
 };

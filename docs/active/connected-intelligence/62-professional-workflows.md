@@ -150,6 +150,14 @@ Guide counts cannot establish a percentage of professional functionality. Use th
 - [x] **Help impact** W037 and W039 start have [private proposals](../../../prisma/migrations/20270102010620_help_current_survey_booking/migration.sql). No release.
 - [ ] On reviewed staging, compare the current buyer's portal, agent confirmation and undo in both hosted assistants. Verify the provisional hold and the two existing appearances. Review older records separately.
 
+### Counts before opening a file tab
+
+- [x] [Survey booking](https://github.com/ellis-askey/sales-progressor/commit/c660905e) matched GitHub. W022. The [file layout](../../../app/agent/transactions/%5Bid%5D/layout.tsx) mounts the [existing counts](../../../components/transaction/TabBadgeCounts.tsx) within [FileTabsChrome](../../../components/transaction/FileTabsChrome.tsx). Internal staff use the same nullable agency identifier as the file panels after existing access checks. No new count rules or task changes.
+- [x] [File sections](../../../scripts/mcp-pilot-verify.ts) passed 137 checks. The [signed-in browser](../../../e2e/mcp-auth-roundtrip.spec.ts) matched the file bar to chat before opening the tabs. Eight setup items, one actionable reminder and two open tasks. The setup panel confirmed eight. The finished and internal tasks were excluded. The screenshot still shows the older WhatsApp tab on this base. The connector omitted it. Verify its removal as part of [the separate release hold](#retired-integration).
+- [x] Local checks passed. The signed-in browser passed all three checks. Compared the file bar before opening each tab with the file setup panel on the same synthetic file. Also 224 acceptance checks, 776 tests in 85 suites and TypeScript. Counts overlap. Hosted checks remain open.
+- [x] **Help impact** W022 start [private proposal](../../../prisma/migrations/20270102010630_help_initial_counts/migration.sql). Existing FileTabsChrome, [shared-count-badge](../../../app/dev/canonical/discovery.ts) and animated number. Only the reporter moved. No change to the bar’s rendering or approval status.
+- [ ] Verify the matching reviewed build in both clients. Check a file on hold, no work, a returning user, restricted roles and internal accounts across the two appearances. The connector can show fewer tasks where its access is narrower. Signed-in visual acceptance remains separate.
+
 ### Approved corrections on 1 January
 
 The founder approved all 17 items below. An unchecked item needs implementation or verification. No repeat decision is required. Keep credentials and payments in TSP and the 6am schedule as it is. Earlier failed comparisons are historical evidence. The current status here supersedes previous requests for these decisions.
@@ -170,7 +178,7 @@ The founder approved all 17 items below. An unchecked item needs implementation 
 - [x] A new broker fee needs a real application to count as earned. Keep received payments and older records.
 - [x] Correct the Nudge evidence in Help only. The colleague gets a bell alert. Boardwalk is separate.
 - [x] Use current buyer survey quotes when booking and undoing. Preserve older quotes and settled fees.
-- [ ] Show the existing File setup, Reminders and To-Do counts on first open.
+- [x] Show the existing File setup, Reminders and To-Do counts on first open.
 
 ### Finishing and reopening a review
 
@@ -234,7 +242,7 @@ The founder approved all 17 items below. An unchecked item needs implementation 
 - [x] Counts cover setup items, actionable reminders and visible open tasks. The [pilot](../../../scripts/mcp-pilot-verify.ts) checked the director, assigned and unassigned negotiators, a progressor, loss of access, a different agency, a previous buyer, a satisfied step, an escalated chase, a snooze, a hold and restricted tasks. Repeating the read left even an overdue log without a chase unchanged. The native [reminder service](../../../lib/services/reminders.ts) can repair the ledger when the page opens. Chat only counts.
 - [x] Passed 137 isolated pilot checks including 16 file navigation comparisons, 46 HTTP, 448 general, 284 database and 203 acceptance checks. All 1,130 tests passed in 132 suites. Both signed-in cases passed on rerun using the panel as the source for setup progress. The director’s nine links matched the page in order. The separate initial tab count comparison remains open below. Local server logs included aborted requests and failed Stripe.js loads. No live delivery or payments.
 - [x] **Help impact** W022 retry and W034 start. [Private proposals](../../../prisma/migrations/20270101230000_help_mcp_file_sections/migration.sql) retain existing access restrictions. Nothing published.
-- [ ] Verify both hosted clients, including the pilot gate. W034 remains partial. Read and reply to the pilot conversation in TSP. The first signed-in run failed to see the initial File setup badge. Two local runs showed no number on Overview. Opening the actual panel confirmed eight outstanding items, matching the read. [The initial reporter](../../../components/transaction/TabBadgeCounts.tsx) currently mounts **outside** the [tab provider](../../../components/transaction/FileTabsChrome.tsx) in the file layout. Decision pending on showing existing counts in TSP. Check with `MCP_CHECK_INITIAL_BADGE=1` on a corrected build. Compare counts on the reviewed build for each role. Restricted tasks may make the chat count lower.
+- [ ] Verify both hosted clients, including the pilot gate. The initial runs could see setup items in the panel but no number in Overview. See [the approved correction and retest](#counts-before-opening-a-file-tab).
 
 ### Correcting steps for the right buyer
 
