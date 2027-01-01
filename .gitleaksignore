@@ -106,3 +106,6 @@ cb608af283f1a23e9a1319db88fc3a05540373af:lib/command/help/decisions.jsonl:generi
 
 # Verified the review-access.ts checksum for portal invitation approvals.
 e8f2a173a46105b6da7696954852a3e15308c6f1:lib/command/help/decisions.jsonl:generic-api-key:344
+
+# Verified the review-access.ts checksum for referral fee approvals.
+63d7eebf71171e635ffe6d4e8444ce6127bb1788:lib/command/help/decisions.jsonl:generic-api-key:345
