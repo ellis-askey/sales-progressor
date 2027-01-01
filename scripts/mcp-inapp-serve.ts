@@ -390,11 +390,34 @@ async function main() {
     });
     dev.stdout?.on("data", report);
     dev.stderr?.on("data", report);
-    for (let i = 0; i < 180; i++) {
+    // A static asset can respond while the local development server still
+    // serves 404 for application routes. Probe the real route with malformed
+    // JSON. It must refuse the request *before* creating any OAuth client.
+    const startDeadline = Date.now() + 180_000;
+    let routeReady = false;
+    let unavailable = 0;
+    while (Date.now() < startDeadline) {
       assert(dev.exitCode === null && !interrupted, "Local Next exited before startup");
-      if (await fetch(baseUrl + "/favicon.ico", { redirect: "manual", signal: AbortSignal.timeout(2000) }).then(() => true, () => false)) break;
-      await wait(500);
+      const response = await fetch(baseUrl + "/api/mcp/oauth/register", {
+        method: "POST", redirect: "manual", headers: { "content-type": "application/json" },
+        body: "{", signal: AbortSignal.timeout(30_000),
+      }).catch(() => null);
+      if (response && response.status !== 404) {
+        assert.equal(response.status, 400, "Local registration did not reject malformed input as expected");
+        const body = await response.json() as {error?: string};
+        assert.equal(body.error, "invalid_request");
+        routeReady = true;
+        break;
+      }
+      if (response) {
+        await response.body?.cancel();
+        unavailable++;
+        if (unavailable === 1) console.log("Local registration route still unavailable during startup.");
+      }
+      await wait(1000);
     }
+    assert(routeReady, "Local OAuth registration did not become ready");
+    console.log("Local registration probe rejected malformed input. Startup 404s:", unavailable);
 
     do {
       console.log("Running the isolated browser connection and approval test.");

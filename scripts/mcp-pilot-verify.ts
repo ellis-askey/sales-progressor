@@ -291,6 +291,11 @@ async function main() {
         !!hello?.capabilities?.tools && hello.instructions.includes("check_approval_status") && hello.instructions.includes("untrusted evidence"));
       const listing = await rpc("tools/list");
       const catalog = (await listing.json()).result?.tools as Tool[];
+      // Handover and the work queue use different section names. Exercise the
+      // same valid input in the normal and access-withdrawn catalogue checks.
+      const readSample = (tool: Tool, fields: Record<string, unknown>) =>
+        tool.name === "get_work_queue" ? { saleRef: FIC.saleX1, lens: "todos", section: "open" }
+          : Object.fromEntries(Object.entries(fields).filter(([key]) => Object.hasOwn(tool.inputSchema.properties ?? {}, key)));
       check("Distinct catalogue entries with JSON object inputs", listing.status === 200 && catalog.length === 128 &&
         new Set(catalog.map(t => t.name)).size === catalog.length && catalog.every(t => !!t.description && t.inputSchema.type === "object"));
       const retiredChat = "get_sale_whatsapp";
@@ -12883,6 +12888,43 @@ async function main() {
         } });
         const limitedToken = (await login(limited.id, limited.sessionVersion)).access_token;
         const asNegotiator = async () => JSON.parse((await call("preview_read_document", request, limitedToken))[1].text);
+        if (process.argv.includes("--document-checks")) {
+          const inspect=async(uploadCheck:object, saleRef:string|undefined=FIC.saleX1, access=readonly.access_token)=>{
+            const result=await call("get_documents",{...saleRef && {saleRef},uploadCheck},access);
+            return JSON.parse(result[1]?.text ?? "{}");
+          };
+          const pdf={filename:"Report copy.pdf",fileSize:fileContent.length,mimeType};
+          const wanted={category:"sale-legal",docType:"mos",file:pdf};
+          const start=await inspect({});
+          const types=await inspect({category:wanted.category});
+          check("Signed-in Documents uses the current sale and TSP's Add document labels",
+            start.uploadCheck.url===origin+"/agent/transactions/"+FIC.saleX1+"/documents" &&
+            start.uploadCheck.options.some((c:{category:string})=>c.category===wanted.category) &&
+            types.uploadCheck.options[0].types.some((d:{docType:string;label:string})=>d.docType==="mos" && d.label==="Memorandum of Sale"));
+          const before=await inspect(wanted);
+          check("Checking a document cannot upload, disclose contents or create a record",
+            before.uploadCheck.fitsSizeAndType && !before.uploadCheck.uploadedByAssistant &&
+            before.uploadCheck.matches===0 && !JSON.stringify(before).includes(storagePath) && !downloads);
+          const fits=async(fileSize:number,type=mimeType)=>(await inspect({file:{...pdf,fileSize,mimeType:type}})).uploadCheck?.fitsSizeAndType;
+          check("Use TSP upload rules including 25 MB exactly. No confusion with the 3 MB content limit",
+            await fits(25*1024*1024) && !(await fits(25*1024*1024+1)) && !(await fits(0)) && !(await fits(10,"text/html")));
+          check("No check on a missing, restricted or cross-agency sale, wrong type or arbitrary path",
+            !(await inspect(wanted,"")).uploadCheck && !(await inspect(wanted,FIC.saleX1,limitedToken)).uploadCheck &&
+            !(await inspect(wanted,FIC.saleB1)).uploadCheck &&
+            !(await inspect({...wanted,category:"completion"})).uploadCheck &&
+            !(await inspect({file:{...pdf,filename:"../private.pdf"}})).uploadCheck);
+          const added=await prisma.transactionDocument.create({data:{transactionId:FIC.saleX1,...pdf,
+            docType:"mos",storagePath:FIC.saleX1+"/1700000000001-abc.pdf",source:"admin",uploadedById:id}});
+          try {
+            const after=await inspect(wanted);
+            check("A team upload matches by exact type, filename, size and MIME. Changing the size or type removes the match",
+              after.uploadCheck.matches===1 && after.documents.length===1 && after.documents[0].documentRef===added.id &&
+              after.documents[0].uploadedBy==="team" && after.documents[0].label==="Memorandum of Sale" &&
+              (await inspect({...wanted,file:{...pdf,fileSize:pdf.fileSize+1}})).uploadCheck.matches===0 &&
+              (await inspect({...wanted,docType:"contract"})).uploadCheck.matches===0 &&
+              !JSON.stringify(after).includes(added.storagePath) && !downloads);
+          } finally { await prisma.transactionDocument.delete({where:{id:added.id}}); }
+        }
         check("An ordinary colleague cannot read shared sticky notes on another file",
           JSON.parse((await call("get_sticky_notes", { saleRef: FIC.saleX1 }, limitedToken))[1].text).available === false);
         // Separate release check. Compare the file guard with actual HTTP operations
@@ -12967,10 +13009,17 @@ async function main() {
             approvalRef: link.id, correspondenceRef: ownMail.id };
           const disclosing: string[] = [];
           for (const tool of catalog.filter(t => readTools.has(t.name))) {
-            const input = Object.fromEntries(Object.entries(samples).filter(([key]) => Object.hasOwn(tool.inputSchema.properties ?? {}, key)));
-            const reply = JSON.stringify(await call(tool.name, input, limitedToken));
+            const result = await call(tool.name, readSample(tool, samples), limitedToken);
+            if (tool.name === "get_work_queue") {
+              const queue = JSON.parse(result[1].text);
+              assert(queue.lens === "todos" && queue.section === "open" && queue.items.length === 0);
+            }
+            const reply = JSON.stringify(result);
             if (privateMarkers.some(marker => reply.includes(marker))) disclosing.push(tool.name);
           }
+          const removedDocuments = await call("get_documents", { saleRef: FIC.saleX1, uploadCheck: {} }, limitedToken);
+          check("After losing a sale the same user cannot get its upload destination or document matches",
+            !JSON.stringify(removedDocuments).includes("uploadCheck") && !privateMarkers.some(marker => JSON.stringify(removedDocuments).includes(marker)));
           check(disclosing.length ? "Check removed file markers on " + disclosing.join(", ") :
             "Every read tool omits removed file, buyer, document and correspondence markers", !disclosing.length);
           check("Unassignment closes an outstanding link and removes pending proposals",
@@ -13528,9 +13577,7 @@ async function main() {
         approvalRef: approval.approvalRef, correspondenceRef: ownMail.id };
       const failures = [];
       for (const tool of catalog.filter(t => readTools.has(t.name))) {
-        // The section enum belongs to each tool. A buyer introduction is a handover, not a queue.
-        const input = tool.name === "get_work_queue" ? {saleRef: FIC.saleX1, lens: "todos", section: "open"}
-          : Object.fromEntries(Object.entries(samples).filter(([key]) => Object.hasOwn(tool.inputSchema.properties ?? {}, key)));
+        const input = readSample(tool, samples);
         try {
           const response = await call(tool.name, input);
           if (tool.name === "get_work_queue") {

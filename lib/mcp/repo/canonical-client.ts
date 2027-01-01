@@ -29,6 +29,8 @@ import { recordAudit, type McpActor } from "@/lib/mcp/audit";
 import { sweepByChunks } from "@/lib/mcp/repo/sweep";
 import { currentPortalWhere, liveContacts } from "./current-buyer";
 import { activityCopy } from "../secure-copy";
+import { isDeepStrictEqual } from "node:util";
+import { docCategoryLabel, docLabel } from "@/lib/portal-documents";
 
 const DAY_MS = 86_400_000;
 const MAX_LIST = 200;
@@ -167,11 +169,12 @@ export async function canonicalPortalEngagement(mcp: McpPrisma, scope: AccessSco
 type DocRow = { id: string; filename: string; mimeType: string; fileSize: number; source: string; docType: string | null; sharedWithOtherSide: boolean; contactId: string | null; uploadedById: string | null; createdAt: Date };
 const docOut = (d: DocRow) => ({
   documentRef: d.id,
-  filename: d.filename,
+  filename: activityCopy(d.filename),
   mimeType: d.mimeType,
   fileSize: d.fileSize,
   source: d.source, // portal | agent | ...
   docType: d.docType,
+  label: docLabel(d.docType), category: docCategoryLabel(d.docType),
   uploadedBy: d.contactId ? "client" : d.uploadedById ? "team" : "unknown",
   sharedWithOtherSide: d.sharedWithOtherSide,
   uploadedAt: d.createdAt.toISOString(),
@@ -283,12 +286,36 @@ export function registerCanonicalClientTools(server: McpServer, scope: AccessSco
     {
       title: "Document metadata (per sale, or agency-wide recent)",
       description:
-        "Document METADATA only — filename, type, size, source (portal/agent), who uploaded (client/team), shared-with-other-side flag, and date. This tool never returns contents or storage paths. Use preview_read_document separately for a specific document if available. With a saleRef: that sale's full document list. Without a saleRef: the most-recent documents across the LIVE book (total is exact, the list returns the most-recent N).",
-      inputSchema: { saleRef: z.string().optional().describe("Omit for the agency-wide recent list; pass a saleRef for one sale's documents"), limit: z.number().int().min(1).max(200).optional().describe("Agency-wide only: max documents returned (default/cap 200); total is exact regardless") },
+        "Document METADATA only — filename, type, size, source (portal/agent), who uploaded (client/team), shared-with-other-side flag, and date. This tool never returns contents or storage paths. Use preview_read_document separately for a specific document if available. For one sale use uploadCheck with {} to see the signed-in Documents tab and categories. Give a category key for the types and a docType key to check matching records. Optional file includes its name, MIME and exact bytes count only. Never submit contents or a private link. Choose and upload the file in TSP then check again. A match cannot prove contents. With a saleRef: that sale's full document list. Without a saleRef: the most-recent documents across the LIVE book (total is exact, the list returns the most-recent N).",
+      inputSchema: {
+        saleRef: z.string().trim().min(1).max(128).optional().describe("Omit for the agency-wide list. Required for uploadCheck."),
+        limit: z.number().int().min(1).max(200).optional().describe("Agency-wide only. At most 200."),
+        uploadCheck: z.object({
+          category: z.string().min(1).max(80).optional(), docType: z.string().min(1).max(80).optional(),
+          file: z.object({filename:z.string().trim().min(1).max(255), mimeType:z.string().min(1).max(128),
+            fileSize:z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER)}).strict().optional(),
+        }).strict().optional(),
+      },
     },
     async (a: Record<string, unknown>) => {
       const saleRef = typeof a.saleRef === "string" && a.saleRef.trim() ? a.saleRef.trim() : null;
       const limit = typeof a.limit === "number" ? a.limit : undefined;
+      if (a?.uploadCheck !== undefined) {
+        const audit = { saleRef, uploadCheck: true };
+        return run("get_documents", audit, async () => {
+          if (!saleRef || limit !== undefined) return null;
+          const row = await canonicalDocuments(mcp, scope, { saleRef });
+          if (!row || !("saleRef" in row) || row.saleRef !== saleRef) return null;
+          const { checkDocument } = await import("./document-check");
+          const check = await checkDocument({mcp,scope,actor,
+            baseUrl:process.env.MCP_PUBLIC_BASE_URL || process.env.NEXT_PUBLIC_BASE_URL},
+            saleRef,row.documents,a.uploadCheck as Parameters<typeof checkDocument>[3]);
+          // Recheck visibility and the current document list after reading the live file tabs.
+          if (!check || !isDeepStrictEqual(row,await canonicalDocuments(mcp,scope,{saleRef}))) return null;
+          return { saleRef, address:row.address, uploadCheck:check, note:check.note,
+            documents:row.documents.filter(d => check.matchingRefs.includes(d.documentRef)) };
+        }, () => "checked document metadata", saleRef ?? undefined);
+      }
       return run("get_documents", a ?? {}, () => canonicalDocuments(mcp, scope, { saleRef, limit }), (d) => (saleRef ? `${(d as { count?: number }).count ?? 0} documents` : `${(d as { total?: number }).total ?? 0} documents on the live book`), saleRef ?? undefined);
     },
   );

@@ -177,6 +177,16 @@ Guide counts cannot establish a percentage of professional functionality. Use th
 - [x] **Help impact** W018 and W019 answer [private proposals](../../../prisma/migrations/20270102012000_help_mcp_saved_fields/migration.sql). No publication or change to audiences.
 - [ ] Compare the original in TSP with both hosted clients. Try a second author, a stale revision and one changed email address. Keep unreviewed solicitor information, files, custom invitations, removing attached drafts and final submission in TSP.
 
+### Checking a document before and after upload
+
+- [x] [Saved fields](https://github.com/ellis-askey/sales-progressor/commit/c979917d) matched GitHub. W033. Ask for the categories and types in Add document using `get_documents` and uploadCheck on one sale. The [check](../../../lib/mcp/repo/document-check.ts) uses TSP’s category names and size and format rules. Follow the signed-in Documents link. A match on name, size, format and type cannot prove file contents or who added the file.
+- [x] [Storage authorisation](../../../app/api/transactions/%5Bid%5D/documents/upload-url/route.ts) and [saving the document](../../../app/api/transactions/%5Bid%5D/documents/route.ts) stay in TSP under [Phase 4](50-phase4-plan.md). No bytes, upload credential or private link in this check. Reread the authorised list to check the entry. Reading contents needs separate approval for one supported document up to 3 MB. The upload limit is 25 MB.
+- [x] The first file-access run passed document checks then stopped because the test asked for a handover section on the To-Do list. Both catalogue passes now use the open tasks section. The test checks that no assigned work, document destination or previous approval survives loss of access. The first two browser scenarios both received 404 on registration before sign-in. The local harness now waits for the actual route to refuse malformed input. Real test registrations must still succeed on their first attempt.
+- [x] Local checks passed on isolated sales. 453 general and document checks, 139 access checks, 46 HTTP checks, 284 database checks, 227 acceptance checks and three signed-in Chromium scenarios. Counts overlap. Before the successful run, one attempt stopped under memory pressure and another ended before registration. The first signed-in click left the panel closed. The browser now checks that the panel actually opens before matching category, type and size. Nothing uploaded.
+- [x] All 1,249 tests in 149 suites passed. The first type check found a repeated fragment in the generated Next.js route types after the local server closed. Regenerated those types and TypeScript passed. No hosted run.
+- [x] **Help impact** W033 finish [private proposal](../../../prisma/migrations/20270102013000_help_mcp_document_check/migration.sql) distinguishes the two limits. No publication or access change.
+- [ ] Use both hosted assistants to check a new attachment added in TSP, a duplicate name, denied access and an old buyer. Verify the selected document separately. File selection, upload, native rendering and large documents remain in TSP.
+
 ### Approved corrections on 1 January
 
 The founder approved all 17 items below. An unchecked item needs implementation or verification. No repeat decision is required. Keep credentials and payments in TSP and the 6am schedule as it is. Earlier failed comparisons are historical evidence. The current status here supersedes previous requests for these decisions.
@@ -1787,7 +1797,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w030 | Record the introductory call | D | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` `get_handover` `preview_record_handover` `record_handover` | Check costs in TSP. Recheck care timing and notifications after approval | [Pilot](../../../scripts/mcp-pilot-verify.ts) covers separate notes, moves, completion and stale approvals · [Buyer answers](#sale-parties) | — | — |
 | help.w031 | Keep a note or send email | D | `get_personal_settings` `get_sticky_notes` `preview_manage_sticky_note` `manage_sticky_note` `add_sale_note` `get_sale_activity` `preview_manage_sale_activity` `manage_sale_activity` `prepare_email` `preview_email` `send_email` `get_correspondence` `preview_resolve_email_suggestion` `resolve_email_suggestion` | Personal contact history, positioning sticky notes and follow-ups | [Pilot](../../../scripts/mcp-pilot-verify.ts) sticky changes and held email · [Suggestions](#suggestions-on-incoming-emails) · [Discussions](#file-activity-discussions) · [Activity privacy](#activity-privacy-on-a-shared-sale) · [Reply alerts](#activity-reply-alerts) · [Client sharing](#sharing-a-conversation-with-clients) · [Saved updates](#saved-client-updates) · [Signatures](#email-signatures-and-sign-offs) · [Assigned notes](#assigned-progressors-and-private-notes) · [Selected sellers](#named-seller-updates) · [Direct updates](#direct-client-updates) | — | — |
 | help.w032 | Invite or re-invite a client | D | `preview_invite_to_portal` `invite_to_portal` `get_portal_engagement` | Verify signed-in list and monitored delivery in both hosted clients | [Single held invite, replay and portal link rotation](../../../scripts/mcp-canonical-verify.ts) · [Invitations](#portal-invitations-and-resends) | — | — |
-| help.w033 | Add and find documents | P | `get_documents` `preview_read_document` `read_document` | Upload, large files and native rendering after per-document consent | [Sharing subset](../../../scripts/mcp-pilot-verify.ts), simulated storage | — | — |
+| help.w033 | Add and find documents | P | `get_documents` `preview_read_document` `read_document` | Check file details in chat. Choose and upload in TSP. Share contents separately | [Sharing subset](../../../scripts/mcp-pilot-verify.ts), simulated storage · [Add document](#checking-a-document-before-and-after-upload) | — | — |
 | help.w034 | Find file conversations | D | `get_sale_details` `get_correspondence` `search_inbound_correspondence` `preview_manage_sale_activity` `manage_sale_activity` | Staff-only pilot. Confirm eligibility on staging and in both clients | [Filed email, other agency denial and loss of access](#sale-outcome-checks) · [Pilot link](#sections-on-a-property-file) · [Staff conversations](#buyer-and-seller-conversations-in-the-staff-pilot) | — | — |
 | help.w035 | Retired chat integration | X | — | Withdraw the guide. No connector or automatic to-dos | [Retirement and refusal](#retired-integration) | — | — |
 | help.w036 | Confirm what has happened | D | `get_sale_milestones` `preview_milestone_confirmation` `confirm_milestone` `get_checkpoints` `preview_checkpoint` `manage_checkpoint` `preview_manage_booking` `manage_booking` | Exercise step-specific details, dependencies and date rules | [Checkpoint read, blocked side and unapproved change refused](../../../scripts/mcp-canonical-verify.ts) and [reminder cases](#clearing-a-reminder) · [Search dates](#expected-search-results) · [Direct bookings](#direct-bookings) | — | — |
@@ -1889,8 +1899,8 @@ The guide list covers professional goals. This second view counts code reference
 | Status | Action names | API methods |
 | --- | ---: | ---: |
 | R | 301 | 78 |
-| G | 4 | 25 |
-| H | 66 | 43 |
+| G | 4 | 23 |
+| H | 66 | 45 |
 | X | 21 | 29 |
 
 - **R** has a related MCP operation to investigate. It can be a subset. For example, a chain can be created through MCP. Starting a chain and connecting its first neighbour atomically from the Hub needs a separate check.
@@ -2352,8 +2362,8 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | `POST /api/support/attachments/upload-url` | G | — |
 | `PATCH /api/transactions/[id]` | R | `amend_sale_details` |
 | `GET /api/transactions/[id]/documents` | R | `get_documents` |
-| `POST /api/transactions/[id]/documents` | G | — |
-| `POST /api/transactions/[id]/documents/upload-url` | G | — |
+| `POST /api/transactions/[id]/documents` | H | — |
+| `POST /api/transactions/[id]/documents/upload-url` | H | — |
 | `GET /api/transactions/[id]/rounds/[roundId]` | R | `get_buyer_history` |
 | `POST /api/transactions/price` | R | `amend_sale_price` |
 | `POST /api/transactions/status` | R | `change_status` |
@@ -2479,6 +2489,7 @@ After branch review and staging approval, use two separate disposable sales and 
 | “Finish the file review. I’ve changed my mind. Please put it back.” | Check the date and the author’s alert after each change. Repeat the old request and compare against the open list. Leave the hold in place. | — | — |
 | “Show me the buyer conversation on this file. Leave it unread.” | Compare both sides with the staff pilot. Approve marking one side read separately. Approve a staff reply, try again after replacing the buyer and removing access. No client notification or chase. | — | — |
 | “Which details do I still need to check against my memorandum?” | Check one draft as its author. Approve only one detail. Compare another revision. The document still needs separate approval before sharing. | — | — |
+| “Where do I add my memorandum and is there already a matching copy?” | Open the right sale in TSP. Compare category and size. Recheck after a signed-in upload. Never infer the contents from the filename. | — | — |
 | “Why hasn’t this chase gone out? What else needs attention across my files?” | Compare a paused sale with a missing address, queued notice, forecast and actual receipt. Never infer a platform job outcome from a schedule. | — | — |
 | “Is this month’s agency total final? Did that credit come off?” | Check the live UK month, credit and issued items with a director. Retry without Business administration, as a negotiator and as a progression owner. Keep payment details inside TSP. | — | — |
 | “Why is there still a fee after reversing exchange? Can I reply to TSP?” | Match Steps. Check the amount, reason, question and proposed reply. Refuse a different question, removed access or duplicate response. The charge can only be decided by TSP. | — | — |

@@ -1066,6 +1066,30 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
       await expect(page.getByText(details.done + " of " + details.total, { exact: true }).first()).toBeVisible();
       await expect(page.getByText("est. " + details.remaining + " mins left", { exact: true })).toBeVisible();
       console.log("Director matched all nine links. The File setup panel confirms", details.remaining, "items remaining.");
+      if (process.env.MCP_CHECK_DOCUMENTS === "1") {
+        const docUrl = sections.find(t=>t.key==="documents")!.url;
+        const reply=js<{uploadCheck:{url:string;options:{label:string;types:{label:string}[]}[];fitsSizeAndType:boolean}}>(
+          await account.callTool({name:"get_documents",arguments:{saleRef,uploadCheck:{
+            category:"sale-legal",docType:"mos",file:{filename:"Example.pdf",fileSize:25*1024*1024,mimeType:"application/pdf"}
+          }}}));
+        expect(reply.uploadCheck.url).toBe(docUrl);
+        expect(reply.uploadCheck.fitsSizeAndType).toBe(true);
+        await page.goto(docUrl,{waitUntil:"load"});
+        // A cold local route can display the button before its click handler
+        // is available. Retry opening only. Never submit a file in this test.
+        const heading=page.getByText("Add a document",{exact:true}).first();
+        await expect(async()=>{
+          if (!await heading.isVisible()) {
+            await page.getByRole("button",{name:/Add document/i}).first().click({timeout:5000});
+          }
+          await expect(heading).toBeVisible({timeout:3000});
+        }).toPass({timeout:45000,intervals:[500,1500,3000]});
+        const choices=reply.uploadCheck.options[0];
+        await expect(page.locator('select:visible option[value="sale-legal"]').first()).toHaveText(choices.label);
+        await expect(page.locator('select:visible option[value="mos"]').first()).toHaveText(choices.types[0].label);
+        await expect(page.getByText(/PDF, image or Word document, up to 25 MB/).first()).toBeVisible();
+        console.log("Signed-in document destination, category, type and size agree with the assistant. Nothing uploaded.");
+      }
     }
     if (process.env.MCP_CHECK_CORRECTION==="1") {
       const saleRef=env.stepRef;
