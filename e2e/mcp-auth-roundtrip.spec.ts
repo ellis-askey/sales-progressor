@@ -129,6 +129,7 @@ async function signInForConsent(page: Page, email: string) {
     } else if (scope.includes("personal:settings")) {
       await expect(boxes).toHaveCount(3);
       await expect(page.getByText(/reminders, welcome call script, Hub weather postcode, sending addresses and personal and shared email templates/)).toBeVisible();
+      await expect(page.getByText("Share the number of phone alert registrations and when a notification service last accepted an alert.", { exact: false })).toBeVisible();
       await expect(page.getByText(/Your own New sale drafts include property and contact details. Sharing a memorandum needs permission to make changes and your separate approval each time. Your personal to-dos include notes and progress/)).toBeVisible();
       await expect(page.getByText(/Share your email signature text and sign-off/)).toBeVisible();
       await expect(page.getByText(/Test emails go to the owner only/)).toBeVisible();
@@ -520,6 +521,25 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     await page.goto(notifications, { timeout: 180000 });
     await expect(emailRow).toHaveAttribute("aria-checked", "true", { timeout: 60000 });
     await expect(phoneRow).toHaveAttribute("aria-checked", "true");
+    if (process.env.MCP_CHECK_ALERT_STATUS === "1") {
+      const diagnosis = js<{ notificationsPage: string; alertStatus: { email: { morningDigest: boolean; clientConfirmationEmails: boolean };
+        phone: { clientConfirmation: boolean; fileAssigned: boolean }; registrations: number; lastPushAcceptedAt: string | null;
+        pausedFiles: Array<{ saleRef: string; address: string }> } }>(await account.callTool({
+        name: "get_personal_settings", arguments: { section: "alertStatus" },
+      }));
+      expect(diagnosis.notificationsPage).toBe(notifications);
+      const status = diagnosis.alertStatus;
+      expect(status.email).toMatchObject({ morningDigest: false, clientConfirmationEmails: true });
+      expect(status.phone).toMatchObject({ clientConfirmation: true, fileAssigned: false });
+      expect(status.registrations).toBe(1);
+      expect(status.lastPushAcceptedAt).toBeTruthy();
+      expect(JSON.stringify(status)).not.toMatch(/example\.invalid|p256dh|endpoint|userAgent|private browser/i);
+      const sample = status.pausedFiles.find(t => t.saleRef === env.stepRef);
+      expect(sample?.address).toBe("17 Example Survey Lane");
+      await expect(page.getByText("Last used just now", { exact: true })).toBeVisible();
+      await expect(page.getByText("17 Example Survey Lane", { exact: true }).first()).toBeVisible();
+      console.log("Phone registration and paused sale match the director's Notifications screen. No alert sent.");
+    }
     await page.waitForLoadState("load");
     const saved = page.waitForResponse(r => r.request().method() === "POST" && r.url() === notifications && !!r.request().headers()["next-action"]);
     await emailRow.click();
@@ -1712,6 +1732,7 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
         const specimen = frame.contentFrame();
         await expect(specimen.getByRole("checkbox")).toHaveCount(3, { timeout: 10000 });
         await expect(specimen.locator("form")).toHaveCount(0);
+        await expect(specimen.getByText("Share the number of phone alert registrations and when a notification service last accepted an alert.", { exact: false })).toBeVisible();
         await expect(specimen.getByRole("checkbox").first()).not.toBeChecked();
       };
       await expect(async () => {

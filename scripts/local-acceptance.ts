@@ -1121,6 +1121,13 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       AND source='jan04-file-sections' AND ((guide='help.w022' AND version=11) OR (guide='help.w034' AND version=2))`)).rows.length === 2 &&
       (await count()) === original + ids.length + 293 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
 
+    const alertStatusProposal = migration("20270101233000_help_mcp_alert_status");
+    await admin.query(alertStatusProposal);
+    await admin.query(alertStatusProposal);
+    check("Help: alert registration count, file restrictions and consent", (await admin.query(`SELECT guide FROM "HelpRevision" WHERE decision='draft' AND actor IS NULL
+      AND source='jan04-alert-status' AND ((guide='help.w083' AND version=5) OR (guide='help.w107' AND version=5) OR (guide='help.w114' AND version=55))`)).rows.length === 3 &&
+      (await count()) === original + ids.length + 296 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
+
     const { guides, validCopy } = await import("../lib/command/help/registry");
     const proposals = await admin.query(`SELECT * FROM (
       SELECT DISTINCT ON (guide) guide, copy, source FROM "HelpRevision" ORDER BY guide,version DESC
@@ -1137,6 +1144,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       /document/i.test(connection.copy.finish) && /separate approval/i.test(connection.copy.finish));
 
     await admin.query("ROLLBACK TO SAVEPOINT seeded");
+    newGuides.push("help.w083", "help.w107", "help.w114");
     newGuides.push("help.w022", "help.w034");
     newGuides.push("help.w037");
     newGuides.push("help.w065");
@@ -1374,6 +1382,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     await admin.query(todoWorkspaceProposal);
     await admin.query(stepReviewProposal);
     await admin.query(fileSectionsProposal);
+    await admin.query(alertStatusProposal);
     check("Help: edited or released assistant guidance is protected", (await count()) === protectedCount);
     check("Help: no changes to edited, released, rejected, stale or superseded guides",
       JSON.stringify(before) === JSON.stringify(await history()));

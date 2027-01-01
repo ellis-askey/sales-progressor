@@ -103,6 +103,59 @@ async function sendingAddresses(db: Tx, me: { id: string; agencyId: string | nul
   } };
 }
 
+// The settings screens separate the user's email and phone switches from
+// automatic mail to clients. Never read device endpoints, keys or user agents.
+export async function readAlertStatus(subject: Subject, ctx: import("./mcp-reviewed-sale").SaleClient, offset = 0) {
+  const { mcp, actor, scope } = ctx;
+  const id = actor.userId;
+  if (id !== subject.identity.id || subject.grantId !== actor.grantId ||
+      !Number.isSafeInteger(offset) || offset < 0 || offset > 1_000_000 || !await isMcpEnabledForUser(id)) throw new Error();
+  const { mcpActivityScope } = await import("./mcp-bell");
+  const { live, files } = await mcpActivityScope(mcp, scope, id);
+  const agency = !!live.agencyId && !live.progressionBusinessId;
+  const allowed = async (db: Tx) => {
+    const { me } = await account(db, subject, "get_personal_settings", false);
+    if (me.role !== live.role || me.agencyId !== live.agencyId || me.progressionBusinessId !== live.progressionBusinessId ||
+        (agency ? !["director", "negotiator"].includes(me.role) :
+          me.role !== "sales_progressor" || !me.progressionBusinessId || !progressionBusinessesEnabled())) throw new Error();
+  };
+  const personalStatus = await prisma.$transaction(async db => {
+    await allowed(db);
+    const row = await db.user.findUniqueOrThrow({ where: { id },
+      select: { agentPreferences: true, retentionEmailOptOut: true } });
+    const { push: { saleRelisted, ...phone }, ...email } = resolveNotificationPrefs(row);
+    void saleRelisted; // No corresponding user choice on either settings screen.
+    const devices = await db.agentPushSubscription.aggregate({
+      where: { userId: id }, _count: { _all: true }, _max: { lastUsedAt: true },
+    });
+    return { email, phone, registrations: devices._count._all,
+      lastPushAcceptedAt: devices._max.lastUsedAt?.toISOString() ?? null };
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+
+  // Even a negotiator allowed to open other people's files sees only owned
+  // or assigned, self-managed files in Account > Notifications.
+  const filter: Prisma.PropertyTransactionWhereInput = {
+    ...files, isDemo: false, status: { in: ["active", "on_hold"] }, clientEmailsPaused: true,
+    ...(agency && { serviceType: "self_managed" }),
+    ...(live.role === "negotiator" && { OR: [{ assignedUserId: id }, { agentUserId: id }] }),
+  };
+  const paused = await mcp.withScopeAndActor(scope, id, db => db.propertyTransaction.findMany({
+    where: filter, orderBy: [{ propertyAddress: "asc" }, { id: "asc" }], skip: offset, take: 26,
+    select: { id: true, propertyAddress: true, pausedAt: true },
+  }));
+  const check = await mcpActivityScope(mcp, scope, id);
+  const visible = await mcp.withScopeAndActor(scope, id, db => db.propertyTransaction.count({
+    where: { AND: [filter, check.files], id: { in: paused.map(t => t.id) } },
+  }));
+  if (visible !== paused.length || !await isMcpEnabledForUser(id)) throw new Error();
+  await allowed(prisma);
+  return { ...personalStatus,
+    pausedFiles: paused.slice(0, 25).map(t => ({ saleRef: t.id, address: t.propertyAddress, pausedAt: t.pausedAt?.toISOString() ?? null })),
+    nextOffset: paused.length > 25 ? offset + 25 : null,
+    page: agency ? "/agent/account/notifications" : "/agent/settings/notifications",
+  };
+}
+
 export async function readFileSignatures(subject: Subject, ctx: import("./mcp-reviewed-sale").SaleClient, ref: string) {
   if (subject.identity.id !== ctx.actor.userId || subject.grantId !== ctx.actor.grantId ||
       !await isMcpEnabledForUser(subject.identity.id)) throw new Error();
@@ -115,7 +168,7 @@ export async function readFileSignatures(subject: Subject, ctx: import("./mcp-re
 
 export type AccountRead = {
   conversationRef?: string;
-  section?: "emailDesign" | "chaseExample" | "pendingInvitations" | "automatedWording" | "signature" | "clientSignature" | "clientInbox" | "setup" | "mailboxStatus" | "writingStyle" | "welcomeCall" | "weather" | "productUpdates" | "emailTemplates" | "clients" | "incomingRequests" | "outgoingRequests" | "partners" | "sender" | "sendingAddresses" | "crm" | "connections" | "invoices" | "invoiceSettings" | "agencyBilling" | "personalTasks" | "taskRequests" | "unfiledMail";
+  section?: "alertStatus" | "emailDesign" | "chaseExample" | "pendingInvitations" | "automatedWording" | "signature" | "clientSignature" | "clientInbox" | "setup" | "mailboxStatus" | "writingStyle" | "welcomeCall" | "weather" | "productUpdates" | "emailTemplates" | "clients" | "incomingRequests" | "outgoingRequests" | "partners" | "sender" | "sendingAddresses" | "crm" | "connections" | "invoices" | "invoiceSettings" | "agencyBilling" | "personalTasks" | "taskRequests" | "unfiledMail";
   milestoneCode?: string;
   wording?: import("@/lib/mcp/actions/account-requests").WordingTarget;
   taskRef?: string;
@@ -132,6 +185,7 @@ export type AccountRead = {
 
 export async function readAccount(subject: Subject, tool: "get_sale_drafts" | "get_personal_settings" | "get_business_settings" | "get_support",
   options: AccountRead = {}, values?: TemplateVarValues): Promise<Record<string, unknown>> {
+  if (options.section === "alertStatus") throw new Error(); // Only the file-scoped handler can read this section.
   if (options.section !== "chaseExample" && options.milestoneCode !== undefined) throw new Error();
   if (options.section !== "automatedWording" && options.wording) throw new Error();
   if (options.section !== "emailTemplates" && (options.templateRef || options.saleRef || values)) throw new Error();

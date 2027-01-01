@@ -97,12 +97,20 @@ async function main() {
         await app.propertyTransaction.update({where:{id:file.id},data:{activeBuyerRoundId:round.id,chainLinkId:link.id}});
       }
       fixtureId = pilot.id;
-      if (process.env.MCP_CHECK_CORRECTION==="1" || process.env.MCP_CHECK_SECTIONS==="1") {
+      if (process.env.MCP_CHECK_CORRECTION==="1" || process.env.MCP_CHECK_SECTIONS==="1" || process.env.MCP_CHECK_ALERT_STATUS==="1") {
         const sample=await app.propertyTransaction.create({data:{
           agencyId:FIC.agencyA,agentUserId:pilot.id,propertyAddress:"17 Example Survey Lane",status:"active",
           progressedBy:"agent",serviceType:"self_managed",tenure:"freehold",purchaseType:"mortgage",
         }});
         stepRef=sample.id;
+        if (process.env.MCP_CHECK_ALERT_STATUS === "1") {
+          await app.agentPushSubscription.create({ data: {
+            userId: pilot.id, endpoint: "https://example.invalid/unused/" + secret(), auth: secret(), p256dh: secret(),
+            userAgent: "Private browser", lastUsedAt: new Date(),
+          } });
+          await app.propertyTransaction.update({ where: { id: sample.id },
+            data: { clientEmailsPaused: true, pausedAt: new Date(), pausedById: pilot.id } });
+        }
         const round=await app.buyerRound.create({data:{transactionId:sample.id,roundNumber:1}});
         await app.propertyTransaction.update({where:{id:sample.id},data:{activeBuyerRoundId:round.id}});
         await app.contact.create({data:{propertyTransactionId:sample.id,buyerRoundId:round.id,

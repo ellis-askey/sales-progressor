@@ -5665,6 +5665,123 @@ async function main() {
         console.log("CLIENT INBOX CHECKS PASSED",passed);
         return;
       }
+      if (process.argv.includes("--alert-status")) {
+        const tool = "get_personal_settings";
+        const section = "alertStatus";
+        const grant = (uid: string, version: number) =>
+          login(uid, version, "sales:read personal:settings", ["personal:settings"]);
+        const read = async (token: string, options = {}) => {
+          const response = await rpc("tools/call", { name: tool, arguments: { section, ...options } }, token);
+          if (response.status === 401) return {};
+          const data = await response.json();
+          return JSON.parse(data.result?.content?.[1]?.text ?? "{}");
+        };
+        const stale = await grant(id, user.sessionVersion);
+        await prisma.mcpOAuthGrant.update({ where: { id: stale.grantId },
+          data: { accountBinding: JSON.stringify(["agency", FIC.agencyA, "director", 23]) } });
+        const current = await grant(id, user.sessionVersion);
+        const token = current.access_token;
+        const view = async (key = token, options = {}) => (await read(key, options)).alertStatus;
+        check("Sales access and a pre-registration opt-in cannot read device or pause information together",
+          !await view(readonly.access_token) && !await view(stale.access_token));
+        const empty = await read(token);
+        check("No registered device and no successful service handoff are explicit on a read-only opt-in",
+          empty.alertStatus?.registrations === 0 && empty.alertStatus.lastPushAcceptedAt === null &&
+          empty.notificationsPage === origin + "/agent/account/notifications");
+        check("A file, template, task, search string or excessive offset cannot retarget this account read",
+          !await view(token, { saleRef: FIC.saleB1 }) && !await view(token, { templateRef: "other" }) &&
+          !await view(token, { taskRef: "other" }) && !await view(token, { query: "other" }) &&
+          !await view(token, { offset: 1000001 }));
+        const member = await prisma.user.create({ data: {
+          name: "Example agent", email: "alerts-member@fic.example", role: "negotiator",
+          agencyId: FIC.agencyA, canViewAllFiles: true, mcpEnabled: true,
+        } });
+        const personal = (await grant(member.id, member.sessionVersion)).access_token;
+        const accepted = new Date("2026-11-03T14:00:00Z");
+        const device = (userId: string, lastUsedAt: Date | null) => prisma.agentPushSubscription.create({ data: {
+          userId, lastUsedAt, endpoint: "https://example.invalid/never/" + randomUUID(), auth: randomUUID(),
+          p256dh: randomUUID(), userAgent: "Private user agent",
+        } });
+        const one = await device(id, null);
+        await device(member.id, new Date(+accepted + 12345));
+        check("A new registration is not proof of sending. A colleague's later timestamp is not returned",
+          (await view()).registrations === 1 && (await view()).lastPushAcceptedAt === null);
+        await device(id, accepted);
+        await device(id, new Date(+accepted - 12345));
+        await prisma.user.update({ where: { id }, data: {
+          retentionEmailOptOut: true, agentPreferences: { notifications: { morningDigest: false, clientConfirmationEmails: false,
+            push: { clientConfirmation: true, saleRelisted: true, fileAssigned: false } } },
+        } });
+        const file = (propertyAddress: string, data: Record<string, unknown> = {}) =>
+          prisma.propertyTransaction.create({ data: {
+            propertyAddress, status: "active", agencyId: FIC.agencyA, agentUserId: id, clientEmailsPaused: true,
+            serviceType: "self_managed", pausedAt: accepted, ...data,
+          } });
+        const mine = await file("01 Assigned", { assignedUserId: member.id });
+        await file("02 Owned", { agentUserId: member.id, status: "on_hold" });
+        await file("03 Other colleague");
+        await file("Excluded agency", { agencyId: FIC.agencyB, agentUserId: FIC.userBDirector });
+        await file("Excluded completed", { status: "completed" });
+        await file("Excluded draft", { status: "draft" });
+        await file("Excluded demo", { isDemo: true });
+        await file("Excluded live mail", { clientEmailsPaused: false });
+        const other = await prisma.progressionBusiness.create({ data: { name: "Alert checks", mcpEnabled: true, isTsp: false } });
+        const worker = await prisma.user.create({ data: {
+          progressionBusinessId: other.id, progressionBusinessRole: "progressor", canViewAllFiles: false,
+          role: "sales_progressor", email: "alerts-worker@fic.example", name: "Example progressor", mcpEnabled: true,
+        } });
+        const external = (await grant(worker.id, worker.sessionVersion)).access_token;
+        const managed = { serviceType: "outsourced", progressionBusinessId: other.id };
+        const assigned = await file("Managed and assigned", { ...managed, assignedUserId: worker.id });
+        await file("Managed colleague", managed);
+        const state = async () => JSON.stringify(await Promise.all([
+          prisma.user.findUnique({ where: { id }, select: { agentPreferences: true, retentionEmailOptOut: true } }),
+          prisma.agentPushSubscription.findMany({ where: { userId: id }, orderBy: { id: "asc" } }),
+          prisma.propertyTransaction.count({ where: { clientEmailsPaused: true } }),
+          prisma.outboundEmailQueue.count(),
+        ]));
+        const before = await state();
+        const account = await read(token);
+        const { email, phone, registrations, lastPushAcceptedAt, pausedFiles } = account.alertStatus;
+        check("My email, retention and phone choices stay independent of device registrations",
+          !email.morningDigest && !email.clientConfirmationEmails && !email.retentionEmails &&
+          phone.clientConfirmation && !phone.fileAssigned && registrations === 3 && lastPushAcceptedAt === accepted.toISOString());
+        check("Only paused, active or held self-managed agency files appear for the director",
+          pausedFiles.length === 3 && pausedFiles[0].saleRef === mine.id && pausedFiles[0].pausedAt === accepted.toISOString() &&
+          pausedFiles.map((r: { address: string }) => r.address).join() === "01 Assigned,02 Owned,03 Other colleague");
+        check("No endpoint, secret, agent string, colleague identity, hidden switch, unrelated profile or excluded file",
+          ![one.id, one.endpoint, one.p256dh, one.auth, "Private user agent", "saleRelisted", "profile", "Managed", "Excluded",
+            "fic.example", member.id].some(x => JSON.stringify(account).includes(x)));
+        const teammate = await view(personal);
+        check("The account page limits a see-all negotiator to owned and assigned files",
+          teammate.registrations === 1 && teammate.pausedFiles.length === 2 &&
+          teammate.pausedFiles.every((row: { address: string }) => ["01 Assigned", "02 Owned"].includes(row.address)));
+        const team = await read(external);
+        check("A progressor sees the business page and only assigned work",
+          team.notificationsPage === origin + "/agent/settings/notifications" &&
+          team.alertStatus.registrations === 0 && team.alertStatus.pausedFiles.length === 1 &&
+          team.alertStatus.pausedFiles[0].saleRef === assigned.id);
+        check("Repeated diagnosis leaves the bell, device records, choices, pause states and outbox alone",
+          JSON.stringify(await read(token)) === JSON.stringify(account) && before === await state());
+        await prisma.propertyTransaction.updateMany({ where: { id: { in: [mine.id, assigned.id] } }, data: { assignedUserId: null } });
+        check("The same grants lose reassigned files immediately",
+          (await view(personal)).pausedFiles.length === 1 && (await view(external)).pausedFiles.length === 0);
+        await prisma.propertyTransaction.createMany({ data: Array.from({ length: 24 }, () => ({
+          agencyId: FIC.agencyA, agentUserId: id, propertyAddress: "Identical label",
+          status: "active" as const, serviceType: "self_managed" as const, clientEmailsPaused: true,
+        })) });
+        const page = await view();
+        const next = await view(token, { offset: page.nextOffset });
+        check("Identical addresses page by a stable tie-breaker. Restricted records do not affect the next page",
+          page.nextOffset === 25 && next.nextOffset === null && next.pausedFiles.length === 2 &&
+          new Set([...page.pausedFiles, ...next.pausedFiles].map(r => r.saleRef)).size === 27);
+        process.env.PROGRESSION_BUSINESSES_ENABLED = "false";
+        check("A disabled business cannot inspect this account section", !await view(external));
+        await prisma.mcpOAuthGrant.update({ where: { id: current.grantId }, data: { revokedAt: new Date() } });
+        check("A revoked permission exposes no diagnosis or personal page", !Object.keys(await read(token)).length);
+        console.log("ALERT STATUS CHECKS PASSED", passed);
+        return;
+      }
       if (process.argv.includes("--account-setup") || process.argv.includes("--check-mail")) {
         const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
         const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
