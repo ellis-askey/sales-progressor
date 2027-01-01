@@ -8539,6 +8539,102 @@ async function main() {
         const invitations = await prisma.outboundEmailQueue.count();
         await prisma.agency.update({ where: { id: FIC.agencyA }, data: { showPortalKeyDates: true, stepConfirmEmailsEnabled: true } });
         await prisma.propertyTransaction.update({ where: { id: saleRef }, data: { serviceType: "self_managed" } });
+        if (process.argv.includes("--portal-defaults")) {
+          const admin = "business:admin";
+          const withAccess = async (uid = String(id), version = user.sessionVersion) =>
+            (await login(uid, version, "sales:read sales:write " + admin, [admin])).access_token;
+          const director = await withAccess();
+          const request = async (tool: string, data = {}, token = director) =>
+            JSON.parse((await call(tool, data, token))[1]?.text ?? "{}");
+          const snapshot = (token = director) => request("get_business_settings", {}, token);
+          const proposal = async (change: object, token = director) => {
+            const p = await request("preview_change_business_settings", { change }, token);
+            return { ...p, apply: (using = token, final = change) => request("change_business_settings",
+              { change: final, approvalRef: p.approvalRef }, using) };
+          };
+          const setting = (field: string, enabled: boolean) => ({ operation: "portal", field, enabled });
+          const portal = async (key: string) => {
+            const view = await getPortalData(key);
+            assert(view?.kind === "ok");
+            return view.data.transaction.portalDisplay;
+          };
+          const current = await snapshot();
+          assert(current.settings);
+          check("A director sees the signed-in example page only, not a real or demo portal token",
+            current.portalSettingsPage.endsWith("/agent/account/client-portal") &&
+            current.portalPolicy.defaultsFor.includes("agency") && !JSON.stringify(current).includes(buyerToken) &&
+            !JSON.stringify(current).includes(sellerToken) && !current.portalSettingsPage.includes("?"));
+          const fileBefore = await state(readonly.access_token);
+          const cost = setting("showPortalCosts", !current.settings.showPortalCosts);
+          const requestCost = await proposal(cost);
+          assert(requestCost.approvalRef);
+          check("Agency-wide display approval has no effect until reviewed. A second connection and a different option are refused",
+            !(await requestCost.apply()).executed && (await approve(requestCost.approvalRef)).includes("recorded price") &&
+            !(await requestCost.apply(await withAccess())).executed &&
+            !(await requestCost.apply(director, setting("showPortalKeyDates", false))).executed &&
+            (await portal(buyerToken)).costs === current.settings.showPortalCosts);
+          check("The cost setting agrees with the buyer portal. Other defaults and buyer dates are preserved",
+            (await requestCost.apply()).executed && !(await requestCost.apply()).executed &&
+            (await portal(buyerToken)).costs === cost.enabled && (await state()).portal.buyerCosts === cost.enabled &&
+            (await portal(sellerToken)).progressPercent === current.settings.showPortalProgressPercent &&
+            (await card(buyerToken)) === fileBefore.keyDates.buyer.shown && !(await proposal(cost)).approvalRef);
+          const another = await proposal(setting("showPortalProgressPercent", !current.settings.showPortalProgressPercent));
+          const staleDisplay = await loadApproval(prisma, (await proposal(setting("showPortalProgressPercent", !current.settings.showPortalProgressPercent))).approvalRef);
+          assert(staleDisplay && await canReviewApproval(staleDisplay, id));
+          await approve(another.approvalRef);
+          const welcome = await proposal(setting("showPortalWelcomeSheet", !current.settings.showPortalWelcomeSheet));
+          check("Changing first visit welcome invalidates an earlier review and preserves the progress figure",
+            (await approve(welcome.approvalRef)).includes("first visits") && (await welcome.apply()).executed &&
+            !(await canReviewApproval(staleDisplay, id)) &&
+            !(await another.apply()).executed && (await portal(sellerToken)).welcomeSheet !== current.settings.showPortalWelcomeSheet &&
+            (await state()).portal.firstVisitWelcome === (await portal(sellerToken)).welcomeSheet &&
+            (await portal(buyerToken)).progressPercent === current.settings.showPortalProgressPercent);
+          const progress = await proposal(setting("showPortalProgressPercent", !current.settings.showPortalProgressPercent));
+          await approve(progress.approvalRef);
+          check("One fresh decision changes only the progress display for both clients",
+            (await progress.apply()).executed && (await state()).portal.progressFigure === !current.settings.showPortalProgressPercent &&
+            (await portal(buyerToken)).progressPercent === (await portal(sellerToken)).progressPercent &&
+            (await portal(sellerToken)).progressPercent === (await state()).portal.progressFigure);
+          const invited = await proposal(setting("autoInviteClientsOnAdd", !current.settings.autoInviteClientsOnAdd));
+          check("The future agency invitation switch is distinct from sending one now",
+            (await approve(invited.approvalRef)).includes("No invitations") && (await invited.apply()).executed &&
+            (await snapshot()).settings.autoInviteClientsOnAdd !== current.settings.autoInviteClientsOnAdd &&
+            await prisma.outboundEmailQueue.count() === invitations);
+          const help = setting("aiExplainEmailEnabled", !current.settings.aiExplainEmailEnabled);
+          const before = await proposal(help);
+          const pendingHelp = await loadApproval(prisma, (await proposal(help)).approvalRef);
+          assert(pendingHelp && await canReviewApproval(pendingHelp, id));
+          await approve(before.approvalRef);
+          const savedAI = process.env.AI_GLOBAL_DISABLE;
+          try {
+            process.env.AI_GLOBAL_DISABLE = "true";
+            const off = await snapshot();
+            check("The master switch removes the explanation option. A previously approved change cannot bypass it",
+              off.portalPolicy.emailExplanationAvailable === false && !("aiExplainEmailEnabled" in off.settings) &&
+              !(await canReviewApproval(pendingHelp, id)) &&
+              !(await state()).portal.emailExplanation && !(await proposal(help)).approvalRef && !(await before.apply()).executed);
+          } finally {
+            if (savedAI == null) delete process.env.AI_GLOBAL_DISABLE;
+            else process.env.AI_GLOBAL_DISABLE = savedAI;
+          }
+          const again = await proposal(help);
+          await approve(again.approvalRef);
+          check("A fresh approval sets the explanation option when the feature is available",
+            (await again.apply()).executed && (await portal(buyerToken)).aiExplainEmail === help.enabled &&
+            (await state()).portal.emailExplanation === help.enabled);
+          await run(dates("seller", "show"));
+          const off = await proposal(setting("showPortalKeyDates", false));
+          await approve(off.approvalRef);
+          check("One side overrides the agency default. The other inherits. Restoring inheritance leaves the file dates unchanged",
+            (await off.apply()).executed && await card(sellerToken) && !(await card(buyerToken)) &&
+            (await state()).keyDates.seller.visibility === "show" && (await state()).keyDates.buyer.visibility === "inherit" &&
+            (await run(dates("seller", "inherit"))).executed && !(await card(sellerToken)));
+          const reset = await proposal(setting("showPortalKeyDates", true));
+          await approve(reset.approvalRef);
+          assert((await reset.apply()).executed);
+          check("Returning to the agency default restores both cards without invitations",
+            await card(sellerToken) && await card(buyerToken) && await prisma.outboundEmailQueue.count() === invitations);
+        }
         const initial = await state(readonly.access_token);
         check("Client settings contain active buyers and sellers with email, separate switches and no address or token",
           initial.contacts.length === 2 && initial.contacts.some((c: { contactRef: string; stepEmailsEnabled: boolean; chasesPaused: boolean }) => c.contactRef === buyer.id && c.stepEmailsEnabled) &&
@@ -8609,6 +8705,45 @@ async function main() {
         const workerToken = (await login(worker.id, worker.sessionVersion)).access_token;
         await prisma.propertyTransaction.update({ where: { id: saleRef }, data: { serviceType: "outsourced",
           progressionBusinessId: office.id, assignedUserId: worker.id } });
+        if (process.argv.includes("--portal-defaults")) {
+          const owner = await prisma.user.create({ data: { name: "Portal owner", role: "sales_progressor",
+            email: "owner@settings.example.invalid", mcpEnabled: true, progressionBusinessId: office.id, progressionBusinessRole: "owner" } });
+          const admin = "business:admin";
+          const manage = (await login(owner.id, owner.sessionVersion, "sales:read sales:write " + admin, [admin])).access_token;
+          const read = async () => JSON.parse((await call("get_business_settings", {}, manage))[1].text);
+          const ownerPlan = async (change: object) => {
+            const review = JSON.parse((await call("preview_change_business_settings", { change }, manage))[1]?.text ?? "{}");
+            return { ...review, apply: () => call("change_business_settings", { change, approvalRef: review.approvalRef }, manage)
+              .then(result => JSON.parse(result[1]?.text ?? "{}")) };
+          };
+          const before = await read();
+          const stored = () => prisma.agency.findUniqueOrThrow({ where: { id: FIC.agencyA } });
+          const agencyBefore = await stored();
+          check("Owner gets the business page. Agency-only options stay unavailable",
+            before.portalSettingsPage.endsWith("/agent/settings/client-portal") &&
+            !("aiExplainEmailEnabled" in before.settings) && !("autoInviteClientsOnAdd" in before.settings) &&
+            !(await ownerPlan({ operation: "portal", field: "aiExplainEmailEnabled", enabled: false })).approvalRef &&
+            !(await ownerPlan({ operation: "portal", field: "autoInviteClientsOnAdd", enabled: false })).approvalRef);
+          const figure = await ownerPlan({ operation: "portal", field: "showPortalProgressPercent", enabled: !before.settings.showPortalProgressPercent });
+          await approve(figure.approvalRef, owner.id);
+          const applied = await figure.apply();
+          const shown = await getPortalData(buyerToken);
+          check("A business owner changes only the managing default. Buyer portal and assigned progressor agree",
+            applied.executed && shown?.kind === "ok" && shown.data.transaction.portalDisplay.progressPercent === !before.settings.showPortalProgressPercent &&
+            (await state(workerToken)).portal.progressFigure === shown.data.transaction.portalDisplay.progressPercent &&
+            (await state(workerToken)).portal.managedBy === "progression_business" &&
+            (await stored()).showPortalProgressPercent === agencyBefore.showPortalProgressPercent);
+          for (const mode of ["manual","agent_only","auto"]) {
+            const edit = await ownerPlan({ operation: "invitationMode", mode });
+            await approve(edit.approvalRef, owner.id);
+            assert((await edit.apply()).executed);
+            const updated = (await read()).settings;
+            check("Future invitations follow the owner's selection for " + mode + " without sending one now",
+              updated.autoInviteOnAgentAdd === (mode !== "manual") && updated.autoInviteOnOwnAdd === (mode === "auto") &&
+              (await stored()).autoInviteClientsOnAdd === agencyBefore.autoInviteClientsOnAdd &&
+              await prisma.outboundEmailQueue.count() === invitations);
+          }
+        }
         const work = await state(workerToken);
         check("An assigned progressor sees the actual business portal default and distinct agency setting",
           !work.keyDates.agencyDefault && work.keyDates.portalDefault && work.keyDates.defaultFrom === "progression_business" &&

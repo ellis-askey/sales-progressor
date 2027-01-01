@@ -2,6 +2,7 @@ import "server-only";
 import type { Prisma } from "@prisma/client";
 import { progressionBusinessesEnabled } from "@/lib/progression/flags";
 import { titleCase } from "@/lib/utils";
+import { aiEnabled } from "@/lib/ai/enabled";
 import type { AccountPlan, BusinessChange, TemplateChange } from "@/lib/mcp/actions/account-requests";
 import type { Membership } from "@/lib/mcp/oauth/permissions";
 import { designPlan } from "./mcp-email-design";
@@ -18,6 +19,14 @@ type Operator = Membership & { id: string; firmName: string | null };
 const portal = {
   showPortalKeyDates: true, showPortalCosts: true, showPortalProgressPercent: true, showPortalWelcomeSheet: true,
 } as const;
+const portalEffects = {
+  showPortalKeyDates: "Buyer and seller dates follow this default unless overridden on the file. No sale date changes.",
+  showPortalCosts: "Buyers with a recorded price can see costs before completion when enabled.",
+  showPortalProgressPercent: "Only the figure and bar on Progress change. The completed steps remain visible.",
+  showPortalWelcomeSheet: "This affects first visits. It does not reset a welcome already seen.",
+  aiExplainEmailEnabled: "Clients can ask for an email explanation before completion when this feature is available.",
+  autoInviteClientsOnAdd: "Applies to new handovers using agency invitation settings. No invitations are sent by this change.",
+};
 const labels = {
   showPortalKeyDates: "Show key dates", showPortalCosts: "Show costs", showPortalProgressPercent: "Show progress percentage",
   showPortalWelcomeSheet: "Show welcome sheet", aiExplainEmailEnabled: "Explain emails in the portal",
@@ -67,9 +76,10 @@ export async function businessSnapshot(db: Prisma.TransactionClient, user: Opera
   const owner = !!businessId && !agencyId && user.role === "sales_progressor" &&
     user.progressionBusinessRole === "owner" && progressionBusinessesEnabled();
   if (!director && !owner) throw new Error();
+  const explainEnabled = director && await aiEnabled();
   const settings = director
     ? await db.agency.findFirstOrThrow({ where: { id: agencyId, mcpEnabled: true },
-      select: { name: true, monthlyFeeTargetPence: true, ...portal, aiExplainEmailEnabled: true, autoInviteClientsOnAdd: true } })
+      select: { name: true, monthlyFeeTargetPence: true, ...portal, aiExplainEmailEnabled: explainEnabled, autoInviteClientsOnAdd: true } })
     : await db.progressionBusiness.findFirstOrThrow({ where: { id: businessId!, isTsp: false, mcpEnabled: true },
       select: { name: true, shortName: true, ...portal, showTimeOnFileToAgents: true, chaseClientsEnabled: true,
         chaseSolicitorsEnabled: true, chaseEnquiriesEnabled: true, weeklyClientUpdatesEnabled: true, chainUpdatesEnabled: true,
@@ -88,7 +98,16 @@ export async function businessSnapshot(db: Prisma.TransactionClient, user: Opera
       (director ? member.role === "negotiator" : member.progressionBusinessRole === "progressor"),
   }));
   const automation = await chaseDefaults(db, director ? { agencyId } : { businessId: businessId! });
-  return { organisation: director ? "agency" : "progression business", settings, team, automation };
+  const portalPolicy = {
+    defaultsFor: director ? "Sales using agency defaults. A managing progression business uses its own defaults."
+      : "Sales this business progresses. Client agency defaults stay unchanged.",
+    keyDates: "Buyer and seller key dates can be overridden independently on each sale.",
+    invitations: director ? "The agency switch applies to new handovers using agency settings."
+      : "Separate rules apply to sales from an agency and sales added by the business.",
+    preview: "Choose Open the example on the signed-in Client portal settings page. This is an example sale.",
+    ...(director ? { emailExplanationAvailable: explainEnabled } : {}),
+  };
+  return { organisation: director ? "agency" : "progression business", settings, portalPolicy, team, automation };
 }
 
 export async function businessPlan(db: Prisma.TransactionClient, user: Operator, change: Exclude<BusinessChange, TemplateChange | { operation: "welcomeCall" | "clientSignature" }>): Promise<AccountPlan> {
@@ -102,7 +121,7 @@ export async function businessPlan(db: Prisma.TransactionClient, user: Operator,
   if (change.operation === "connectionResponse") return connectionPlan(db, user, change);
   if (change.operation === "partner") return partnerPlan(db, user, change);
   if (isClientOnboarding(change) || "clientRef" in change) return clientPlan(db, user, change);
-  const { settings, team, automation } = await businessSnapshot(db, user);
+  const { settings, portalPolicy, team, automation } = await businessSnapshot(db, user);
   const rows = [{ label: "Organisation", value: settings.name }];
   const compare = (before: string, after: string) => {
     if (before === after) throw new Error();
@@ -177,6 +196,7 @@ export async function businessPlan(db: Prisma.TransactionClient, user: Operator,
       : settings.autoInviteOnAgentAdd ? inviteText.agent_only : inviteText.manual;
     compare(current, inviteText[change.mode]);
     data = modes[change.mode];
+    rows.push({ label: "Applies to", value: "New sales this business progresses. No invitations sent by this change." });
     paths = [["/agent/settings/client-portal"]];
   } else {
     const { field, enabled } = change;
@@ -190,7 +210,8 @@ export async function businessPlan(db: Prisma.TransactionClient, user: Operator,
       rows.push({ label: "Applies to", value: "The business and the sales it progresses" });
     } else {
       paths = agencyId ? [["/agent/account/client-portal"]] : [["/agent/settings/client-portal"], ["/agent/clients"]];
-      rows.push({ label: "Applies to", value: "Client portal defaults, subject to file overrides" });
+      rows.push({ label: "Applies to", value: field === "autoInviteClientsOnAdd" ? portalPolicy.invitations : portalPolicy.defaultsFor },
+        { label: "Effect", value: portalEffects[change.field] });
     }
   }
   return { heading, rows, state: settings, apply: async () => {

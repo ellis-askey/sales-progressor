@@ -524,6 +524,32 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
       push: { clientConfirmation: false, fileAssigned: false } });
     console.log("TSP email save preserves both mobile choices. Reviewed phone change preserves email choices.");
 
+    if (process.env.MCP_CHECK_PORTAL_DEFAULTS === "1") {
+      const overview = async () => js<{ settings: { showPortalProgressPercent: boolean }; portalSettingsPage: string }>(
+        await account.callTool({ name: "get_business_settings", arguments: {} }));
+      const initial = await overview();
+      expect(initial.portalSettingsPage).toBe(new URL("/agent/account/client-portal", env.baseUrl).href);
+      await page.goto(initial.portalSettingsPage);
+      const figure = page.getByRole("switch", { name: "Progress figure", exact: true });
+      const prior = initial.settings.showPortalProgressPercent;
+      await expect(figure).toHaveAttribute("aria-checked", String(prior));
+      await expect(page.getByText("Preview the client portal", { exact: true })).toBeVisible();
+      const change = { operation: "portal", field: "showPortalProgressPercent", enabled: !prior };
+      const proposed = js<{ approvalRef: string; approvalUrl: string }>(await account.callTool({
+        name: "preview_change_business_settings", arguments: { change } }));
+      await page.goto(proposed.approvalUrl);
+      await expect(page.getByText(/completed steps remain visible/)).toBeVisible();
+      await page.getByRole("button", { name: "Approve", exact: true }).click();
+      await expect(page.getByRole("heading", { name: "Action approved" })).toBeVisible();
+      const apply = async () => js<{ executed?: boolean }>(await account.callTool({ name: "change_business_settings",
+        arguments: { change, approvalRef: proposed.approvalRef } }));
+      expect((await apply()).executed).toBe(true);
+      expect((await apply()).executed).not.toBe(true);
+      await page.goto(initial.portalSettingsPage);
+      await expect(figure).toHaveAttribute("aria-checked", String(!prior));
+      expect((await overview()).settings.showPortalProgressPercent).toBe(!prior);
+      console.log("Portal progress display matched the signed-in settings before and after one director approval.");
+    }
     const point = { title: "Check the plan", body: "Ask which day works for the next call.", note: "Leave time for questions." };
     const teamChange = { operation: "welcomeCall", points: [point] };
     const scriptReview = js<{ approvalRef: string; approvalUrl: string }>(await account.callTool({

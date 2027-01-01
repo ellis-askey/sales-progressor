@@ -464,6 +464,8 @@ export async function reviewAccountChange(subject: Subject, request: AccountChan
         ? { taskReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
       ...(request.action === "change_sale_draft"
         ? { draftReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
+      ...(request.action === "change_business_settings" && (request.change.operation === "portal" || request.change.operation === "invitationMode")
+        ? { portalReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
       ...(request.action === "change_business_settings" && request.change.operation === "partner"
         ? { partnerReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
       ...(request.change.operation === "automatedWording"

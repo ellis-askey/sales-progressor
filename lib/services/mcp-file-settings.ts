@@ -5,10 +5,13 @@ import { prisma } from "@/lib/prisma";
 import { FileRefusal, fileReply } from "@/lib/mcp/actions/reviewed-file";
 import { liveContacts } from "@/lib/mcp/repo/current-buyer";
 import { resolveMcpIdentity } from "@/lib/mcp/oauth/identity";
+import { aiEnabled } from "@/lib/ai/enabled";
 import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
 import { stepConfirmFileEmailsAllowed } from "@/lib/email/step-confirm-emails";
 import { currentSale, reviewSaleChange, type SaleDb, type SaleClient, type SaleReview } from "./mcp-reviewed-sale";
 
+const display = { showPortalKeyDates: true, showPortalProgressPercent: true, showPortalWelcomeSheet: true,
+  showPortalCosts: true, aiExplainEmailEnabled: true } as const;
 export const clientSetting = z.discriminatedUnion("type", [
   z.object({ type: z.literal("stepEmails"), enabled: z.boolean(),
     contactRef: z.string().min(1).max(128).optional().describe("Omit only to change the step confirmation switch for the entire file.") }).strict(),
@@ -33,8 +36,8 @@ async function settings(db: SaleDb, ctx: SaleClient, saleRef: string) {
   const state = await db.propertyTransaction.findUniqueOrThrow({ where: { id: sale.id }, select: {
     suppressPortalConfirmEmails: true, suppressPortalConfirmEmailsSetAt: true,
     portalKeyDatesOverrideVendor: true, portalKeyDatesOverridePurchaser: true, portalKeyDatesOverrideSetAt: true,
-    agency: { select: { showPortalKeyDates: true, stepConfirmEmailsEnabled: true } },
-    progressionBusiness: { select: { showPortalKeyDates: true } },
+    agency: { select: { ...display, stepConfirmEmailsEnabled: true } },
+    progressionBusiness: { select: display },
     clientEmailsPaused: true, enquiryChasePaused: true,
     vendorSolicitorEmailsPaused: true, purchaserSolicitorEmailsPaused: true,
     vendorSolicitorFirm: { select: { name: true } }, purchaserSolicitorFirm: { select: { name: true } },
@@ -51,8 +54,19 @@ async function settings(db: SaleDb, ctx: SaleClient, saleRef: string) {
   const fromBusiness = !!sale.progressionBusinessId;
   const portalDefault = fromBusiness ? state.progressionBusiness?.showPortalKeyDates ?? true : agencyDefault;
   const fileAllowed = stepConfirmFileEmailsAllowed(state);
+  const defaults = fromBusiness ? state.progressionBusiness : state.agency;
+  // These are the portal rules, not a claim that a particular client has
+  // already opened a card, or that a milestone is complete.
+  const portal = {
+    managedBy: fromBusiness ? "progression_business" : "agency",
+    buyerCosts: defaults?.showPortalCosts ?? true,
+    progressFigure: defaults?.showPortalProgressPercent ?? true,
+    firstVisitWelcome: defaults?.showPortalWelcomeSheet ?? true,
+    emailExplanation: !!((defaults?.aiExplainEmailEnabled ?? true) && await aiEnabled()),
+    appliesWhen: "Costs are for buyers with a recorded price before completion. The welcome is for a first visit. The percentage is on Progress. Email explanations stop at completion. See keyDates for each side.",
+  };
   const result = {
-    saleRef, status: sale.status, serviceType: sale.serviceType,
+    saleRef, status: sale.status, serviceType: sale.serviceType, portal,
     stepEmails: { fileEnabled: !state.suppressPortalConfirmEmails, agencyEnabled: state.agency?.stepConfirmEmailsEnabled !== false,
       fileAndAgencyAllow: fileAllowed },
     keyDates: { agencyDefault, portalDefault, defaultFrom: fromBusiness ? "progression_business" : "agency",
