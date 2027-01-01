@@ -124,3 +124,6 @@ eb088665622329ee044876d0e4d5e1bf9f6850c3:lib/command/help/decisions.jsonl:generi
 
 # Verified the review-access.ts source checksum for profile photo approvals.
 8cb1636566e0ee78f34d60a696e92d93b7c399cc:lib/command/help/decisions.jsonl:generic-api-key:389
+
+# Verified the review-access.ts source checksum for team invitation approvals.
+08e42f34bbd18846f6e05bc434b0d65d12615ae5:lib/command/help/decisions.jsonl:generic-api-key:393
