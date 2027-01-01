@@ -684,6 +684,24 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
       console.log("Separate approval showed both titles and moved the personal task back to Inbox.");
     }
 
+    const older=js<{drafts:{draftRef:string;address:string}[]}>(await account.callTool({
+      name:"get_sale_drafts",arguments:{earlier:true},
+    })).drafts.find(f=>f.address==="4 Earlier Lane")!;
+    const before=js<{draft:{version:string}}>(await account.callTool({
+      name:"get_sale_drafts",arguments:{earlier:true,draftRef:older.draftRef},
+    })).draft;
+    const earlierEdit={operation:"earlierProperty",draftRef:older.draftRef,version:before.version,address:"8 Earlier Lane"};
+    const changeOld=js<{approvalRef:string;approvalUrl:string}>(await account.callTool({
+      name:"preview_change_sale_draft",arguments:{change:earlierEdit},
+    }));
+    await page.goto(changeOld.approvalUrl);
+    await expect(page.getByRole("heading",{name:"Update an earlier sale draft"})).toBeVisible();
+    await expect(page.getByText("4 Earlier Lane → 8 Earlier Lane",{exact:true})).toBeVisible();
+    await page.getByRole("button",{name:"Approve",exact:true}).click();
+    await expect(page.getByRole("heading",{name:"Action approved"})).toBeVisible();
+    expect(js(await account.callTool({name:"change_sale_draft",arguments:{
+      change:earlierEdit,approvalRef:changeOld.approvalRef,
+    }}))).toMatchObject({executed:true});
     const draftInput = { operation: "start", street: "17 Example Grove", town: "Exampletown",
       postcode: "AB1 2CD", pricePounds: "254000", tenure: "Freehold", funding: "Cash" };
     const newDraft = js<{ approvalRef: string; approvalUrl: string }>(await account.callTool({
@@ -702,7 +720,13 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     await page.goto(BASE + "/agent/transactions/new", { timeout: 180000 });
     const resume = page.getByRole("button", { name: /17 Example Grove/ });
     await expect(resume).toBeVisible({ timeout: 90000 });
-    await resume.click();
+    await page.getByRole("button",{name:/Drafts · 2/}).click();
+    const draftPicker=page.getByRole("dialog",{name:"Your drafts"});
+    const resumeRows=draftPicker.locator("button.p4-row");
+    await expect(resumeRows.filter({hasText:"8 Earlier Lane"})).toBeVisible();
+    await expect(draftPicker.getByRole("button",{name:/4 Earlier Lane/})).toHaveCount(0);
+    console.log("Earlier address correction appeared in the signed-in New sale list alongside a new draft.");
+    await resumeRows.filter({hasText:"17 Example Grove"}).click();
     await expect(page.locator("#propertyTitle")).toContainText(draftInput.street, { timeout: 30000 });
     await expect(page.getByText("£254,000", { exact: true }).first()).toBeVisible({ timeout: 15000 });
     const listedDraft = js<{ draft: { street: string; pricePounds: string } }>(await account.callTool({

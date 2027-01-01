@@ -67,6 +67,10 @@ async function main() {
           push: { clientConfirmation: true, fileAssigned: false } } },
         totpActivatedAt: new Date(), totpBackupCodes: [] } });
       fixtureId = pilot.id;
+      const earlier=await app.propertyTransaction.create({data:{agencyId:FIC.agencyA,agentUserId:pilot.id,status:"draft",
+        serviceType:"self_managed",progressedBy:"agent",propertyAddress:"4 Earlier Lane",purchasePrice:18500000}});
+      const earlierRound=await app.buyerRound.create({data:{transactionId:earlier.id,roundNumber:1,purchasePrice:18500000}});
+      await app.propertyTransaction.update({where:{id:earlier.id},data:{activeBuyerRoundId:earlierRound.id}});
       await app.negotiatorInvitation.create({data:{agencyId:FIC.agencyA,invitedByUserId:pilot.id,negotiatorName:"Team invitation",
         negotiatorEmail:"pending-team@fic.example",token:secret(),expiresAt:new Date(Date.now()+86400000)}});
       // Give the signed-in professional a self-managed file in their own Hub.

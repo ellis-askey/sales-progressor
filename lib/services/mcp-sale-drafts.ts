@@ -92,7 +92,11 @@ export async function locateDraftMemo(db: Tx, me: Author, ref: { draftRef: strin
   };
 }
 
-export async function readSaleDrafts(db: Tx, me: Author, options: { draftRef?: string; offset?: number }) {
+export async function readSaleDrafts(db: Tx, me: Author, options: { draftRef?: string; offset?: number; earlier?:boolean }) {
+  if (options.earlier) {
+    const { earlierDrafts }=await import("./mcp-earlier-drafts");
+    return earlierDrafts(db,me,options);
+  }
   const { authorId, workspace: space, agencies } = await workspace(db, me);
   const where = { authorId, workspace: space, agencyId: { in: agencies }, saleId: null };
   if (options.draftRef) {
@@ -139,6 +143,10 @@ function personChecks(d: Data, key: string) {
 }
 
 export async function saleDraftPlan(db: Tx, user: Author, change: DraftChange): Promise<AccountPlan> {
+  if (change.operation==="earlierProperty" || change.operation==="earlierPerson" || change.operation==="discardEarlier") {
+    const { earlierDraftPlan }=await import("./mcp-earlier-drafts");
+    return earlierDraftPlan(db,user,change);
+  }
   const { authorId, workspace: space, agencies, links } = await workspace(db, user);
   const owner = { authorId, workspace: space };
   const paths: [string][] = [["/agent/transactions/new"]];

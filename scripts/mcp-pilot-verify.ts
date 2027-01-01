@@ -380,6 +380,120 @@ async function main() {
       check("The queue drain leaves one unsent email on hold with a correspondence record", drained.sent === 0 &&
         drained.skipped === 1 && row.sentAt === null && row.errorAt === null && !!row.outboundMessageId);
       const other = await login();
+      if (process.argv.includes("--earlier-drafts")) {
+        const {loadApproval}=await import("@/lib/mcp/http/confirm-page");
+        const {canReviewApproval}=await import("@/lib/mcp/http/review-access");
+        const member=await prisma.user.create({data:{agencyId:FIC.agencyA,name:"Draft colleague",role:"negotiator",mcpEnabled:true,
+          email:"draft-colleague@fic.example",canViewAllFiles:true}});
+        const personal=(uid:string,sv:number)=>login(uid,sv,"sales:read sales:write personal:settings",["personal:settings"]);
+        const access=(await personal(id,user.sessionVersion)).access_token;
+        const colleague=(await personal(member.id,member.sessionVersion)).access_token;
+        const api=async(name:string,args:object,token=access)=>{
+          const res=await (await rpc("tools/call",{name,arguments:args},token)).json();
+          return JSON.parse(res.result?.content?.[1]?.text??"{}");
+        };
+        const list=(token?:string)=>api("get_sale_drafts",{earlier:true},token);
+        const read=async(draftRef:string,token?:string)=>(await api("get_sale_drafts",{earlier:true,draftRef},token)).draft;
+        const preview=(change:object,token?:string)=>api("preview_change_sale_draft",{change},token);
+        const execute=(change:object,approvalRef:string,token?:string)=>api("change_sale_draft",{change,approvalRef},token);
+        const approve=async(change:object)=>{
+          const ref=(await preview(change)).approvalRef;
+          const record=await loadApproval(prisma,ref);
+          assert(record && await canReviewApproval(record,id) && !await canReviewApproval(record,member.id));
+          assert(await simulateReview(ref));
+          return {ref,review:JSON.stringify(record.display)};
+        };
+        const create=async(agentUserId:string,extra:object={})=>{
+          const f=await prisma.propertyTransaction.create({data:{agencyId:FIC.agencyA,agentUserId,status:"draft",
+            propertyAddress:"6 Previous Close, ZZ1 1AA",purchasePrice:25000000,notes:"Never read the earlier notes",...extra}});
+          const round=await prisma.buyerRound.create({data:{transactionId:f.id,roundNumber:1}});
+          await prisma.propertyTransaction.update({where:{id:f.id},data:{activeBuyerRoundId:round.id}});
+          return {uid:f.id,draftRef:"legacy-"+f.id,round:round.id};
+        };
+        const own=await create(id),peer=await create(member.id);
+        await create(id,{isDemo:true});
+        await create(id,{agencyId:FIC.agencyB});
+        const initial=await read(own.draftRef);
+        check("Earlier list enforces creator, agency, live status, demo exclusion and Personal settings",
+          (await list()).drafts.length===1 && (await list(colleague)).drafts.length===1 && initial.pricePounds==="250000.00" &&
+          !(await read(own.draftRef,colleague)) && !(await read(peer.draftRef)) && !(await read(own.draftRef,first.access_token)) &&
+          !JSON.stringify(initial).includes("earlier notes") && !(await api("get_sale_details",{saleRef:own.uid})).saleRef);
+        const target={draftRef:own.draftRef,version:initial.version};
+        const property={operation:"earlierProperty",...target,address:"8 Previous Close, zz12aa",pricePounds:"260500.50",
+          funding:"Cash from a sale",tenure:"Leasehold"};
+        const saved=await approve(property);
+        const otherGrant=await personal(id,user.sessionVersion);
+        check("A previous draft preview shows the address and exact prices. Another connection and injected details are blocked",
+          saved.review.includes("8 Previous Close, ZZ1 2AA") && saved.review.includes("£260500.50") &&
+          !(await execute(property,saved.ref,otherGrant.access_token)).executed && !(await preview({...property,notes:"leak"})).approvalRef);
+        const result=await execute(property,saved.ref);
+        const updated=await read(own.draftRef);
+        check("One update preserves the draft and refreshes its version. The previous version no longer works",
+          result.executed && result.draft.version===updated.version && updated.funding===property.funding && updated.tenure==="Leasehold" &&
+          updated.pricePounds===property.pricePounds && !(await execute(property,saved.ref)).executed && !(await preview(property)).approvalRef);
+        const person={operation:"earlierPerson",draftRef:own.draftRef,version:updated.version,side:"buyer",
+          name:"Fictional Buyer",phone:"07700900111",email:"earlier@fic.example"};
+        const note=await approve(person);
+        await execute(person,note.ref);
+        const people=await read(own.draftRef);
+        const contact=people.people[0];
+        const update={...person,version:people.version,contactRef:contact.contactRef,phone:"07700900112"};
+        check("Earlier contacts have their real draft buyer round. Duplicate email and wrong side refused",
+          (await prisma.contact.findUniqueOrThrow({where:{id:contact.contactRef}})).buyerRoundId===own.round &&
+          !(await preview({...person,version:people.version,name:"Duplicate",phone:""})).approvalRef &&
+          !(await preview({...update,side:"seller"})).approvalRef);
+        const revised=await approve(update);
+        check("Contact correction is in place without dropping notes or opening a live sale",
+          (await execute(update,revised.ref)).executed && (await read(own.draftRef)).people[0].phone===update.phone &&
+          (await prisma.propertyTransaction.findFirstOrThrow({where:{id:own.uid,status:"draft"}})).notes==="Never read the earlier notes");
+        const discard=async(ref:string)=>({operation:"discardEarlier",draftRef:ref,version:(await read(ref)).version});
+        const remove=await discard(own.draftRef);
+        const confirm=await approve(remove);
+        const race=await Promise.all([execute(remove,confirm.ref),execute(remove,confirm.ref)]);
+        check("One permanent discard removes only the named person's simple draft and first buyer round",
+          confirm.review.includes(person.name) && confirm.review.includes("cannot be undone") &&
+          race.filter(r=>r.executed).length===1 && !await read(own.draftRef) && !await prisma.buyerRound.count({where:{id:own.round}}) &&
+          !!await read(peer.draftRef,colleague));
+        const later=await create(id);
+        const previous=await discard(later.draftRef);
+        const pending=await approve(previous);
+        await prisma.saleIntake.create({data:{id:later.draftRef,workspace:"agency:"+FIC.agencyA,agencyId:FIC.agencyA,
+          authorId:id,payload:{d:{street:"Already resumed"}}}});
+        check("A newer notebook copy hides the old record and invalidates its open approval",
+          !(await read(later.draftRef)) && !(await execute(previous,pending.ref)).executed &&
+          (await api("get_sale_drafts",{draftRef:later.draftRef})).draft.street==="Already resumed");
+        const active=await create(id);
+        const promotion=await discard(active.draftRef);
+        const old=await approve(promotion);
+        await prisma.propertyTransaction.update({where:{id:active.uid},data:{status:"active"}});
+        check("A draft promoted in another tab survives an older approval",!(await execute(promotion,old.ref)).executed &&
+          !!await prisma.propertyTransaction.findFirst({where:{id:active.uid,status:"active"}}));
+        const attached=await create(id);
+        const deletion=await discard(attached.draftRef);
+        const prior=await approve(deletion);
+        await prisma.outboundMessage.create({data:{transactionId:attached.uid,createdById:id,type:"internal_note",content:"Retained",contactIds:[]}});
+        check("New file activity prevents discard at execution and on the next review",
+          !(await execute(deletion,prior.ref)).executed && !(await read(attached.draftRef)).canDiscard &&
+          !(await preview(await discard(attached.draftRef))).approvalRef);
+        const paper=await create(id);
+        const removePaper=await discard(paper.draftRef);
+        const beforeUpload=await approve(removePaper);
+        await prisma.transactionDocument.create({data:{transactionId:paper.uid,filename:"internal.pdf",fileSize:12,
+          mimeType:"application/pdf",storagePath:"draft-private-path",source:"agent"}});
+        const protectedPaper=await read(paper.draftRef);
+        check("An attached paper blocks removal even after approval without revealing names, paths or content",
+          !(await execute(removePaper,beforeUpload.ref)).executed && protectedPaper.hasAttachments && !protectedPaper.canDiscard &&
+          !/internal.pdf|draft-private-path/.test(JSON.stringify(protectedPaper)));
+        const firstTen=await create(id);
+        const oldVersion=await discard(firstTen.draftRef);
+        const beforeMore=await approve(oldVersion);
+        for(let i=0;i<10;i++) await create(id,{createdAt:new Date(Date.now()+1000*(i+1))});
+        check("The New sale limit applies to list, individual reads, review and execution",
+          (await list()).drafts.length===10 && !(await read(firstTen.draftRef)) &&
+          !(await preview(oldVersion)).approvalRef && !(await execute(oldVersion,beforeMore.ref)).executed);
+        console.log("EARLIER DRAFT CHECKS PASSED",passed);
+        return;
+      }
       if (process.argv.includes("--property-information")) {
         const {loadApproval}=await import("@/lib/mcp/http/confirm-page");
         const {canReviewApproval}=await import("@/lib/mcp/http/review-access");

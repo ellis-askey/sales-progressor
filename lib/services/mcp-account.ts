@@ -116,6 +116,7 @@ export type AccountRead = {
   brokerRef?: string;
   clientRef?: string;
   draftRef?: string;
+  earlier?: boolean;
   templateRef?: string;
   saleRef?: string;
   offset?: number;
@@ -128,7 +129,7 @@ export async function readAccount(subject: Subject, tool: "get_sale_drafts" | "g
   if (options.section !== "emailTemplates" && (options.templateRef || options.saleRef || values)) throw new Error();
   if (options.section !== "partners" && (options.solicitorRef || options.brokerRef)) throw new Error();
   if (options.section !== "clients" && options.section !== "sender" && options.section !== "clientSignature" && options.clientRef) throw new Error();
-  if (options.draftRef && tool !== "get_sale_drafts") throw new Error();
+  if ((options.draftRef || options.earlier!==undefined) && tool !== "get_sale_drafts") throw new Error();
   if (options.taskRef && options.section !== "personalTasks" && options.section !== "taskRequests") throw new Error();
   if (tool !== "get_sale_drafts" && options.section !== "personalTasks" && options.section !== "taskRequests" && options.section !== "emailTemplates" && options.section !== "clients" && options.section !== "partners" &&
       (options.query !== undefined || (options.section !== "pendingInvitations" && options.section !== "sendingAddresses" && options.section !== "invoices" && options.section !== "outgoingRequests" && options.section !== "incomingRequests" && options.offset !== undefined))) throw new Error();

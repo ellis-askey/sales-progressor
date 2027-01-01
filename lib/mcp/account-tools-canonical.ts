@@ -99,11 +99,11 @@ export function registerAccountTools(server: McpServer, ctx: Context) {
   if (saleDraftsEnabled()) {
     registerDraftMemoTools(server, ctx);
     server.registerTool("get_sale_drafts", {
-      description: "List only your own unfinished New sale drafts in this workspace. Give a draftRef for a property's details and people. Use the current revision for a change. Drafts are separate from live files. No contents or links. For a memorandum, request preview_read_draft_memo only after the user chooses the specific draft.",
-      inputSchema: { draftRef: draftRef.optional(), offset: z.number().int().nonnegative().optional() },
+      description: "List only your own unfinished New sale drafts in this workspace. Give a draftRef for a property's details and people. For earlier agency drafts, use earlier true on both list and detail, and version for changes. For current drafts use revision. Drafts are separate from live files. No contents or links. For a memorandum, request preview_read_draft_memo only after the user chooses the specific draft.",
+      inputSchema: { draftRef: draftRef.optional(), earlier:z.boolean().optional(), offset: z.number().int().nonnegative().optional() },
     }, async args => read("get_sale_drafts", args));
     server.registerTool("preview_change_sale_draft", {
-      description: "To check public prices and EPC information for your own saved draft, review propertyInformation separately with its draftRef and revision. Review starting a private New sale draft, editing property details or one person, or permanently discarding a draft without attachments. Use the latest revision. Omit unchanged fields. Use an empty string to clear a field. No live sale, messages or charges. Finish the sale in TSP.",
+      description: "For an earlier draft use earlierProperty with the whole address if changing it, earlierPerson when canEditPeople, or discardEarlier only if canDiscard. Use its draftRef and version. For current drafts only, to check public prices and EPC information for your own saved draft, review propertyInformation separately with its draftRef and revision. Review starting a private New sale draft, editing property details or one person, or permanently discarding a draft without attachments. Use the latest revision. Omit unchanged fields. Use an empty string to clear a field. No live sale, messages or charges. Finish the sale in TSP.",
       inputSchema: { change: draftChange },
     }, async ({ change }) => review({ action: "change_sale_draft", change }));
     server.registerTool("change_sale_draft", {

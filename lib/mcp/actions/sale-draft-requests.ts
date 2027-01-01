@@ -1,7 +1,7 @@
 import { z } from "zod";
 
-// Same rollout as New Sale and /api/agent/sale-intake. The former
-// PropertyTransaction drafts never become visible to the assistant.
+// Same rollout as New sale and /api/agent/sale-intake. Earlier drafts
+// are a separate creator-only view, never available as ordinary sales.
 export const saleDraftsEnabled = () => process.env.ADD_SALE_GLASS !== "false" &&
   (process.env.VERCEL_ENV !== "production" || process.env.ADD_SALE_GLASS === "true");
 export const draftRef = z.string().regex(/^(?:[a-f0-9-]{36}|legacy-[a-z0-9]{15,40})$/);
@@ -22,7 +22,15 @@ const slot = z.object({
 const target = { draftRef, revision };
 export const draftMemo = z.object(target).strict();
 export type DraftMemo = z.infer<typeof draftMemo>;
+const earlier = {draftRef:draftRef.refine(v=>v.startsWith("legacy-")),version:z.string().regex(/^[A-Za-z0-9_-]{43}$/)};
 export const draftChange = z.discriminatedUnion("operation", [
+  z.object({operation:z.literal("earlierProperty"),...earlier,address:text.min(1).optional(),pricePounds:details.pricePounds,
+    funding:details.funding,tenure:details.tenure}).strict(),
+  z.object({operation:z.literal("earlierPerson"),...earlier,side:z.enum(["buyer","seller"]),
+    contactRef:z.string().min(1).max(150).optional().describe("Use the existing person's contactRef. Omit only for a new person."),
+    name:text.min(1).optional(),companyName:text.optional(),phone:text.optional(),
+    email:z.union([z.string().trim().max(254).email(),z.literal("")]).optional()}).strict(),
+  z.object({operation:z.literal("discardEarlier"),...earlier}).strict(),
   z.object({ operation: z.literal("start"), clientRef: z.string().min(1).max(100).optional()
     .describe("Required for progression businesses. Omit for your own agency."),
     ...details, street: text.min(1) }).strict(),
@@ -32,4 +40,5 @@ export const draftChange = z.discriminatedUnion("operation", [
   z.object({ operation: z.literal("discard"), ...target }).strict(),
 ]);
 export type DraftChange = z.infer<typeof draftChange>;
-export type DraftResult = { draftRef: string; revision: number } | { discarded: true };
+export type DraftResult = { draftRef: string; revision: number } | { discarded: true } |
+  {draftRef:string;source:"earlier";version:string};
