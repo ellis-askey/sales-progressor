@@ -3522,8 +3522,7 @@ async function main() {
         // with a local fake before calling the real TSP service.
         globalThis.fetch = async () => { throw new Error("Unexpected outbound request"); };
         const { anthropic } = await import("@/lib/anthropic");
-        const { generateFileSummary } = await import("@/lib/services/file-summary");
-        const { summaryStreet } = await import("@/lib/services/mcp-file-summary");
+        const { generateFileSummary, fileSummaryFacts, summaryStreet } = await import("@/lib/services/file-summary");
         check("Unclear, unseparated, sensitive or postcode-bearing address lines are omitted",
           ["15 Private Road", "18 Street Test Town ZZ1 3ZZ", "12 Mail ZZ1 3ZZ Road, Town",
             "3 Password Street, Place", "10 https://example.invalid Lane, City"].every(address => !summaryStreet(address)) &&
@@ -3577,8 +3576,8 @@ async function main() {
           !facts.length);
         const saved = await generateFileSummary(saleRef, scope, id);
         check("Native File Summary uses one stubbed provider call", facts.length === 1 && saved?.body === reply);
-        console.log("AI test fixture includes main postcode, linked postcode",
-          facts[0].includes("ZZ1 2ZZ"), facts[0].includes("ZZ1 1ZZ"));
+        check("Native File Summary shares only the two street lines, excluding both postcodes and both towns",
+          facts[0].includes("1 Test Way") && facts[0].includes("6 Fixture Road") && !/ZZ1|Local Town|Test Town/.test(facts[0]));
         const initial = await read();
         check("The assistant reads the native summary and its date, without re-generating or disclosing author or token usage",
           initial.summary === reply && initial.state === "saved" && !!initial.generatedAt &&
@@ -3603,6 +3602,7 @@ async function main() {
         check("The MCP uses facts and street lines only, with no linked town, postcode, correspondence or email",
           !leaked(facts[1]) && !/ZZ1 2ZZ|Local Town/.test(facts[1]) && facts[1].includes("6 Fixture Road") &&
           facts[1].includes("1 Test Way") && facts[1].includes("waitingOn"));
+        check("Both refresh routes submit identical facts on the same file", facts[0] === facts[1]);
         const stale = await review();
         assert(await simulateReview(stale.ref));
         await prisma.propertyTransaction.update({ where: { id: saleRef }, data: { lastActivityAt: new Date(stored.generatedAt.getTime()+1) } });
@@ -3636,6 +3636,13 @@ async function main() {
           !(await read()).summary && (await cache()).body === "A newer human refresh");
         check("No extra mail, client update or portal message was written", await prisma.outboundEmailQueue.count() === 1 &&
           await prisma.portalMessage.count() === 0);
+        await prisma.propertyTransaction.update({where:{id:saleRef},data:{propertyAddress:"24 Example Lane Without A Separator"}});
+        await prisma.onwardTracker.update({where:{transactionId_kind:{transactionId:saleRef,kind:"onward_purchase"}},
+          data:{relatedPropertyAddress:"An unseparated address with ZZ1 7ZZ"}});
+        const withheld = await fileSummaryFacts(saleRef,scope);
+        check("Neither unstructured address survives in the model input",
+          !!withheld && !withheld.property.address && withheld.onward.length === 1 && !withheld.onward[0].relatedAddress &&
+          !/Separator|unseparated|ZZ1 7ZZ/.test(JSON.stringify(withheld)));
         const pendingAccess = await approve();
         await prisma.propertyTransaction.update({ where: { id: saleRef }, data: { agencyId: FIC.agencyB } });
         check("Removing the sale from the agency refuses both read and paid refresh on the original connection",

@@ -13,14 +13,7 @@ const unavailable = () => new FileRefusal("Check the file, your access and the F
 const postcode = /\b(?:[A-Z]{1,2}\d[A-Z\d]?|GIR)\s?\d[A-Z]{2}\b/i;
 const safe = (text: string) => safeActivityInput(text) && !postcode.test(text) && !/@/.test(text);
 
-// The shared generator also has an onward address. Pass only clear street
-// lines to the model, never a whole unstructured or single-line address.
-export function summaryStreet(value: string) {
-  const parts = value.split(/[,\r\n]/).map(s => s.trim()).filter(Boolean);
-  const street = parts[0] ?? "";
-  return parts.length > 1 && safe(street) && /^\d{1,5}[A-Za-z]?\s+[\p{L} .’'-]{1,80}\s(?:street|st|road|rd|lane|way|park|place|terrace|avenue|close|drive|gardens|crescent|square|court|grove|mews|row|hill|green|view)$/iu.test(street)
-    ? street : "";
-}
+export { summaryStreet } from "./file-summary";
 
 async function fileState(db: SaleDb, ctx: SaleClient, ref: string) {
   const { sale } = await currentSale(db, ctx, ref);
@@ -56,7 +49,7 @@ export async function readFileSummary(ctx: SaleClient, ref: string) {
 async function snapshot(db: SaleDb, ctx: SaleClient, ref: string) {
   const { sale, file } = await fileState(db, ctx, ref);
   if (!await aiEnabled()) throw new FileRefusal("File Summary generation is turned off in TSP.");
-  const facts = await fileSummaryFacts(ref, ctx.scope, summaryStreet);
+  const facts = await fileSummaryFacts(ref, ctx.scope);
   if (!facts || !safe(JSON.stringify(facts))) throw unavailable();
   // The persistent review holds a hash, never the previous summary or the AI input.
   const version = hashPayload({ sale, file, facts });
