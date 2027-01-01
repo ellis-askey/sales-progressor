@@ -1226,6 +1226,24 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     expect(await alertReply()).toMatchObject({ executed: true, bellAlerts: 1, deviceAlerts: "held" });
     expect((await alertReply()).duplicate).toBe(true);
     console.log("Signed-in reply approved one named colleague. Device alert held and replay stopped.");
+    if (process.env.MCP_CHECK_CLIENT_PORTAL === "1") {
+      const invitation = { saleRef: env.saleRef, contactRef: buyer.ref, action: "resend" };
+      const preview = js<{ approvalUrl: string; approvalRef: string; emailPreview: { body: string } }>(
+        await client.callTool({ name: "preview_invite_to_portal", arguments: invitation }));
+      expect(JSON.stringify(preview)).not.toMatch(/\/portal\/[\w-]{8}/i);
+      await page.goto(preview.approvalUrl);
+      await expect(page.getByRole("heading", { name: /Re-send the portal link/ })).toBeVisible();
+      await expect(page.getByText("Uses the current secure link. No reset.")).toBeVisible();
+      await expect(page.getByText("Held here. No external delivery.")).toBeVisible();
+      await expect(page.locator("body")).not.toContainText(/\/portal\/[\w-]{8}/i);
+      await page.getByRole("button", { name: "Approve", exact: true }).click();
+      await expect(page.getByRole("heading", { name: "Action approved" })).toBeVisible();
+      const again = async () => js<{ recorded?: boolean; duplicate?: boolean; delivered?: boolean }>(
+        await client.callTool({ name: "invite_to_portal", arguments: { ...invitation, approvalRef: preview.approvalRef } }));
+      expect(await again()).toMatchObject({ recorded: true, delivered: false, credentialReused: true, delivery: "intercepted_held" });
+      expect((await again()).duplicate).toBe(true);
+      console.log("Signed-in portal resend explained link reuse and held the invitation once. No portal credentials shown.");
+    }
     const portalUpdate = { saleRef: env.saleRef, change: { type: "shareLog", direction: "outbound", method: "phone",
       contactRefs: [buyer.ref], shareWithRefs: [buyer.ref], content: "The office confirmed the time." } };
     const portalPreview = js<{ approvalUrl: string; approvalRef: string }>(await client.callTool({

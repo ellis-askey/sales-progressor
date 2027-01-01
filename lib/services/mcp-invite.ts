@@ -21,9 +21,11 @@
 
 import crypto from "node:crypto";
 import { prisma } from "@/lib/prisma";
-import { isLiveContact } from "@/lib/mcp/repo/current-buyer";
+import { liveContacts } from "@/lib/mcp/repo/current-buyer";
+import { isMcpDeliveryLive } from "@/lib/services/mcp-controls";
+import { isNonDeliverableRecipient } from "@/lib/email";
 import { agentAddressState, agentInviteState } from "@/lib/mcp/actions/chain-agent-mail";
-import type { PrismaClient } from "@prisma/client";
+import type { Prisma, PrismaClient } from "@prisma/client";
 import { scopeOwnershipWhere, type AccessScope } from "@/lib/security/access-scope";
 import { consumeApprovalOnTx, hashPayload, type ApprovalBinding } from "@/lib/mcp/actions/persistence";
 import { renderPortalInviteByToken, recordPortalInviteOutbound, sendPortalInviteByToken } from "@/lib/services/portal-invite";
@@ -39,11 +41,55 @@ import { removeChainLink, updateChainLinkStub, moveChainLinkAdjacent, applyCreat
 // invite previews reach them through this bridge, exactly as the SEND reaches the executors
 // below. The secure link (the credential) is REDACTED from the disclosed body.
 
-export async function renderPortalInvitePreview(token: string, origin: string): Promise<{ from: string; replyTo: string | null; subject: string; bodyPreview: string } | { error: string }> {
-  const r = await renderPortalInviteByToken(token, origin);
-  if ("error" in r) return r;
-  const bodyPreview = r.text.split(token).join("[secure portal link]").replace(/\n{3,}/g, "\n\n").trim().slice(0, 800);
-  return { from: r.fromAddr, replyTo: r.replyTo ?? null, subject: r.subject, bodyPreview };
+type InviteDb = PrismaClient | Prisma.TransactionClient;
+export type InviteOperation = "invite" | "resend";
+export type InviteSelection = { saleId: string; contactId: string; action: InviteOperation };
+const expired = "Check the current recipient and link, then review the invitation again in TSP.";
+
+// Bind the actual recipient, current buyer, private link, sender, copy, brand
+// and delivery setting. Only the digest and redacted display go to the review.
+export async function preparePortalInvite(selection: InviteSelection, scope: AccessScope,
+  origin: string, deliveryLive: boolean, db: InviteDb = prisma) {
+  const { saleId, contactId, action } = selection;
+  const file = await db.propertyTransaction.findFirst({
+    where: { AND: [scopeOwnershipWhere(scope, saleId), { isDemo: false, status: { not: "draft" } }] },
+    select: { id: true, activeBuyerRoundId: true, activeBuyerRound: { select: { transactionId: true } },
+      agentUserId: true, assignedUserId: true, status: true },
+  });
+  if (!file) return null;
+  const person = await db.contact.findFirst({
+    where: { id: contactId, propertyTransactionId: saleId, portalEligible: true,
+      ...liveContacts(file.activeBuyerRoundId), roleType: { in: ["vendor", "purchaser"] },
+      unsubscribedAt: null, emailBouncedAt: null },
+    select: { id: true, name: true, email: true, portalToken: true, roleType: true, buyerRoundId: true, isPrincipal: true },
+  });
+  if (!person?.portalToken || !person.email || !/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(person.email)) return null;
+  if (person.roleType === "purchaser" && file.activeBuyerRoundId && file.activeBuyerRound?.transactionId !== saleId) return null;
+  if (deliveryLive && isNonDeliverableRecipient(person.email)) return null;
+  const token = person.portalToken;
+  const rendered = await renderPortalInviteByToken(token, origin, db);
+  if ("error" in rendered || rendered.contact.id !== person.id || rendered.contact.transaction.id !== file.id ||
+      rendered.contact.name !== person.name || rendered.contact.email !== person.email ||
+      rendered.contact.roleType !== person.roleType) return null;
+  const stateVersion = "portal-invite-v2:" + hashPayload({ action, deliveryLive, file, person, rendered });
+  const side = person.roleType === "vendor" ? "Seller" : "Buyer";
+  const { fromAddr: from, replyTo, subject, firstName } = rendered;
+  const property = rendered.contact.transaction.propertyAddress;
+  const body = rendered.text.split(origin + "/portal/" + token).join("[secure portal link]")
+    .split(token).join("[secure portal link]").replace(/\n{3,}/g, "\n\n").trim();
+  const bodyPreview = body.slice(0, 800);
+  const display = {
+    kind: "email" as const, heading: (action === "resend" ? "Re-send" : "Send") + " the portal link to " + (firstName || person.name),
+    rows: [{ label: "Property", value: property }, { label: "From", value: from },
+      ...(replyTo ? [{ label: "Reply-to", value: replyTo }] : []),
+      { label: "To", value: person.name + " <" + person.email + ">" },
+      { label: "Side", value: side }, { label: "Subject", value: subject },
+      { label: "Link", value: "Uses the current secure link. No reset." },
+      { label: "Delivery", value: deliveryLive ? "Send after approval" : "Held here. No external delivery." }],
+    body, bodyLabel: "Email with the secure link hidden", portalInvitation: { ...selection, stateVersion },
+  };
+  if (JSON.stringify(display).includes(token)) return null;
+  return { rendered, token, display, stateVersion, preview: { from, replyTo, subject, bodyPreview } };
 }
 
 export async function renderChainInvitePreview(linkId: string, sentByName: string): Promise<{ from: string; replyTo: string; to: string; subject: string; bodyPreview: string; originatorAgency: string } | { error: string }> {
@@ -56,7 +102,7 @@ export async function renderChainInvitePreview(linkId: string, sentByName: strin
   return { from: rendered.from, replyTo: rendered.replyTo, to: rendered.to, subject: rendered.subject, bodyPreview, originatorAgency: rendered.originatorAgency };
 }
 
-export interface PortalInviteExecParams {
+export interface PortalInviteExecParams extends InviteSelection {
   ref: string;
   expected: ApprovalBinding;
   idempotencyKey: string;
@@ -64,14 +110,14 @@ export interface PortalInviteExecParams {
   actorRole: string | null;
   grantId?: string | null;
   token: string;
-  saleId: string; // the in-scope sale id the tool verified; re-verified here
+  // The sale in the selection is independently rechecked with scope.
   scope: AccessScope;
   origin: string;
   deliveryLive: boolean;
 }
 
 export type PortalInviteExecResult =
-  | { ok: true; firstName: string; held: boolean }
+  | { ok: true; firstName: string; held: boolean; recorded: boolean }
   | { replay: true }
   | { error: string };
 
@@ -81,42 +127,44 @@ export type PortalInviteExecResult =
  * canonical send (production-live) post-commit. `db` is injected in tests (the embedded DB).
  */
 export async function executePortalInviteWithApproval(params: PortalInviteExecParams, db: PrismaClient = prisma): Promise<PortalInviteExecResult> {
-  const rendered = await renderPortalInviteByToken(params.token, params.origin, db);
-  if ("error" in rendered) return { error: rendered.error };
-
-  // Independent re-gate (plan §7): the contact's sale must be in the actor's scope, re-checked here
-  // from the actor's own scope — not trusting the tool's earlier read. Also pins it to the previewed sale.
-  if (rendered.contact.transaction.id !== params.saleId) return { error: "That contact is not on the sale you previewed." };
-  const inScope = await db.propertyTransaction.findFirst({ where: scopeOwnershipWhere(params.scope, rendered.contact.transaction.id), select: { id: true } });
-  if (!inScope) return { error: "That contact is not on a sale in your scope." };
-
-  const res = await db.$transaction((tx) =>
+  const { saleId, contactId, action, scope, origin, deliveryLive, expected, actorUserId, actorRole } = params;
+  const selection = { saleId, contactId, action };
+  if (expected.saleId !== saleId || expected.action !== "invite_to_portal" ||
+      expected.payloadHash !== hashPayload({ contactId, action })) return { error: expired };
+  const current = async (tx: InviteDb) => {
+    const next = await preparePortalInvite(selection, scope, origin, deliveryLive, tx);
+    return next?.stateVersion === expected.stateVersion ? next : null;
+  };
+  const checked = await current(db);
+  if (!checked || checked.token !== params.token) return { error: expired };
+  const res = await db.$transaction(tx =>
     consumeApprovalOnTx(
       tx,
-      { ref: params.ref, expected: params.expected, idempotencyKey: params.idempotencyKey, actorUserId: params.actorUserId, executingGrantId: params.grantId },
-      async (innerTx) => {
-        if (!await isLiveContact(innerTx, params.scope, params.saleId, rendered.contact.id)) {
-          throw new Error("This contact is no longer on the current sale.");
-        }
-        // INTERCEPT: record the issuance bookkeeping now so read-back works, as HELD (status
-        // 'queued', no sentAt) so the canonical delivery reader reports it HELD, never
-        // "sent"/"accepted"/"delivered". LIVE: record nothing here — the canonical send path
-        // records its own OutboundMessage post-commit (no double record) with sentAt stamped.
-        if (!params.deliveryLive) {
-          await recordPortalInviteOutbound(innerTx, rendered, { status: "held", actingUserId: params.actorUserId, actingUserRole: params.actorRole });
-        }
+      { ref: params.ref, expected, idempotencyKey: params.idempotencyKey, actorUserId, executingGrantId: params.grantId },
+      async innerTx => {
+        const latest = await current(innerTx);
+        if (!latest) throw new Error(expired);
+        if (!deliveryLive) await recordPortalInviteOutbound(innerTx, latest.rendered, {
+          status: "held", actingUserId: actorUserId, actingUserRole: actorRole,
+        });
       },
-    ),
+    ), { isolationLevel: "Serializable" },
   );
   if ("replay" in res) return { replay: true };
-
-  if (params.deliveryLive) {
-    // Production-live: dispatch through the EXACT canonical path (render + send + record), so the
-    // MCP send is byte-identical to the UI invite. Idempotency already consumed, so a retry can't
-    // reach here twice. A send failure is recorded as 'failed' by the canonical path (re-preview to retry).
-    await sendPortalInviteByToken(params.token, { origin: params.origin, actingUserId: params.actorUserId, actingUserRole: params.actorRole });
+  let recorded = !deliveryLive;
+  if (deliveryLive) {
+    // Consume once before handing off. Send the reviewed email only. The app's
+    // send service returns a failed result for provider errors and invalid links.
+    const latest = await current(db);
+    if (!latest || !(await isMcpDeliveryLive())) return { error: expired };
+    const sent = await sendPortalInviteByToken(latest.token, {
+      origin, actingUserId: actorUserId, actingUserRole: actorRole,
+      onRecorded: () => { recorded = true; },
+      matchesReview: message => hashPayload(message) === hashPayload(latest.rendered),
+    });
+    if (!sent.ok) return { error: "The invitation could not be sent. Check the file before requesting another review." };
   }
-  return { ok: true, firstName: rendered.firstName, held: !params.deliveryLive };
+  return { ok: true, firstName: checked.rendered.firstName, held: !deliveryLive, recorded };
 }
 
 // ── Chain-neighbour invitations (email_invite / resend / share_link / revoke_share) ──

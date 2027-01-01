@@ -1425,8 +1425,13 @@ async function main(): Promise<void> {
       const ppB1 = await previewPortal({ saleRef: FIC.saleB1, contactRef: "fic-p3b-b1c", action: "invite" });
       check("preview_invite_to_portal: out-of-scope (B1) REFUSED (no approval)", /No such client/i.test(txt(ppB1)));
 
-      const ppBinding = { action: "invite_to_portal", agencyId: FIC.agencyA, saleId: FIC.saleA1, payloadHash: hashPayload({ contactId: "fic-p3b-pc", action: "invite" }), stateVersion: "invite-portal-v1:fic-p3b-pc@example.com" };
-      const ppParams = { ref: ppRef!, expected: ppBinding, idempotencyKey: `ip:${ppRef}`, actorUserId: FIC.userADirector, actorRole: "director", token: "fic-p3b-token", saleId: FIC.saleA1, scope: scopeAgencyA, origin: "https://portal.example", deliveryLive: false };
+      const { preparePortalInvite } = await import("@/lib/services/mcp-invite");
+      const inviteOrigin = process.env.NEXTAUTH_URL ?? "https://portal.thesalesprogressor.co.uk";
+      const choice = { action: "invite" as const, saleId: FIC.saleA1, contactId: "fic-p3b-pc" };
+      const proposed = await preparePortalInvite(choice, scopeAgencyA, inviteOrigin, false, ep);
+      check("Portal preview covers the exact email and redacts the link", !!proposed && !JSON.stringify(proposed.display).includes("fic-p3b-token"));
+      const ppBinding = { action: "invite_to_portal", agencyId: FIC.agencyA, saleId: FIC.saleA1, payloadHash: hashPayload({ contactId: "fic-p3b-pc", action: "invite" }), stateVersion: proposed!.stateVersion };
+      const ppParams = { ref: ppRef!, expected: ppBinding, idempotencyKey: `ip:${ppRef}`, actorUserId: FIC.userADirector, actorRole: "director", token: "fic-p3b-token", ...choice, scope: scopeAgencyA, origin: inviteOrigin, deliveryLive: false };
       let ppUnapproved = false;
       try { await executePortalInviteWithApproval(ppParams, ep); } catch { ppUnapproved = true; }
       const ppMsgBefore = (await admin.query(`SELECT count(*)::int n FROM "OutboundMessage" WHERE "transactionId"=$1 AND subject='Portal invite'`, [FIC.saleA1])).rows[0].n as number;
@@ -1445,7 +1450,7 @@ async function main(): Promise<void> {
       const ppMsg2 = (await admin.query(`SELECT count(*)::int n FROM "OutboundMessage" WHERE "transactionId"=$1 AND subject='Portal invite'`, [FIC.saleA1])).rows[0].n as number;
       check("invite_to_portal: replay of a consumed approval is a no-op (no second invite record)", "replay" in ppReplay && ppMsg2 === 1);
       // Independent re-gate: a contact on an OUT-OF-SCOPE sale (B1) is refused even with a bound-looking call.
-      const ppCross = await executePortalInviteWithApproval({ ref: "irrelevant", expected: ppBinding, idempotencyKey: "x", actorUserId: FIC.userADirector, actorRole: "director", token: "fic-p3b-b1token", saleId: FIC.saleB1, scope: scopeAgencyA, origin: "https://portal.example", deliveryLive: false }, ep);
+      const ppCross = await executePortalInviteWithApproval({ ref: "irrelevant", expected: { ...ppBinding, saleId: FIC.saleB1, payloadHash: hashPayload({ contactId: "fic-p3b-b1c", action: "invite" }) }, contactId: "fic-p3b-b1c", action: "invite", idempotencyKey: "x", actorUserId: FIC.userADirector, actorRole: "director", token: "fic-p3b-b1token", saleId: FIC.saleB1, scope: scopeAgencyA, origin: "https://portal.example", deliveryLive: false }, ep);
       check("executePortalInviteWithApproval: a contact on an out-of-scope sale (B1) is REFUSED before any write (independent re-gate)", "error" in ppCross);
 
       // ── Chain invite + share ──

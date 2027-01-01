@@ -141,10 +141,13 @@ export async function recordPortalInviteOutbound(
 // gates on its own server action. Returns a plain result (no HTTP coupling).
 export async function sendPortalInviteByToken(
   token: string,
-  opts: { origin: string; copy?: Awaited<ReturnType<typeof resolvePortalInviteContent>>; actingUserId: string | null; actingUserRole: string | null },
+  opts: { origin: string; copy?: Awaited<ReturnType<typeof resolvePortalInviteContent>>; actingUserId: string | null; actingUserRole: string | null;
+    matchesReview?: (message: RenderedPortalInvite) => boolean; onRecorded?: () => void },
 ): Promise<{ ok: true; transactionId: string } | { ok: false; error: string; transactionId?: string }> {
   const rendered = await renderPortalInviteByToken(token, opts.origin, prisma, opts.copy);
   if ("error" in rendered) return { ok: false, error: rendered.error };
+  // A connector review covers the exact rendered email. Never substitute a new recipient or link.
+  if (opts.matchesReview && !opts.matchesReview(rendered)) return { ok: false, error: "Invitation changed" };
   const contact = rendered.contact;
 
   try {
@@ -161,6 +164,7 @@ export async function sendPortalInviteByToken(
   // Record the send so the contacts card can show a truthful "Invite sent",
   // attributed to whoever pressed the button (their avatar in the activity feed).
   await recordPortalInviteOutbound(prisma, rendered, { status: "sent", actingUserId: opts.actingUserId, actingUserRole: opts.actingUserRole })
+    .then(() => opts.onRecorded?.())
     .catch((err) => console.error("[portal-invite] failed to log invite OutboundMessage", err));
 
   void trackServerEvent(`portal-${contact.id}`, ANALYTICS_EVENTS.PORTAL_LINK_SENT, {

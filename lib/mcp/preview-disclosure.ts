@@ -11,7 +11,7 @@
 
 // ── Rendered-email preview exposed ON THE RESPONSE (issue: previews returned the body only inside the
 // approval display, never in the MCP response). The body handed in is ALREADY redacted (the secure
-// claim/portal link is replaced with a placeholder by renderPortalInvitePreview / renderChainInvitePreview),
+// claim/portal link is replaced with a placeholder by preparePortalInvite / renderChainInvitePreview),
 // so this never leaks a credential. Returns a payload fragment to spread into the tool's `out(...)` payload.
 export type RenderedEmailPreview = {
   from: string;
@@ -21,7 +21,7 @@ export type RenderedEmailPreview = {
   bodyPreview: string;
 } | null | undefined;
 
-export function emailPreviewPayload(rendered: RenderedEmailPreview): {
+export function emailPreviewPayload(rendered: RenderedEmailPreview, link: "chain" | "portal" = "chain"): {
   emailPreview?: { from: string; replyTo?: string; to?: string; subject: string; body: string; redaction: string };
 } {
   if (!rendered) return {};
@@ -32,7 +32,9 @@ export function emailPreviewPayload(rendered: RenderedEmailPreview): {
       ...(rendered.to ? { to: rendered.to } : {}),
       subject: rendered.subject,
       body: rendered.bodyPreview,
-      redaction: "The secure link is redacted; the real one-time link is generated only when the invite is actually sent.",
+      redaction: link === "portal"
+        ? "The private portal link is redacted. Sending this invitation uses the existing link without resetting it."
+        : "The secure link is redacted; the real one-time link is generated only when the invite is actually sent.",
     },
   };
 }

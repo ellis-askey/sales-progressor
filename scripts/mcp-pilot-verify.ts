@@ -5683,6 +5683,112 @@ async function main() {
         console.log("ACCOUNT SETUP CHECKS PASSED",passed);
         return;
       }
+      if (process.argv.includes("--portal-invitation")) {
+        const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+        const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+        const sale = await prisma.propertyTransaction.create({ data: { propertyAddress: "Fictitious Portal Road",
+          agencyId: FIC.agencyA, agentUserId: id, status: "active", serviceType: "self_managed", purchaseType: "mortgage", tenure: "freehold" } });
+        const saleRef = sale.id;
+        const current = await prisma.buyerRound.create({ data: { transactionId: saleRef, roundNumber: 1 } });
+        await prisma.propertyTransaction.update({ where: { id: saleRef }, data: { activeBuyerRoundId: current.id } });
+        const make = (name: string, roleType: "vendor" | "purchaser") => prisma.contact.create({ data: {
+          name, roleType, propertyTransactionId: saleRef, portalToken: "private-" + randomUUID(), email: name + "@fic.example",
+          buyerRoundId: roleType === "purchaser" ? current.id : null, portalEligible: true,
+        } });
+        const seller = await make("Seller", "vendor"), client = await make("Buyer", "purchaser");
+        const args = { action: "invite", saleRef, contactRef: client.id };
+        const invoke = async (name: string, input: object, token?: string) => {
+          const reply = await call(name, { ...args, ...input }, token);
+          return { text: reply[0].text, ...JSON.parse(reply[1]?.text ?? "{}") };
+        };
+        const preview = (input = {}) => invoke("preview_invite_to_portal", input);
+        const execute = (approvalRef: string, input = {}, token?: string) => invoke("invite_to_portal", { ...input, approvalRef }, token);
+        const messages = () => prisma.outboundMessage.findMany({ where: { transactionId: saleRef, subject: "Portal invite" } });
+        const pending = async (input = {}) => {
+          const p = await preview(input);
+          assert(p.approvalRef, p.text);
+          const saved = await loadApproval(prisma, p.approvalRef);
+          assert(saved && await canReviewApproval(saved, id) && !await canReviewApproval(saved, FIC.userBDirector));
+          assert(!JSON.stringify([p, saved.display]).includes("private-"));
+          assert(p.expiresInS > 0 && /existing link/.test(p.emailPreview.redaction) && !/one-time/.test(p.emailPreview.redaction));
+          return { ref: p.approvalRef, saved, text: p.text, copy: JSON.stringify(saved.display) };
+        };
+        check("An invitation needs the correct sale, contact and write permission",
+          !(await preview({ saleRef: FIC.saleB1 })).approvalRef && !(await preview({ contactRef: buyer.id })).approvalRef &&
+          !allowed.some(t => t.name === "preview_invite_to_portal" || t.name === "invite_to_portal"));
+        const initial = await pending();
+        check("Signed-in invitation identifies the recipient, property and hold and omits the credential",
+          initial.copy.includes("Buyer@fic.example") && initial.copy.includes(sale.propertyAddress) && /held/i.test(initial.copy) &&
+          !(await execute(initial.ref)).recorded && !(await messages()).length);
+        assert(await simulateReview(initial.ref));
+        check("Different side, action and grant cannot use the invitation",
+          !(await execute(initial.ref, { contactRef: seller.id })).recorded &&
+          !(await execute(initial.ref, { action: "resend" })).recorded &&
+          !(await execute(initial.ref, {}, other.access_token)).recorded && !(await messages()).length);
+        const firstInvite = await execute(initial.ref);
+        const repeated = await execute(initial.ref);
+        check("The first invitation is held once. Replay makes no send claim",
+          firstInvite.recorded && firstInvite.delivery === "intercepted_held" && firstInvite.sentExternally === false &&
+          repeated.duplicate && !/already sent/i.test(repeated.text) && (await messages()).length === 1);
+        const resend = { action: "resend" };
+        const again = await pending(resend);
+        assert(await simulateReview(again.ref));
+        const secondInvite = await execute(again.ref, resend);
+        const where = { id: client.id };
+        check("A separate resend uses the same secure link. Neither attempt is delivered",
+          /same secure portal link/i.test(again.text) && secondInvite.recorded && secondInvite.credentialReused &&
+          (await prisma.contact.findUniqueOrThrow({ where })).portalToken === client.portalToken &&
+          (await messages()).length === 2 && (await messages()).every(m => !m.sentAt && m.status === "queued"));
+        const expiredReview = await pending(resend);
+        await prisma.$executeRaw`UPDATE "McpApproval" SET expires_at=now()-interval '1 day' WHERE id=${expiredReview.ref}`;
+        const expiredAction = await pending(resend);
+        assert(await simulateReview(expiredAction.ref));
+        await prisma.$executeRaw`UPDATE "McpApproval" SET confirmed_at=now()-interval '1 day' WHERE id=${expiredAction.ref}`;
+        check("Expired review and execution windows both close without another attempt",
+          !await canReviewApproval(expiredReview.saved,id) && !(await execute(expiredAction.ref,resend)).recorded &&
+          (await messages()).length === 2);
+        const stale = async (title: string, mutate: () => Promise<unknown>, blocked = false) => {
+          const open = await pending(resend);
+          const accepted = await pending(resend);
+          assert(await simulateReview(accepted.ref));
+          await mutate();
+          check(title, !await canReviewApproval(open.saved, id) && !(await execute(accepted.ref, resend)).recorded &&
+            (await messages()).length === 2 && (!blocked || !(await preview(resend)).approvalRef));
+        };
+        await stale("Changing only the recipient name invalidates the approved wording",
+          () => prisma.contact.update({ where, data: { name: "Changed buyer" } }));
+        await stale("An updated address requires its own review",
+          () => prisma.contact.update({ where, data: { email: "new@fic.example" } }));
+        await stale("A changed property address invalidates approval even with the same person and email",
+          () => prisma.propertyTransaction.update({ where: { id: saleRef }, data: { propertyAddress: "Another example road" } }));
+        await stale("A rotated portal link invalidates prior invitations even when the address stays the same",
+          () => prisma.contact.update({ where, data: { portalToken: "private-" + randomUUID() } }));
+        await stale("Opt-out closes both review and execution",
+          () => prisma.contact.update({ where, data: { unsubscribedAt: new Date() } }), true);
+        await prisma.contact.update({ where, data: { unsubscribedAt: null } });
+        await stale("An address that bounced cannot be invited",
+          () => prisma.contact.update({ where, data: { emailBouncedAt: new Date() } }), true);
+        await prisma.contact.update({ where, data: { emailBouncedAt: null } });
+        await stale("Disabling portal access blocks an invitation even if the token remains",
+          () => prisma.contact.update({ where, data: { portalEligible: false } }), true);
+        await prisma.contact.update({ where, data: { portalEligible: true } });
+        await stale("A missing link permits no invitation review",
+          () => prisma.contact.update({ where, data: { portalToken: null } }), true);
+        await prisma.contact.update({ where, data: { portalToken: "private-" + randomUUID() } });
+        const professional = await prisma.contact.create({ data: { propertyTransactionId: saleRef, roleType: "solicitor",
+          name: "Solicitor", portalEligible: true, email: "law@fic.example", portalToken: "private-" + randomUUID() } });
+        check("A professional is never labelled a buyer or offered a client invitation",
+          !(await preview({ contactRef: professional.id })).approvalRef);
+        const next = await prisma.buyerRound.create({ data: { transactionId: saleRef, roundNumber: 2 } });
+        await stale("Only the current buyer can be invited",
+          () => prisma.propertyTransaction.update({ where: { id: saleRef }, data: { activeBuyerRoundId: next.id } }), true);
+        const sellerInvite = await pending({ contactRef: seller.id });
+        assert(await simulateReview(sellerInvite.ref));
+        check("A separate seller review works after buyer replacement",
+          (await execute(sellerInvite.ref, { contactRef: seller.id })).recorded && (await messages()).length === 3);
+        console.log("PORTAL INVITATION CHECKS PASSED", passed);
+        return;
+      }
       if (process.argv.includes("--professional-directory")) {
         const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
         const { loadApproval } = await import("@/lib/mcp/http/confirm-page");

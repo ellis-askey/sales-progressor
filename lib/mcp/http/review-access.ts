@@ -106,6 +106,16 @@ export async function canReviewApproval(a: ApprovalRecord, uid: string): Promise
         canOpen:file=>canAgentAccessFile({user:identity},file)},replacementInput.parse(selection.request));
       return isDeepStrictEqual(fresh.display,a.display);
     }
+    if (live.action === "invite_to_portal") {
+      const saved = a.display?.portalInvitation;
+      if (!saved || saved.saleId !== live.saleId || !["invite", "resend"].includes(saved.action)) return false;
+      const { preparePortalInvite } = await import("@/lib/services/mcp-invite");
+      const { isMcpDeliveryLive } = await import("@/lib/services/mcp-controls");
+      const { saleId, contactId, action } = saved;
+      const origin = process.env.NEXTAUTH_URL ?? "https://portal.thesalesprogressor.co.uk";
+      const plan = await preparePortalInvite({ saleId, contactId, action }, scope, origin, await isMcpDeliveryLive());
+      return !!plan && isDeepStrictEqual(plan.display, a.display);
+    }
     if (live.action === "professional_directory") {
       const selection = a.display?.professionalEdit;
       if (!selection || selection.request.saleRef !== live.saleId) return false;

@@ -35,7 +35,6 @@ function out(note: string, payload?: unknown): ToolOutput {
 function agencyOf(scope: AccessScope): string {
   return scope.kind === "agency" ? scope.agencyIds[0] : scope.kind === "business" ? scope.businessId : "";
 }
-const PORTAL_INVITE_STATE = "invite-portal-v1";
 
 type PortalContact = { id: string; name: string; email: string | null; roleType: string; portalToken: string | null; portalEligible: boolean; suppressed: boolean; propertyAddress: string };
 
@@ -83,22 +82,25 @@ export function registerCanonicalInviteTools(server: McpServer, scope: AccessSco
       if (!c.portalEligible) return out(`${extractFirstName(c.name) || "That contact"} isn't set up for portal access, so there's no link to send. No approval issued.`);
       if (!c.email) return out(`${extractFirstName(c.name) || "That contact"} has no email on record, so a portal link can't be sent. No approval issued.`);
       if (c.suppressed) return out(`${extractFirstName(c.name) || "That contact"} has opted out or their address previously bounced, so we won't email them. No approval issued.`);
-      const label = c.roleType === "vendor" ? "seller" : "buyer";
-      // Render the ACTUAL email (sender, subject, body) for the approval, redacting the secure
-      // link, so the user sees exactly what would be sent before approving.
-      let rendered: { from: string; replyTo: string | null; subject: string; bodyPreview: string } | null = null;
-      if (c.portalToken) {
-        const origin = process.env.NEXTAUTH_URL ?? "https://portal.thesalesprogressor.co.uk";
-        const { renderPortalInvitePreview } = await import("@/lib/services/mcp-invite");
-        const r = await renderPortalInvitePreview(c.portalToken, origin).catch(() => null);
-        if (r && !("error" in r)) rendered = r;
-      }
-      const consequence = `Emails ${c.name} (${c.email}), the ${label}, their secure portal link for ${c.propertyAddress}.${rendered ? ` Sender: ${rendered.from}. Subject: "${rendered.subject}".` : ""}${portalInviteReuseNote(action)} It's recorded on the file as an invite. On staging the email is HELD (not delivered).`;
+      const { preparePortalInvite } = await import("@/lib/services/mcp-invite");
+      const { isMcpDeliveryLive } = await import("@/lib/services/mcp-controls");
+      const deliveryLive = await isMcpDeliveryLive().catch(() => false);
+      const origin = process.env.NEXTAUTH_URL ?? "https://portal.thesalesprogressor.co.uk";
+      const saleId = String(a.saleRef);
+      const plan = await preparePortalInvite({ saleId, contactId: c.id, action }, scope, origin, deliveryLive).catch(() => null);
+      if (!plan || plan.token !== c.portalToken || plan.rendered.contact.email !== c.email || plan.rendered.contact.name !== c.name)
+        return out("Check portal access, the current recipient and the invitation in TSP. No approval issued.");
       const payloadHash = hashPayload({ contactId: c.id, action });
-      const display = { kind: "email" as const, heading: `${action === "resend" ? "Re-send" : "Send"} the portal link to ${extractFirstName(c.name) || c.name}`, rows: [{ label: "Property", value: c.propertyAddress }, { label: "From", value: rendered?.from ?? "the agency's authorised sender" }, ...(rendered?.replyTo ? [{ label: "Reply-to", value: rendered.replyTo }] : []), { label: "To", value: `${c.name} <${c.email}>` }, { label: "Side", value: label }, { label: "Subject", value: rendered?.subject ?? "Your secure portal link" }], body: rendered?.bodyPreview ?? consequence, bodyLabel: rendered ? "Email (secure link redacted)" : "Consequence" };
-      const appr = await createPersistentApproval(mcp, actor.userId, { action: "invite_to_portal", agencyId, saleId: String(a.saleRef), payloadHash, stateVersion: `${PORTAL_INVITE_STATE}:${c.email}` }, display, undefined, actor.grantId);
+      const appr = await createPersistentApproval(mcp, actor.userId, {
+        action: "invite_to_portal", agencyId, saleId, payloadHash, stateVersion: plan.stateVersion,
+      }, plan.display, undefined, actor.grantId);
       const url = approvalUrl(appr.ref);
-      return out(`${consequence} Nothing is sent yet. Give the user this approval link as a Markdown link labelled "Open for approval" (present the link, not the raw URL); you cannot approve it yourself:${url ? `\n[Open for approval](${url})` : ""}\nThen call invite_to_portal with the same saleRef/contactRef/action and this approvalRef.`, { approvalRef: appr.ref, approvalUrl: url, requiresUserConfirmation: true, ...emailPreviewPayload(rendered) });
+      const result = deliveryLive ? "TSP will try to send the email after approval." : "Delivery will be HELD. No external email.";
+      return out("Review the portal invitation for " + c.name + " (" + c.email + "). " + result + portalInviteReuseNote(action) +
+        (url ? "\n[Open for approval](" + url + ")" : "") +
+        "\nAfter approval call invite_to_portal with the same saleRef, contactRef and action. Nothing has been sent.",
+        { approvalRef: appr.ref, approvalUrl: url, expiresInS: appr.expiresInS, requiresUserConfirmation: true,
+          ...emailPreviewPayload(plan.preview, "portal") });
     },
   );
 
@@ -123,32 +125,43 @@ export function registerCanonicalInviteTools(server: McpServer, scope: AccessSco
       try {
         const c = await loadContact(String(a.saleRef), String(a.contactRef));
         if (!c) return out("No such client on that sale within your permitted scope.");
-        if (!c.email || !c.portalToken) return out(`${extractFirstName(c.name) || "That contact"} has no portal link to send.`);
-        if (c.suppressed) return out(`${extractFirstName(c.name) || "That contact"} has opted out or bounced; not sent.`);
-        const payloadHash = hashPayload({ contactId: c.id, action });
-        const binding = { action: "invite_to_portal", agencyId, saleId: String(a.saleRef), payloadHash, stateVersion: `${PORTAL_INVITE_STATE}:${c.email}` };
-        const { getMcpDeliveryMode } = await import("@/lib/services/mcp-controls");
-        const deliveryLive = (await getMcpDeliveryMode().catch(() => "intercept")) === "live";
+        if (!c.portalEligible || !c.email || !c.portalToken || c.suppressed) {
+          return out("Check portal access and the current email address in TSP. No invitation sent.", { recorded: false, sentExternally: false });
+        }
+        const { isMcpDeliveryLive } = await import("@/lib/services/mcp-controls");
+        const deliveryLive = await isMcpDeliveryLive().catch(() => false);
         const origin = process.env.NEXTAUTH_URL ?? "https://portal.thesalesprogressor.co.uk";
-        const { executePortalInviteWithApproval } = await import("@/lib/services/mcp-invite");
+        const { executePortalInviteWithApproval, preparePortalInvite } = await import("@/lib/services/mcp-invite");
+        const saleId = String(a.saleRef);
+        const plan = await preparePortalInvite({ saleId, contactId: c.id, action }, scope, origin, deliveryLive);
+        if (!plan || plan.token !== c.portalToken) throw new Error("Review expired");
+        const binding = { action: "invite_to_portal", agencyId, saleId,
+          payloadHash: hashPayload({ contactId: c.id, action }), stateVersion: plan.stateVersion };
         const res = await executePortalInviteWithApproval({
-          ref: approvalRef, expected: binding, idempotencyKey: `inviteportal:${approvalRef}`, actorUserId: actor.userId, actorRole: null, grantId: actor.grantId,
-          token: c.portalToken, saleId: String(a.saleRef), scope, origin, deliveryLive,
+          ref: approvalRef, expected: binding, idempotencyKey: `inviteportal:${approvalRef}`, actorUserId: actor.userId,
+          actorRole: null, grantId: actor.grantId, action, contactId: c.id, token: c.portalToken, saleId, scope, origin, deliveryLive,
         });
-        if ("error" in res) throw new Error(res.error);
+        if ("error" in res) {
+          await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId,
+            tool: "invite_to_portal", action, saleId, outcome: "failed" }).catch(() => {});
+          return out(res.error, { sentExternally: false, delivered: false, delivery: "failed" });
+        }
         await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "invite_to_portal", action, saleId: String(a.saleRef), outcome: "completed", resultSummary: "replay" in res ? "idempotent replay" : res.held ? "recorded HELD" : "sent" }).catch(() => {});
-        if ("replay" in res) return out(`That invite was already sent — nothing changed.`, { duplicate: true });
+        if ("replay" in res) return out("This approval was already used. Check the file for the outcome. No second email sent.", { duplicate: true });
         const name = extractFirstName(c.name) || c.name;
         const reuse = portalInviteReuseNote(action);
+        const receipt = res.recorded ? "Recorded on the file." : "The file record could not be confirmed. Check before retrying.";
         return out(
           res.held
-            ? `Recorded a portal invite to ${name} on the file. Delivery is INTERCEPTED on this environment — the email is HELD and has NOT been sent or delivered. Never report it as sent/delivered.${reuse}`
-            : `Sent ${name} their portal link and recorded it on the file. This is acceptance, not confirmed delivery.${reuse}`,
-          { recorded: true, delivery: res.held ? "intercepted_held" : "queued", delivered: false, sentExternally: !res.held, credentialReused: action === "resend" },
+            ? "Recorded the invitation for " + name + ". Delivery is held. No email has been sent." + reuse
+            : "The email service accepted the invitation for " + name + ". Delivery is unconfirmed. " + receipt + reuse,
+          { recorded: res.recorded, delivery: res.held ? "intercepted_held" : "queued", delivered: false,
+            sentExternally: !res.held, credentialReused: action === "resend" },
         );
-      } catch (err) {
-        await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "invite_to_portal", action, outcome: "failed", resultSummary: (err as Error).message }).catch(() => {});
-        return out(`Not sent: ${(err as Error).message}. If the client's email changed since you previewed, preview again.`);
+      } catch {
+        await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId,
+          tool: "invite_to_portal", action, outcome: "failed" }).catch(() => {});
+        return out("Could not confirm this invitation. Check the file and recipient before requesting a fresh review.", { delivery: "unconfirmed" });
       }
     },
   );
