@@ -41,13 +41,15 @@ async function verifyStagingPrivacy(superuserUrl: string) {
   const boundaryPath = "prisma/migrations/20261230153500_mcp_file_scope/migration.sql";
   const boundary = readFileSync(boundaryPath, "utf8");
   const scopedReadsPath = "prisma/migrations/20261230190200_mcp_scope_reads/migration.sql";
+  const activityPath = "prisma/migrations/20270101023000_mcp_activity_privacy/migration.sql";
   const verify = readFileSync("prisma/sql/verify-staging-schema.sql", "utf8");
   const deploy = readFileSync("scripts/vercel-db-deploy.mjs", "utf8");
   const schemaPush = deploy.indexOf("npx prisma db push --skip-generate");
   const guard = deploy.indexOf("prisma/migrations/20261230122000_mcp_pilot_privacy/migration.sql");
   check("Preview applies privacy SQL between schema push and verification",
     schemaPush >= 0 && schemaPush < guard && guard < deploy.indexOf(boundaryPath) && deploy.indexOf(boundaryPath) < deploy.indexOf(scopedReadsPath) &&
-    deploy.indexOf(scopedReadsPath) < deploy.indexOf("prisma/sql/verify-staging-schema.sql"));
+    deploy.indexOf(scopedReadsPath) < deploy.indexOf(activityPath) &&
+    deploy.indexOf(activityPath) < deploy.indexOf("prisma/sql/verify-staging-schema.sql"));
   await db.connect();
   try {
     const options = readFileSync("prisma/migrations/20261230181600_mcp_opt_ins/migration.sql", "utf8");
@@ -98,6 +100,9 @@ async function verifyStagingPrivacy(superuserUrl: string) {
     await db.query(scopedReads);
     await db.query(scopedReads);
     assert.deepEqual(await matrix(), perRow);
+    const activity = readFileSync(activityPath, "utf8");
+    await db.query(activity);
+    await db.query(activity);
     check("All nine restricted file lists match the per-row policy after two installations", true);
     await db.query(verify);
     check("Two deployment passes preserve the canonical restricted task audience",
@@ -113,6 +118,9 @@ async function verifyStagingPrivacy(superuserUrl: string) {
       ['DROP POLICY mcp_manualtask_audience ON "ManualTask"', /missing MCP task audience/],
       ['DROP POLICY mcp_live_file ON "PropertyTransaction"', /missing MCP live file boundary/],
       ['DROP POLICY mcp_live_notification ON "Notification"', /missing MCP live file boundary/],
+      ['DROP POLICY mcp_activity_audience ON "OutboundMessage"', /missing MCP activity audience/],
+      ['ALTER POLICY mcp_activity_audience ON "OutboundMessage" USING (true)', /missing MCP activity audience/],
+      ['ALTER TABLE "OutboundMessage" DISABLE ROW LEVEL SECURITY', /missing MCP activity audience/],
     ] as const) {
       await db.query("BEGIN");
       try {
@@ -124,7 +132,7 @@ async function verifyStagingPrivacy(superuserUrl: string) {
       }
     }
     await db.query(verify);
-    check("Staging rejects missing archive, task, sale and notification guards", rejected === 5);
+    check("Staging rejects missing archive, task, sale, notification and activity guards", rejected === 8);
   } finally {
     await db.end();
   }
@@ -368,6 +376,99 @@ async function main() {
       check("The queue drain leaves one unsent email on hold with a correspondence record", drained.sent === 0 &&
         drained.skipped === 1 && row.sentAt === null && row.errorAt === null && !!row.outboundMessageId);
       const other = await login();
+      if (process.argv.includes("--activity-privacy")) {
+        const { visibleCommsWhere } = await import("@/lib/services/comms");
+        const saleRef = FIC.saleX1;
+        const business = await prisma.progressionBusiness.create({ data: {
+          name: "Local activity test", mcpEnabled: true, isTsp: false,
+        } });
+        const owner = await prisma.user.create({ data: {
+          name: "Activity owner", email: "owner-activity@example.invalid", role: "sales_progressor", mcpEnabled:true,
+          progressionBusinessId: business.id, progressionBusinessRole:"owner",
+        } });
+        const file = await prisma.propertyTransaction.update({ where: { id:saleRef },
+          data: { progressionBusinessId:business.id, serviceType:"outsourced" },
+          select: { activeBuyerRoundId:true, activeBuyerRound:{select:{createdAt:true}} } });
+        const access = await login(owner.id,owner.sessionVersion,"sales:read");
+        const native = async (agencyId:string|null) => (await prisma.outboundMessage.findMany({
+          where: visibleCommsWhere({transactionId:saleRef,agencyId,activeBuyerRoundId:file.activeBuyerRoundId,
+            activeRoundCreatedAt:file.activeBuyerRound?.createdAt??null}),
+          select:{id:true},orderBy:[{createdAt:"desc"},{id:"desc"}],
+        })).map(m=>m.id);
+        const read = async (name:string, token=readonly.access_token, extra={}) =>
+          JSON.stringify(await call(name,{saleRef,...extra},token));
+        const now=Date.now();
+        const shared = await prisma.outboundMessage.create({data:{transactionId:saleRef,type:"internal_note",
+          contactIds:[],createdById:owner.id,content:"Visible shared test update", createdAt:new Date(now+1000)}});
+        const privateNote = await prisma.outboundMessage.create({data:{transactionId:saleRef,type:"internal_note",
+          contactIds:[],createdById:owner.id,content:"Private progressor test note",businessOnly:true,createdAt:new Date(now+2000)}});
+        const leaked = (s:string) => s.includes("Private progressor test note") || s.includes(privateNote.id);
+        const agencyNative = await native(FIC.agencyA);
+        const businessNative = await native(null);
+        const activity = await read("get_sale_activity");
+        const overview = await read("get_sale_details");
+        console.log("Private test note visible. Agency timeline, agency MCP activity, agency MCP overview, owner timeline",
+          agencyNative.includes(privateNote.id),leaked(activity),leaked(overview),businessNative.includes(privateNote.id));
+        check("Agency timeline and assistant exclude private activity. Shared activity is still visible",
+          !agencyNative.includes(privateNote.id) && agencyNative.includes(shared.id) && !leaked(activity) && !leaked(overview) &&
+          [activity,overview].every(s=>s.includes("Visible shared test update")));
+        check("The business owner can see the team's private entry on this file",
+          businessNative.includes(privateNote.id) && leaked(await read("get_sale_activity",access.access_token)) &&
+          leaked(await read("get_sale_details",access.access_token)));
+        const teammate=await prisma.user.create({data:{name:"Assigned colleague",email:"member-activity@example.invalid",
+          role:"sales_progressor",progressionBusinessId:business.id,progressionBusinessRole:"progressor",
+          canViewAllFiles:false,mcpEnabled:true}});
+        const assigned=await login(teammate.id,teammate.sessionVersion,"sales:read");
+        const { resolveMcpIdentity }=await import("@/lib/mcp/oauth/identity");
+        const restricted=getMcpDb();
+        const policyRows=async (person:{id:string;sessionVersion:number}) => {
+          const active=await resolveMcpIdentity(restricted,person.id,person.sessionVersion);
+          return restricted.withScope(active.scope,async db=>(await db.outboundMessage.findMany({
+            where:{transactionId:saleRef},select:{id:true}})).map(m=>m.id));
+        };
+        const director={id,sessionVersion:user.sessionVersion};
+        const agencyRows=await policyRows(director);
+        check("Direct restricted reads enforce the audience without relying on a projection or the assistant",
+          !agencyRows.includes(privateNote.id) && agencyRows.includes(shared.id) &&
+          (await policyRows(owner)).includes(privateNote.id) && !(await policyRows(teammate)).length);
+        const assign=async (assignedUserId:string|null)=>prisma.propertyTransaction.update({where:{id:saleRef},data:{assignedUserId}});
+        await assign(teammate.id);
+        check("A current assignee can read the team's note, never another agency's file",
+          (await policyRows(teammate)).includes(privateNote.id) && leaked(await read("get_sale_activity",assigned.access_token)) &&
+          !JSON.stringify(await call("get_sale_activity",{saleRef:FIC.saleB1},assigned.access_token)).includes(otherMail.id));
+        await assign(null);
+        check("Removing assignment closes both views without revoking unrelated sales",
+          !(await policyRows(teammate)).length && !leaked(await read("get_sale_activity",assigned.access_token)) &&
+          !leaked(await read("get_sale_details",assigned.access_token)) && leaked(await read("get_sale_details",access.access_token)));
+        const hidden=await prisma.outboundMessage.create({data:{transactionId:saleRef,contactIds:[],
+          type:"internal_note",parentNoteId:privateNote.id,content:"Private reply fixture",businessOnly:true,createdAt:new Date(now+3000)}});
+        const oldChat=await prisma.outboundMessage.create({data:{transactionId:saleRef,contactIds:[],
+          type:"inbound",method:"whatsapp",content:"Retired fixture",createdAt:new Date(now+4000)}});
+        const oldChannel=await prisma.outboundMessage.create({data:{transactionId:saleRef,contactIds:[],
+          type:"inbound",channel:"whatsapp",content:"Retired channel",createdAt:new Date(now+4000)}});
+        const authRows=await policyRows(owner);
+        check("Private replies and retired chat never displace the latest shared item. Owner cannot obtain retired chat",
+          authRows.includes(hidden.id) && !authRows.includes(oldChat.id) && !authRows.includes(oldChannel.id) &&
+          !(await policyRows(director)).includes(hidden.id) && (await read("get_sale_activity",readonly.access_token,{limit:1})).includes(shared.id) &&
+          (await read("get_sale_details")).includes("Visible shared test update"));
+        const current=await prisma.buyerRound.create({data:{transactionId:saleRef,roundNumber:2,createdAt:new Date(now+5000)}});
+        await prisma.propertyTransaction.update({where:{id:saleRef},data:{activeBuyerRoundId:current.id}});
+        const fresh=await prisma.outboundMessage.create({data:{transactionId:saleRef,type:"internal_note",content:"Current test update",
+          contactIds:[],createdAt:current.createdAt}});
+        await prisma.outboundMessage.create({data:{transactionId:saleRef,type:"internal_note",content:"Former purchaser",
+          contactIds:[],buyerRoundId:FIC.roundX1,createdAt:new Date(now+6000)}});
+        await prisma.outboundMessage.create({data:{transactionId:saleRef,type:"internal_note",content:"Bookkeeping only",
+          contactIds:[],isAutomated:true,createdAt:new Date(now+7000)}});
+        for (const token of [readonly.access_token,access.access_token]) {
+          const latest=await read("get_sale_details",token);
+          const history=await read("get_sale_activity",token);
+          check("Both file views show only current, visible activity from the buyer change onwards",
+            latest.includes("Current test update") && history.includes(fresh.id) &&
+            !/Private progressor|Private reply|Visible shared test|Former purchaser|Bookkeeping only/.test(latest+history));
+        }
+        console.log("ACTIVITY PRIVACY CHECKS PASSED",passed);
+        return;
+      }
       if (process.argv.includes("--email-suggestions")) {
         const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
         const { loadApproval } = await import("@/lib/mcp/http/confirm-page");

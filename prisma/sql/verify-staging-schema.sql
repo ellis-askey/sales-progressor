@@ -64,5 +64,20 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'Schema verification FAILED: missing MCP task audience policy';
   END IF;
+  IF EXISTS (
+    SELECT 1 FROM pg_roles r WHERE r.rolname = 'tsp_mcp'
+      AND has_table_privilege(r.oid, 'public."OutboundMessage"', 'SELECT')
+      AND NOT EXISTS (
+        SELECT 1 FROM pg_policy p JOIN pg_class t ON t.oid = p.polrelid
+        WHERE t.oid = 'public."OutboundMessage"'::regclass AND t.relrowsecurity
+          AND p.polname = 'mcp_activity_audience' AND NOT p.polpermissive
+          AND p.polcmd = 'r' AND r.oid = ANY(p.polroles)
+          AND pg_get_expr(p.polqual,p.polrelid) LIKE '%businessOnly%'
+          AND pg_get_expr(p.polqual,p.polrelid) LIKE '%scope_kind%'
+          AND pg_get_expr(p.polqual,p.polrelid) LIKE '%whatsapp%'
+      )
+  ) THEN
+    RAISE EXCEPTION 'Schema verification FAILED: missing MCP activity audience policy';
+  END IF;
   RAISE NOTICE 'Schema verification passed: all required tables and raw-SQL constraints present.';
 END $$;

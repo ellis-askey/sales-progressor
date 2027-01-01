@@ -704,4 +704,5 @@ USING (
 -- credentials); the RLS above already restricts it to the caller's own agency rows.
 GRANT SELECT ON "SolicitorContactAgencyOverride" TO ${MCP_DB_ROLE};
 ` + readFileSync("prisma/migrations/20261230153500_mcp_file_scope/migration.sql", "utf8")
-  + readFileSync("prisma/migrations/20261230190200_mcp_scope_reads/migration.sql", "utf8");
+  + readFileSync("prisma/migrations/20261230190200_mcp_scope_reads/migration.sql", "utf8")
+  + readFileSync("prisma/migrations/20270101023000_mcp_activity_privacy/migration.sql", "utf8");

@@ -283,6 +283,9 @@ export async function canonicalActivity(mcp: McpPrisma, scope: AccessScope, ref:
   return mcp.withScope(scope, async (tx) => {
     const t = await readTx(tx, ref);
     if (!t) return null;
+    const { currentActivityWhere } = await import("@/lib/services/mcp-file-supplements");
+    const visible = await currentActivityWhere(scope, t);
+    if (!visible) return null;
     const take = Math.min(Math.max(Math.trunc(limit) || 1, 1), MAX_ACTIVITY);
     // Deterministic keyset cursor "<iso>__<id>" (id tie-breaks equal timestamps). Back-compat: a
     // legacy bare-ISO cursor parses with curId "" (which sorts before any real id, so a boundary row
@@ -316,12 +319,12 @@ export async function canonicalActivity(mcp: McpPrisma, scope: AccessScope, ref:
     // more exist (for the cursor) without an unbounded scan. The [time desc, id desc] order matches
     // the merged sort + cursor tuple exactly, so ties are paged deterministically.
     const [notes, messages, confirmations] = await Promise.all([
-      tx.transactionNote.findMany({ where: { transactionId: ref, ...createdKeyset }, select: { id: true, content: true, createdAt: true }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: take + 1 }),
+      tx.transactionNote.findMany({ where: { AND: [createdKeyset, visible.notes] }, select: { id: true, content: true, createdAt: true }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: take + 1 }),
       // The canonical correspondence table carries BOTH directions (CommType =
       // internal_note | outbound | inbound); reading it unfiltered + projecting the
       // direction gives complete authorised inbound AND outbound correspondence, not
       // only sent mail. internal_note rows are the logActivity mirror → surfaced as notes.
-      tx.outboundMessage.findMany({ where: { transactionId: ref, AND: [createdKeyset, { OR: [{ buyerRoundId: null }, { buyerRoundId: t.activeBuyerRoundId }] }] }, select: { id: true, subject: true, recipientName: true, content: true, createdAt: true, type: true, method: true, chaseTaskId: true, status: true, sentAt: true, deliveredAt: true, openedAt: true, failedAt: true, failureReason: true }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: take + 1 }),
+      tx.outboundMessage.findMany({ where: { AND: [createdKeyset, visible.messages] }, select: { id: true, subject: true, recipientName: true, content: true, createdAt: true, type: true, method: true, chaseTaskId: true, status: true, sentAt: true, deliveredAt: true, openedAt: true, failedAt: true, failureReason: true }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: take + 1 }),
       // Milestone CONFIRMATIONS — the canonical completion rows, surfaced here (and in the
       // milestone read) so a confirmation appears on the activity timeline WITH its human name,
       // event date, confirmation timestamp and who confirmed it. No duplicate record is written;
@@ -817,17 +820,21 @@ export async function canonicalOverview(mcp: McpPrisma, scope: AccessScope, ref:
     // Task statuses are typed Prisma enums (different per table), so count "open" in JS
     // against the shared CLOSED set (as canonicalTasks does) rather than a typed notIn.
     const CLOSED = new Set(["completed", "cancelled", "inactive", "done", "resolved"]);
+    const { currentActivityWhere } = await import("@/lib/services/mcp-file-supplements");
+    const visible = await currentActivityWhere(scope, t);
+    if (!visible) return null;
     const [manualStatuses, chaseStatuses, reminderStatuses, recentNote, recentMsg, recentConfirmation, chainRows] = await Promise.all([
       tx.manualTask.findMany({ where: { transactionId: ref, ...linkedTaskWhere(scope, actor) }, select: { status: true } }),
       tx.chaseTask.findMany({ where: { transactionId: ref }, select: { status: true } }),
       tx.reminderLog.findMany({ where: { transactionId: ref }, select: { status: true } }),
-      tx.transactionNote.findFirst({ where: { transactionId: ref }, select: { content: true, createdAt: true }, orderBy: { createdAt: "desc" } }),
-      tx.outboundMessage.findFirst({ where: { transactionId: ref }, select: { subject: true, content: true, createdAt: true, type: true }, orderBy: { createdAt: "desc" } }),
+      tx.transactionNote.findFirst({ where: visible.notes, select: { content: true, createdAt: true }, orderBy: { createdAt: "desc" } }),
+      tx.outboundMessage.findFirst({ where: visible.messages, select: { subject: true, content: true, createdAt: true, type: true }, orderBy: { createdAt: "desc" } }),
       // The latest milestone CONFIRMATION — a recorded activity event (same source
       // get_sale_activity surfaces), so the overview's most-recent-activity agrees with the
       // activity feed on a file whose only events are confirmations (keeps canonical semantics:
       // a real recorded confirmation, time-keyed on completedAt, not a fabricated event).
-      tx.milestoneCompletion.findFirst({ where: { transactionId: ref, state: "complete", completedAt: { not: null } }, select: { completedAt: true, milestoneDefinition: { select: { name: true } } }, orderBy: { completedAt: "desc" } }),
+      tx.milestoneCompletion.findFirst({ where: { transactionId: ref, state: "complete", completedAt: { not: null },
+        AND: [milestoneScopeWhere(forRound(t.activeBuyerRoundId, ref))] }, select: { completedAt: true, milestoneDefinition: { select: { name: true } } }, orderBy: { completedAt: "desc" } }),
       tx.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n FROM mcp_chain_shared WHERE "chainId" = (SELECT "chainId" FROM mcp_chain_shared WHERE id = ${ref} LIMIT 1)`,
     ]);
     const openTaskCount = [...manualStatuses, ...chaseStatuses, ...reminderStatuses].filter((r) => !CLOSED.has(String(r.status))).length;
