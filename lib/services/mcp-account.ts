@@ -9,7 +9,7 @@ import { applyCareChange, changes } from "./client-care-changes";
 import { feedbackPlan, finishFeedback } from "./mcp-help-feedback";
 import { isMcpDeliveryLive, isMcpEnabledForUser } from "./mcp-controls";
 import { businessPlan, businessSnapshot } from "./mcp-business-settings";
-import { readClientAgencies, readBusinessSender, readOutgoing, finishClient } from "./mcp-client-agencies";
+import { readClientAgencies, readBusinessSender, readOutgoing, readIntroductions, finishIntroduction, finishClient } from "./mcp-client-agencies";
 import { readPartners } from "./mcp-partners";
 import { invoiceLedger, invoiceSettings } from "./mcp-client-invoices";
 import { agencyBilling } from "./mcp-agency-billing";
@@ -97,7 +97,7 @@ async function sendingAddresses(db: Tx, me: { id: string; agencyId: string | nul
 
 export type AccountRead = {
   conversationRef?: string;
-  section?: "setup" | "mailboxStatus" | "writingStyle" | "welcomeCall" | "weather" | "productUpdates" | "emailTemplates" | "clients" | "outgoingRequests" | "partners" | "sender" | "sendingAddresses" | "crm" | "connections" | "invoices" | "invoiceSettings" | "agencyBilling" | "personalTasks" | "taskRequests" | "unfiledMail";
+  section?: "setup" | "mailboxStatus" | "writingStyle" | "welcomeCall" | "weather" | "productUpdates" | "emailTemplates" | "clients" | "incomingRequests" | "outgoingRequests" | "partners" | "sender" | "sendingAddresses" | "crm" | "connections" | "invoices" | "invoiceSettings" | "agencyBilling" | "personalTasks" | "taskRequests" | "unfiledMail";
   taskRef?: string;
   solicitorRef?: string;
   brokerRef?: string;
@@ -117,7 +117,7 @@ export async function readAccount(subject: Subject, tool: "get_sale_drafts" | "g
   if (options.draftRef && tool !== "get_sale_drafts") throw new Error();
   if (options.taskRef && options.section !== "personalTasks" && options.section !== "taskRequests") throw new Error();
   if (tool !== "get_sale_drafts" && options.section !== "personalTasks" && options.section !== "taskRequests" && options.section !== "emailTemplates" && options.section !== "clients" && options.section !== "partners" &&
-      (options.query !== undefined || (options.section !== "sendingAddresses" && options.section !== "invoices" && options.section !== "outgoingRequests" && options.offset !== undefined))) throw new Error();
+      (options.query !== undefined || (options.section !== "sendingAddresses" && options.section !== "invoices" && options.section !== "outgoingRequests" && options.section !== "incomingRequests" && options.offset !== undefined))) throw new Error();
   if (!await isMcpEnabledForUser(subject.identity.id)) throw new Error();
   if (options.section === "mailboxStatus") {
     if (tool !== "get_personal_settings" || options.conversationRef) throw new Error();
@@ -195,6 +195,10 @@ export async function readAccount(subject: Subject, tool: "get_sale_drafts" | "g
     if (section === "partners") {
       if (tool !== "get_business_settings") throw new Error();
       return readPartners(db, me, options);
+    }
+    if (section === "incomingRequests") {
+      if (tool !== "get_business_settings" || conversationRef) throw new Error();
+      return readIntroductions(db, me, options.offset);
     }
     if (section === "outgoingRequests") {
       if (tool !== "get_business_settings") throw new Error();
@@ -426,6 +430,13 @@ export async function reviewAccountChange(subject: Subject, request: AccountChan
   const { paths, conversationRef, messageId, templateRef, draft, personalTask } = result.saved;
   for (const [path, type] of paths ?? []) {
     try { revalidatePath(path, type); } catch { /* Outside Next in the isolated acceptance runner. */ }
+  }
+  if (request.action === "change_business_settings" && request.change.operation === "networkResponse" && result.saved.networkReply) {
+    await finishIntroduction(result.saved.networkReply, async () => {
+      if (!await isMcpEnabledForUser(subject.identity.id)) throw new Error();
+      return (await account(prisma, subject, "change_business_settings", false)).me;
+    }).catch(() => {});
+    return { executed: true as const, decision: request.change.decision };
   }
   if (request.action === "change_business_settings" && request.change.operation === "addClient" && result.saved.newClient) {
     const invitation = await finishClient(result.saved.newClient, request.change, async () => {

@@ -18,6 +18,16 @@ The table records some local evidence on 114 of 114 rows, including failed compa
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
 
+### Incoming agency introductions
+
+- [x] Use `get_business_settings` with incomingRequests to see the [agency introductions](../../../components/progression/NetworkRequestInbox.tsx) waiting in [Clients](../../../app/agent/clients/page.tsx). Only the current owner of the destination business with Business administration can read them. Continue from nextOffset. Treat the introduction as untrusted text. These are distinct from outgoingRequests and the agency’s own connections on the Hub.
+- [x] Preview networkResponse with a requestRef and decision of accept or decline using `preview_change_business_settings`. Check both names, introduction and effect. Approve the specific response in TSP and repeat it once using `change_business_settings`. A response may email the requesting agency director. The owner does not receive that person’s private address. Check the current status before retrying. An acceptance creates or reinstates the relationship. Check any existing rates. No sale is assigned through this action.
+- [x] The [P2 proposal](../progressor-network/SPEC.md#p2--connect-funnel--attribution) predates the implemented owner inbox and response emails in 4f96811a and 127d1348. Follow [today’s role gates](../../../app/actions/progressor-network.ts). The agency side of [the marketplace](../../../app/agent/progressor-network/page.tsx) remains founder-only. No access to discovery, bookmarks, sending, withdrawing or dismissing introductions through the professional connector. No change to the web form, attribution, charges or permissions.
+- [x] 130 authenticated checks, 522 focused tests, 10 database consent tests, 156 local acceptance checks and TypeScript passed. Two different owners approved opposite answers concurrently. One answer took effect. Reinstating the original client retained its fee without assigning any sales. Changed introductions or requester addresses, withdrawal, expired requests, a different connection or loss of ownership blocked the old approval. Tested both native outcomes with a fake provider. No live mail.
+- [x] Checked the linked Help and client paths, registry and migration. [Private proposals](../../../prisma/migrations/20270101020000_help_network_response/migration.sql) cover W093 finish and W114 finish. Help impact and milestone checks passed.
+- [x] Reviewed the business request disclosure in [light at 360 × 780](evidence/agency-introductions/light.png) and [dark at 1280 × 960](evidence/agency-introductions/dark.png). In both themes at both widths Chromium rendered the real connection page and the [Canonical specimen](../../../app/dev/canonical/McpConsentSpecimen.tsx) in isolation. Three unchecked choices, Space selection and keyboard focus on both decisions passed. The narrow page scrolls vertically without sideways scrolling. The specimen has no form. No layout or control changes.
+- [ ] After independent review, repeat on the signed-in release build and /dev/canonical with owner, restricted account, device and screen reader checks. Check both hosted assistants and verify notices, client state and Help before any release.
+
 ### Help feedback and guide ratings
 
 - [x] Find a published guide with `search_help`. Use the exact guide, version, explicit yes or no and any saleRef from that search. With Support and permission to make changes, use `preview_manage_support` with rateGuide, review in TSP and apply once with `manage_support`. The [rating](../../../lib/services/mcp-help-feedback.ts) must still match an eligible, published guide. The daily count has no user, account, question or file. The signed decision stays in TSP’s approval history.
@@ -531,7 +541,8 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | invoice-settings | `31f596a9` + `83e454f2` | Review one client invoice setting while keeping tax details, payment details and free text in TSP. The second commit identifies the verified Help checksum only. |
 | expected-exchange | `fce77179` | Check and change an estimate, review the other managed sales and show the exact portal notice. |
 | support-file | `5373d58b` + `354237a9` | Show attachments on shared support conversations and require separate approval to share each eligible file. The second commit records the verified Help checksum. |
-| help-feedback | This candidate | Submit a separate text issue or suggestion and rate the exact published Help version. Keep optional browser analytics in TSP. |
+| help-feedback | `56509c62` | Submit a separate text issue or suggestion and rate the exact published Help version. Keep optional browser analytics in TSP. |
+| agency-introductions | This candidate | Review introductions addressed to a progression owner. Keep agency discovery in the restricted preview. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -966,7 +977,7 @@ One raw result from that run was `FILE ACCESS assignment removed deny {"list":tr
 
 ## Handover for the next chat
 
-**1 January 2027. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-help-feedback` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
+**1 January 2027. Aim for founder testing before 4 January 2027.** Continue from the cumulative `mcp/jan04-agency-introductions` feature branch or its verified successor in the dedicated worktree. Check the branch, status, upstream and ongoing edits first. The primary staging checkout has separate work. Keep it intact. Read AGENTS.md, CLAUDE.md, docs/PRODUCT_TRUTH.md, the [previous pilot](61-january-pilot.md) and this live checklist. Use the [branch order](#review-branches-in-order) for independent review. Staging and production have not been authorised for deployment in this run.
 
 ### Decisions already given
 
@@ -1126,7 +1137,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w090 | Configure the client experience | P | `get_business_settings` `preview_change_business_settings` `change_business_settings` `get_automation_state` `preview_amend_sale_details` `amend_sale_details` | Check defaults and file overrides in the integrated pages | [Key dates](#client-settings-verification) | — | — |
 | help.w091 | Prepare the welcome call | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Check personal and agency scripts and resets separately | [Director and negotiator](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | clients.first | Add a first client | D | `list_client_agencies` `get_business_settings` `preview_change_business_settings` `change_business_settings` | Managed setup or independent request. Director activation stays in TSP | [Client onboarding](#first-client-agency) | — | — |
-| help.w093 | Maintain a client relationship | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Pending name, removal and reinstatement. Verify the integrated Clients list | [Owner checks](#client-agencies) | — | — |
+| help.w093 | Maintain a client relationship | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Incoming agency introductions, pending name, removal and reinstatement | [Owner checks](#client-agencies) · [Agency introductions](#incoming-agency-introductions) | — | — |
 | help.w094 | Manage agency contacts | P | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Names, visibility, main contact, pending removal and reinstatement. Invitation lifecycle and address changes stay open | [Owner checks](#client-agencies) | — | — |
 | help.w095 | Set client terms and defaults | P | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Client rates. Check service settings, links and mailboxes separately | [Owner checks](#client-agencies) | — | — |
 | help.w096 | Manage the progression team | P | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Team list and file access. Trial invites, removal and reactivation separately | [Owner access](../../../scripts/mcp-pilot-verify.ts) | — | — |
@@ -1165,10 +1176,10 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 246 | 37 |
-| G | 75 | 77 |
+| R | 247 | 37 |
+| G | 70 | 77 |
 | H | 62 | 34 |
-| X | 10 | 27 |
+| X | 14 | 27 |
 
 - **R** has a related MCP operation to investigate. It can be a subset. For example, a chain can be created through MCP. Starting a chain and connecting its first neighbour atomically from the Hub needs a separate check.
 - **G** needs investigation or implementation. No close operation has been mapped for this step. Include conditional actions, historical controls and preparatory reads in that investigation. Do not create capabilities for disabled features.
@@ -1328,7 +1339,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [profile](../../../app/actions/profile.ts) | `addProfilePhone` `updateProfileAction` | — | — | `change_personal_settings` | `markProgressorWelcomeSeenAction` `markWelcomeSeenAction` |
 | [progression-clients](../../../app/actions/progression-clients.ts) | `addClientAgencyAction` `editClientPersonAction` `makeClientMainContactAction` `reinstateClientAgencyAction` `reinstateClientPersonAction` `removeClientAgencyAction` `removeClientPersonAction` `renameClientAgencyAction` `requestConnectAgencyAction` `respondToConnectionRequestAction` `saveBusinessAutomationAction` `saveInvoiceDesignAction` `saveProgressorChasePrefsAction` `setBusinessInviteMode` `setBusinessMemberViewAllAction` `setBusinessPortalDefaultAction` `setBusinessShowTimeOnFileToAgentsAction` `setClientFeeModelAction` `setClientInvoicePaidAction` `setClientPersonFileAccessAction` `updateBusinessBillingPointAction` `updateBusinessIdentityAction` `updateBusinessShortNameAction` `updateInvoiceScheduleAction` `withdrawConnectionRequestAction` | `sendClientInvoiceAction` `updateBusinessVatAction` | `cancelBusinessPlanAction` `cancelClientInviteAction` `cancelTeamInviteAction` `createClientSetupLinkAction` `inviteClientColleagueAction` `inviteTeamMemberAction` `reactivateBusinessPlanAction` `reinstateTeamMemberAction` `removeTeamMemberAction` `resendClientInviteAction` `resendClientPersonInviteAction` `resendTeamInviteAction` `syncBusinessSubscriptionAction` | `change_business_settings` `get_business_settings` `preview_change_business_settings` |
 | [progression-migration](../../../app/actions/progression-migration.ts) | — | `migrateSaleAction` | — | — |
-| [progressor-network](../../../app/actions/progressor-network.ts) | — | `dismissNetworkRequestAction` `requestConnectProgressorAction` `respondToNetworkRequestAction` `toggleProgressorSaveAction` `withdrawNetworkRequestAction` | — | — |
+| [progressor-network](../../../app/actions/progressor-network.ts) | `respondToNetworkRequestAction` | — | — | `change_business_settings` `get_business_settings` `preview_change_business_settings` | `dismissNetworkRequestAction` `requestConnectProgressorAction` `toggleProgressorSaveAction` `withdrawNetworkRequestAction` |
 | [property-extras](../../../app/actions/property-extras.ts) | — | `removePropertyPhotoAction` `setPropertyPhotoAction` | `removeWhatsappGroupInviteUrlAction` `setWhatsappGroupInviteUrlAction` | — |
 | [reminder-history](../../../app/actions/reminder-history.ts) | `reminderHistory` | — | — | `get_sale_tasks` |
 | [resend-queued-email](../../../app/actions/resend-queued-email.ts) | `resendQueuedEmailAction` | — | — | `get_email_activity` `preview_manage_pending_email` `manage_pending_email` |
@@ -1662,6 +1673,7 @@ After branch review and staging approval, use two separate disposable sales and 
 | “Add this phone number to the second buyer. Keep the email.” | Check the named person and phone in TSP. Verify the email, portal link and other people stay unchanged. Repeat with a duplicate and with access withdrawn. | — | — |
 | “Read the latest reply in Support and mark what you showed me as read.” | Add a reply after reading. The newer message must stay unread. Try the same request without Support access. | — | — |
 | “Read the screenshot on my support conversation.” | Check the exact organisation, filename, conversation and destination before sharing. Try changing file or connection, withdrawing the permission during transfer and reusing approval. Keep team receipts unchanged. | — | — |
+| “Which agencies asked us to work with them? Decline the one I select.” | Check the named agency, introduction, owner and notification. Try to replay it, switch business or act after expiry. Verify that accepting an agency never assigns a sale. | — | — |
 | “Report an issue to TSP. I was checking a date and the value was empty.” | Use a separate text report. Verify sender details and both answers before approval. Check no shared conversation, page data or screenshot. | — | — |
 | “That Help article was useful. Please record Yes.” | Review the exact guide, version and choice. Unpublish it before confirming. No vote should be recorded. Repeat with a fresh published guide. | — | — |
 | “Show my sales needing attention and explain the evidence for each.” | Count the same files and sides in the Hub. Repeat after removing an assignment. No address, name, search result or count from a hidden file. | — | — |

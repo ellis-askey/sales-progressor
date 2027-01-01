@@ -151,7 +151,91 @@ export async function readOutgoing(db: Tx, me: Membership, offset = 0) {
   })), nextOffset: page(offset, pending.length) };
 }
 
+export async function readIntroductions(db: Tx, me: Membership, offset = 0) {
+  const progressionBusinessId = owner(me);
+  const { connectRequestCutoff } = await import("./progression-clients");
+  const rows = await db.progressionConnectionRequest.findMany({
+    where: { progressionBusinessId, initiatedBy: "agency", status: "pending", createdAt: { gte: connectRequestCutoff() } },
+    select: { id: true, message: true, createdAt: true, agency: { select: { name: true } } },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }], skip: offset, take: size + 1,
+  });
+  return { incomingRequests: rows.slice(0, size).map(r => ({
+    requestRef: r.id, agency: r.agency.name, introduction: r.message, requested: r.createdAt.toISOString(),
+  })), nextOffset: page(offset, rows.length) };
+}
+
+async function recipient(db: Tx, userId: string, agencyId: string) {
+  return db.user.findFirstOrThrow({
+    where: { id: userId, agencyId, role: "director", progressionBusinessId: null, isDemo: false, deactivatedAt: null },
+    select: { name: true, email: true },
+  });
+}
+
+async function decideIntroduction(db: Tx, me: Membership & { id: string },
+  change: Extract<ClientOnboarding, { operation: "networkResponse" }>): Promise<AccountPlan> {
+  const businessId = owner(me);
+  const { connectRequestCutoff, respondToNetworkRequest } = await import("./progression-clients");
+  const { isMcpDeliveryLive } = await import("./mcp-controls");
+  const item = await db.progressionConnectionRequest.findFirstOrThrow({
+    where: { id: change.requestRef, progressionBusinessId: businessId, initiatedBy: "agency", status: "pending",
+      createdAt: { gte: connectRequestCutoff() } },
+    select: { id: true, agencyId: true, message: true, requestedByUserId: true, createdAt: true,
+      agency: { select: { name: true } }, progressionBusiness: { select: { name: true } } },
+  });
+  const link = await db.progressionBusinessClient.findFirst({
+    where: { progressionBusinessId: businessId, agencyId: item.agencyId },
+    select: { id: true, removedAt: true, source: true, provisionedByBusiness: true, feeModel: true },
+  });
+  const accept = change.decision === "accept";
+  if (accept && link && !link.removedAt) throw new Error();
+  // The inbox shows the agency and introduction, not a director's private
+  // address. Bind the actual recipient without disclosing their account.
+  const to = await recipient(db, item.requestedByUserId, item.agencyId);
+  const live = process.env.VERCEL_ENV === "production" && await isMcpDeliveryLive();
+  const result = accept ? link ? "Reinstate the client agency and keep its previous settings and rates."
+    : "Connect this agency as a client. Agree fees separately." : "Decline this request. No new connection.";
+  return {
+    heading: accept ? "Accept this agency’s request?" : "Decline this agency’s request?",
+    rows: [
+      { label: "Your business", value: item.progressionBusiness.name },
+      { label: "Request from", value: item.agency.name }, { label: "Requested", value: item.createdAt.toISOString() },
+      { label: "Effect", value: result + " No sales are assigned by this decision." },
+      { label: "Notification", value: live ? "TSP can email the requesting director about this decision." : "No notification email in this environment." },
+    ],
+    body: item.message || undefined, bodyLabel: "Agency introduction",
+    state: { businessId, item, link, to, live, accept },
+    apply: async () => {
+      const answered = await respondToNetworkRequest({ requestId: item.id, accept, owner: { businessId, userId: me.id } }, db);
+      if (!answered.ok) throw new Error();
+      return { paths: [["/agent/clients"], ["/agent/hub"]], networkReply: {
+        requestRef: item.id, businessId, businessName: item.progressionBusiness.name, userId: me.id,
+        agencyId: item.agencyId, requesterUserId: item.requestedByUserId, accepted: accept, live, to,
+      } };
+    },
+  };
+}
+
+export async function finishIntroduction(reply: NonNullable<Awaited<ReturnType<AccountPlan["apply"]>>["networkReply"]>,
+  checkOwner: () => Promise<Membership>) {
+  if (!reply.live || process.env.VERCEL_ENV !== "production") return;
+  const { isMcpDeliveryLive } = await import("./mcp-controls");
+  const { sendNetworkResponse } = await import("./progression-clients");
+  const { prisma } = await import("@/lib/prisma");
+  const { requestRef, businessId, businessName, agencyId, userId, requesterUserId, accepted } = reply;
+  if (owner(await checkOwner()) !== businessId || !await isMcpDeliveryLive()) return;
+  await prisma.progressionConnectionRequest.findFirstOrThrow({
+    where: { id: requestRef, progressionBusinessId: businessId, agencyId, initiatedBy: "agency",
+      status: accepted ? "accepted" : "declined", requestedByUserId: requesterUserId, respondedByUserId: userId,
+      progressionBusiness: { isTsp: false, mcpEnabled: true, name: businessName } },
+    select: { id: true },
+  });
+  const user = await recipient(prisma, requesterUserId, agencyId);
+  if (reply.to.email !== user.email || reply.to.name !== user.name || !await isMcpDeliveryLive()) return;
+  await sendNetworkResponse({ requesterUserId, agencyId, businessName, accepted }, user);
+}
+
 async function startClient(db: Tx, me: Membership & { id: string }, change: ClientOnboarding): Promise<AccountPlan> {
+  if (change.operation === "networkResponse") return decideIntroduction(db, me, change);
   const businessId = owner(me);
   const client = await import("./progression-clients");
   const { name, senderEmail, ...defaults } = await db.progressionBusiness.findFirstOrThrow({

@@ -95,13 +95,14 @@ const clientTerms = z.discriminatedUnion("type", [
 const clientEmail = z.string().trim().toLowerCase().max(255).regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/);
 const optionalFee = pence.min(1).optional().describe("Flat fee per sale in whole pence. Omit for no agreed fee yet.");
 const onboarding = [
+  z.object({ operation: z.literal("networkResponse"), requestRef: id, decision: z.enum(["accept", "decline"]) }).strict(),
   z.object({ operation: z.literal("addClient"), agencyName: name, agentName: name.max(100), agentEmail: clientEmail, feePence: optionalFee }).strict(),
   z.object({ operation: z.literal("requestClient"), email: clientEmail, feePence: optionalFee }).strict(),
   z.object({ operation: z.literal("withdrawClientRequest"), requestRef: id }).strict(),
 ] as const;
 export type ClientOnboarding = z.infer<(typeof onboarding)[number]>;
 export function isClientOnboarding(change: BusinessChange): change is ClientOnboarding {
-  return change.operation === "addClient" || change.operation === "requestClient" || change.operation === "withdrawClientRequest";
+  return change.operation === "networkResponse" || change.operation === "addClient" || change.operation === "requestClient" || change.operation === "withdrawClientRequest";
 }
 
 const clientActions = [
@@ -248,6 +249,10 @@ export type AccountPlan = {
     report?: {
       id: string; live: boolean; category: "bug" | "suggestion"; field1: string; field2: string | null;
       sender: { userId: string; userName: string; userEmail: string; userRole: string; agencyId: string | null; agencyName: string | null };
+    };
+    networkReply?: {
+      requestRef: string; businessId: string; businessName: string; userId: string; agencyId: string;
+      requesterUserId: string; accepted: boolean; live: boolean; to: { name: string; email: string };
     };
     newClient?: CreatedClient;
     draft?: DraftResult;

@@ -126,6 +126,7 @@ async function signInForConsent(page: Page, email: string) {
       await expect(page.getByText(/preferred partners, referral fees, private firm notes and incoming business requests/)).toBeVisible();
       await expect(page.getByText(/Owners also share client agencies, contacts, rates, sending addresses, invoice totals, status and schedules/)).toBeVisible();
       await expect(page.getByText(/Owners can check outgoing requests/)).toBeVisible();
+      await expect(page.getByText(/Incoming agency introductions/)).toBeVisible();
       await expect(page.getByText(/Owners can also review invoice layout/)).toBeVisible();
       await expect(page.getByText(/Share attachment names and sizes/)).toBeVisible();
       await expect(page.getByText(/approve a guide rating/)).toBeVisible();

@@ -366,6 +366,143 @@ async function main() {
       check("The queue drain leaves one unsent email on hold with a correspondence record", drained.sent === 0 &&
         drained.skipped === 1 && row.sentAt === null && row.errorAt === null && !!row.outboundMessageId);
       const other = await login();
+      if (process.argv.includes("--agency-introductions")) {
+        const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+        const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+        const company = (name: string) => prisma.progressionBusiness.create({ data: {
+          name, mcpEnabled: true, showPortalCosts: false, showPortalProgressPercent: false } });
+        const business = await company("Synthetic network owner");
+        const otherBusiness = await company("Example unrelated practice");
+        const member = (businessId: string, name: string, role: "owner" | "progressor") =>
+          prisma.user.create({ data: { name, email: name + "@fic.example", role: "sales_progressor",
+            progressionBusinessId: businessId, progressionBusinessRole: role, mcpEnabled: true } });
+        const owner = await member(business.id, "owner-test", "owner");
+        const colleague = await member(business.id, "member-test", "progressor");
+        const unrelated = await member(otherBusiness.id, "other-owner", "owner");
+        const scope = "sales:read sales:write business:admin";
+        const optional = ["business:admin"];
+        const connect = (who = owner) => login(who.id, who.sessionVersion, scope, optional);
+        const t = (await connect()).access_token;
+        const second = (await connect()).access_token;
+        const foreign = (await connect(unrelated)).access_token;
+        const agencyToken = (await login(id, user.sessionVersion, scope, optional)).access_token;
+        const read = (await login(owner.id, owner.sessionVersion, "sales:read business:admin", optional)).access_token;
+        const stale = await connect();
+        await prisma.mcpOAuthGrant.update({ where: { id: stale.grantId },
+          data: { accountBinding: JSON.stringify(["business", business.id, "owner", 20]) } });
+        const invoke = async (tool: string, args: object, token = t) => {
+          const res = await rpc("tools/call", { name: tool, arguments: args }, token);
+          if (res.status !== 200) return { blocked: true };
+          const body = await res.json();
+          if (body.error || body.result?.isError) return { blocked: true };
+          return JSON.parse(body.result.content[1]?.text ?? "{}");
+        };
+        const approve = async (ref: string) => {
+          const record = await loadApproval(prisma, ref);
+          assert(record && await canReviewApproval(record, owner.id) && !await canReviewApproval(record, unrelated.id));
+          assert(await activatePersistentApproval((sql, params) => prisma.$queryRawUnsafe(sql, ...params), ref, owner.id));
+        };
+        const memberToken = (await login(colleague.id, colleague.sessionVersion)).access_token;
+        const section = "incomingRequests";
+        const action = "change_business_settings";
+        const incoming = async (token = read, offset = 0) => (await invoke("get_business_settings", { section, offset }, token)).incomingRequests;
+        const answer = (requestRef:string,decision="accept") => ({ operation:"networkResponse", requestRef, decision });
+        const preview = async (change: object, token = t) => (await invoke("preview_" + action,{change},token)).approvalRef;
+        const write = (change: object, approvalRef: string, token = t) => invoke(action,{change,approvalRef},token);
+        const reviewed = async (change: object) => {
+          const ref=await preview(change);
+          assert(ref);
+          await approve(ref);
+          return ref;
+        };
+        const agencyId=FIC.agencyA;
+        const intro = "Synthetic agency introduction";
+        const title = await prisma.agency.findFirstOrThrow({where:{id:agencyId},select:{name:true}});
+        const found = await prisma.user.findFirstOrThrow({where:{id},select:{email:true}});
+        const request = (params: object={}) => prisma.progressionConnectionRequest.create({ data:{
+          progressionBusinessId:business.id, agencyId, initiatedBy:"agency", requestedByUserId:id, message:intro, ...params }});
+        const client = () => prisma.progressionBusinessClient.findFirst({where:{progressionBusinessId:business.id,agencyId}});
+        const incomingRequest = await request();
+        const outsider = await request({progressionBusinessId:otherBusiness.id,message:"Other business private"});
+        const outgoing = await request({initiatedBy:"business",requestedByUserId:owner.id,message:"Opposite direction"});
+        const expired = await request({createdAt:new Date(Date.now()-31*86400000),message:"Lapsed request"});
+        const rows = await incoming();
+        const choice = answer(incomingRequest.id);
+        check("Incoming agency requests require a new business grant on the correct progression owner",
+          rows.length===1 && rows[0].requestRef===incomingRequest.id && rows[0].introduction===intro &&
+          rows[0].agency===title.name && !(await incoming(agencyToken)) && !(await incoming(memberToken)) &&
+          (await incoming(foreign))[0].requestRef===outsider.id && (await rpc("tools/list",{},stale.access_token)).status===401 &&
+          !JSON.stringify(rows).includes(found.email) && !JSON.stringify(rows).includes("Other business private"));
+        check("Read only, expired, foreign, reversed, invented and substituted requests cannot be acted on",
+          !await preview(choice,read) && !await preview(choice,foreign) && !await preview(answer(expired.id)) &&
+          !await preview(answer(outgoing.id)) && !await preview(answer(outsider.id)) && !await preview(answer("missing")) &&
+          !await preview(answer(incomingRequest.id,"yes")) && !await preview({...choice,agencyId:FIC.agencyB}));
+        const pending = await loadApproval(prisma,await preview(choice));
+        assert(pending && await canReviewApproval(pending,owner.id));
+        const page = JSON.stringify(pending.display);
+        check("Review shows both organisations, the introduction and effect without giving out a director’s address",
+          page.includes(business.name) && page.includes(title.name) && page.includes(intro) &&
+          page.includes("No sales are assigned") && page.includes("No notification email") &&
+          !page.includes(found.email) && !await client());
+        const old = await reviewed(choice);
+        await prisma.progressionConnectionRequest.update({where:{id:choice.requestRef},data:{message:"Revised introduction"}});
+        check("An edited introduction invalidates both review and execution",
+          !await canReviewApproval(pending,owner.id) && !(await write(choice,old)).executed && !await client());
+        const changed = await reviewed(choice);
+        await prisma.user.update({where:{id},data:{email:"revised@example.invalid"}});
+        check("A different requester email needs a fresh decision", !(await write(choice,changed)).executed && !await client());
+        await prisma.user.update({where:{id},data:{email:found.email}});
+        const decline = answer(choice.requestRef,"decline");
+        const partner = await member(business.id,"second-owner","owner");
+        const partnerToken = (await connect(partner)).access_token;
+        const no = await preview(decline,partnerToken);
+        const theirReview = await loadApproval(prisma,no);
+        assert(theirReview && await canReviewApproval(theirReview,partner.id) && !await canReviewApproval(theirReview,owner.id));
+        assert(await activatePersistentApproval((sql,params)=>prisma.$queryRawUnsafe(sql,...params),no,partner.id));
+        const yes = await reviewed(choice);
+        check("Neither a changed decision nor another connection can borrow the answer",
+          !(await write(decline,yes)).executed && !(await write(choice,yes,second)).executed &&
+          !(await write(choice,yes,foreign)).executed);
+        const answers = await Promise.all([write(choice,yes),write(decline,no,partnerToken)]);
+        const status = await prisma.progressionConnectionRequest.findUniqueOrThrow({where:{id:choice.requestRef}});
+        const accepted = status.status==="accepted";
+        check("Two owners answering in opposite ways can record only one decision",
+          answers.filter(r=>r.executed).length===1 && ["accepted","declined"].includes(status.status) &&
+          status.respondedByUserId===(accepted?owner.id:partner.id) && !!(await client())===accepted &&
+          !(await write(choice,yes)).executed && !(await write(decline,no,partnerToken)).executed && !(await incoming()).length);
+        if (!accepted) {
+          const connect = answer((await request()).id);
+          assert((await write(connect,await reviewed(connect))).executed);
+        }
+        const link = await client();
+        assert(link);
+        check("Acceptance creates an independent network client with no sale assignment or queue entry",
+          link.source==="network" && !link.provisionedByBusiness && !link.removedAt &&
+          await prisma.propertyTransaction.count({where:{progressionBusinessId:business.id}})===0 &&
+          await prisma.agentEmailLog.count({where:{kind:{in:["network_connect_accepted","network_connect_declined"]}}})===0);
+        const feeModel = {type:"flat",pence:29500};
+        await prisma.progressionBusinessClient.update({where:{id:link.id},data:{feeModel,removedAt:new Date()}});
+        const renewal = answer((await request()).id);
+        const reinstate = await reviewed(renewal);
+        assert((await write(renewal,reinstate)).executed);
+        const reopened = await client();
+        check("Reconnecting keeps the same independent client record and agreed fee",
+          reopened?.id===link.id && !reopened.removedAt && (reopened.feeModel as typeof feeModel)?.pence===feeModel.pence && (reopened.feeModel as typeof feeModel)?.type==="flat");
+        await prisma.progressionBusinessClient.update({where:{id:link.id},data:{removedAt:new Date()}});
+        const refused = answer((await request()).id,"decline");
+        const reject = await reviewed(refused);
+        check("Declining leaves the client removed", (await write(refused,reject)).executed && !!(await client())?.removedAt);
+        const withdrawn = answer((await request()).id);
+        const undo = await reviewed(withdrawn);
+        await prisma.progressionConnectionRequest.update({where:{id:withdrawn.requestRef},data:{status:"cancelled"}});
+        check("Withdrawal invalidates an approval", !(await write(withdrawn,undo)).executed && !!(await client())?.removedAt);
+        const lost = answer((await request()).id);
+        const ready = await reviewed(lost);
+        await prisma.user.update({where:{id:owner.id},data:{progressionBusinessRole:"progressor"}});
+        check("Loss of the owner role removes access and the decision", !(await incoming()) && !(await write(lost,ready)).executed);
+        console.log("AGENCY INTRODUCTION CHECKS PASSED",passed);
+        return;
+      }
       if (process.argv.includes("--help-feedback")) {
         const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
         const { loadApproval } = await import("@/lib/mcp/http/confirm-page");

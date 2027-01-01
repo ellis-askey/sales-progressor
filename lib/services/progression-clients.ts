@@ -323,22 +323,29 @@ async function notifyRequesterOfNetworkResponse(opts: {
   try {
     const user = await prisma.user.findUnique({ where: { id: opts.requesterUserId }, select: { email: true, name: true } });
     if (!user?.email) return;
-    const first = extractFirstName(user.name) || "there";
-    const built = opts.accepted
-      ? buildNetworkConnectAccepted({ recipientFirstName: first, businessName: opts.businessName, assignUrl: `${APP_BASE}/agent/progressor-network` })
-      : buildNetworkConnectDeclined({ recipientFirstName: first, businessName: opts.businessName, browseUrl: `${APP_BASE}/agent/progressor-network` });
-    await sendAgentEmail({
-      to: user.email,
-      subject: built.subject,
-      text: built.text,
-      html: built.html,
-      kind: opts.accepted ? "network_connect_accepted" : "network_connect_declined",
-      userId: opts.requesterUserId,
-      agencyId: opts.agencyId,
-    });
+    await sendNetworkResponse(opts, user);
   } catch (err) {
     console.error(`[network] failed to notify requester ${opts.requesterUserId} of network response:`, err);
   }
+}
+
+export async function sendNetworkResponse(
+  opts: Parameters<typeof notifyRequesterOfNetworkResponse>[0],
+  user: { name: string; email: string },
+) {
+  const first = extractFirstName(user.name) || "there";
+  const built = opts.accepted
+    ? buildNetworkConnectAccepted({ recipientFirstName: first, businessName: opts.businessName, assignUrl: `${APP_BASE}/agent/progressor-network` })
+    : buildNetworkConnectDeclined({ recipientFirstName: first, businessName: opts.businessName, browseUrl: `${APP_BASE}/agent/progressor-network` });
+  await sendAgentEmail({
+    to: user.email,
+    subject: built.subject,
+    text: built.text,
+    html: built.html,
+    kind: opts.accepted ? "network_connect_accepted" : "network_connect_declined",
+    userId: opts.requesterUserId,
+    agencyId: opts.agencyId,
+  });
 }
 
 /** An agency requests to connect with a network-listed progression business. */
@@ -430,9 +437,11 @@ export async function dismissNetworkRequest(input: { requestId: string; agencyId
 export type NetworkRespondResult = { ok: true; accepted: boolean; agencyName: string } | { ok: false; error: string };
 
 /** The business owner accepts/declines a network request. Accept links the agency (source "network"). */
-export async function respondToNetworkRequest(input: { requestId: string; accept: boolean; owner: BusinessOwner }): Promise<NetworkRespondResult> {
-  const req = await prisma.progressionConnectionRequest.findUnique({
-    where: { id: input.requestId },
+export async function respondToNetworkRequest(input: { requestId: string; accept: boolean; owner: BusinessOwner },
+  connectionTx?: Prisma.TransactionClient): Promise<NetworkRespondResult> {
+  const db = connectionTx ?? prisma;
+  const req = await db.progressionConnectionRequest.findUnique({
+    where: { id: input.requestId, ...(connectionTx ? { progressionBusinessId: input.owner.businessId } : {}) },
     select: {
       id: true, status: true, createdAt: true, agencyId: true, progressionBusinessId: true, initiatedBy: true,
       requestedByUserId: true,
@@ -445,26 +454,33 @@ export async function respondToNetworkRequest(input: { requestId: string; accept
   if (req.status !== "pending") return { ok: false, error: "This request has already been handled." };
   if (req.createdAt < connectRequestCutoff()) return { ok: false, error: "This request has expired. Ask them to send a new one." };
 
+  // The connector spends its approval in the transaction supplied by the
+  // caller. A withdrawn or already answered request cannot be used again.
+  const where = { id: req.id, ...(connectionTx ? { status: "pending" as const, initiatedBy: "agency",
+    progressionBusinessId: input.owner.businessId, agencyId: req.agencyId, createdAt: { gte: connectRequestCutoff() } } : {}) };
   if (input.accept) {
-    await prisma.$transaction(async (tx) => {
+    const save = async (tx: Prisma.TransactionClient) => {
       await tx.progressionBusinessClient.upsert({
         where: { progressionBusinessId_agencyId: { progressionBusinessId: req.progressionBusinessId, agencyId: req.agencyId } },
         create: { progressionBusinessId: req.progressionBusinessId, agencyId: req.agencyId, source: "network" },
         update: { removedAt: null, source: "network" },
       });
       await tx.progressionConnectionRequest.update({
-        where: { id: req.id },
+        where,
         data: { status: "accepted", respondedAt: new Date(), respondedByUserId: input.owner.userId },
       });
-    });
+    };
+    if (connectionTx) await save(connectionTx);
+    else await prisma.$transaction(save);
   } else {
-    await prisma.progressionConnectionRequest.update({
-      where: { id: req.id },
+    await db.progressionConnectionRequest.update({
+      where,
       data: { status: "declined", respondedAt: new Date(), respondedByUserId: input.owner.userId },
     });
   }
   // Tell the requesting agency director either way (best-effort, non-blocking).
-  await notifyRequesterOfNetworkResponse({
+  // An approved connector reply checks delivery and the recipient after commit.
+  if (!connectionTx) await notifyRequesterOfNetworkResponse({
     requesterUserId: req.requestedByUserId,
     agencyId: req.agencyId,
     businessName: req.progressionBusiness.name,
