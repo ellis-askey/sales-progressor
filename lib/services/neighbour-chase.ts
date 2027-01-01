@@ -42,7 +42,7 @@ const FAR_KIND: Record<NeighbourChaseDirection, "onward_purchase_seller" | "rela
 
 // A resend within this window is blocked unless the caller forces it — a soft
 // guard against accidentally chasing the same cold agent twice in a row.
-const RESEND_WINDOW_MS = 6 * 60 * 60 * 1000;
+export const RESEND_WINDOW_MS = 6 * 60 * 60 * 1000;
 
 // Minimal session-user shape the sender + signature resolvers need.
 export type ChaseSender = {
@@ -233,7 +233,7 @@ function stripDashes(s: string): string {
 // Call the Haiku drafting model with a prepared system + user prompt. Returns the
 // cleaned (dash-stripped) body, or a reason when the key is absent / the call
 // fails. Shared by the neighbour chase and the exchange-push link chase (#285).
-async function runChaseModel(
+export async function runChaseModel(
   system: string,
   user: string,
 ): Promise<{ ok: true; body: string } | { ok: false; reason: "ai_unavailable" | "ai_failed" }> {
@@ -370,13 +370,13 @@ export async function draftNeighbourChase(
   };
 }
 
-function escapeHtml(s: string): string {
+export function escapeHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
 // Wrap the (rich) body + resolved signature in the same shell the client/solicitor
 // chase uses, so a neighbour chase looks identical to any other chase.
-function wrapEmailHtml(bodyHtml: string, signatureHtml: string): string {
+export function wrapEmailHtml(bodyHtml: string, signatureHtml: string): string {
   return `<div style="font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;color:#111827;line-height:1.6;">${bodyHtml}${signatureHtml}</div>`;
 }
 
@@ -624,7 +624,7 @@ function shortAddr(a: string | null): string | null {
   return (i >= 0 ? a.slice(0, i) : a).trim();
 }
 
-function exchangeSubject(ourAddress: string | null, theirAddress: string | null): string {
+export function exchangeSubject(ourAddress: string | null, theirAddress: string | null): string {
   const ours = shortAddr(ourAddress);
   const theirs = shortAddr(theirAddress) ?? "your sale";
   return ours ? `${ours} chain: ready to exchange on ${theirs}?` : `Ready to exchange on ${theirs}?`;

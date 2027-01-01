@@ -437,6 +437,28 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     expect((await hubRows()).some(row => row.card === "mortgage_expiry")).toBe(false);
     console.log("Signed-in Hub snooze identified the onward mortgage and shared 14-day effect.");
 
+    const neighbour = js<{ available:boolean; chainChase:object; subject:string }>(await account.callTool({
+      name:"prepare_email",arguments:{saleRef:env.saleRef,chainChase:{kind:"neighbour",direction:"onward"}},
+    }));
+    expect(neighbour.available).toBe(true);
+    expect(JSON.stringify(neighbour)).not.toContain("@");
+    const question = { saleRef:env.saleRef,chainChase:{...neighbour.chainChase,copyClients:true},
+      subject:neighbour.subject,body:"Please confirm the latest progress on your side." };
+    const chainReview = js<{approvalUrl:string;approvalRef:string}>(await account.callTool({name:"preview_email",arguments:question}));
+    expect(new URL(chainReview.approvalUrl).origin).toBe(BASE);
+    await page.goto(chainReview.approvalUrl);
+    await expect(page.getByRole("heading",{name:"Chase the chain agent by email"})).toBeVisible();
+    await expect(page.getByText(/neighbour@fic.example/)).toBeVisible();
+    await expect(page.getByText(/vendor-x1@fic.example/)).toBeVisible();
+    await expect(page.getByText(/buyer-x1@fic.example/)).toHaveCount(0);
+    await expect(page.getByText(/Held for testing/)).toBeVisible();
+    await expect(page.getByText(/Please confirm the latest progress/)).toBeVisible();
+    await page.getByRole("button",{name:"Approve",exact:true}).click();
+    await expect(page.getByRole("heading",{name:"Action approved"})).toBeVisible();
+    expect(js(await account.callTool({name:"send_email",arguments:{...question,approvalRef:chainReview.approvalRef}})))
+      .toMatchObject({executed:true,sent:false,chaseRecorded:false,delivery:"intercepted_held"});
+    console.log("Signed-in chain email named the agent and seller copy and held the message.");
+
     const wording = { kind: "step", code: "PM9", side: "purchaser", tenure: "freehold", method: "mortgage" };
     const readUpdate = async () => js<{ automatedWording: { version: string; effective: { subject: string } } }>(
       await account.callTool({ name: "get_business_settings", arguments: { section: "automatedWording", wording } })).automatedWording;

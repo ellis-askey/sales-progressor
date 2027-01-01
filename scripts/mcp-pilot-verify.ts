@@ -380,6 +380,327 @@ async function main() {
       check("The queue drain leaves one unsent email on hold with a correspondence record", drained.sent === 0 &&
         drained.skipped === 1 && row.sentAt === null && row.errorAt === null && !!row.outboundMessageId);
       const other = await login();
+      if (process.argv.includes("--chain-agent-chases")) {
+        const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+        const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+        const saleRef = FIC.saleX1;
+        const setup = (position:number, branchKey = "", createdByUserId:string = id) => prisma.chainLink.create({
+          data:{ chainId:link.chainId, position, branchKey, createdByUserId, stubPropertyAddress:"3 Example Close, Test town",
+            stubAgentName:"Dr Example Agent",stubAgentEmail:"agent@fic.example" },
+        });
+        const above = await setup(0);
+        const below = await setup(3);
+        await prisma.chainLink.update({where:{id:"fic-link-x2"},data:{position:4,claimedByUserId:id}});
+        await prisma.propertyTransaction.update({where:{id:FIC.saleX2},data:{chainLinkId:"fic-link-x2"}});
+        await prisma.chainLink.update({where:{id:below.id},data:{position:2}});
+        const previous = await prisma.buyerRound.create({data:{transactionId:saleRef,roundNumber:2}});
+        await prisma.contact.create({data:{propertyTransactionId:saleRef,roleType:"purchaser",buyerRoundId:previous.id,
+          name:"Former Applicant",email:"previous@fic.example",isPrincipal:true}});
+        const stamp = async (nodeRef:string) => (await prisma.chainLink.findUniqueOrThrow({where:{id:nodeRef}})).lastAgentChasedAt;
+        const logs = () => prisma.agentEmailLog.count({where:{transactionId:saleRef,kind:"chain_neighbour_chase"}});
+        if (process.argv.includes("--native-comparison")) {
+          delete process.env.SENDGRID_API_KEY;
+          delete process.env.ANTHROPIC_API_KEY;
+          const native = await import("@/lib/services/neighbour-chase");
+          const toggle = await prisma.emailBucketToggle.upsert({where:{bucket:"free_agency"},
+            create:{bucket:"free_agency",enabled:false},update:{enabled:false}});
+          assert(!toggle.enabled);
+          // Exercise the disabled bucket as well as the reserved-recipient skip. No provider.
+          if (!process.argv.includes("--reserved-recipient")) await prisma.chainLink.updateMany({
+            where:{chainId:link.chainId,id:{in:[above.id,below.id]}}, data:{stubAgentEmail:"agent@chain.example.org"}});
+          const user = await prisma.user.findUniqueOrThrow({where:{id}});
+          const content = {user, subject:"Test chain progress",bodyHtml:"",bodyText:"Please confirm progress.",includeCc:true};
+          const cc = async () => {
+            const ctx = await native.getNeighbourChaseContext(saleRef,"related");
+            return ctx.ok && ctx.context.ccCandidates;
+          };
+          const people = await cc();
+          await prisma.contact.update({where:{id:buyer.id},data:{emailsPausedAt:new Date()}});
+          const paused = await cc();
+          const a = await native.sendNeighbourChase({transactionId:saleRef,direction:"related",...content});
+          const b = await native.sendLinkChase({fileTransactionId:saleRef,chainLinkId:above.id,...content});
+          console.log("Native CC comparison, prior and paused",!!people && people.some(p=>p.email==="previous@fic.example"),
+            !!paused && paused.some(p=>p.email==="buyer-x1@fic.example"));
+          console.log("Native disabled bucket, successes, timestamps, log count",a.ok,b.ok,!!await stamp(below.id),!!await stamp(above.id),await logs());
+          return;
+        }
+        const invoke = async (name:string, args:Record<string,unknown>, token=first.access_token) => {
+          const data = await call(name,args,token);
+          return JSON.parse(data[1]?.text ?? "{}");
+        };
+        const target = {kind:"neighbour",direction:"related"};
+        const onward = {kind:"neighbour",direction:"onward"};
+        const exchange = (nodeRef:string) => ({kind:"exchange",nodeRef});
+        const prepare = (chainChase:object=target,ref:string=saleRef) => invoke("prepare_email",{saleRef:ref,chainChase});
+        const preview = (input:object) => invoke("preview_email",{saleRef,...input});
+        const send = (input:object,approvalRef:string,token=first.access_token) =>
+          invoke("send_email",{saleRef,...input,approvalRef},token);
+        const review = async (input:object) => {
+          const response = await preview(input);
+          assert(response.approvalRef && !JSON.stringify(response).includes("@"),"Expected private agent review");
+          const ref:string = response.approvalRef;
+          const record = await loadApproval(prisma,ref);
+          assert(record && await canReviewApproval(record,id) && !await canReviewApproval(record,FIC.userBDirector));
+          return {ref,display:JSON.stringify(record.display),record,approve:()=>simulateReview(ref)};
+        };
+        const getRequest = async (selection:object=target,options:object={}) => {
+          const r = await prepare(selection);
+          assert(r.available,"Agent context unavailable");
+          return {subject:r.subject,body:"Could you confirm the latest progress please?",chainChase:{...r.chainChase,...options}};
+        };
+        const firstContext = await prepare(), sellerContext = await prepare(onward);
+        check("Each adjacent stub resolves to its own side. Client names are current and addresses stay private",
+          firstContext.available && firstContext.nodeRef===below.id && sellerContext.nodeRef===above.id &&
+          firstContext.clientCopies.join(",")==="Ms Buyer-X" && sellerContext.clientCopies.join(",")==="Mr Vendor-X" &&
+          !JSON.stringify([firstContext,sellerContext]).match(/@|Former Applicant|portalToken/));
+        check("Refuse wrong sale, wrong step, unready exchange, self, wrong chain and mixed client selectors",
+          !(await prepare(target,FIC.saleB1)).available && !(await prepare({...target,stepCode:"VM12"})).available &&
+          !(await prepare(exchange(below.id))).available && !(await prepare(exchange(link.id))).available &&
+          !(await prepare(exchange("fic-link-b1"))).available &&
+          !(await invoke("prepare_email",{saleRef,chainChase:target,recipientContactId:buyer.id})).available);
+        const fork = await setup(2,"branch",FIC.userBDirector);
+        check("Choose the immediate neighbour on our branch only",(await prepare()).nodeRef===below.id);
+        const change = (data:object) => prisma.chainLink.update({where:{id:below.id},data});
+        await change({createdByUserId:FIC.userBDirector});
+        check("No private information for another agency’s placeholder",!(await prepare()).available);
+        await change({createdByUserId:id,stubAgentEmail:null});
+        const missing = await prepare();
+        check("Missing agent gives an editable placeholder reference, never a send",!missing.available && missing.action==="edit_stub" && missing.nodeRef===below.id);
+        const edit = {saleRef,nodeRef:missing.nodeRef,action:"edit_stub",stubAgentName:"Dr Example Agent",stubAgentEmail:"agent@fic.example"};
+        const changeReview = await invoke("preview_manage_chain_structure",edit);
+        if(changeReview.approvalRef) assert(await simulateReview(changeReview.approvalRef));
+        await invoke("manage_chain_structure",changeReview.approvalRef ? {...edit,approvalRef:changeReview.approvalRef} : edit);
+        check("Manage chain structure saves the missing neighbour agent on this link", (await prepare()).available &&
+          (await prisma.chainLink.findUniqueOrThrow({where:{id:below.id}})).stubAgentEmail==="agent@fic.example");
+        const input = await getRequest(target,{copyClients:true});
+        for (const mismatch of [{chaseTaskId:"not-a-task"},{recipientContactId:buyer.id},{subject:"Email\nBcc: x"},
+          {body:"<b>Injected markup</b>"},{body:"See https://example.invalid/portal/test"},{body:"my passcode is secret"},
+          {body:"bank account number 00000000"},{chainChase:{...input.chainChase,resend:true}}]) {
+          check("Reject mixed recipient, invalid copy or blind repeat before approval",!(await preview({...input,...mismatch})).approvalRef);
+        }
+        const p = await review(input);
+        check("A fresh, named TSP decision is required for the agent and current copy",p.display.includes("agent@fic.example") &&
+          p.display.includes("buyer-x1@fic.example") && !p.display.includes("previous@") && !p.display.includes("vendor-x1@") &&
+          p.display.includes("Held for testing") && !(await send(input,p.ref)).executed);
+        assert(await p.approve());
+        check("Approval binds connection, exact body, target and Cc",(await send(input,p.ref,other.access_token)).executed===false &&
+          !(await send({...input,body:"Something different"},p.ref)).executed &&
+          !(await send({...input,chainChase:{...input.chainChase,copyClients:false}},p.ref)).executed &&
+          !(await send(await getRequest(onward),p.ref)).executed);
+        const done = await send(input,p.ref);
+        check("Interception consumes only one approval and records no chase",done.executed && done.sent===false &&
+          done.delivery==="intercepted_held" && !done.chaseRecorded && !(await send(input,p.ref)).executed &&
+          !await stamp(below.id) && !await logs());
+        const stale = await review(input);
+        await change({stubAgentEmail:"replacement@fic.example"});
+        check("Changed agent hides the stale review and invalidates preparation",!await canReviewApproval(stale.record,id) &&
+          !(await preview(input)).approvalRef);
+        await change({stubAgentEmail:"agent@fic.example"});
+        const approved = await review(input);
+        assert(await approved.approve());
+        await prisma.contact.update({where:{id:buyer.id},data:{emailsPausedAt:new Date()}});
+        check("Paused client cannot be copied. Never silently drop an approved recipient",
+          !(await send(input,approved.ref)).executed && !(await prepare()).clientCopies.length &&
+          !(await preview(await getRequest(target,{copyClients:true}))).approvalRef);
+        await prisma.contact.update({where:{id:buyer.id},data:{emailsPausedAt:null,unsubscribedAt:new Date()}});
+        check("Opted-out client cannot be copied",!(await prepare()).clientCopies.length);
+        await prisma.contact.update({where:{id:buyer.id},data:{unsubscribedAt:null,emailBouncedAt:new Date()}});
+        check("Bounced address cannot be copied",!(await prepare()).clientCopies.length);
+        await prisma.contact.update({where:{id:buyer.id},data:{emailBouncedAt:null}});
+        const sale = (data:object) => prisma.propertyTransaction.update({where:{id:saleRef},data});
+        await sale({clientEmailsPaused:true});
+        check("Whole-file pause removes both sets of copies",!(await prepare()).clientCopies.length && !(await prepare(onward)).clientCopies.length);
+        await sale({clientEmailsPaused:false, vendorEmailsPaused:true});
+        check("A seller pause leaves the current buyer eligible",!(await prepare(onward)).clientCopies.length && (await prepare()).clientCopies.length===1);
+        await sale({vendorEmailsPaused:false,activeBuyerRoundId:previous.id});
+        check("A new buyer invalidates the old approval",!(await send(input,approved.ref)).executed);
+        await sale({activeBuyerRoundId:FIC.roundX1});
+        const recent = new Date();
+        await change({lastAgentChasedAt:recent});
+        const retry = await getRequest(target,{resend:true});
+        const consent = await review(retry);
+        check("Within six hours only a fresh explicit repeat can proceed",(await prepare()).repeatNeedsApproval &&
+          !(await preview(await getRequest())).approvalRef && consent.display.includes("again within six hours"));
+        assert(await consent.approve());
+        await change({lastAgentChasedAt:new Date(recent.getTime()+1000)});
+        check("A competing chase invalidates the repeat",!(await send(retry,consent.ref)).executed);
+        await change({lastAgentChasedAt:new Date(Date.now()-21600001)});
+        check("Six hours releases the ordinary review",!(await prepare()).repeatNeedsApproval && !!(await preview(await getRequest())).approvalRef);
+        await change({lastAgentChasedAt:null});
+        const milestone = async (code:string) => (await prisma.milestoneDefinition.upsert({
+          where:{code},create:{code,side:code.startsWith("VM")?"vendor":"purchaser",orderIndex:80,name:code},update:{}})).id;
+        const complete = async(code:string,round:string|null) => prisma.milestoneCompletion.create({data:{
+          transactionId:saleRef,milestoneDefinitionId:await milestone(code),buyerRoundId:round,state:"complete",completedAt:new Date()}});
+        await complete("VM18",null);
+        check("Exchange cannot be requested on a single side",!(await prepare(exchange(below.id))).available);
+        const previousReady = await complete("PM25",previous.id);
+        check("Previous buyer readiness cannot introduce the current buyer as ready",!(await prepare(exchange(below.id))).available);
+        await prisma.milestoneCompletion.delete({where:{id:previousReady.id}});
+        await complete("PM25",FIC.roundX1);
+        await change({stubPropertyAddress:"  ",stubAgentEmail:"person@fic.example"});
+        check("A still-searching party cannot be treated as an agent on either path",
+          !(await prepare()).available && !(await prepare(exchange(below.id))).available);
+        await change({stubPropertyAddress:"3 Example Close, Test town",stubAgentEmail:"agent@fic.example"});
+        const remote = await setup(7);
+        const query = exchange(remote.id);
+        const exchangeContext = await prepare(query);
+        check("Exchange can ask a more distant agent when both sides are ready",exchangeContext.available &&
+          exchangeContext.subject.includes("ready to exchange") && exchangeContext.clientCopies[0]==="Ms Buyer-X");
+        check("Exchange excludes own file, another file we run, hidden placeholders and other chains",
+          !(await prepare(exchange(link.id))).available && !(await prepare(exchange("fic-link-x2"))).available &&
+          !(await prepare(exchange(fork.id))).available && !(await prepare(exchange("fic-link-b1"))).available);
+        const ex = await getRequest(query);
+        const exReview = await review(ex);
+        await prisma.chainLink.update({where:{id:remote.id},data:{exchangeReadyConfirmedAt:new Date()}});
+        check("Readiness confirmed after review closes the exchange chase",!await canReviewApproval(exReview.record,id) &&
+          !(await prepare(query)).available);
+        await prisma.chainLink.update({where:{id:remote.id},data:{exchangeReadyConfirmedAt:null}});
+        const otherSale = await prisma.propertyTransaction.create({data:{agencyId:FIC.agencyB,agentUserId:FIC.userBDirector,
+          propertyAddress:"22 Foreign Road, Test town",status:"active",serviceType:"self_managed",isDemo:false}});
+        const outside = await prisma.chainLink.create({data:{chainId:link.chainId,position:8,transactionId:otherSale.id,
+          claimedByUserId:FIC.userBDirector,stubAgentEmail:"never-use@fic.example"}});
+        await prisma.propertyTransaction.update({where:{id:otherSale.id},data:{chainLinkId:outside.id}});
+        const shared = await getRequest(exchange(outside.id));
+        const sharedReview = await review(shared);
+        check("Shared exchange uses only the verified claimant and hides their address from the tool",
+          sharedReview.display.includes(FIC.emailBDirector) && !sharedReview.display.includes("never-use") &&
+          !JSON.stringify(await prepare(exchange(outside.id))).includes("@") &&
+          !JSON.stringify(await prepare(exchange(outside.id))).includes(otherSale.id));
+        assert(await sharedReview.approve());
+        check("Shared exchange is held with no chase time",(await send(shared,sharedReview.ref)).sent===false &&
+          !await stamp(outside.id));
+        await change({position:5});
+        await prisma.chainLink.update({where:{id:outside.id},data:{position:2}});
+        check("A claimed immediate neighbour cannot receive a routine chase",!(await prepare()).available);
+        await prisma.chainLink.update({where:{id:outside.id},data:{position:8}});
+        await change({position:2});
+        const tracker = await prisma.onwardTracker.create({data:{transactionId:saleRef,kind:"related_sale_buyer",
+          tenure:"freehold",purchaseType:"mortgage"}});
+        const selected = await prepare();
+        check("Next open far-side step and a selected step come from TSP",!!selected.step &&
+          (await prepare({...target,stepCode:selected.step.code})).step.name===selected.step.name);
+        const contact = await getRequest({...target,stepCode:selected.step.code});
+        const before = await review(contact);
+        await prisma.onwardTracker.update({where:{id:tracker.id},data:{manualNrCodes:[selected.step.code]}});
+        check("No longer required step cannot be chased",!await canReviewApproval(before.record,id));
+        const op = {chainChase:(await prepare()).draftOption};
+        const originalFetch = globalThis.fetch;
+        const prompts:string[] = [];
+        let invokeDuring:undefined|(()=>Promise<unknown>);
+        let reply = "Could you update us on progress please?";
+        globalThis.fetch = async (url,init) => {
+          if(String(url)!=="https://api.anthropic.com/v1/messages") throw Error("Unexpected test request");
+          prompts.push(String(init?.body));
+          if (invokeDuring) await invokeDuring();
+          return Response.json({content:[{text:reply}]});
+        };
+        process.env.ANTHROPIC_API_KEY=randomUUID();
+        try {
+          const generation = await review(op);
+          check("AI has a separate approval. No model call at preview",!prompts.length && generation.display.includes("Nothing will be emailed") &&
+            !(await preview({...op,subject:"Pretend send",body:"No"})).approvalRef);
+          assert(await generation.approve());
+          const draft = await send(op,generation.ref);
+          check("One private draft uses a first name and street without client copies, full address or email",
+            draft.drafted && draft.body===reply && !draft.sent && prompts.length===1 && prompts[0].includes("3 Example Close") &&
+            !/@|Test town|Buyer-X|Vendor-X/.test(prompts[0]) && !(await send(op,generation.ref)).executed);
+          const exchangeDraft = {chainChase:{...(await prepare(query)).draftOption,tone:"Polite Yet Firm"}};
+          const secondDraft = await review(exchangeDraft);
+          assert(await secondDraft.approve());
+          check("Exchange draft asks for contracts, enquiries and funds",
+            (await send(exchangeDraft,secondDraft.ref)).drafted && prompts[1].includes("contracts, enquiries and funds"));
+          reply = "Read https://example.invalid/portal/secret";
+          const unsafe = await review(op);
+          assert(await unsafe.approve());
+          check("No private link in generated text",!(await send(op,unsafe.ref)).drafted);
+          const edit = await review(op);
+          assert(await edit.approve());
+          reply="Check again";
+          invokeDuring=()=>change({stubAgentName:"New test agent"});
+          check("Changing agents during generation withholds the result",!(await send(op,edit.ref)).drafted);
+          process.env.AI_GLOBAL_DISABLE="true";
+          check("No model review when AI is disabled",!(await preview({chainChase:(await prepare()).draftOption})).approvalRef);
+        } finally {
+          delete process.env.AI_GLOBAL_DISABLE;
+          process.env.ANTHROPIC_API_KEY="";
+          globalThis.fetch=originalFetch;
+        }
+        // Exercise real approval, log and timestamp paths against the disposable
+        // database. Keep the local redirect and replace the transport first.
+        const sg = (await import("@sendgrid/mail")).default;
+        const { invalidateMcpControlsCache } = await import("@/lib/services/mcp-controls");
+        const transport = sg.send;
+        const accepted:{to:string;subject:string;text:string;html:string}[]=[];
+        let fail = false;
+        assert.equal(process.env.DEV_EMAIL_REDIRECT,"sink@example.invalid");
+        assert(!process.env.SENDGRID_API_KEY && !process.env.VERCEL_ENV);
+        Object.defineProperty(sg,"send",{configurable:true,value:async (out:typeof accepted[number])=>{
+          assert.equal(out.to,"sink@example.invalid");
+          if (fail) throw Error("Simulated provider error");
+          accepted.push(out);
+          return [{statusCode:202},{}];
+        }});
+        globalThis.fetch = async () => {throw Error("Network disabled in local provider test");};
+        try {
+          const intercepted = await getRequest();
+          const blind = await review(intercepted);
+          assert(await blind.approve());
+          await prisma.systemSetting.update({where:{id:"singleton"},data:{mcpDeliveryMode:"live"}});
+          delete process.env.MCP_DELIVERY_MODE;
+          invalidateMcpControlsCache();
+          check("Held approval cannot become live and reserved test destinations cannot send",
+            !(await send(intercepted,blind.ref)).executed && !(await preview(await getRequest())).approvalRef);
+          await change({stubAgentEmail:"agent@chain.example.org"});
+          await prisma.contact.update({where:{id:buyer.id},data:{email:"client@chain.example.org"}});
+          const once = await getRequest(target,{copyClients:true});
+          const pausing = await review(once);
+          assert(await pausing.approve());
+          const toggle = (enabled:boolean) => prisma.emailBucketToggle.upsert({where:{bucket:"free_agency"},
+            create:{bucket:"free_agency",enabled},update:{enabled}});
+          await toggle(false);
+          check("Disabled bucket blocks both review and execution",
+            !(await preview(once)).approvalRef && !(await send(once,pausing.ref)).executed && !accepted.length && !await stamp(below.id));
+          await toggle(true);
+          const [r1,r2] = await Promise.all([review(once),review(once)]);
+          assert(await r1.approve() && await r2.approve());
+          const double = await Promise.all([send(once,r1.ref),send(once,r2.ref)]);
+          check("Concurrent distinct approvals give one provider acceptance, one log, one timestamp",
+            double.filter(x=>x.delivery==="provider_accepted" && x.chaseRecorded).length===1 &&
+            accepted.length===1 && await logs()===1 && !!await stamp(below.id));
+          const logged = await prisma.agentEmailLog.findFirstOrThrow({where:{transactionId:saleRef,kind:"chain_neighbour_chase"}});
+          check("Log uses the actual agent, approved wording, one sign-off and client count",
+            logged.toEmail==="agent@chain.example.org" && logged.subject===once.subject &&
+            (logged.text?.match(/Kind regards,/g)??[]).length===1 && logged.text?.includes(once.body) &&
+            JSON.stringify(logged.meta).includes('"ccCount":1') && !accepted[0].text.includes("previous@"));
+          check("Replay cannot redeliver",!(await send(once,r1.ref)).sent && accepted.length===1);
+          const repeat = await getRequest(target,{resend:true});
+          const fresh = await review(repeat);
+          assert(await fresh.approve());
+          check("Deliberate resend needs its own approval and records a second accepted message",
+            (await send(repeat,fresh.ref)).chaseRecorded && Number(accepted.length)===2 && await logs()===2);
+          await prisma.chainLink.update({where:{id:remote.id},data:{stubAgentEmail:"far@chain.example.org"}});
+          fail=true;
+          const blocked = await getRequest(query);
+          const refusal = await review(blocked);
+          assert(await refusal.approve());
+          const response = await send(blocked,refusal.ref);
+          check("Provider exception cannot count a chase or retry with a second approval",response.delivery==="unconfirmed" &&
+            !response.chaseRecorded && !await stamp(remote.id) && await logs()===2);
+          const again = await review(blocked);
+          assert(await again.approve());
+          fail=false;
+          check("Uncertain handoff is protected even on a fresh approval",!(await send(blocked,again.ref)).sent &&
+            !await stamp(remote.id) && Number(accepted.length)===2);
+        } finally {
+          process.env.MCP_DELIVERY_MODE="intercept";
+          await prisma.systemSetting.update({where:{id:"singleton"},data:{mcpDeliveryMode:"intercept"}});
+          invalidateMcpControlsCache();
+          Object.defineProperty(sg,"send",{configurable:true,value:transport});
+          globalThis.fetch=originalFetch;
+        }
+        console.log("CHAIN AGENT CHASE CHECKS PASSED", passed);
+        return;
+      }
       if (process.argv.includes("--hub-follow-up")) {
         const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
         const { loadApproval } = await import("@/lib/mcp/http/confirm-page");

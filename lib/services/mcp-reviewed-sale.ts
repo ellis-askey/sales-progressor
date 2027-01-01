@@ -28,6 +28,7 @@ export type SaleReview = {
   emailDecision?: import("@/lib/mcp/actions/email-decision").EmailDecision;
   activityChange?: import("@/lib/mcp/actions/activity-entry").ActivityChange;
   exchangePlan?: import("@/lib/mcp/actions/exchange-plan").ExchangePlanAction;
+  chainMail?: import("@/lib/mcp/actions/chain-agent-mail").ChainMail;
   chaseReview?: import("./mcp-chase-steps").ChaseReview;
   save: (approvalRef: string, auditCorrelationId: string) => Promise<{ note: string; result: Record<string, unknown>;
     afterCommit?: () => Promise<Record<string, unknown>> }>;
@@ -68,6 +69,7 @@ export async function currentSale(db: SaleDb, ctx: SaleClient, saleId: string) {
 export function reviewedState(review: Omit<SaleReview, "save">) {
   const { heading, rows, body, bodyLabel = "What will change", state } = review;
   const display = { kind: "generic", heading, rows, bodyLabel, body,
+    ...(review.chainMail ? { chainMail: { request: review.chainMail, snapshot: hashPayload(state) } } : {}),
     ...(review.chaseReview ? { chaseReview: { request: review.chaseReview, snapshot: hashPayload(state) } } : {}),
     ...(review.taskHandover ? { taskHandover: { request: review.taskHandover, snapshot: hashPayload(state) } } : {}),
     ...(review.setupChoice ? { setupChoice: { request: review.setupChoice, snapshot: hashPayload(state) } } : {}),

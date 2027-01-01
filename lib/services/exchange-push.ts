@@ -1,4 +1,5 @@
 import "server-only";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import type { AccessScope } from "@/lib/security/access-scope";
 import { scopeTransactionWhere, scopeOwnershipWhere } from "@/lib/security/access-scope";
@@ -278,6 +279,29 @@ function photoPathsOf(links: LinkForPush[]): Array<string | null | undefined> {
 }
 
 const seesAll = (scope: AccessScope) => scope.kind === "all" || scope.kind === "assigned";
+
+// A single checklist decision without fetching/signing photos or loading
+// unrelated files. The caller has checked the file and the viewer. Resolve the
+// target through that file's chain, never through an arbitrary transaction.
+export async function canAskAboutExchange(db: Prisma.TransactionClient, scope: AccessScope,
+  viewerId: string, fileId: string, chainId: string, linkId: string, activeBuyerRoundId: string | null) {
+  const tx = await db.propertyTransaction.findFirst({
+    where: { AND: [scopeOwnershipWhere(scope, fileId),
+      { chainLink: { chainId, transactionId: fileId }, isDemo: false, status: "active", exchangedAt: null }] },
+    select: { agencyId: true, milestoneCompletions: {
+      where: { OR: [
+        { buyerRoundId: null, milestoneDefinition: { code: { in: ["VM18", "VM19"] } } },
+        { buyerRoundId: activeBuyerRoundId, milestoneDefinition: { code: { in: ["PM25", "PM26"] } } },
+      ] }, select: LINK_SELECT.transaction.select.milestoneCompletions.select,
+    } },
+  });
+  if (!tx || !bothSidesReady(tx) || EXCHANGED_CODES.some(code => completedCodes(tx).has(code))) return false;
+  const link = await db.chainLink.findFirst({ where: { id: linkId, chainId }, select: LINK_SELECT });
+  if (!link) return false;
+  const [row] = buildRows(fileId, [link], scope, viewerId, seesAll(scope), tx.agencyId,
+    { name: null, image: null }, new Map(), new Map());
+  return !!row && row.chaseable && !row.ready;
+}
 
 // One file's exchange-push checklist. Returns null when the file isn't in push
 // mode (not in a chain, not ready on both sides, or already exchanged) — the

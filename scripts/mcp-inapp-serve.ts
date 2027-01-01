@@ -67,7 +67,11 @@ async function main() {
         totpActivatedAt: new Date(), totpBackupCodes: [] } });
       fixtureId = pilot.id;
       // Give the signed-in professional a self-managed file in their own Hub.
-      await app.propertyTransaction.update({ where: { id: FIC.saleX1 }, data: { agentUserId: pilot.id } });
+      const chainHome = await app.chainLink.findFirstOrThrow({where:{transactionId:FIC.saleX1}});
+      await app.propertyTransaction.update({ where: { id: FIC.saleX1 }, data: { agentUserId: pilot.id, chainLinkId: chainHome.id } });
+      await app.chainLink.create({data:{chainId:chainHome.chainId,position:chainHome.position-1,
+        branchKey:chainHome.branchKey,createdByUserId:pilot.id,stubAgentName:"Neighbour example",
+        stubAgentEmail:"neighbour@fic.example",stubPropertyAddress:"3 Example Close, Test town"}});
       await app.propertyTransaction.update({ where: { id: FIC.saleX2 }, data: { agentUserId: pilot.id } });
       await app.clientMoveInfo.upsert({
         where: { transactionId_side: { transactionId: FIC.saleX2, side: "vendor" } },
