@@ -6930,12 +6930,31 @@ async function main() {
           recorded.currentMonth === null && recorded.outstandingCount === 1 && recorded.outstandingPence === 4567 &&
           recorded.invoices.some((x: { month: string; totalPence: number }) => x.month === "2024-05" && x.totalPence === 1212) &&
           !/87654|hidden-fixture|Do not return/.test(JSON.stringify(recorded)));
+        check("Current charges require an active Business administration grant, even for the director",
+          !await read(readonly.access_token));
+        const standAloneCredit = await prisma.creditNote.create({ data: {
+          agencyId: a, amountPence: 1200, reason: "Confidential credit with no sale this month",
+        } });
+        const creditOnly = await read();
+        check("An unapplied credit alone enables the preview without an issued invoice or payment",
+          creditOnly.current.previewAvailable === true && creditOnly.current.exchanges === 0 &&
+          creditOnly.current.trialExchanges === 0 && creditOnly.current.beforeCreditPence === 0 &&
+          creditOnly.current.pendingCreditPence === 1200 && creditOnly.current.afterCreditPence === -1200 &&
+          !JSON.stringify(creditOnly).includes(standAloneCredit.id) && !JSON.stringify(creditOnly).includes("Confidential"));
+        await prisma.creditNote.update({ where: { id: standAloneCredit.id }, data: { appliedAt: now } });
+        check("Applying the only credit removes it once. The recorded history stays unchanged",
+          (await read()).current.previewAvailable === false &&
+          JSON.stringify(await ledger()) === JSON.stringify(recorded));
         const tx = (agencyId: string, address: string, free = false) => prisma.propertyTransaction.create({
           data: { agencyId, propertyAddress: address, status: "active", isDemo: false, serviceType: "self_managed",
             exchangedAt: now, billedAtExchange: free ? null : now, freeOnExchange: free,
             pricingVersion: WELCOME_EXCHANGE_VERSION, priceAtExchange: 30000000, purchasePrice: 30000000 },
         });
         const gift = await tx(a, "Private free exchange", true);
+        const trialOnly = await read();
+        check("A trial exchange by itself enables the preview and leaves the total at zero",
+          trialOnly.current.previewAvailable && trialOnly.current.trialExchanges === 1 &&
+          trialOnly.current.exchanges === 0 && trialOnly.current.afterCreditPence === 0);
         const sale = await tx(a, "Private billed exchange");
         await tx(b, "Other agency charge");
         const credit = (agencyId: string, amountPence: number, appliedAt: Date | null) =>
@@ -6973,6 +6992,35 @@ async function main() {
             ![sale.id, gift.id, "Private", "Signatory", "signatory@", "hidden-fixture", "Do not return", "stripe", "card"].some(s => output.includes(s)));
           process.env.OUTSOURCED_INTAKE_ENABLED = "true";
           check("Only show the offer when Account shows it", (await read()).firstExchangeOffer === null);
+          const snapshot = await tx(a, "Private exchanged service");
+          await prisma.propertyTransaction.update({ where: { id: snapshot.id }, data: {
+            pricingVersion: null, serviceTypeAtExchange: "outsourced", priceAtExchange: 23000000,
+            serviceType: "self_managed", purchasePrice: 82000000,
+          } });
+          const frozen = await read();
+          const native = await getCurrentMonthRunningTotal(a);
+          const line = native.lines.find(item => item.transactionId === snapshot.id);
+          check("A sale moved in-house keeps its outsourced exchange fee. The estimate includes it exactly once",
+            line?.kind === "outsourced_fee" && line.totalPence > 0 &&
+            frozen.current.outsourced === 1 && frozen.current.inHouse === 1 &&
+            frozen.current.afterCreditPence === native.totalPence - native.pendingCreditPence &&
+            frozen.current.beforeCreditPence - current.current.beforeCreditPence === line.totalPence &&
+            !JSON.stringify(frozen).includes(snapshot.id) && !JSON.stringify(frozen).includes("Private"));
+          await prisma.propertyTransaction.update({ where: { id: snapshot.id }, data: { firstOutsourcedFree: true } });
+          const free = await read();
+          const waiverHistory = await getLifetimeMetrics(a);
+          check("A waived outsourced fee counts as one extra free exchange. Invoiced totals and credits stay unchanged",
+            free.current.afterCreditPence === current.current.afterCreditPence &&
+            free.current.pendingCreditPence === current.current.pendingCreditPence &&
+            free.current.outsourced === 1 && free.history.invoiceCount === current.history.invoiceCount &&
+            free.history.billedLifetimePence === current.history.billedLifetimePence &&
+            free.history.trialExchanges === current.history.trialExchanges + 1 &&
+            free.history.trialExchanges === waiverHistory.trialExchangeCountLifetime &&
+            free.history.savedViaTrialLifetimePence === waiverHistory.savedViaTrialLifetimePence);
+          check("Looking up credits and offers never creates a payment, signs terms or edits an invoice",
+            JSON.stringify(await ledger()) === JSON.stringify(recorded) &&
+            (await prisma.pricingAcknowledgement.count({ where: { agencyId: a, termsVersionId: terms.id } })) === 1 &&
+            (await prisma.creditNote.count({ where: { agencyId: a, appliedAt: null } })) === 1);
         } finally {
           if (old === undefined) delete process.env.OUTSOURCED_INTAKE_ENABLED;
           else process.env.OUTSOURCED_INTAKE_ENABLED = old;

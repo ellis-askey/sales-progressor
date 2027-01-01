@@ -4,23 +4,32 @@ Live review for 4 January 2027 • opened 30 December 2026 • **release on hold
 
 Use the [pilot evidence](61-january-pilot.md) for the earlier local run. Every row is open until the outcome and relevant refusals have been checked on the intended revision. A named tool is a starting point for testing. Several rows share tools.
 
-**80%** of the 100 chat workflows have a direct operation for the main step. That is 80 of 113 active workflows (70.8%) when including the 13 signed-in or device steps. The other 20 chat workflows have partial coverage. Both hosted columns are still empty. These counts measure which actions are available locally. The amount of work varies between workflows. A release still needs separate testing and approval.
+**81%** of the 100 chat workflows have a direct operation for the main step. That is 81 of 113 active workflows (71.7%) when including the 13 signed-in or device steps. The other 19 chat workflows have partial coverage. Both hosted columns are still empty. These counts measure which actions are available locally. The amount of work varies between workflows. A release still needs separate testing and approval.
 
 | Current assessment | Guides |
 | --- | ---: |
-| D · Direct operation available for the principal step, variants need verification | 80 |
-| P · Partial support or adjacent evidence only | 20 |
+| D · Direct operation available for the principal step, variants need verification | 81 |
+| P · Partial support or adjacent evidence only | 19 |
 | G · No matching implementation identified | 0 |
 | T · Current signed-in TSP, identity provider or device step | 13 |
 | X · Retired professional workflow, separate from coverage | 1 |
 
-Five [additional appointment guides](#open-decisions-and-remaining-work) on staging are outside the original 100. Comparing stable guide IDs at `57cfde22` and [staging `522da54c`](https://github.com/ellis-askey/sales-progressor/blob/522da54c/lib/command/help/registry.ts) gives 119 distinct guides, including the retired workflow. Of those guides, 80 of 118 (67.8%) now have their main action in the local connector. This comparison includes signed-in steps and the five [pilot appointment guides](https://github.com/ellis-askey/sales-progressor/blob/522da54c/lib/services/appointments/README.md).
+Five [additional appointment guides](#open-decisions-and-remaining-work) on staging are outside the original 100. Comparing stable guide IDs at `57cfde22` and [staging `522da54c`](https://github.com/ellis-askey/sales-progressor/blob/522da54c/lib/command/help/registry.ts) gives 119 distinct guides, including the retired workflow. Of those guides, 81 of 118 (68.6%) now have their main action in the local connector. This comparison includes signed-in steps and the five [pilot appointment guides](https://github.com/ellis-askey/sales-progressor/blob/522da54c/lib/services/appointments/README.md).
 
 The table records some local evidence on 114 of 114 rows, including failed comparisons. Verified in hosted Claude on 0 rows and in ChatGPT on 0 rows. A link can describe only one step and does not certify the guide.
 
 **Zero unmatched guides does not mean full coverage.** For example, an assistant can request a memorandum from a draft. Upload, extraction and submission still happen in TSP. See the [implementation review](#implementation-review) for other open actions and API methods.
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
+
+### Comparing agency charges and credits
+
+- [x] [File sections](https://github.com/ellis-askey/sales-progressor/commit/bd500afa) matched GitHub. W082 and W040. This is a correction to the coverage assessment. The old checklist still listed paging, credit and preview verification as open. Rechecked the [director’s billing page](../../../app/%28account%29/agent/account/billing/page.tsx), [recorded invoices](../../../lib/mcp/repo/canonical-business.ts), [current UK month](../../../lib/services/mcp-agency-billing.ts) and the [reply to TSP](../../../lib/services/mcp-billing-adjustment.ts).
+- [x] Ask for recorded invoices with `get_billing`. Only issued invoices on the displayed page contribute to that page’s outstanding amount. Ask for the live month and unapplied credits with `get_business_settings` and section `agencyBilling` under Business administration. Check whether a current preview exists before offering the signed-in page. A negative estimate alone cannot establish that a refund was made. TSP handles payment details, PDFs, full terms and acceptance.
+- [x] The [pilot](../../../scripts/mcp-pilot-verify.ts) separately tested an empty month, a credit without a sale, applying that credit, a trial without a charge, moving a file in-house after exchange and a waived fee. The fee response requires an open question, a permitted file and an individual approval. It cannot settle the charge. No change to TSP or the connector’s billing rules.
+- [x] Passed 147 agency billing checks and 131 exchange fee checks, plus 1,130 tests across 132 suites and TypeScript. The first new test incorrectly expected every lifetime field to stay unchanged. TSP includes the waived exchange in its count of free sales. After separating that count from the unchanged invoiced amount and checking against [TSP’s lifetime calculation](../../../lib/billing/lifetime.ts), the rerun passed. See the [signed-in page evidence](#signed-in-billing-pages) for the unchanged customer flow.
+- [x] **Help impact** No change to customer instructions, destinations, restrictions or wording. Test cases and this checklist only. Retain the private [billing guidance](../../../prisma/migrations/20270101143000_help_billing_pages/migration.sql).
+- [ ] Compare each hosted client with the signed-in figures and role refusals on reviewed staging. Actual payment, pricing agreements and document contents remain in TSP.
 
 ### Sections on a property file
 
@@ -1603,7 +1612,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w079 | Request data or account changes | T | `get_connection_info` | Export personal data or request deletion | [Directions only](#account-and-device-destinations) | — | — |
 | help.w080 | Invite and manage colleagues | P | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Agency rename and file visibility. Invitation list checked. Membership changes remain in TSP | [Team scope](../../../scripts/mcp-pilot-verify.ts) · [Invitation list](#team-assignments) | — | — |
 | help.w081 | Respond to a business connection | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Compare the Hub request and result, assigned access and rates in each client | [Director decision](#agency-requests) | — | — |
-| help.w082 | Manage agency billing | P | `get_billing` `get_business_settings` | Page through older bills. Check credits and preview availability. Terms and payments stay in TSP | [Current month and credits](#agency-billing-and-invoice-records) · [Signed-in page](#signed-in-billing-pages) | — | — |
+| help.w082 | Manage agency billing | D | `get_billing` `get_business_settings` `get_sale_milestones` `preview_reply_to_exchange_fee` `reply_to_exchange_fee` | Compare totals, credit and separate fee responses in both hosted clients. Terms and payments stay in TSP | [Current month and credits](#agency-billing-and-invoice-records) · [Signed-in page](#signed-in-billing-pages) · [Fee and credit scenarios](#comparing-agency-charges-and-credits) | — | — |
 | help.w083 | Missing alerts | P | `get_notifications` `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Individual alert changes covered. Device and delivery checks remain | [Independent choices](../../../e2e/mcp-auth-roundtrip.spec.ts) | — | — |
 | help.w084 | Install and enable notifications | T | `get_connection_info` | Install on device and grant notification permission | [Directions only](#account-and-device-destinations) | — | — |
 | help.w085 | Connect or repair a mailbox | P | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Check one personal inbox. Connect, repair and authorise a provider in TSP | [Personal connections and setup](#account-setup-and-connections) · [Reply inbox](#client-reply-inbox) · [Check now](#checking-a-connected-inbox) · [Personal sender](#choosing-a-personal-sender) | — | — |
@@ -2236,6 +2245,7 @@ After branch review and staging approval, use two separate disposable sales and 
 | “What’s overdue on my files, what have I asked others to do and who nudged me?” | Compare To Do and the task history. Check a current hold, a finished task, a shared review, a colleague’s private task and a file you can no longer see. Leave every alert unread. | — | — |
 | “The buyer has declined the survey. Can you mark it as not required?” | Check the property, buyer, reason and affected report. Replace the buyer between review and execution. Verify no change, then check a fresh request and reinstate the steps with a new approval. | — | — |
 | “Where do I find the steps and outstanding tasks on this property?” | Compare Activity, To-Do, the setup count and the signed-in links. Check the pilot restriction, an older file, a hold, reassignment and loss of access. Never offer a staff link as a client invitation. | — | — |
+| “What do we owe this month, and which bills are still outstanding?” | Separate the live estimate, credits, earlier invoices and any fee dispute. Test a credit-only preview and a director losing access. Keep payment and acceptance in TSP. | — | — |
 | “Why hasn’t this chase gone out? What else needs attention across my files?” | Compare a paused sale with a missing address, queued notice, forecast and actual receipt. Never infer a platform job outcome from a schedule. | — | — |
 | “Is this month’s agency total final? Did that credit come off?” | Check the live UK month, credit and issued items with a director. Retry without Business administration, as a negotiator and as a progression owner. Keep payment details inside TSP. | — | — |
 | “Why is there still a fee after reversing exchange? Can I reply to TSP?” | Match Steps. Check the amount, reason, question and proposed reply. Refuse a different question, removed access or duplicate response. The charge can only be decided by TSP. | — | — |
