@@ -4819,6 +4819,110 @@ async function main() {
         console.log("CLIENT ONBOARDING CHECKS PASSED", passed);
         return;
       }
+      if (process.argv.includes("--survey-quote")) {
+        const {canReviewApproval}=await import("@/lib/mcp/http/review-access");
+        const {loadApproval}=await import("@/lib/mcp/http/confirm-page");
+        const saleRef=FIC.saleX1;
+        const tsp=await prisma.progressionBusiness.findFirst({where:{isTsp:true}}) ??
+          await prisma.progressionBusiness.create({data:{name:"Synthetic TSP",isTsp:true}});
+        const external=await prisma.progressionBusiness.create({data:{name:"Outside team",isTsp:false}});
+        const buyer=await prisma.contact.findFirstOrThrow({where:{propertyTransactionId:saleRef,buyerRoundId:FIC.roundX1,roleType:"purchaser"}});
+        const former=await prisma.buyerRound.create({data:{transactionId:saleRef,roundNumber:2,archivedAt:new Date(),status:"superseded"}});
+        const prior=await prisma.contact.create({data:{propertyTransactionId:saleRef,buyerRoundId:former.id,roleType:"purchaser",
+          name:"Previous buyer",email:"old-quote@fic.example",portalToken:"past-quote-private"}});
+        const key="current-quote-private";
+        const file=(data:object)=>prisma.propertyTransaction.update({where:{id:saleRef},data});
+        const contact=(data:object)=>prisma.contact.update({where:{id:buyer.id},data});
+        await contact({portalToken:key,portalEligible:true});
+        const invoke=async(name:string,args:object,t=first.access_token)=>{
+          const res=await (await rpc("tools/call",{name,arguments:args},t)).json();
+          return JSON.parse(res.result?.content?.[1]?.text??"{}");
+        };
+        const change={type:"surveyQuote",contactRef:buyer.id};
+        const preview=(extra:object={},t?:string,ref=saleRef)=>invoke("preview_manage_sale_activity",{saleRef:ref,change:{...change,...extra}},t);
+        const save=(approvalRef:string,extra:object={},t?:string)=>invoke("manage_sale_activity",{saleRef,change:{...change,...extra},approvalRef},t);
+        const prepare=async()=>{
+          const {approvalRef}=await preview();
+          assert(approvalRef);
+          const r=await loadApproval(prisma,approvalRef);
+          assert(r && await canReviewApproval(r,id) && !await canReviewApproval(r,FIC.userBDirector));
+          assert(await simulateReview(approvalRef));
+          return approvalRef as string;
+        };
+        const count=async()=>JSON.stringify([await prisma.outboundMessage.count(),await prisma.outboundEmailQueue.count()]);
+        const noDelivery=await count();
+        await file({serviceType:"self_managed",progressionBusinessId:tsp.id});
+        check("No quotes on a self-managed sale",!(await preview()).approvalRef);
+        await file({serviceType:"outsourced",progressionBusinessId:null});
+        check("No quote without the sidebar action",!(await preview()).approvalRef);
+        await file({progressionBusinessId:external.id});
+        check("No TSP provider link for an external progression business",!(await preview()).approvalRef);
+        await file({progressionBusinessId:tsp.id,agentUserId:id});
+        const listed=await invoke("get_sale_contacts",{saleRef});
+        check("The eligible client reference comes from this sale, with no old buyer or private address",
+          listed.contacts.some((p:{ref:string})=>p.ref===buyer.id) &&
+          ![key,prior.id,buyer.email!].some(s=>JSON.stringify(listed).includes(s)));
+        check("Read-only, other agency, previous buyer, added CC or supplied URL cannot request an approval",
+          !(await preview({},readonly.access_token)).approvalRef && !(await preview({},undefined,FIC.saleB1)).approvalRef &&
+          !(await preview({contactRef:prior.id})).approvalRef && !(await preview({cc:[prior.email]})).approvalRef &&
+          !(await preview({link:"https://example.invalid/private"})).approvalRef);
+        const review=await preview();
+        assert(review.approvalRef);
+        const record=await loadApproval(prisma,review.approvalRef);
+        assert(record && await canReviewApproval(record,id));
+        const shown=JSON.stringify(record.display);
+        check("Only signed-in approval shows exact address and reply route. The private URL is absent from the approval and chat",
+          shown.includes(buyer.email!) && shown.includes("Private quote link added by TSP") && shown.includes("Reply to") &&
+          shown.includes("Testing only") && ![key,"/quote/",prior.email!].some(s=>shown.includes(s)) &&
+          ![buyer.email!,key,prior.email!].some(s=>JSON.stringify(review).includes(s)));
+        check("No delivery before a human decision",!(await save(review.approvalRef)).executed && await count()===noDelivery);
+        await contact({email:"changed-quote@fic.example"});
+        check("A changed address withdraws signed review",!await canReviewApproval(record,id));
+        await contact({email:buyer.email});
+        for (const [field,value] of Object.entries({portalEligible:false,emailsPausedAt:new Date(),emailBouncedAt:new Date(),
+          unsubscribedAt:new Date(),chasesPausedUntil:new Date("2099-01-01"),portalToken:null,email:null})) {
+          const ref=await prepare();
+          await contact({[field]:value});
+          check("Buyer protection "+field,!(await save(ref)).executed && !(await preview()).approvalRef);
+          await contact({[field]:field==="portalEligible"?true:field==="portalToken"?key:field==="email"?buyer.email:null});
+        }
+        const same=await prepare();
+        await contact({portalToken:"renewed-private-quote"});
+        check("Renewing the private link invalidates the old decision",!(await save(same)).executed);
+        const original=await prepare();
+        await file({activeBuyerRoundId:former.id});
+        check("A buyer change blocks the proposed recipient",!(await save(original)).executed && !(await preview()).approvalRef);
+        await file({activeBuyerRoundId:FIC.roundX1});
+        for (const [field,value] of Object.entries({clientEmailsPaused:true,purchaserEmailsPaused:true,status:"on_hold",exchangedAt:new Date()})){
+          const approval=await prepare();
+          await file({[field]:value});
+          check("File protection "+field,!(await save(approval)).executed && !(await preview()).approvalRef);
+          await file({[field]:field==="status"?"active":field==="exchangedAt"?null:false});
+        }
+        const pending=await prepare();
+        const joint=await prisma.contact.create({data:{propertyTransactionId:saleRef,buyerRoundId:FIC.roundX1,
+          roleType:"purchaser",name:"Joint Buyer",email:"joint-quote@fic.example",portalToken:"joint-quote-private"}});
+        check("Never guess between two eligible buyers",!(await save(pending)).executed && !(await preview()).approvalRef);
+        await prisma.contact.update({where:{id:joint.id},data:{portalToken:null,email:buyer.email}});
+        check("A shared address blocks the private form",!(await preview()).approvalRef);
+        await prisma.contact.update({where:{id:joint.id},data:{email:null}});
+        const proposal=await prepare();
+        const toggle=(enabled:boolean)=>prisma.emailBucketToggle.upsert({where:{bucket:"tsp_outsourced"},
+          create:{bucket:"tsp_outsourced",enabled},update:{enabled}});
+        await toggle(false);
+        check("The platform email switch still applies after approval",!(await save(proposal)).executed && !(await preview()).approvalRef);
+        await toggle(true);
+        const ref=await prepare();
+        check("No redirected contact or scope change after signing",!(await save(ref,{contactRef:prior.id})).executed &&
+          !(await save(ref,{},readonly.access_token)).executed);
+        const results=await Promise.all([save(ref),save(ref)]);
+        const done=results.filter(r=>r.executed);
+        check("One held action. No sent history, private URL, queue entry, replay or live delivery",done.length===1 &&
+          done[0].delivery==="intercepted_held" && !JSON.stringify(done).includes("renewed-private-quote") &&
+          !(await save(ref)).executed && await count()===noDelivery);
+        console.log("SURVEY QUOTE CHECKS PASSED",passed);
+        return;
+      }
       if (process.argv.includes("--team-note")) {
         const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
         const { loadApproval } = await import("@/lib/mcp/http/confirm-page");

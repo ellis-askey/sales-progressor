@@ -19,6 +19,7 @@ import { generateTotp } from "../lib/security/totp";
 test.skip(!process.env.MCP_BROWSER_FIXTURE, "Run the isolated local MCP browser harness");
 const env = JSON.parse(process.env.MCP_BROWSER_FIXTURE || "{}") as {
   compareNotice?: string;
+  quoteRef?: string;
   email: string; ownerEmail: string; password: string; totpSecret: string; baseUrl: string; saleRef: string; hubRef: string; replacementRef: string; claimRef?: string;
 };
 const BASE = env.baseUrl;
@@ -1093,6 +1094,27 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     expect(priorRecord.brokerReferrals).toHaveLength(1);
     expect(priorRecord.brokerReferrals[0]).toMatchObject({feePence:16725,status:"earned"});
     console.log("Replacement approved once. Earned fee remains against the previous buyer.");
+    if (env.quoteRef) {
+      const saleRef=env.quoteRef;
+      const people=js<{contacts:{ref:string;kind:string}[]}>(await client.callTool({name:"get_sale_contacts",arguments:{saleRef}}));
+      const change={type:"surveyQuote",contactRef:people.contacts.find(c=>c.kind==="purchaser")?.ref};
+      const proposed=await client.callTool({name:"preview_manage_sale_activity",arguments:{saleRef,change}});
+      expect(JSON.stringify(proposed)).not.toMatch(/browser-quote@|\/quote\//);
+      const {approvalRef,approvalUrl}=js<{approvalRef:string;approvalUrl:string}>(proposed);
+      await page.goto(approvalUrl);
+      await expect(page.getByRole("heading",{name:"Send the survey quote link to the buyer"})).toBeVisible();
+      await expect(page.getByText("browser-quote@fic.example",{exact:true})).toBeVisible();
+      await expect(page.getByText(/Private quote link added by TSP/)).toBeVisible();
+      await expect(page.getByText(/Testing only/)).toBeVisible();
+      expect(await page.locator("body").innerText()).not.toContain("/quote/");
+      await page.getByRole("button",{name:"Approve",exact:true}).click();
+      await expect(page.getByRole("heading",{name:"Action approved"})).toBeVisible();
+      const result=js<{executed:boolean;delivery:string}>(await client.callTool({
+        name:"manage_sale_activity",arguments:{saleRef,change,approvalRef},
+      }));
+      expect(result).toMatchObject({executed:true,delivery:"intercepted_held"});
+      console.log("Survey quote recipient and content reviewed. Private link hidden, test email held.");
+    }
     if (env.claimRef) {
       const saleRef=env.claimRef;
       const setup=async()=>js<{claimHistory?:{version:string;reported:unknown[]}}>(

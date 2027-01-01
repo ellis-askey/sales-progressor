@@ -9,6 +9,8 @@ export const reactions = ["👍", "❤️", "🎉", "👀", "🚀", "✅"] as co
 export const activityChange = z.object({
   saleRef: ref,
   change: z.discriminatedUnion("type", [
+    z.object({ type: z.literal("surveyQuote"),
+      contactRef: ref.describe("The current buyer's ref from get_sale_contacts. One TSP survey quote link by email.") }).strict(),
     z.object({ type: z.literal("claimHistory"), version: ref.describe("From get_sale_details view setup, claimHistory.version."),
       history: claimHistory.min(1).describe("Confirmed historical steps in prerequisite order. Never assume a report was confirmed.") }).strict(),
     z.object({ type: z.literal("relistSetup"), version: ref.describe("From get_sale_details view setup, relistSetup.version."),

@@ -10,6 +10,7 @@
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { extractFirstName } from "@/lib/contacts/displayName";
+import { surveyQuoteMessage } from "@/lib/email/survey-quote-link";
 import { prisma } from "@/lib/prisma";
 import { isActiveRoundContact } from "@/lib/contacts/round-scope";
 import { sendEmail } from "@/lib/email";
@@ -74,20 +75,7 @@ export async function sendQuoteLinkToBuyerAction(
   const link = `${origin}/quote/${buyer.portalToken}`;
   const firstName = extractFirstName(buyer.name);
 
-  const subject = `Get a survey quote for ${tx.propertyAddress}`;
-  const text = `Hi ${firstName},
-
-Most buyers arrange a survey before exchange. It's worth getting quotes from a couple of firms so you can compare.
-
-We've put together a short form: pick the type of survey, pick from surveyors that cover your area, and they'll come back to you with a quote directly.
-
-Get started here:
-${link}
-
-If you'd rather sort this yourself, no problem. Just wanted to make it easy.
-
-${session.user.name ?? "Your agent"}
-`;
+  const { subject, text } = surveyQuoteMessage(tx.propertyAddress, firstName, link, session.user.name);
 
   try {
     // Agency-branded sender; reply-to stays the acting agent so the buyer's

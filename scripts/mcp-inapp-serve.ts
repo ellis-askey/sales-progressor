@@ -50,6 +50,7 @@ async function main() {
     const email = "pilot.totp@fic.example";
     let fixtureId: string;
     let claimRef: string | undefined;
+    let quoteRef: string | undefined;
     let compareNotice: string | undefined;
     const ownerEmail = "pilot.owner@fic.example";
     const app = new PrismaClient({ datasources: { db: { url: pg.prismaAppUrl } } });
@@ -160,6 +161,16 @@ async function main() {
         const owner = await app.user.create({ data: { email: ownerEmail, name: "Pilot Owner", role: "sales_progressor",
           progressionBusinessId: office.id, progressionBusinessRole: "owner", mcpEnabled: true,
           password: await hash(password, 10), totpSecret, totpActivatedAt: new Date(), totpBackupCodes: [] } });
+        if (process.env.MCP_CHECK_QUOTE_LINK==="1") {
+          const tsp=await app.progressionBusiness.findFirstOrThrow({where:{isTsp:true}});
+          const sale=await app.propertyTransaction.create({data:{propertyAddress:"16 Quote Lane, Alderford",status:"active",
+            agencyId:FIC.agencyA,agentUserId:pilot.id,progressionBusinessId:tsp.id,serviceType:"outsourced"}});
+          const round=await app.buyerRound.create({data:{transactionId:sale.id,roundNumber:1}});
+          await app.propertyTransaction.update({where:{id:sale.id},data:{activeBuyerRoundId:round.id}});
+          await app.contact.create({data:{propertyTransactionId:sale.id,buyerRoundId:round.id,name:"Quote Buyer",
+            email:"browser-quote@fic.example",roleType:"purchaser",isPrincipal:true,portalEligible:true,portalToken:secret()}});
+          quoteRef=sale.id;
+        }
         if (process.env.MCP_CHECK_TEAM_NOTE==="1") {
           await app.propertyTransaction.create({data:{propertyAddress:"Synthetic team route",status:"active",
             agencyId:FIC.agencyA,agentUserId:pilot.id,assignedUserId:owner.id,progressionBusinessId:office.id,serviceType:"outsourced"}});
@@ -227,7 +238,7 @@ async function main() {
       browser = spawn(process.execPath, [require.resolve("@playwright/test/cli"), "test",
         "e2e/mcp-auth-roundtrip.spec.ts", "--project=chromium", "--reporter=line", "--workers=1"], {
         windowsHide: true, stdio: ["ignore", "inherit", "inherit"],
-        env: { ...env, MCP_BROWSER_FIXTURE: JSON.stringify({ email, ownerEmail, password, totpSecret, baseUrl, compareNotice, claimRef, saleRef: FIC.saleX1, hubRef: FIC.saleX2, replacementRef: FIC.saleA2 }) },
+        env: { ...env, MCP_BROWSER_FIXTURE: JSON.stringify({ email, ownerEmail, password, totpSecret, baseUrl, compareNotice, quoteRef, claimRef, saleRef: FIC.saleX1, hubRef: FIC.saleX2, replacementRef: FIC.saleA2 }) },
       });
       const code = await new Promise<number | null>((ok, fail) => browser!.once("exit", ok).once("error", fail));
       if (process.env.MCP_COMPARE_IMPORT_PRICE==="1" && code===0) {

@@ -142,6 +142,10 @@ export async function readActivityThread(ctx: SaleClient, saleRef: string, activ
 }
 
 async function prepare(db: SaleDb, ctx: SaleClient, request: ActivityChange): Promise<SaleReview> {
+  if (request.change.type === "surveyQuote") {
+    const { reviewSurveyQuote } = await import("./mcp-survey-quote");
+    return reviewSurveyQuote(db, ctx, request);
+  }
   if (request.change.type === "claimHistory") {
     const { reviewClaimHistory } = await import("./mcp-claimed-sale");
     return reviewClaimHistory(db, ctx, request);

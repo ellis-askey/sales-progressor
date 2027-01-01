@@ -18,6 +18,16 @@ The table records some local evidence on 114 of 114 rows, including failed compa
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
 
+### Survey quote form
+
+- [x] [Team notes](https://github.com/ellis-askey/sales-progressor/commit/f6e606be) matched GitHub. W039. On an eligible TSP-managed sale, identify the current buyer using `get_sale_contacts`. Propose `preview_manage_sale_activity` with type surveyQuote and contactRef. Check the buyer, address, sender, replies and email text in TSP. Use `manage_sale_activity` with this precise request and approval once. Only provider_accepted confirms provider handoff. Verify receipt separately. Never resend on an unknown result.
+- [x] [Email review](../../../lib/services/mcp-survey-quote.ts) uses the unchanged [TSP message](../../../lib/email/survey-quote-link.ts). Check grant, file scope, provider eligibility and active round. A sole eligible buyer, live private link, distinct address, email choices and platform switch must still match after approval. No raw link in chat, approval, assistant audit or new assistant history. Held means no queue, message or sent note.
+- [ ] Founder decision pending on [older TSP-managed sales](../../../components/transaction/SidebarPanel.tsx). The [provider tests](../../../__tests__/survey/survey-providers.test.ts) include outsourced files without an explicit business. The sidebar uses the email bucket and hides this action there. Require both gates in the assistant. Existing TSP button eligibility, buyer selection and original history behaviour unchanged, including the private URL in native notes. Keep this open for release review.
+- [x] [Pilot](../../../scripts/mcp-pilot-verify.ts) `--survey-quote` passed 148 checks. A changed address, link, buyer, hold, paused emails, ambiguous or shared recipient and disabled delivery closed the review. Concurrent requests produced one hold and no sent record. [Provider simulations](../../../__tests__/mcp/survey-quote.test.ts) covered suppression, missing acknowledgement, failed history and no retries.
+- [x] Both signed-in Chromium scenarios passed. Confirmed the named recipient and hidden private link. Billing simulated and Stripe.js unavailable locally. Passed TypeScript, 707 focused tests, 448 general, 46 HTTP, 282 canonical and 184 local acceptance checks.
+- [x] **Help impact** W039 start. [Private proposal](../../../prisma/migrations/20270101134500_help_survey_quote_link/migration.sql) explains the named buyer, private link, specific approval and delivery. Checked TSP message extraction, shared activity, provider gate, registry and migration. Unpublished.
+- [ ] Independent review, staging and hosted checks.
+
 ### General note to the team
 
 - [x] [Claim history](https://github.com/ellis-askey/sales-progressor/commit/72109af7) matched GitHub. W063. A director or negotiator with Personal settings can ask `get_personal_settings` for section taskRequests. When teamNote is present, check the team and person. Use operation taskRequest with handover type teamNote, its current version and message. Check the exact note and recipient in TSP for `preview_change_personal_settings` and approve `change_personal_settings` once.
@@ -1346,7 +1356,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w036 | Confirm what has happened | P | `get_sale_milestones` `preview_milestone_confirmation` `confirm_milestone` `get_checkpoints` `preview_checkpoint` `manage_checkpoint` `preview_manage_booking` `manage_booking` | Exercise step-specific details, dependencies and date rules | [Checkpoint read, blocked side and unapproved change refused](../../../scripts/mcp-canonical-verify.ts) and [reminder cases](#clearing-a-reminder) · [Search dates](#expected-search-results) · [Direct bookings](#direct-bookings) | — | — |
 | help.w037 | Skip a step or correct an error | P | `preview_set_not_required` `set_not_required` `preview_reverse_milestone` `reverse_milestone` `preview_undo_milestone` `undo_milestone` `preview_retain_position` `confirm_retain_position` | Other reversal and skip consequences, both hosted clients | [Mortgage steps](#mortgage-steps) | — | — |
 | help.w038 | Read progress and outstanding work | D | `get_sale_milestones` `get_evidence_log` `get_checkpoints` | Compare roles, recorded and missing rows on staging | [Weighted progress](#file-progress) and [blocking checkpoint](../../../scripts/mcp-canonical-verify.ts) | — | — |
-| help.w039 | Update survey or valuation | D | `preview_manage_booking` `manage_booking` `preview_milestone_confirmation` `confirm_milestone` `prepare_email` `preview_email` `send_email` | Verify booking, outcome, changed date and diary in staging | [Survey confirmation, move, keys and desktop valuation](#sale-outcome-checks) · [Direct bookings](#direct-bookings) · [Survey access](#survey-access) | — | — |
+| help.w039 | Update survey or valuation | D | `preview_manage_booking` `manage_booking` `preview_milestone_confirmation` `confirm_milestone` `prepare_email` `preview_email` `send_email` `get_sale_contacts` `preview_manage_sale_activity` `manage_sale_activity` | Verify booking, outcome, changed date and diary in staging | [Survey confirmation, move, keys and desktop valuation](#sale-outcome-checks) · [Direct bookings](#direct-bookings) · [Survey access](#survey-access) · [Quote form](#survey-quote-form) | — | — |
 | help.w040 | Get ready to exchange | P | `preview_confirm_exchange` `confirm_exchange` `get_sale_milestones` `preview_reply_to_exchange_fee` `reply_to_exchange_fee` `preview_change_exchange_plan` `change_exchange_plan` | Exchange day and remaining exceptions | [Both sides on a prepared sale](#sale-outcome-checks) · [Exchange fee requests](#exchange-fee-requests) · [Expected exchange](#expected-exchange-dates) | — | — |
 | help.w041 | Correct a planned date | D | `get_handover` `preview_record_handover` `record_handover` | Check the [diary](#planned-completion-dates), changes and corrections on each client | [Sale outcomes](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | completion.confirm | Confirm actual completion | D | `preview_confirm_completion` `confirm_completion` | Check actual date, prior exchange, changed plans and duplicates | [Pre-exchange refusal, changed date, other connection, replay and both sides](#sale-outcome-checks) | — | — |
@@ -1441,8 +1451,8 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 294 | 64 |
-| G | 13 | 47 |
+| R | 295 | 64 |
+| G | 12 | 47 |
 | H | 65 | 35 |
 | X | 21 | 29 |
 
@@ -1608,7 +1618,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [property-extras](../../../app/actions/property-extras.ts) | — | `removePropertyPhotoAction` `setPropertyPhotoAction` | `removeWhatsappGroupInviteUrlAction` `setWhatsappGroupInviteUrlAction` | — |
 | [reminder-history](../../../app/actions/reminder-history.ts) | `reminderHistory` | — | — | `get_sale_tasks` |
 | [resend-queued-email](../../../app/actions/resend-queued-email.ts) | `resendQueuedEmailAction` | — | — | `get_email_activity` `preview_manage_pending_email` `manage_pending_email` |
-| [send-quote-link](../../../app/actions/send-quote-link.ts) | — | `sendQuoteLinkToBuyerAction` | — | — |
+| [send-quote-link](../../../app/actions/send-quote-link.ts) | `sendQuoteLinkToBuyerAction` | — | — | `get_sale_contacts` `manage_sale_activity` `preview_manage_sale_activity` |
 | [sent-chase-email](../../../app/actions/sent-chase-email.ts) | `getSentChaseEmailAction` | — | — | `get_automation_state` `get_email_activity` |
 | [sessions](../../../app/actions/sessions.ts) | — | — | `signOutAllDevicesAction` | — |
 | [signature](../../../app/actions/signature.ts) | `applySignatureSourceAction` `previewSignatureAction` `saveSignOffAction` `saveSignatureAction` `sendSignatureTestAction` | — | — | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` `get_business_settings` `preview_change_business_settings` `change_business_settings` |
@@ -2014,6 +2024,7 @@ After branch review and staging approval, use two separate disposable sales and 
 | “The expected date passed. Can we agree a new one or check again on Friday?” | Ask whether both parties have been told. Check each named sale, dates and portal notice. A reminder affects one Hub item. It never confirms exchange. | — | — |
 | “Show me the chase that’s going out tomorrow and soften the wording.” | Show only the selected chase. Keep private links in TSP. Check that another edit hides the approval and prevents saving. Compare the original schedule, refusal after a pause and held result under interception. | — | — |
 | “How far short of this month’s target are we? Set next month’s to £8,000.” | Explain that one target covers every month. Check the visible sales and dates, compare agency and business fees, require a director and verify the separate approvals to set, change and remove the target. | — | — |
+| “Email our buyer the survey quote form.” | Check the TSP service and current buyer. Review only the named recipient, reply address and text. Confirm the form link stays private. Replace the buyer before confirming, then test the refusal. Check held delivery and no sent entry. | — | — |
 | “Send a note to our progressor about the staff meeting.” | Check the only team and name, preview the note and approve once. Verify an unlinked to-do reaches the correct inbox without alerts. Reassign or disconnect before approval and expect refusal. | — | — |
 | “We just claimed this sale. Show me what the chain reported. The buyer has instructed their solicitor and I don’t know the date.” | Confirm a human claim in TSP. Show steps and dates only, confirm selections, approve once and check that the prompt closes. A real completion before approval must stop it. | — | — |
 | “Bring in a sale we already manage for a client agency.” | Verify business owner, client, fee agreement and plan. Use a sale without a known price. Check the paired steps and their dates. Approve once. Verify no invitations, the 48-hour window, duplicate refusal and expiry. | — | — |
