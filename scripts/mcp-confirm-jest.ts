@@ -48,18 +48,29 @@ async function main(): Promise<void> {
     }
     // Override testPathIgnorePatterns (which excludes *.int.test.ts for normal runs)
     // so the integration tests are included here, against the booted dev DB.
-    const run = spawnSync("npx", ["jest", filter, "--runInBand", "--colors", "--testPathIgnorePatterns", "/node_modules/", "/.claude/"], {
-      env: {
-        ...process.env,
-        DATABASE_URL: pg.superuserUrl,
-        DIRECT_URL: pg.superuserUrl,
-        MCP_DEV_APP_URL: pg.appUrl,
-        MCP_DEV_MCP_URL: pg.mcpUrl,
-      },
-      stdio: "inherit",
-      shell: true,
-    });
-    status = run.status ?? 1;
+    // Isolated suites use separate Prisma and pg clients. Release their pools
+    // between two sequential Jest processes instead of exhausting PostgreSQL
+    // near the end of the full run. Keep a requested subset in one process.
+    const shards = process.argv[2] ? [[]] : [["--shard=1/2"], ["--shard=2/2"]];
+    status = 0;
+    for (const shard of shards) {
+      if (shard.length) say("Running integration tests " + shard[0]);
+      const run = spawnSync(process.execPath, [
+        require.resolve("jest/bin/jest"), filter, ...shard, "--runInBand", "--colors",
+        "--testPathIgnorePatterns", "/node_modules/", "/.claude/",
+      ], {
+        env: {
+          ...process.env,
+          DATABASE_URL: pg.superuserUrl,
+          DIRECT_URL: pg.superuserUrl,
+          MCP_DEV_APP_URL: pg.appUrl,
+          MCP_DEV_MCP_URL: pg.mcpUrl,
+        },
+        stdio: "inherit",
+      });
+      if (run.error) throw run.error;
+      if (run.status !== 0) status = run.status ?? 1;
+    }
   } finally {
     await pg.stop();
   }

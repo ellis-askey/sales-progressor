@@ -185,6 +185,10 @@ Guide counts cannot establish a percentage of professional functionality. Use th
 - [x] **Help impact** W018 and W019 answer [private proposals](../../../prisma/migrations/20270102012000_help_mcp_saved_fields/migration.sql). No publication or change to audiences.
 - [ ] Compare the original in TSP with both hosted clients. Try a second author, a stale revision and one changed email address. Keep unreviewed solicitor information, files, custom invitations, removing attached drafts and final submission in TSP.
 
+### Repeatable integration tests
+
+- [x] [Progression team](https://github.com/ellis-askey/sales-progressor/commit/47d22078) matched GitHub. The full isolated [runner](../../../scripts/mcp-confirm-jest.ts) now starts two sequential Jest processes so connections close between batches. It reports failure from either batch. The database, local role checks, synthetic users and intercepted providers are unchanged. All 276 checks passed in one run across 26 suites (145 and 131). The separate named task suite passed 9 checks. The three workflow inventory checks, TypeScript and Help review passed. Help impact none. Only test execution and this checklist changed.
+
 ### Progression business team
 
 - [x] [Logos](https://github.com/ellis-askey/sales-progressor/commit/611418e8) matched GitHub. W096. A progression business owner must reconnect for optional settings and allow Business administration. Use get_business_settings to check current members. Review one progressionMember change at a time. Check the named person, email, existing file visibility, work being released and the seat cost. Removal ends access and restores the work to the unassigned queue. Reinstatement preserves visibility without assigning the released work.
