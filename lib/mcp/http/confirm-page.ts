@@ -98,7 +98,7 @@ export interface ApprovalDisplay {
   wordingReview?: { change: import("../actions/account-requests").WordingChange; snapshot: string };
   clientReview?: { change: import("../actions/account-requests").ClientChange; snapshot: string };
   agencyMemberReview?: { change: Extract<import("../actions/account-requests").BusinessChange, { operation: "agencyMember" | "cancelTeamInvitation" | "teamInvitation" }>; snapshot: string };
-  invoiceReview?: { change: Extract<import("../actions/account-requests").BusinessChange, { operation: "invoicePayment" | "invoiceOption" | "sendClientInvoice" }>; snapshot: string };
+  invoiceReview?: { change: Extract<import("../actions/account-requests").BusinessChange, { operation: "invoicePayment" | "invoiceOption" | "removeInvoiceLogo" | "sendClientInvoice" }>; snapshot: string };
   connectionReview?: { change: Extract<import("../actions/account-requests").BusinessChange, { operation: "connectionResponse" }>; snapshot: string };
   feedbackReview?: { change: import("../actions/account-requests").HelpFeedback; snapshot: string };
   crmReview?: { change: Extract<import("../actions/account-requests").SupportChange, { operation: "requestCrm" }>; snapshot: string };

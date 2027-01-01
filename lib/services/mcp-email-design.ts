@@ -236,10 +236,46 @@ export async function finishDesignTest(change: DesignChange,approved:{live:boole
   return isSuppressed(result)?"suppressed" as const:result?"accepted" as const:"unconfirmed" as const;
 }
 
+// TSP normalises new agency and invoice uploads to one PNG with a
+// per-upload timestamp. Do not use a caller-controlled path for cleanup.
+export function versionedLogo(path: string | null, prefix: string) {
+  return !!path && /^[A-Za-z0-9_-]+$/.test(prefix) && path.startsWith(prefix + "-") &&
+    /^\d{13}\.png$/.test(path.slice(prefix.length + 1));
+}
+
+async function removeAgencyLogo(db: Db, state: State): Promise<AccountPlan> {
+  const { agency, id, target } = state;
+  if (!agency?.logoPath || target.kind === "business" || !versionedLogo(agency.logoPath, id)) throw new Error();
+  const savedPath = agency.logoPath;
+  const live = process.env.VERCEL_ENV === "production" && await isMcpDeliveryLive();
+  return {
+    heading: "Remove the agency logo",
+    rows: [
+      { label: target.kind === "client" ? "Client agency" : "Your agency", value: state.name },
+      { label: "Applies to", value: state.effect },
+    ],
+    bodyLabel: "Effect",
+    body: "Clear the logo, tile colour, size and alignment. Keep other email design choices. No email will be sent. " +
+      (live ? "TSP will also try to delete the stored image. Earlier emails may stop showing it." :
+        "Storage cleanup is held for testing."),
+    state: { version: state.version, live },
+    apply: async () => {
+      const { count } = await db.agency.updateMany({
+        where: { id, updatedAt: agency.updatedAt, logoPath: savedPath },
+        data: { logoPath: null, logoTileColor: null, logoScale: null, logoAlign: null },
+      });
+      if (count !== 1) throw new Error();
+      return { paths: [[target.kind === "client" ? "/agent/clients/" + id : "/agent/account/emails"]],
+        removedLogo: { path: savedPath, live } };
+    },
+  };
+}
+
 export async function designPlan(db:Db,me:Actor,change:DesignChange):Promise<AccountPlan> {
   const {target,edit}=change;
   const state=await current(db,me,target.kind==="client"?target.clientRef:undefined);
   if (!sameTarget(target,state.target) || state.version!==change.version) throw new Error();
+  if (edit.type==="removeLogo") return removeAgencyLogo(db, state);
   const next=proposed(state,edit.type==="test"?edit.draft:edit);
   const diff=compareDesign(state,next);
   const rows=[

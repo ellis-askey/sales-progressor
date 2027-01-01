@@ -209,7 +209,8 @@ export const invoiceOption = z.object({
     z.object({ field: z.literal("brandColor"), value: z.string().length(7).regex(/^#[a-fA-F0-9]{6}$/) }).strict(),
   ]).describe("Exactly one owner setting. Automatic invoices and reminders enable recurring email to eligible clients."),
 }).strict();
-export const invoiceAction = z.discriminatedUnion("operation", [invoicePayment, invoiceOption, sendClientBill]);
+const removeInvoiceLogo = z.object({ operation:z.literal("removeInvoiceLogo"), version:id }).strict();
+export const invoiceAction = z.discriminatedUnion("operation", [invoicePayment, invoiceOption, removeInvoiceLogo, sendClientBill]);
 export const connectionResponse = z.object({
   operation: z.literal("connectionResponse"), requestRef: id, decision: z.enum(["accept", "decline"]),
 }).strict();
@@ -270,7 +271,7 @@ const designEdit = z.discriminatedUnion("type", [
 ]);
 export const emailDesign = z.object({
   operation:z.literal("emailDesign"),target:designTarget,version:id,
-  edit:z.union([designEdit,z.object({
+  edit:z.union([designEdit,z.object({type:z.literal("removeLogo")}).strict(),z.object({
     type:z.literal("test"),sample:z.enum(["milestone","invite","completion"]),draft:designEdit.optional(),
   }).strict()]),
 }).strict();
@@ -309,7 +310,7 @@ export const businessChange = z.discriminatedUnion("operation", [
   emailDesign,
   automatedWording,
   clientSignature,
-  connectionResponse, invoicePayment, invoiceOption, sendClientBill,
+  connectionResponse, invoicePayment, invoiceOption, removeInvoiceLogo, sendClientBill,
   partner,
   ...clientActions,
   welcomeCall, saveTemplate, removeTemplate, templateVisibility,
@@ -385,6 +386,7 @@ export type AccountPlan = {
   bodyLabel?: string;
   apply: (ref: string) => Promise<{
     signatureTest?: { version: string; live: boolean };
+    removedLogo?: { path:string; live:boolean };
     designTest?: { version: string; live: boolean };
     senderTest?: { version: string; live: boolean; name: string | null };
     inboxCheck?: { version: string; live: boolean };

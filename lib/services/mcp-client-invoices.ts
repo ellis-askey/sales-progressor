@@ -1,6 +1,10 @@
 import "server-only";
 import { Prisma } from "@prisma/client";
 import { parseInvoiceDesign } from "@/lib/progression/invoice-design";
+import { versionedLogo } from "./mcp-email-design";
+import { hashPayload } from "@/lib/mcp/actions/approval";
+import { safeActivityInput } from "@/lib/mcp/secure-copy";
+import { isMcpDeliveryLive } from "./mcp-controls";
 import { invoiceOption } from "@/lib/mcp/actions/account-requests";
 import { listClientInvoices } from "@/lib/progression/client-invoice-list";
 import { paymentTransition, recordClientInvoicePayment } from "@/lib/progression/client-invoice-status";
@@ -54,9 +58,45 @@ async function invoiceChoices(db: Tx, businessId: string) {
   return { version, writable, settings: { ...flags, template, font, brandColor, logoEnabled, showExchangeDate, showSalePrice } };
 }
 
+async function invoiceLogoState(db: Tx, businessId: string) {
+  const row = await db.progressionBusiness.findFirstOrThrow({
+    where: {id: businessId, isTsp: false, mcpEnabled: true},
+    select: {id: true, name: true, invoiceLogoPath: true, updatedAt: true},
+  });
+  const path = row.invoiceLogoPath;
+  const version = path && versionedLogo(path, "biz-" + businessId) ? hashPayload(row) : null;
+  return { logo: {present: !!path, version}, path, name: row.name, updatedAt: row.updatedAt };
+}
+
+export async function invoiceLogoPlan(db: Tx, me: Membership,
+  change: Extract<BusinessChange,{ operation: "removeInvoiceLogo" }>): Promise<AccountPlan> {
+  const businessId = owner(me);
+  const {logo, path, name, updatedAt} = await invoiceLogoState(db, businessId);
+  if (!path || change.version !== logo.version || !safeActivityInput(name)) throw new Error();
+  const live = process.env.VERCEL_ENV === "production" && await isMcpDeliveryLive();
+  return {
+    heading: "Remove your invoice logo",
+    rows: [{label: "Business", value: name}],
+    bodyLabel: "Effect",
+    body: "Remove the logo from client invoices generated from now on. Keep the layout, amounts and schedule unchanged. " +
+      (live ? "TSP will also try to delete the stored image." : "Storage cleanup is held for testing."),
+    state: { businessId, version: logo.version, live },
+    apply: async () => {
+      const {count} = await db.progressionBusiness.updateMany({
+        where: {id: businessId, isTsp: false, mcpEnabled: true, updatedAt, invoiceLogoPath: path},
+        data: {invoiceLogoPath: null},
+      });
+      if (count !== 1) throw new Error();
+      return {paths: [["/agent/settings/invoices"], ["/agent/settings/business"]], removedLogo: {path, live}};
+    },
+  };
+}
+
 export async function invoiceSettings(db: Tx, me: Membership) {
-  const { writable, settings } = await invoiceChoices(db, owner(me));
-  return { invoiceSettings: { ...settings, canEditLayout: writable } };
+  const id = owner(me);
+  const { writable, settings } = await invoiceChoices(db, id);
+  const { logo } = await invoiceLogoState(db, id);
+  return { invoiceSettings: { ...settings, canEditLayout: writable, logo } };
 }
 
 type Option = Extract<BusinessChange, { operation: "invoiceOption" }>;

@@ -566,7 +566,7 @@ export async function reviewAccountChange(subject: Subject, request: AccountChan
       heading: plan.heading, kind: "account" as const, propertyAddress: org.name, rows: plan.rows,
       ...(request.action === "change_business_settings" && (request.change.operation === "agencyMember" || request.change.operation === "cancelTeamInvitation" || request.change.operation === "teamInvitation")
         ? { agencyMemberReview:{change:request.change,snapshot:hashPayload(plan.state)} } : {}),
-      ...(request.action === "change_business_settings" && (request.change.operation === "invoicePayment" || request.change.operation === "invoiceOption" || request.change.operation === "sendClientInvoice")
+      ...(request.action === "change_business_settings" && (request.change.operation === "invoicePayment" || request.change.operation === "invoiceOption" || request.change.operation === "removeInvoiceLogo" || request.change.operation === "sendClientInvoice")
         ? { invoiceReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
       ...(request.action === "change_business_settings" && request.change.operation === "emailDesign"
         ? {designReview:{change:request.change,snapshot:hashPayload(plan.state)}} : {}),
@@ -614,6 +614,21 @@ export async function reviewAccountChange(subject: Subject, request: AccountChan
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
   if (!result.saved) return { binding: result.binding, display: result.display };
+  if (result.saved.removedLogo) {
+    const {path,live} = result.saved.removedLogo;
+    let logoCleanup: "held" | "requested" | "unconfirmed" = "held";
+    if (live && process.env.VERCEL_ENV === "production") {
+      try {
+        const { isMcpDeliveryLive } = await import("./mcp-controls");
+        if (await isMcpDeliveryLive()) {
+          const { deleteAgencyLogo } = await import("@/lib/supabase-storage");
+          await deleteAgencyLogo(path);
+          logoCleanup = "requested";
+        }
+      } catch { logoCleanup = "unconfirmed"; }
+    }
+    return {executed:true as const,logoCleanup};
+  }
   if (request.action === "change_business_settings" && request.change.operation === "teamInvitation" && result.saved.teamMail) {
     const { finishTeamInvitation } = await import("./mcp-business-settings");
     const teamDelivery = await finishTeamInvitation(result.saved.teamMail, request.change.role,

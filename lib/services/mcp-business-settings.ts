@@ -13,7 +13,7 @@ import { isClientOnboarding } from "@/lib/mcp/actions/account-requests";
 import { clientPlan } from "./mcp-client-agencies";
 import { partnerPlan } from "./mcp-partners";
 import { connectionPlan } from "./mcp-agency-requests";
-import { invoicePaymentPlan, invoiceOptionPlan } from "./mcp-client-invoices";
+import { invoicePaymentPlan, invoiceOptionPlan, invoiceLogoPlan } from "./mcp-client-invoices";
 import { invoiceIssuePlan } from "./mcp-invoice-issue";
 import { hashPayload } from "@/lib/mcp/actions/persistence";
 import { safeActivityInput, activityCopy as safeTeamField } from "@/lib/mcp/secure-copy";
@@ -412,6 +412,7 @@ export async function businessPlan(db: Prisma.TransactionClient, user: Operator,
   if (change.operation === "agencyMember") return agencyMemberPlan(db,user,change);
   if (change.operation === "invoicePayment") return invoicePaymentPlan(db, user, change);
   if (change.operation === "sendClientInvoice") return invoiceIssuePlan(db, user, change);
+  if (change.operation === "removeInvoiceLogo") return invoiceLogoPlan(db, user, change);
   if (change.operation === "invoiceOption") return invoiceOptionPlan(db, user, change);
   if (change.operation === "connectionResponse") return connectionPlan(db, user, change);
   if (change.operation === "partner") return partnerPlan(db, user, change);

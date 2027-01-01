@@ -3277,6 +3277,42 @@ async function main() {
           const resetState=await design();
           check("A fresh reset preserves the logo settings. No change or test queues a client email",
             resetState.theme===null && resetState.logo.scale==="lg" && await prisma.outboundEmailQueue.count()===queued);
+          if (process.argv.includes("--remove-logo")) {
+            const make=(s:{target:object;version:string})=>proposal(s,{type:"removeLogo"});
+            const logoPath=FIC.agencyA+"-1780000000100.png";
+            const nextPath=FIC.agencyA+"-1780000000200.png";
+            await patchAgency({logoPath:FIC.agencyB+"-1780000000100.png"});
+            check("A path not owned by this agency cannot be removed in chat", !(await change(make(await design()))).approvalRef);
+            await patchAgency({logoPath});
+            const copy=await design(ownerToken,FIC.agencyA);
+            const pending=make(copy);
+            const initial=await review(pending,ownerToken);
+            check("Only the owner sees this client choice and no storage path is returned",
+              !JSON.stringify([copy,initial.display]).includes(logoPath) && !(await change(pending)).approvalRef &&
+              !(await change(make(await design(ownerToken)),undefined,ownerToken)).approvalRef);
+            await restrict(false);
+            check("Loss of the managed client closes the logo review", !await canReviewApproval(initial.record,owner.id));
+            await restrict(true);
+            const current=make(await design());
+            const fresh=await review(current);
+            assert(await fresh.approve());
+            await patchAgency({logoPath:nextPath});
+            check("A replacement photo cannot be cleared using a previous approval", !(await change(current,fresh.ref)).executed);
+            const removeCurrent=make(await design());
+            const direct=await review(removeCurrent);
+            assert(await direct.approve());
+            const reset=await change(removeCurrent,direct.ref);
+            const now=await prisma.agency.findUniqueOrThrow({where:{id:FIC.agencyA}});
+            check("A single director approval clears just the agency artwork and alignment",
+              reset.executed && reset.logoCleanup==="held" && !now.logoPath && !now.logoAlign && !now.logoTileColor &&
+              !now.logoScale && now.emailTheme===null && !(await change(removeCurrent,direct.ref)).executed);
+            await patchAgency({logoPath});
+            const clientReset=make(await design(ownerToken,FIC.agencyA));
+            const allowed=await review(clientReset,ownerToken);
+            assert(await allowed.approve());
+            check("An owner may clear the provisioned client's logo with a separate review",
+              (await change(clientReset,allowed.ref,ownerToken)).logoCleanup==="held" && !(await design()).logo);
+          }
           const ownerTest=proposal(await design(ownerToken),{type:"test",sample:"completion"});
           const held=await review(ownerTest,ownerToken);
           assert(held.display.includes(owner.email) && await held.approve());
@@ -5169,6 +5205,32 @@ async function main() {
           showBank: true, paymentTermsDays: 20, addressLines: [privateWords], custom: { keep: true }, brandColor: "#582B19" };
         await prisma.progressionBusiness.update({ where: { id: business.id },
           data: { invoiceDesign: design, vatNumber: privateWords } });
+        if (process.argv.includes("--remove-logo")) {
+          const logoPath = "biz-"+business.id+"-1780000000000.png";
+          const place = async (path: string) => prisma.progressionBusiness.update({
+            where:{id:business.id},data:{invoiceLogoPath:path},
+          });
+          const request=async()=>({operation:"removeInvoiceLogo",version:(await options()).logo.version});
+          await place(logoPath);
+          const first=await request();
+          const consent=await review(first);
+          check("Invoice logo review requires the owner, and reveals no path, document or tax details",
+            !JSON.stringify([consent,await options()]).includes(logoPath) &&
+            !JSON.stringify(consent).includes(privateWords) && !(await change(first,undefined,memberToken)).approvalRef &&
+            !(await change(first,undefined,noOptIn)).approvalRef);
+          await place("biz-"+business.id+"-1780000000200.png");
+          check("A newer invoice logo closes the stale decision", !(await change(first,consent.approvalRef)).executed);
+          const latest=await request();
+          const refreshed=await review(latest);
+          const removed=await change(latest,refreshed.approvalRef);
+          const current=await prisma.progressionBusiness.findUniqueOrThrow({
+            where:{id:business.id},select:{invoiceLogoPath:true,invoiceDesign:true,vatNumber:true},
+          });
+          check("Invoice logo removal keeps amounts, layout and private settings and cannot run twice",
+            removed.executed && removed.logoCleanup==="held" && !current.invoiceLogoPath && current.vatNumber===privateWords &&
+            !((await options()).logo.present) && !(await change(latest,refreshed.approvalRef)).executed);
+          assert.deepEqual(current.invoiceDesign,design);
+        }
         if (process.argv.includes("--invoice-issue")) {
           const { buildBusinessClientInvoice, periodKeyFor } = await import("@/lib/progression/business-client-invoice");
           const clientAgencyId = FIC.agencyA;

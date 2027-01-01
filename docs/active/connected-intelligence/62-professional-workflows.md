@@ -185,6 +185,13 @@ Guide counts cannot establish a percentage of professional functionality. Use th
 - [x] **Help impact** W018 and W019 answer [private proposals](../../../prisma/migrations/20270102012000_help_mcp_saved_fields/migration.sql). No publication or change to audiences.
 - [ ] Compare the original in TSP with both hosted clients. Try a second author, a stale revision and one changed email address. Keep unreviewed solicitor information, files, custom invitations, removing attached drafts and final submission in TSP.
 
+### Agency and invoice logos
+
+- [x] W089 and W095. With Business administration review one saved logo on the agency or active provisioned client that the current design permission allows. Recheck the design, actor, ownership, feature gate and saved version in TSP. Keep the theme and clear the tile colour, size and alignment. An independent agency manages its own logo.
+- [x] W097 and W099. Review one invoice logo as an external progression owner. Preserve design, billing, schedule, VAT and private details. A display switch does not remove artwork. No storage location or image enters the response or review. Only a matching versioned object can be selected for storage cleanup after commit. Upload in TSP. Earlier paths need TSP.
+- [x] [Team invitations](https://github.com/ellis-askey/sales-progressor/commit/de07662f) matched GitHub. 139 email design, 135 invoice settings and 234 database acceptance checks passed with 1,256 tests in 150 suites and TypeScript. Verified permission removal, unrelated storage references, changed images, replay, preserved settings and held storage cleanup. Help impact W089, W095, W097 finish and W099 start. Shared review paths only add separate logo removal. The [private proposals](../../../prisma/migrations/20270102031500_help_mcp_logo_controls/migration.sql), registry and review files record that decision.
+- [ ] Check the visible result through both hosted clients and TSP on approved staging. Keep storage cleanup intercepted. A request to storage does not prove deletion.
+
 ### Invite and resend as a director
 
 - [x] W080. Director with Business administration. Review the agency, name, address, role and expiry separately for each new invitation or resend. No invitation links in chat. The colleague accepts in TSP. No automatic membership change. Respect the existing [move flag](../../../lib/auth/move-invites.ts) and [terms](../invite-to-move/SPEC.md). The negotiator route to invite an agency’s first director stays in TSP for now.
@@ -1964,9 +1971,9 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 307 | 84 |
-| G | 4 | 19 |
-| H | 60 | 43 |
+| R | 307 | 87 |
+| G | 4 | 13 |
+| H | 60 | 46 |
 | X | 21 | 29 |
 
 - **R** has a related MCP operation to investigate. It can be a subset. For example, a chain can be created through MCP. Starting a chain and connecting its first neighbour atomically from the Hub needs a separate check.
@@ -2260,13 +2267,13 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | Method and route | Status | MCP comparisons |
 | --- | --- | --- |
 | `GET /api/agency/users` | R | `get_sale_tasks` `preview_assign_file` `assign_file` |
-| `DELETE /api/agent/agency-logo` | G | — |
+| `DELETE /api/agent/agency-logo` | R | `preview_change_business_settings` `change_business_settings` |
 | `PATCH /api/agent/agency-logo` | R | `get_business_settings` `preview_change_business_settings` `change_business_settings` |
-| `POST /api/agent/agency-logo` | G | — |
+| `POST /api/agent/agency-logo` | H | Choose an image in signed-in TSP |
 | `GET /api/agent/analytics-export` | H | — |
 | `GET /api/agent/automated-emails/export` | H | — |
-| `DELETE /api/agent/business/invoice-logo` | G | — |
-| `POST /api/agent/business/invoice-logo` | G | — |
+| `DELETE /api/agent/business/invoice-logo` | R | `preview_change_business_settings` `change_business_settings` |
+| `POST /api/agent/business/invoice-logo` | H | Choose an image in signed-in TSP |
 | `GET /api/agent/business/invoices/[id]/pdf` | H | — |
 | `GET /api/agent/chases/preview` | R | `get_business_settings` |
 | `GET /api/agent/clients/[agencyId]/inbound` | R | `get_business_settings` |
@@ -2274,9 +2281,9 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | `POST /api/agent/clients/[agencyId]/inbound/imap` | H | — |
 | `GET /api/agent/clients/[agencyId]/inbound/outlook` | H | — |
 | `GET /api/agent/clients/[agencyId]/invoice` | H | — |
-| `DELETE /api/agent/clients/[agencyId]/logo` | G | — |
+| `DELETE /api/agent/clients/[agencyId]/logo` | R | `preview_change_business_settings` `change_business_settings` |
 | `PATCH /api/agent/clients/[agencyId]/logo` | R | `get_business_settings` `preview_change_business_settings` `change_business_settings` |
-| `POST /api/agent/clients/[agencyId]/logo` | G | — |
+| `POST /api/agent/clients/[agencyId]/logo` | H | Choose an image in signed-in TSP |
 | `GET /api/agent/clients/[agencyId]/sender` | R | `get_business_settings` |
 | `POST /api/agent/clients/[agencyId]/sender/domain` | H | — |
 | `POST /api/agent/clients/[agencyId]/sender/domain/[id]/check` | H | — |
