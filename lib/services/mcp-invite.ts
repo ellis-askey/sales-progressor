@@ -22,6 +22,7 @@
 import crypto from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import { isLiveContact } from "@/lib/mcp/repo/current-buyer";
+import { agentAddressState, agentInviteState } from "@/lib/mcp/actions/chain-agent-mail";
 import type { PrismaClient } from "@prisma/client";
 import { scopeOwnershipWhere, type AccessScope } from "@/lib/security/access-scope";
 import { consumeApprovalOnTx, hashPayload, type ApprovalBinding } from "@/lib/mcp/actions/persistence";
@@ -156,6 +157,7 @@ export async function executeChainInviteWithApproval(params: ChainInviteExecPara
       async (t) => {
         // Re-gate in-tx: actor-built canManageStub (claimed-since-preview, permission, cross-agency).
         const link = await requireActorStubManage(actor, nodeRef, t);
+        if (action !== "revoke_share" && !link.stubPropertyAddress?.trim()) throw new Error("Add a property before inviting an agent.");
         if (action === "share_link") {
           const token = link.shareToken ?? crypto.randomBytes(32).toString("hex");
           if (!link.shareToken) await t.chainLink.update({ where: { id: link.id }, data: { shareToken: token, shareTokenCreatedAt: new Date() } });
@@ -166,8 +168,9 @@ export async function executeChainInviteWithApproval(params: ChainInviteExecPara
           return { shareUrl: null };
         }
         if (!link.stubAgentEmail) throw new Error("That placeholder has no agent email recorded.");
+        if (params.expected.stateVersion !== agentInviteState(link)) throw new Error("Review the current agent and property first.");
         await markChainLinkInvited(t, link.id, params.inviteToken!, actor.userId);
-        return { shareUrl: null };
+        return { shareUrl: null, recipient: agentAddressState(link) };
       },
     ),
   );
@@ -183,7 +186,9 @@ export async function executeChainInviteWithApproval(params: ChainInviteExecPara
   let held = true;
   if ((action === "email_invite" || action === "resend") && params.deliveryLive) {
     const forInvite = await loadChainLinkForInvite(nodeRef);
-    if (forInvite) await dispatchChainInviteEmail(forInvite, params.inviteToken!, actor.userName ?? "Your agent");
+    if (!forInvite || !("recipient" in res.result) || agentAddressState(forInvite) !== res.result.recipient)
+      return { error: "The chain changed. The invitation was recorded without sending an email. Check it in TSP." };
+    await dispatchChainInviteEmail(forInvite, params.inviteToken!, actor.userName ?? "Your agent");
     held = false;
   }
   return { ok: true, shareUrl: res.result.shareUrl, held };
@@ -234,7 +239,17 @@ async function applyChainStructure(db: PrismaClient | import("@prisma/client").P
     return { ok: true, note: "Removed the placeholder from the chain and repacked the positions." };
   }
   if (action === "edit_stub") {
-    await requireActorStubManage(actor, nodeRef, db);
+    const current = await requireActorStubManage(actor, nodeRef, db);
+    if (!current.stubPropertyAddress?.trim()) {
+      const search = await db.chainLink.findFirstOrThrow({ where: { id: nodeRef, chainId: current.chainId },
+        select: { stubAgentName:true, stubAgentPhone:true, stubAgentEmail:true } });
+      if (params.stub?.stubPropertyAddress?.trim()) {
+        if (search.stubAgentName || search.stubAgentEmail || search.stubAgentPhone)
+          throw new Error("Clear the searching client’s contact details with a separate chainSearch approval before adding a property and agent.");
+      } else if (params.stub?.stubAgentName !== undefined || params.stub?.stubAgentPhone !== undefined || params.stub?.stubAgentEmail !== undefined) {
+        throw new Error("Use chainSearch for the contact on a link without a property.");
+      }
+    }
     await updateChainLinkStub(nodeRef, params.stub ?? {}, db);
     return { ok: true, note: "Updated the placeholder's details." };
   }

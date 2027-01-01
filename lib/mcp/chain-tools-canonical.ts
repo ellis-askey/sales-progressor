@@ -9,6 +9,8 @@ import { z } from "zod";
 import { matchPeople, personPair, readPeople, reviewPerson } from "@/lib/services/mcp-linked-people";
 import { readReport, reportedSide, reportSchema, reviewReport } from "@/lib/services/mcp-linked-sales";
 import { readChainSetup, reviewChainSetup } from "@/lib/services/mcp-chain-setup";
+import { readChainDetails } from "@/lib/services/mcp-chain-details";
+import { agentInviteState } from "./actions/chain-agent-mail";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { scopeTransactionWhere, type AccessScope } from "@/lib/security/access-scope";
 import type { McpActor } from "@/lib/mcp/audit";
@@ -128,10 +130,14 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
     {
       title: "Get your private chain check-ins",
       description:
-        "For unresolved buyer and seller matches on two linked files you can access, set matchPeople to either or one direction. Never guess an identity. For an agent report about a linked sale, give tracker for exactly one of the four sides. This shows your own recorded position, prerequisites and undo choices. For the usual chain, omit tracker. Check whether a sale needs setup or was confirmed as No chain. For a linked sale, read your agency’s private chain intelligence: every neighbour's plain-English direction (top of chain / above our sale / below our sale / bottom of chain), the nine conveyancing steps you've confirmed vs not-yet-confirmed on each, your private chase-log notes, when you last updated vs last chased each neighbour (these are distinct), break-chain intelligence and noted solicitors where you may see them, and which neighbours are ready to exchange. This is YOUR recorded view, never another agency's private records and never their underlying file. An unconfirmed step means you haven't recorded it, NOT that it hasn't happened. Returns not-found if the sale is out of your scope.",
-      inputSchema: { ...saleRef, tracker: reportedSide.optional(), matchPeople: matchPeople.optional() },
+        "Supply a single nodeRef to read your side’s labels, solicitor notes and search stage. Use its version for preview_manage_sale_activity. For unresolved buyer and seller matches on two linked files you can access, set matchPeople to either or one direction. Never guess an identity. For an agent report about a linked sale, give tracker for exactly one of the four sides. This shows your own recorded position, prerequisites and undo choices. For the usual chain, omit tracker. Check whether a sale needs setup or was confirmed as No chain. For a linked sale, read your agency’s private chain intelligence: every neighbour's plain-English direction (top of chain / above our sale / below our sale / bottom of chain), the nine conveyancing steps you've confirmed vs not-yet-confirmed on each, your private chase-log notes, when you last updated vs last chased each neighbour (these are distinct), break-chain intelligence and noted solicitors where you may see them, and which neighbours are ready to exchange. This is YOUR recorded view, never another agency's private records and never their underlying file. An unconfirmed step means you haven't recorded it, NOT that it hasn't happened. Returns not-found if the sale is out of your scope.",
+      inputSchema: { ...saleRef, nodeRef: nodeRef.nodeRef.optional(), tracker: reportedSide.optional(), matchPeople: matchPeople.optional() },
     },
     async (a) => {
+      if (a.nodeRef) {
+        if (a.tracker || a.matchPeople) return out("Choose the node details on their own.");
+        return readChainDetails(setupContext, String(a.saleRef), a.nodeRef);
+      }
       if (a.tracker && a.matchPeople) return out("Choose reported steps or people to match.");
       if (a.matchPeople) return readPeople(setupContext, String(a.saleRef), a.matchPeople);
       if (a.tracker) return readReport(setupContext, String(a.saleRef), a.tracker);
@@ -575,8 +581,8 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
   // are pure state changes (no email), so they are fully executed + verifiable under interception.
   const chainInviteAction = z.enum(["email_invite", "resend", "share_link", "revoke_share"]);
   const shareBase = () => process.env.NEXTAUTH_URL ?? "https://portal.thesalesprogressor.co.uk";
-  const inviteStateVersion = (l: { inviteStatus: string | null; inviteResendCount: number; shareToken: string | null }, action: string): string =>
-    action === "share_link" || action === "revoke_share" ? `share:${l.shareToken ?? "none"}` : `invite:${l.inviteStatus ?? "none"}:${l.inviteResendCount}`;
+  const inviteStateVersion = (l: Awaited<ReturnType<typeof requireActorStubManage>>, action: string): string =>
+    action === "share_link" || action === "revoke_share" ? `share:${l.shareToken ?? "none"}` : agentInviteState(l);
 
   server.registerTool(
     "preview_invite_chain_neighbour",
@@ -597,6 +603,7 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
       const action = String(a.action) as "email_invite" | "resend" | "share_link" | "revoke_share";
       let link: Awaited<ReturnType<typeof requireActorStubManage>>;
       try { link = await requireActorStubManage(act, String(a.nodeRef), prisma); } catch (e) { return out(`${(e as Error).message} No approval issued.`); }
+      if (action !== "revoke_share" && !link.stubPropertyAddress?.trim()) return out("Add a property and its agent before inviting anyone. A search contact is the client.");
       const addr = link.stubPropertyAddress ?? link.stubAgencyName ?? "this chain placeholder";
       if (action === "email_invite" || action === "resend") {
         if (!link.stubAgentEmail) return out("That placeholder has no agent email recorded, so an invite can't be emailed. Add the agent's email on the chain first (or use share_link to mint a link you send yourself). No approval issued.");
@@ -650,6 +657,7 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
         // Load current state for the binding (must match preview's stateVersion) + the gate.
         let preLink: Awaited<ReturnType<typeof requireActorStubManage>>;
         try { preLink = await requireActorStubManage(act, nodeRefVal, prisma); } catch (e) { throw new Error((e as Error).message); }
+        if (action !== "revoke_share" && !preLink.stubPropertyAddress?.trim()) throw new Error("Add a property and its agent before inviting anyone.");
         const payloadHash = hashPayload({ nodeRef: nodeRefVal, action });
         const binding = { action: "invite_chain_neighbour", agencyId: agencyId ?? "", saleId: String(a.saleRef), payloadHash, stateVersion: inviteStateVersion(preLink, action) };
 

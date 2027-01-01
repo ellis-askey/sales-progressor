@@ -437,7 +437,7 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     expect((await hubRows()).some(row => row.card === "mortgage_expiry")).toBe(false);
     console.log("Signed-in Hub snooze identified the onward mortgage and shared 14-day effect.");
 
-    const neighbour = js<{ available:boolean; chainChase:object; subject:string }>(await account.callTool({
+    const neighbour = js<{ available:boolean; chainChase:object; subject:string; nodeRef:string }>(await account.callTool({
       name:"prepare_email",arguments:{saleRef:env.saleRef,chainChase:{kind:"neighbour",direction:"onward"}},
     }));
     expect(neighbour.available).toBe(true);
@@ -458,6 +458,24 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     expect(js(await account.callTool({name:"send_email",arguments:{...question,approvalRef:chainReview.approvalRef}})))
       .toMatchObject({executed:true,sent:false,chaseRecorded:false,delivery:"intercepted_held"});
     console.log("Signed-in chain email named the agent and seller copy and held the message.");
+    const chainLabels = async () => js<{tags:string[];version:string}>(await account.callTool({
+      name:"get_chain_checkins",arguments:{saleRef:env.saleRef,nodeRef:neighbour.nodeRef},
+    }));
+    const labelChange = {saleRef:env.saleRef, change:{type:"chainTags",nodeRef:neighbour.nodeRef,
+      version:(await chainLabels()).version,tags:["cash buyer","FTB","Cash Buyer"]}};
+    const labelReview = js<{approvalUrl:string;approvalRef:string}>(await account.callTool({
+      name:"preview_manage_sale_activity",arguments:labelChange,
+    }));
+    await page.goto(labelReview.approvalUrl);
+    await expect(page.getByRole("heading",{name:"Replace private chain labels"})).toBeVisible();
+    await expect(page.getByText("Cash Buyer · FTB",{exact:true})).toBeVisible();
+    await expect(page.getByText("3 Example Close, Test town",{exact:true})).toBeVisible();
+    await page.getByRole("button",{name:"Approve",exact:true}).click();
+    await expect(page.getByRole("heading",{name:"Action approved"})).toBeVisible();
+    expect(js(await account.callTool({name:"manage_sale_activity",arguments:{...labelChange,approvalRef:labelReview.approvalRef}})))
+      .toMatchObject({updated:true,sent:false});
+    expect((await chainLabels()).tags).toEqual(["Cash Buyer","FTB"]);
+    console.log("Signed-in chain labels matched the saved list after removing duplicates.");
 
     const wording = { kind: "step", code: "PM9", side: "purchaser", tenure: "freehold", method: "mortgage" };
     const readUpdate = async () => js<{ automatedWording: { version: string; effective: { subject: string } } }>(

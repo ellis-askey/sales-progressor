@@ -380,6 +380,137 @@ async function main() {
       check("The queue drain leaves one unsent email on hold with a correspondence record", drained.sent === 0 &&
         drained.skipped === 1 && row.sentAt === null && row.errorAt === null && !!row.outboundMessageId);
       const other = await login();
+      if (process.argv.includes("--chain-details")) {
+        const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+        const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+        const saleRef = FIC.saleX1;
+        const create = (position:number,createdByUserId:string=id) => prisma.chainLink.create({
+          data:{position,chainId:link.chainId,createdByUserId}});
+        const top = await create(0);
+        const bottom = await create(3);
+        const hidden = await create(-1,FIC.userBDirector);
+        const invoke = async(name:string, args:object, token=first.access_token) => {
+          const parts = await call(name,{saleRef,...args},token);
+          return JSON.parse(parts[1]?.text ?? "{}");
+        };
+        const details = (nodeRef=top.id, extra:object={}) => invoke("get_chain_checkins",{nodeRef,...extra});
+        const prepare = (change:object) => invoke("preview_manage_sale_activity",{change});
+        const apply = (change:object,approvalRef:string,token=first.access_token) =>
+          invoke("manage_sale_activity",{change,approvalRef},token);
+        const request = async(nodeRef:string,type:string,extra:object) =>
+          ({nodeRef,type,version:(await details(nodeRef)).version,...extra});
+        const review = async(change:object) => {
+          const ref = (await prepare(change)).approvalRef;
+          assert(ref,"Expected a chain detail approval");
+          const record = await loadApproval(prisma,ref);
+          assert(record && await canReviewApproval(record,id) && !await canReviewApproval(record,FIC.userBDirector));
+          return {record,display:JSON.stringify(record.display),approve:()=>simulateReview(ref),run:()=>apply(change,ref),ref};
+        };
+        const get = (nodeRef:string) => prisma.chainLink.findUniqueOrThrow({where:{id:nodeRef}});
+        const set = (nodeRef:string,data:object) => prisma.chainLink.update({where:{id:nodeRef},data});
+        await set(hidden.id,{stubAgentName:"Hidden applicant",stubSearchBrief:"Do not disclose",nodeTags:["Private label"]});
+        const outside = await details(hidden.id);
+        check("Another agency’s private labels, contact and search are excluded",outside.tags===null && !outside.search &&
+          !JSON.stringify(outside).match(/Hidden applicant|Do not disclose|Private label/) &&
+          !(await prepare(await request(hidden.id,"chainTags",{tags:["New label"]}))).approvalRef);
+        check("A different chain, a mixed tracker request and an inaccessible sale yield no details",
+          !(await details("fic-link-b1")).version && !(await details(top.id,{tracker:"related_sale"})).version &&
+          !(await details(top.id,{saleRef:FIC.saleB1})).version);
+        const a = await details(), b = await details(bottom.id);
+        check("Top search and bottom sale present the two real TSP status lists",
+          a.search.availableStatuses.join("|")==="Not yet looking|Actively looking|Viewing · offers out|Found a property" &&
+          b.search.availableStatuses.join("|")==="Not yet on market|On the market|Under offer|Sold STC");
+        for (const invalid of [{searchStatus:"Sold STC"},{searchBrief:"Open https://example.invalid/portal/key"},
+          {partyName:"Password details"},{searchBrief:"<b>Markup</b>"},{}]) {
+          check("Wrong side, sensitive, empty and formatted search details refused",!(await prepare(await request(top.id,"chainSearch",invalid))).approvalRef);
+        }
+        const info = await request(top.id,"chainSearch",{searchStatus:"Actively looking",searchBrief:" Two bedrooms ",
+          partyName:"alex TEST",contactEmail:"CONTACT@fic.example",contactPhone:"+44 7700 900123"});
+        const search = await review(info);
+        check("Approval shows the cleaned contact privately. Another connection cannot change it",
+          search.display.includes("Alex TEST") && search.display.includes("contact@fic.example") &&
+          !(await search.run()).executed && !(await get(top.id)).stubAgentEmail);
+        assert(await search.approve());
+        check("Bound to the exact details and connection",
+          !(await apply({...info,contactEmail:"different@fic.example"},search.ref)).executed &&
+          !(await apply(info,search.ref,other.access_token)).executed);
+        const done = await search.run();
+        const now = await details();
+        const saved = await get(top.id);
+        check("Search writes once. The assistant reads the brief but no contact addresses",
+          done.updated && done.sent===false && saved.stubAgentEmail==="contact@fic.example" &&
+          saved.stubAgentPhone==="+44 7700 900123" && now.search.searchBrief==="Two bedrooms" &&
+          now.search.hasPhone && now.search.hasEmail && !JSON.stringify(now).match(/@|7700/) && !(await search.run()).executed);
+        const savedApplication = await request(top.id,"chainSearch",{searchStatus:"Found a property"});
+        const stale = await review(savedApplication);
+        await set(top.id,{stubSearchBrief:"Changed in TSP"});
+        check("Concurrent search edits withdraw the old review",!await canReviewApproval(stale.record,id) &&
+          !(await prepare(savedApplication)).approvalRef);
+        const status = await review(await request(bottom.id,"chainSearch",{searchStatus:"Sold STC"}));
+        assert(await status.approve());
+        check("Sold STC leaves the top search as it was",(await status.run()).updated &&
+          (await details(bottom.id)).search.searchStatus==="Sold STC" && (await details()).search.searchStatus==="Actively looking");
+        const invite = (action:string)=>invoke("preview_invite_chain_neighbour",{nodeRef:top.id,action});
+        const convert = {nodeRef:top.id,action:"edit_stub",stubPropertyAddress:"12 Sample Street, Test Town"};
+        await invoke("manage_chain_structure",convert);
+        check("Search contact cannot be invited or silently converted into an agent",!(await get(top.id)).stubPropertyAddress &&
+          !(await invite("email_invite")).approvalRef && !(await invite("share_link")).approvalRef &&
+          !(await invoke("prepare_email",{chainChase:{kind:"neighbour",direction:"onward"}})).available);
+        const clear = await review(await request(top.id,"chainSearch",{partyName:null,contactEmail:null,contactPhone:null}));
+        assert(await clear.approve());
+        check("Clearing contact details leaves the search notes untouched",(await clear.run()).updated &&
+          !(await get(top.id)).stubAgentPhone && (await details()).search.searchBrief==="Changed in TSP");
+        const newAgent = {...convert,stubAgentEmail:"agent@fic.example",stubAgentName:"Alex Agent"};
+        const conversion = await invoke("preview_manage_chain_structure",newAgent);
+        if(conversion.approvalRef) assert(await simulateReview(conversion.approvalRef));
+        await invoke("manage_chain_structure",conversion.approvalRef?{...newAgent,approvalRef:conversion.approvalRef}:newAgent);
+        check("Converted property drops search state and only uses the explicit agent",
+          (await get(top.id)).stubAgentEmail==="agent@fic.example" && !(await details()).search && !(await get(top.id)).stubSearchBrief &&
+          !(await prepare(await request(top.id,"chainSearch",{partyName:"Client"}))).approvalRef);
+        const emailInvite = await invite("email_invite");
+        assert(emailInvite.approvalRef && await simulateReview(emailInvite.approvalRef));
+        await set(top.id,{stubAgentEmail:"new@fic.example"});
+        await invoke("invite_chain_neighbour",{nodeRef:top.id,action:"email_invite",approvalRef:emailInvite.approvalRef});
+        check("A changed agent email cannot use the first agent’s invitation approval",(await get(top.id)).inviteStatus==="NOT_SENT");
+        const notes = () => prisma.outboundMessage.count({where:{transactionId:saleRef,isAuditNote:true,content:"Chain node tags updated."}});
+        const count = await notes();
+        const labels = await request(link.id,"chainTags",{tags:[" cash buyer ","Cash Buyer","AIP in place"]});
+        const tagReview = await review(labels);
+        assert(await tagReview.approve());
+        const results = await Promise.all([tagReview.run(),tagReview.run()]);
+        const tags:string[] = (await details(link.id)).tags;
+        check("A double click saves the normalised private tags and audit note once",
+          tags.length===2 && tags.includes("Cash Buyer") && tags.some(t=>t.startsWith("AIP")) &&
+          await notes()===count+1 && results.filter(x=>x.updated).length===1);
+        check("No links, hidden search edits, or stale labels",!(await prepare(labels)).approvalRef &&
+          !(await prepare(await request(top.id,"chainTags",{tags:["www.example.org"]}))).approvalRef &&
+          !(await prepare(await request(link.id,"chainSearch",{searchStatus:"Actively looking"}))).approvalRef);
+        const remove = await review(await request(link.id,"chainTags",{tags:[]}));
+        assert(await remove.approve());
+        check("Clearing a full list requires its own approval",(await remove.run()).updated && !(await details(link.id)).tags.length);
+        const side = (side:string,firm:string) => invoke("set_chain_solicitor",{nodeRef:top.id,side,firm});
+        await side("buyer","Buyer Firm");
+        await side("seller","Seller Firm");
+        await prisma.chainNodeSolicitor.create({data:{chainLinkId:top.id,side:"buyer",sideKey:"unrelated",firmName:"Other Team"}});
+        const before = await details(top.id);
+        const removal = () => request(top.id,"removeSolicitorNote",{side:"buyer"});
+        const prior = await review(await removal());
+        check("Only this side’s saved solicitor notes can be removed",
+          before.solicitorNotes.length===2 && !JSON.stringify(before).includes("Other Team") && prior.display.includes("Buyer Firm"));
+        await side("buyer","Corrected Firm");
+        check("Another team member correcting a firm closes the old removal review",!await canReviewApproval(prior.record,id));
+        const confirmed = await review(await removal());
+        assert(await confirmed.approve());
+        const deleted = await confirmed.run();
+        const left = await prisma.chainNodeSolicitor.findMany({where:{chainLinkId:top.id}});
+        check("Buyer note removed once. Seller and other agency retained",
+          deleted.updated && left.length===2 && left.some(n=>n.firmName==="Other Team") &&
+          left.some(n=>n.firmName==="Seller Firm") && !(await prepare(await removal())).approvalRef && !(await confirmed.run()).executed);
+        check("No agent email or invitation sent",!await prisma.agentEmailLog.count() &&
+          (await get(top.id)).inviteStatus==="NOT_SENT");
+        console.log("CHAIN DETAIL CHECKS PASSED", passed);
+        return;
+      }
       if (process.argv.includes("--chain-agent-chases")) {
         const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
         const { loadApproval } = await import("@/lib/mcp/http/confirm-page");

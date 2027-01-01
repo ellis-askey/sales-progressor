@@ -1462,7 +1462,8 @@ async function main(): Promise<void> {
       check("requireActorStubManage: a stub owned by ANOTHER agency is REFUSED (independent re-gate)", /permission/i.test(crossRef));
 
       // email_invite: unapproved refused, approved execute mints the credential + moves to SENT, held, replay no-op.
-      const ciBinding = { action: "invite_chain_neighbour", agencyId: FIC.agencyA, saleId: FIC.saleA1, payloadHash: hashPayload({ nodeRef: "fic-p3b-stub-a", action: "email_invite" }), stateVersion: "invite:NOT_SENT:0" };
+      const { agentInviteState } = await import("@/lib/mcp/actions/chain-agent-mail");
+      const ciBinding = { action: "invite_chain_neighbour", agencyId: FIC.agencyA, saleId: FIC.saleA1, payloadHash: hashPayload({ nodeRef: "fic-p3b-stub-a", action: "email_invite" }), stateVersion: agentInviteState(await requireActorStubManage(chActor!, "fic-p3b-stub-a", ep)) };
       const ciAppr = await createPersistentApproval(mcp, FIC.userADirector, ciBinding, { kind: "test" });
       const ciParams = { ref: ciAppr.ref, expected: ciBinding, idempotencyKey: `ci:${ciAppr.ref}`, actorUserId: FIC.userADirector, actor: chActor!, nodeRef: "fic-p3b-stub-a", action: "email_invite" as const, inviteToken: "fic-p3b-itok", deliveryLive: false, shareBaseUrl: "https://portal.example" };
       let ciUn = false; try { await executeChainInviteWithApproval(ciParams, ep); } catch { ciUn = true; }

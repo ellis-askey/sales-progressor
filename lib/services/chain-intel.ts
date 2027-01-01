@@ -61,8 +61,8 @@ export type ChainSolicitorInput = {
 };
 
 // Strict own-side guard (= requireChainNodeEdit): canEditNodeIntel only.
-async function requireChainNodeEditSvc(actor: ChainActor, linkId: string) {
-  const link = await prisma.chainLink.findUnique({
+async function requireChainNodeEditSvc(actor: ChainActor, linkId: string, db: TxClient = prisma) {
+  const link = await db.chainLink.findUnique({
     where: { id: linkId },
     select: { id: true, createdByUserId: true, transactionId: true, createdBy: { select: { agencyId: true } }, transaction: { select: { id: true, agencyId: true, assignedUserId: true, agentUserId: true, progressionBusinessId: true } } },
   });
@@ -242,7 +242,7 @@ export async function saveChainIntelSvc(actor: ChainActor, linkId: string, input
 
 // Normalise user-entered node tags: trim, drop empties, dedupe case-insensitively
 // (keeping first-seen casing), cap each tag to 40 chars and the whole set to 12.
-function normalizeNodeTags(tags: string[]): string[] {
+export function normalizeNodeTags(tags: string[]): string[] {
   const out: string[] = [];
   const seen = new Set<string>();
   for (const raw of tags ?? []) {
@@ -262,12 +262,12 @@ function normalizeNodeTags(tags: string[]): string[] {
 // A2, save this node's own-side tags (short private labels — "Chain-free", "Cash
 // buyer", "Mortgage approved", "FTB"). Same strict own-side guard as the intel
 // save; mirrors a one-line audit note onto the working file when claimed.
-export async function setChainNodeTagsSvc(actor: ChainActor, linkId: string, tags: string[]): Promise<{ ok: true; tags: string[] }> {
-  const link = await requireChainNodeEditSvc(actor, linkId);
+export async function setChainNodeTagsSvc(actor: ChainActor, linkId: string, tags: string[], db: TxClient = prisma): Promise<{ ok: true; tags: string[] }> {
+  const link = await requireChainNodeEditSvc(actor, linkId, db);
   const clean = normalizeNodeTags(tags);
-  await prisma.chainLink.update({ where: { id: linkId }, data: { nodeTags: clean } });
+  await db.chainLink.update({ where: { id: linkId }, data: { nodeTags: clean } });
   if (link.transactionId) {
-    await prisma.outboundMessage.create({ data: { transactionId: link.transactionId, type: "internal_note", contactIds: [], content: `Chain node tags updated.`, createdById: actor.userId, isAuditNote: true } });
+    await db.outboundMessage.create({ data: { transactionId: link.transactionId, type: "internal_note", contactIds: [], content: `Chain node tags updated.`, createdById: actor.userId, isAuditNote: true } });
   }
   return { ok: true, tags: clean };
 }
@@ -280,8 +280,15 @@ export async function setPlaceholderSearchSvc(
   actor: ChainActor,
   linkId: string,
   input: { searchStatus?: string | null; searchBrief?: string | null; partyName?: string | null; contactPhone?: string | null; contactEmail?: string | null },
+  db: TxClient = prisma,
 ): Promise<{ ok: true }> {
-  await requireChainNodeEditSvc(actor, linkId);
+  await requireChainNodeEditSvc(actor, linkId, db);
+  const data = placeholderFields(input);
+  if (Object.keys(data).length) await db.chainLink.update({ where: { id: linkId }, data });
+  return { ok: true };
+}
+
+export function placeholderFields(input: Parameters<typeof setPlaceholderSearchSvc>[2]) {
   const trim = (v: string | null | undefined) => (typeof v === "string" ? v.trim() || null : undefined);
   const data: Record<string, string | null> = {};
   if (input.searchStatus !== undefined) data.stubSearchStatus = trim(input.searchStatus) ?? null;
@@ -291,8 +298,7 @@ export async function setPlaceholderSearchSvc(
   if (input.partyName !== undefined) { const n = trim(input.partyName); data.stubAgentName = n ? titleCaseKeepAcronyms(n) : null; }
   if (input.contactPhone !== undefined) { const p = trim(input.contactPhone); data.stubAgentPhone = p ? normalizePhone(p) : null; }
   if (input.contactEmail !== undefined) data.stubAgentEmail = (typeof input.contactEmail === "string" ? input.contactEmail.trim().toLowerCase() || null : null);
-  if (Object.keys(data).length) await prisma.chainLink.update({ where: { id: linkId }, data });
-  return { ok: true };
+  return data;
 }
 
 // B, add a dated chase-log entry (the free-text "spoke to the agent" log). Mirrors to the working
@@ -478,9 +484,9 @@ export async function setChainNodeSolicitorSvc(actor: ChainActor, linkId: string
   return { ok: true };
 }
 
-export async function removeChainNodeSolicitorSvc(actor: ChainActor, linkId: string, side: "buyer" | "seller", contextTransactionId?: string): Promise<{ ok: true }> {
-  const { sideKey } = await resolveNodeWriteScope(actor, linkId, contextTransactionId);
-  await prisma.chainNodeSolicitor.deleteMany({ where: { chainLinkId: linkId, sideKey, side } });
+export async function removeChainNodeSolicitorSvc(actor: ChainActor, linkId: string, side: "buyer" | "seller", contextTransactionId?: string, db: TxClient = prisma): Promise<{ ok: true }> {
+  const { sideKey } = await resolveNodeWriteScope(actor, linkId, contextTransactionId, db);
+  await db.chainNodeSolicitor.deleteMany({ where: { chainLinkId: linkId, sideKey, side } });
   return { ok: true };
 }
 

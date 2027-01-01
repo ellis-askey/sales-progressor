@@ -8,6 +8,14 @@ export const reactions = ["👍", "❤️", "🎉", "👀", "🚀", "✅"] as co
 export const activityChange = z.object({
   saleRef: ref,
   change: z.discriminatedUnion("type", [
+    z.object({ type: z.literal("chainTags"), nodeRef: ref, version: ref,
+      tags: z.array(z.string().trim().min(1).max(40)).max(12) }).strict(),
+    z.object({ type: z.literal("chainSearch"), nodeRef: ref, version: ref,
+      searchStatus: z.string().max(60).nullable().optional(), searchBrief: z.string().trim().min(1).max(4000).nullable().optional(),
+      partyName: z.string().trim().min(1).max(180).nullable().optional(),
+      contactPhone: z.string().trim().regex(/^\+?[\d ()-]{7,24}$/).nullable().optional(),
+      contactEmail: z.string().trim().max(254).email().nullable().optional() }).strict(),
+    z.object({ type: z.literal("removeSolicitorNote"), nodeRef: ref, version: ref, side: z.enum(["buyer", "seller"]) }).strict(),
     z.object({ type: z.literal("hubItem"), action: z.enum(["snooze", "acknowledgeRelist", "clearSetupPrompt", "clearReconnectPrompt"]),
       version: ref.describe("Use the exact change on a current get_work_queue Hub item.") }).strict(),
     z.object({ type: z.literal("refreshSummary") }).strict(),

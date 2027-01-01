@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { hashPayload } from "./approval";
 import { safeActivityInput } from "@/lib/mcp/secure-copy";
 
 const ref = z.string().min(1).max(160);
@@ -24,3 +25,13 @@ export const chainRequest = z.object({ saleRef: ref, chainChase: agentMail,
   ? !!a.subject && !!a.body : a.subject === undefined && a.body === undefined);
 export type ChainMail = z.infer<typeof chainRequest>;
 export type AgentTarget = z.infer<typeof agentTarget>;
+
+type InviteAddress = { id: string; stubPropertyAddress: string | null; stubAgencyName: string | null;
+  stubAgentEmail: string | null; stubAgentName: string | null };
+export function agentAddressState(link: InviteAddress) {
+  return hashPayload([link.id, link.stubPropertyAddress, link.stubAgencyName, link.stubAgentName, link.stubAgentEmail]);
+}
+
+export function agentInviteState(link: InviteAddress & { inviteStatus: string | null; inviteResendCount: number }) {
+  return hashPayload([agentAddressState(link), link.inviteStatus, link.inviteResendCount]);
+}

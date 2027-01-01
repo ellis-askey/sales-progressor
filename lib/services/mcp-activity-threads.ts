@@ -142,6 +142,10 @@ export async function readActivityThread(ctx: SaleClient, saleRef: string, activ
 }
 
 async function prepare(db: SaleDb, ctx: SaleClient, request: ActivityChange): Promise<SaleReview> {
+  if (request.change.type === "chainTags" || request.change.type === "chainSearch" || request.change.type === "removeSolicitorNote") {
+    const { reviewChainDetails } = await import("./mcp-chain-details");
+    return reviewChainDetails(db, ctx, request);
+  }
   if (request.change.type === "hubItem") {
     const { reviewHubItem } = await import("./mcp-hub-follow-up");
     return reviewHubItem(db, ctx, request);
