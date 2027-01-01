@@ -67,6 +67,8 @@ async function main() {
           push: { clientConfirmation: true, fileAssigned: false } } },
         totpActivatedAt: new Date(), totpBackupCodes: [] } });
       fixtureId = pilot.id;
+      await app.negotiatorInvitation.create({data:{agencyId:FIC.agencyA,invitedByUserId:pilot.id,negotiatorName:"Team invitation",
+        negotiatorEmail:"pending-team@fic.example",token:secret(),expiresAt:new Date(Date.now()+86400000)}});
       // Give the signed-in professional a self-managed file in their own Hub.
       const chainHome = await app.chainLink.findFirstOrThrow({where:{transactionId:FIC.saleX1}});
       await app.propertyTransaction.update({ where: { id: FIC.saleX1 }, data: { agentUserId: pilot.id, chainLinkId: chainHome.id } });

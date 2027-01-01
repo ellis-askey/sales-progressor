@@ -60,6 +60,7 @@ interface ApprovalDisplayRow { label: string; value: string }
 // received date. `role` distinguishes them ("Original" / "Correction" / "Evidence").
 interface ApprovalEvidenceItem { role: string; from: string | null; subject: string | null; receivedAt: string | null }
 export interface ApprovalDisplay {
+  fileAssignment?: { request: import("@/lib/services/mcp-file-assignment").FileAssignment; snapshot: string };
   chainCompose?: { request: import("@/lib/services/mcp-composed-mail").ComposedChainEmail; snapshot: string };
   chainMail?: { request: import("../actions/chain-agent-mail").ChainMail; snapshot: string };
   chaseReview?: { request: import("@/lib/services/mcp-chase-steps").ChaseReview; snapshot: string };

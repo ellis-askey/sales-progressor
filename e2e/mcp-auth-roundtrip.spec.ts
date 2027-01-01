@@ -710,6 +710,31 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     }));
     expect(listedDraft.draft).toMatchObject({ street: draftInput.street, pricePounds: draftInput.pricePounds });
     console.log("A separately approved private draft reopened in New sale with the same property and price.");
+
+    const pendingTeam = js<{pendingInvitations: {email:string;role:string;expired:boolean}[]}>(await account.callTool({
+      name:"get_business_settings",arguments:{section:"pendingInvitations"},
+    }));
+    const teamSource = await page.request.get(BASE+"/api/agent/team/pending");
+    expect(teamSource.status()).toBe(200);
+    const pendingRoster = (await teamSource.json()) as {email:string;role:string}[];
+    expect(pendingTeam.pendingInvitations.map(i=>[i.email,i.role])).toEqual(pendingRoster.map(i=>[i.email,i.role]));
+    expect(pendingTeam.pendingInvitations[0]).toMatchObject({email:"pending-team@fic.example",expired:false});
+    const assignmentChoices = async () => js<{owners:{name:string;userRef:string}[];owner:{name:string}}>(
+      await account.callTool({name:"get_sale_tasks",arguments:{saleRef:env.hubRef,view:"fileAssignment"}}));
+    const nextOwner = (await assignmentChoices()).owners.find(p=>p.name==="Tara Twofactor")!;
+    const fileOwner = {saleRef:env.hubRef,action:"owner",userRef:nextOwner.userRef};
+    const ownerApproval = js<{approvalUrl:string;approvalRef:string}>(await account.callTool({
+      name:"preview_assign_file",arguments:fileOwner,
+    }));
+    await page.goto(ownerApproval.approvalUrl);
+    await expect(page.getByRole("heading",{name:"Change the file owner"})).toBeVisible();
+    await expect(page.getByText(/Tara Twofactor · /)).toBeVisible();
+    await page.getByRole("button",{name:"Approve",exact:true}).click();
+    await expect(page.getByRole("heading",{name:"Action approved"})).toBeVisible();
+    expect(js(await account.callTool({name:"assign_file",arguments:{...fileOwner,approvalRef:ownerApproval.approvalRef}})))
+      .toMatchObject({executed:true,pushDelivery:"none"});
+    expect((await assignmentChoices()).owner.name).toBe("Tara Twofactor");
+    console.log("Team invitations matched TSP. File transfer privately showed the colleague and changed only the owner.");
   } finally { await account.close(); }
   await page.emulateMedia({ colorScheme: "light" });
   const tok = await consent("sales:read sales:write");

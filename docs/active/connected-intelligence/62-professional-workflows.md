@@ -18,6 +18,16 @@ The table records some local evidence on 114 of 114 rows, including failed compa
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
 
+### Team assignments
+
+- [x] [Chain journeys](https://github.com/ellis-askey/sales-progressor/commit/9c09a659) matched GitHub. W080 `get_business_settings` with section pendingInvitations requires an agency director and Business administration. The [list](../../../lib/services/mcp-business-settings.ts) includes expired invitations awaiting action, orders both roles together and leaves out tokens, accepted and cancelled invitations. Send, resend, cancel, membership changes and accepting a link remain in TSP.
+- [x] W027 and W096 `get_sale_tasks` with view fileAssignment lists eligible file owners separately from progressors. Choose the matching userRef on `preview_assign_file` and repeat after approval on `assign_file`. The [assignment review](../../../lib/services/mcp-file-assignment.ts) shows names and work email in TSP. A change to the choices, current people, sale, actor or permissions can invalidate it. Only the matching active team can take over. Current file access required. No demo, oversight or departed colleague. A phone alert for a new progressor follows the person’s settings. Delivery cannot be inferred. Clear removes the progressor and time, retaining the agency owner.
+- [x] The [file page](../../../app/agent/transactions/[id]/layout.tsx) shows the change-owner control to directors on self-managed sales. The [approved in-house rules](../in-house-progression/00-spec.md) and [assignment service](../../../lib/services/file-assign.ts) also permit in-house negotiators. The existing server permission is unchanged. The [external team picker](../../../app/api/agency/users/route.ts) comparison covers eligible people for a sale. Platform users and broad staff directory access remain excluded.
+- [x] [Pilot](../../../scripts/mcp-pilot-verify.ts) --team-assignments passed 143 checks. Verified agency, restricted negotiator, business owner and assigned member, invitation pagination, access loss, role removal, two competing saves, a different connection, private review invalidation and original agency attribution. Both signed-in Chromium scenarios passed after correcting a duplicate variable in the test. Confirmed TSP’s pending invitation response, named approval and saved owner. Stripe.js unavailable in the isolated run.
+- [x] Passed 448 general, 46 HTTP, 282 canonical, 173 acceptance and 615 focused checks. TypeScript passed after regenerating duplicated local Next.js output. No generated files included.
+- [x] **Help impact** W027 W080 W096 W114 finish. [Private proposals](../../../prisma/migrations/20270101094000_help_team_assignments/migration.sql) cover file changes, assignment access and director invitation status. Reviewed linked account and task actions, other approvals, registry, migration and unmatched tests. No publication.
+- [ ] Independent review, staging, both hosted clients, native role visibility comparison and live delivery remain open.
+
 ### Chain journeys
 
 - [x] [Group chain mail](https://github.com/ellis-askey/sales-progressor/commit/ea07a71a) matched GitHub. W044 now accepts journeysForSale alone on `get_chain_workspace`. [Journey lookup](../../../lib/services/mcp-chain-journeys.ts) checks the current file, chain and user before reading saved routes. Follows the household up each section and into a branch. Main positions count from the bottom. Chat omits postcodes, contact details and coordinates. Check for missing postcodes and same-postcode moves.
@@ -1226,7 +1236,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w024 | Correct property details | D | `preview_amend_sale_details` `amend_sale_details` `preview_amend_sale_price` `amend_sale_price` `preview_amend_share_of_freehold` `amend_share_of_freehold` | Check refreshed steps and reminders on staging | [Price, address, tenure and purchase variants](#property-and-personal-details) | — | — |
 | help.w025 | Update people or solicitors | P | `get_sale_contacts` `preview_contact_change` `manage_contact` `preview_assign_solicitor` `assign_solicitor` `preview_assign_broker` `assign_broker` `get_chain_checkins` `preview_grow_chain` `grow_chain` | Check each contact role, partner and onward relationship | [Named approvals, wrong firm, demo, changed person and fees](#sale-outcome-checks) · [Same person](#matching-one-person) | — | — |
 | help.w026 | Record fees and referrals | P | `get_sale_details` `preview_amend_sale_details` `amend_sale_details` `get_referral` `preview_amend_referral_fee` `amend_referral_fee` | Check broker and solicitor earnings locks | [Selling fee and roles](#property-and-personal-details) | — | — |
-| help.w027 | Change who handles a sale | P | `preview_assign_file` `assign_file` | Verify transfers and service type changes | [Director transfer, changed owner, invalid agency and replay](../../../scripts/mcp-canonical-verify.ts) | — | — |
+| help.w027 | Change who handles a sale | P | `get_sale_tasks` `preview_assign_file` `assign_file` | Verify service type changes | [Director transfer, changed owner, invalid agency and replay](../../../scripts/mcp-canonical-verify.ts) · [People](#team-assignments) | — | — |
 | help.w028 | Pause or withdraw a sale | D | `get_chain_checkins` `preview_manage_sale_activity` `manage_sale_activity` `get_automation_state` `preview_change_status` `change_status` | Test hold, withdraw and resume against chain and reminder effects | [Hold, resume, withdrawal and restored buyer reminder](#sale-outcome-checks) and [hold details](#hold-details-verification) · [Chain notices](#personal-chain-notices) | — | — |
 | help.w029 | Handle a replacement buyer | P | `preview_replace_buyer` `replace_buyer` `get_buyer_history` | Relist with a new buyer and retain isolated previous rounds | [Pilot](../../../scripts/mcp-pilot-verify.ts) subset | — | — |
 | help.w030 | Record the introductory call | P | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` `get_handover` `preview_record_handover` `record_handover` | Check costs in TSP. Recheck care timing and notifications after approval | [Pilot](../../../scripts/mcp-pilot-verify.ts) covers separate notes, moves, completion and stale approvals | — | — |
@@ -1281,7 +1291,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w077 | Maintain personal details | P | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Profile fields with review. Sign-in address and photos stay in TSP | [Job title](../../../scripts/mcp-pilot-verify.ts) · [Personal connections and setup](#account-setup-and-connections) · [Signatures](#email-signatures-and-sign-offs) | — | — |
 | help.w078 | Secure or recover access | T | `get_connection_info` | Password, two-factor and session management | [Directions only](#account-and-device-destinations) | — | — |
 | help.w079 | Request data or account changes | T | `get_connection_info` | Export personal data or request deletion | [Directions only](#account-and-device-destinations) | — | — |
-| help.w080 | Invite and manage colleagues | P | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Agency rename and file visibility. Invitations, membership and other changes open | [Team scope](../../../scripts/mcp-pilot-verify.ts) | — | — |
+| help.w080 | Invite and manage colleagues | P | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Agency rename and file visibility. Invitation list checked. Membership changes remain in TSP | [Team scope](../../../scripts/mcp-pilot-verify.ts) · [Invitation list](#team-assignments) | — | — |
 | help.w081 | Respond to a business connection | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Compare the Hub request and result, assigned access and rates in each client | [Director decision](#agency-requests) | — | — |
 | help.w082 | Manage agency billing | P | `get_billing` `get_business_settings` | Check adjustments separately. Terms and payments stay in TSP | [Current month and credits](#agency-billing-and-invoice-records) | — | — |
 | help.w083 | Missing alerts | P | `get_notifications` `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Individual alert changes covered. Device and delivery checks remain | [Independent choices](../../../e2e/mcp-auth-roundtrip.spec.ts) | — | — |
@@ -1297,7 +1307,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w093 | Maintain a client relationship | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Incoming agency introductions, pending name, removal and reinstatement | [Owner checks](#client-agencies) · [Agency introductions](#incoming-agency-introductions) · [Signatures](#email-signatures-and-sign-offs) | — | — |
 | help.w094 | Manage agency contacts | P | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Names, visibility, main contact, pending removal and reinstatement. Invitation lifecycle and address changes stay open | [Owner checks](#client-agencies) | — | — |
 | help.w095 | Set client terms and defaults | P | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Client rates. Check service settings, links and mailboxes separately | [Owner checks](#client-agencies) | — | — |
-| help.w096 | Manage the progression team | P | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Team list and file access. Trial invites, removal and reactivation separately | [Owner access](../../../scripts/mcp-pilot-verify.ts) | — | — |
+| help.w096 | Manage the progression team | P | `get_sale_tasks` `preview_assign_file` `assign_file` `get_business_settings` `preview_change_business_settings` `change_business_settings` | Team list and file access. Trial invites, removal and reactivation separately | [Owner access](../../../scripts/mcp-pilot-verify.ts) · [Transfers](#team-assignments) | — | — |
 | help.w097 | Set up the business | P | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Name, time display and billing point. Finish VAT in TSP | [Name and short name](../../../scripts/mcp-pilot-verify.ts) · [Invoice settings](#client-invoice-settings) | — | — |
 | help.w098 | Manage the platform plan | P | `get_billing` | Full month estimate for an owner. Manage the plan in TSP | [Plan breakdown](#agency-billing-and-invoice-records) | — | — |
 | help.w099 | Invoice clients | P | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Six layout choices, schedules and payment records. Finish invoice text, bank fields, issue, send and PDFs in TSP | [Owner list](#client-invoice-ledger) and [payment records](#payment-records-and-completion-reminders) · [Invoice settings](#client-invoice-settings) | — | — |
@@ -1333,8 +1343,8 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 283 | 57 |
-| G | 24 | 54 |
+| R | 283 | 59 |
+| G | 24 | 52 |
 | H | 65 | 35 |
 | X | 21 | 29 |
 
@@ -1628,7 +1638,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 
 | Method and route | Status | MCP comparisons |
 | --- | --- | --- |
-| `GET /api/agency/users` | G | — |
+| `GET /api/agency/users` | R | `get_sale_tasks` `preview_assign_file` `assign_file` |
 | `DELETE /api/agent/agency-logo` | G | — |
 | `PATCH /api/agent/agency-logo` | G | — |
 | `POST /api/agent/agency-logo` | G | — |
@@ -1690,7 +1700,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | `POST /api/agent/team/[id]` | H | — |
 | `DELETE /api/agent/team/[id]/photo` | G | — |
 | `POST /api/agent/team/[id]/photo` | G | — |
-| `GET /api/agent/team/pending` | G | — |
+| `GET /api/agent/team/pending` | R | `get_business_settings` |
 | `POST /api/agent/team/resend-invite` | H | — |
 | `GET /api/agent/to-do/assignees` | R | `get_sale_tasks` `get_personal_settings` |
 | `DELETE /api/agent/upload-avatar` | G | — |

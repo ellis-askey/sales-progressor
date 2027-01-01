@@ -109,7 +109,7 @@ export async function readFileSignatures(subject: Subject, ctx: import("./mcp-re
 
 export type AccountRead = {
   conversationRef?: string;
-  section?: "automatedWording" | "signature" | "clientSignature" | "setup" | "mailboxStatus" | "writingStyle" | "welcomeCall" | "weather" | "productUpdates" | "emailTemplates" | "clients" | "incomingRequests" | "outgoingRequests" | "partners" | "sender" | "sendingAddresses" | "crm" | "connections" | "invoices" | "invoiceSettings" | "agencyBilling" | "personalTasks" | "taskRequests" | "unfiledMail";
+  section?: "pendingInvitations" | "automatedWording" | "signature" | "clientSignature" | "setup" | "mailboxStatus" | "writingStyle" | "welcomeCall" | "weather" | "productUpdates" | "emailTemplates" | "clients" | "incomingRequests" | "outgoingRequests" | "partners" | "sender" | "sendingAddresses" | "crm" | "connections" | "invoices" | "invoiceSettings" | "agencyBilling" | "personalTasks" | "taskRequests" | "unfiledMail";
   wording?: import("@/lib/mcp/actions/account-requests").WordingTarget;
   taskRef?: string;
   solicitorRef?: string;
@@ -131,7 +131,7 @@ export async function readAccount(subject: Subject, tool: "get_sale_drafts" | "g
   if (options.draftRef && tool !== "get_sale_drafts") throw new Error();
   if (options.taskRef && options.section !== "personalTasks" && options.section !== "taskRequests") throw new Error();
   if (tool !== "get_sale_drafts" && options.section !== "personalTasks" && options.section !== "taskRequests" && options.section !== "emailTemplates" && options.section !== "clients" && options.section !== "partners" &&
-      (options.query !== undefined || (options.section !== "sendingAddresses" && options.section !== "invoices" && options.section !== "outgoingRequests" && options.section !== "incomingRequests" && options.offset !== undefined))) throw new Error();
+      (options.query !== undefined || (options.section !== "pendingInvitations" && options.section !== "sendingAddresses" && options.section !== "invoices" && options.section !== "outgoingRequests" && options.section !== "incomingRequests" && options.offset !== undefined))) throw new Error();
   if (!await isMcpEnabledForUser(subject.identity.id)) throw new Error();
   if (options.section === "mailboxStatus") {
     if (tool !== "get_personal_settings" || options.conversationRef) throw new Error();
@@ -194,6 +194,12 @@ export async function readAccount(subject: Subject, tool: "get_sale_drafts" | "g
     if (section === "agencyBilling") {
       if (tool !== "get_business_settings" || conversationRef) throw new Error();
       return agencyBilling(db, me);
+    }
+    if (section === "pendingInvitations") {
+      if (tool !== "get_business_settings" || conversationRef || me.role !== "director" || !me.agencyId ||
+          me.progressionBusinessId || (options.offset ?? 0) > 1_000_000) throw new Error();
+      const { pendingTeamInvitations } = await import("./mcp-business-settings");
+      return pendingTeamInvitations(db, me.agencyId, options.offset);
     }
     if (section === "invoiceSettings") {
       if (tool !== "get_business_settings" || conversationRef) throw new Error();

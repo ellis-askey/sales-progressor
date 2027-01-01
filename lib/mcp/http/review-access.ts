@@ -87,6 +87,13 @@ export async function canReviewApproval(a: ApprovalRecord, uid: string): Promise
       const fresh = await currentSetupChoice({ mcp, scope, actor: { ...actor, grantId: a.grant_id } }, a.display.setupChoice.request);
       return isDeepStrictEqual(fresh, a.display);
     }
+    if (live.action === "assign_file") {
+      const selection = a.display?.fileAssignment;
+      if (!selection || selection.request.saleRef !== live.saleId) return false;
+      const { currentAssignmentReview } = await import("@/lib/services/mcp-file-assignment");
+      const fresh = await currentAssignmentReview({ mcp, scope, actor: { ...actor, grantId: a.grant_id } }, selection.request);
+      return isDeepStrictEqual(fresh, a.display);
+    }
     if (live.action === "manage_sale_activity") {
       const selection = a.display?.activityChange;
       if (!selection || selection.request.saleRef !== live.saleId) return false;

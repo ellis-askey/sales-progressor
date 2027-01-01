@@ -380,6 +380,139 @@ async function main() {
       check("The queue drain leaves one unsent email on hold with a correspondence record", drained.sent === 0 &&
         drained.skipped === 1 && row.sentAt === null && row.errorAt === null && !!row.outboundMessageId);
       const other = await login();
+      if (process.argv.includes("--team-assignments")) {
+        const {loadApproval}=await import("@/lib/mcp/http/confirm-page");
+        const {canReviewApproval}=await import("@/lib/mcp/http/review-access");
+        const saleRef=FIC.saleX1;
+        const api=async(name:string,args:object,token=first.access_token)=>{
+          const result=await (await rpc("tools/call",{name,arguments:args},token)).json();
+          return JSON.parse(result.result?.content?.[1]?.text??"{}");
+        };
+        const options=(ref:string=saleRef,token?:string,extra:object={})=>api("get_sale_tasks",{saleRef:ref,view:"fileAssignment",...extra},token);
+        const preview=(change:object,token?:string)=>api("preview_assign_file",change,token);
+        const execute=(change:object,approvalRef:string,token?:string)=>api("assign_file",{...change,approvalRef},token);
+        const accept=async(ref:string,person:string=id)=>{
+          const record=await loadApproval(prisma,ref);
+          assert(record && await canReviewApproval(record,person));
+          assert(await activatePersistentApproval((sql,p)=>prisma.$queryRawUnsafe(sql,...p),ref,person));
+          return record;
+        };
+        const state=(ref:string=saleRef)=>prisma.propertyTransaction.findUniqueOrThrow({where:{id:ref}});
+        const update=(uid:string,data:object)=>prisma.user.update({where:{id:uid},data});
+        const agent=await prisma.user.create({data:{agencyId:FIC.agencyA,role:"negotiator",name:"Fiona Team",
+          email:"fiona-team@fic.example",mcpEnabled:true,canViewAllFiles:false,isInHouseProgressor:true}});
+        const agentToken=(await login(agent.id,agent.sessionVersion)).access_token;
+        const own={saleRef,action:"owner",userRef:agent.id};
+        const assign={saleRef,action:"progressor",userRef:agent.id};
+        const clear={saleRef,action:"unassign_progressor"};
+        await prisma.propertyTransaction.update({where:{id:saleRef},data:{agentUserId:id,assignedUserId:null,originalAgentUserId:null}});
+        const choices=await options(saleRef,readonly.access_token);
+        check("A director can choose the file owner. A phone and email stay out of the assignment choices",
+          choices.owner?.userRef===id && choices.owners.some((p:{userRef:string})=>p.userRef===agent.id) &&
+          !choices.progressors.length && !JSON.stringify(choices).includes("@"));
+        check("Another agency, an outsourced TSP file, an inaccessible file, and mixed history give no choices",
+          !(await options(FIC.saleB1)).owners && !(await options(FIC.saleA1)).owners && !(await options(saleRef,agentToken)).owners &&
+          !(await options(saleRef,undefined,{historyTaskId:"unrelated"})).owners);
+        check("No approval for foreign people, a repeated owner, in-house assignment while disabled, or extra person on clear",
+          !(await preview({...own,userRef:FIC.userBDirector})).approvalRef && !(await preview({...own,userRef:id})).approvalRef &&
+          !(await preview(assign)).approvalRef && !(await preview({...clear,userRef:id})).approvalRef);
+        for (const invalid of [{isDemo:true},{deactivatedAt:new Date()},{email:"oversight@thesalesprogressor.co.uk"}]) {
+          await update(agent.id,invalid);
+          check("No demo, departed or oversight person in an owner choice or preview",!JSON.stringify(await options()).includes(agent.id) &&
+            !(await preview(own)).approvalRef);
+          await update(agent.id,{isDemo:false,deactivatedAt:null,email:agent.email});
+        }
+        const before=await preview(own);
+        const record=await loadApproval(prisma,before.approvalRef);
+        assert(record);
+        check("The private review identifies the person to the approver only",await canReviewApproval(record,id) &&
+          !(await canReviewApproval(record,FIC.userBDirector)) && JSON.stringify(record.display).includes(agent.email) &&
+          !JSON.stringify(before).includes(agent.email));
+        await update(agent.id,{name:"Changed colleague"});
+        check("A renamed person invalidates the open review",!(await canReviewApproval(record,id)));
+        await update(agent.id,{name:agent.name});
+        await accept(before.approvalRef);
+        await update(agent.id,{deactivatedAt:new Date()});
+        check("Departure after approval prevents transfer",!(await execute(own,before.approvalRef)).executed && (await state()).agentUserId===id);
+        await update(agent.id,{deactivatedAt:null});
+        const next=(await preview(own)).approvalRef;
+        await accept(next);
+        const messages=()=>prisma.outboundMessage.count({where:{transactionId:saleRef,isAuditNote:true,content:{contains:"Fiona Team"}}});
+        const base=await messages();
+        check("No other grant or different choice can execute the decision",!(await execute(own,next,other.access_token)).executed &&
+          !(await execute({...own,userRef:FIC.user2fa},next)).executed);
+        const done=await execute(own,next);
+        check("Owner transfer preserves original attribution, writes once and sends no phone or client message",
+          done.executed && done.pushDelivery==="none" && !(await execute(own,next)).executed && await messages()===base+1 &&
+          (await state()).agentUserId===agent.id && (await state()).originalAgentUserId===id);
+        check("A negotiator without in-house progression cannot reassign even their own file",
+          !(await options(saleRef,agentToken)).owners && !(await preview({...own,userRef:id},agentToken)).approvalRef);
+        await prisma.agency.update({where:{id:FIC.agencyA},data:{inHouseProgressionEnabled:true}});
+        const mine=await options(saleRef,agentToken);
+        check("In-house file options separate the progressor pool from agency agents",mine.owners.some((p:{userRef:string})=>p.userRef===id) &&
+          mine.progressors.length===1 && mine.progressors[0].userRef===agent.id && !(await preview({...assign,userRef:id})).approvalRef);
+        const old=(await preview(assign,agentToken)).approvalRef;
+        await accept(old,agent.id);
+        await update(agent.id,{isInHouseProgressor:false});
+        check("Losing progressor eligibility blocks even a reviewed assignment",!(await execute(assign,old,agentToken)).executed &&
+          !(await state()).assignedUserId);
+        await update(agent.id,{isInHouseProgressor:true});
+        const approved=(await preview(assign,agentToken)).approvalRef;
+        await accept(approved,agent.id);
+        const outcomes=await Promise.all([execute(assign,approved,agentToken),execute(assign,approved,agentToken)]);
+        check("Two attempts produce one in-house transfer and one history entry. Phone alert held",
+          outcomes.filter(o=>o.executed && o.pushDelivery==="held").length===1 && await messages()===base+2 &&
+          (await state()).assignedUserId===agent.id && !!(await state()).assignedAt);
+        const unassign=(await preview(clear)).approvalRef;
+        await accept(unassign);
+        check("Clear keeps the client manager, removes the assignment time and offers no duplicate clear",
+          (await execute(clear,unassign)).executed && !(await state()).assignedUserId && !(await state()).assignedAt &&
+          (await state()).agentUserId===agent.id && !(await preview(clear)).approvalRef);
+        const company=await prisma.progressionBusiness.create({data:{name:"Team assignment test",isTsp:false,mcpEnabled:true}});
+        const make=(role:"owner"|"progressor")=>prisma.user.create({data:{role:"sales_progressor",progressionBusinessId:company.id,
+          progressionBusinessRole:role,mcpEnabled:true,name:"Practice "+role,email:"team-"+role+"@fic.example"}});
+        const boss=await make("owner"), staff=await make("progressor");
+        const businessToken=(await login(boss.id,boss.sessionVersion,"sales:read sales:write business:admin",["business:admin"])).access_token;
+        const staffToken=(await login(staff.id,staff.sessionVersion)).access_token;
+        const outside=await prisma.propertyTransaction.create({data:{agencyId:FIC.agencyA,progressionBusinessId:company.id,
+          assignedUserId:staff.id,serviceType:"outsourced",propertyAddress:"4 Cedar Crescent",status:"active",isDemo:false}});
+        const team=await options(outside.id,businessToken);
+        const transfer={saleRef:outside.id,action:"progressor",userRef:boss.id};
+        check("An external business owner sees only their available progressors. An assigned member cannot delegate",
+          !team.owners.length && team.progressors.length===1 && team.progressors[0].userRef===boss.id &&
+          team.progressor.userRef===staff.id && !(await options(outside.id,staffToken)).progressors &&
+          !(await preview(transfer,staffToken)).approvalRef && !(await preview({...transfer,userRef:FIC.userTspProgressor},businessToken)).approvalRef &&
+          !(await preview({...transfer,userRef:agent.id},businessToken)).approvalRef && !(await preview(transfer)).approvalRef);
+        const move=(await preview(transfer,businessToken)).approvalRef;
+        await accept(move,boss.id);
+        check("A separate approval assigns one outsourced sale and removes the old member's access",
+          (await execute(transfer,move,businessToken)).pushDelivery==="held" && (await state(outside.id)).assignedUserId===boss.id &&
+          !JSON.stringify(await api("get_sale_details",{saleRef:outside.id},staffToken)).includes(outside.propertyAddress));
+        const current=(await login(id,user.sessionVersion,"sales:read business:admin",["business:admin"])).access_token;
+        const invites=(extra:object={},token=current)=>api("get_business_settings",{section:"pendingInvitations",...extra},token);
+        const now=Date.now();
+        const invitation={agencyId:FIC.agencyA,invitedByUserId:id,expiresAt:new Date(now+600000)};
+        await prisma.directorInvitation.create({data:{...invitation,directorName:"Pending director",directorEmail:"pending@fic.example",
+          createdAt:new Date(now+100),expiresAt:new Date(now-1),token:"synthetic-invite-first"}});
+        await prisma.negotiatorInvitation.createMany({data:Array.from({length:28},(_,i)=>({...invitation,
+          negotiatorName:"Pending "+i,negotiatorEmail:"pending-"+i+"@fic.example",createdAt:new Date(now-i*1000),
+          token:"synthetic-invite-"+i,...(i===25?{cancelledAt:new Date()}:i===26?{acceptedAt:new Date()}:
+            i===27?{agencyId:FIC.agencyB,invitedByUserId:FIC.userBDirector}:{})}))});
+        const page=await invites();
+        const rest=await invites({offset:page.nextOffset});
+        check("Directors see both invitation roles newest first and can distinguish an expired invitation",
+          page.pendingInvitations.length===25 && page.pendingInvitations[0].role==="director" && page.pendingInvitations[0].expired &&
+          !page.pendingInvitations[1].expired && page.pendingInvitations[1].role==="negotiator" &&
+          rest.pendingInvitations.length===1 && rest.pendingInvitations[0].name==="Pending 24" && rest.nextOffset===null);
+        check("No token, accepted, cancelled or foreign invitation is returned",
+          !JSON.stringify([page,rest]).match(/synthetic-invite|pending-2[567]@/));
+        check("Pending invitations require an agency director with Business administration and an unmixed request",
+          !(await invites({},first.access_token)).pendingInvitations && !(await invites({},businessToken)).pendingInvitations &&
+          !(await invites({},agentToken)).pendingInvitations && !(await invites({clientRef:FIC.agencyA})).pendingInvitations &&
+          !(await invites({query:"test"})).pendingInvitations);
+        console.log("TEAM ASSIGNMENT CHECKS PASSED",passed);
+        return;
+      }
       if (process.argv.includes("--chain-journeys")) {
         const {getChainRoutes}=await import("@/lib/services/chain-routes");
         const {loadApproval}=await import("@/lib/mcp/http/confirm-page");
