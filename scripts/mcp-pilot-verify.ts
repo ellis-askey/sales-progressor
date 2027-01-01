@@ -380,6 +380,99 @@ async function main() {
       check("The queue drain leaves one unsent email on hold with a correspondence record", drained.sent === 0 &&
         drained.skipped === 1 && row.sentAt === null && row.errorAt === null && !!row.outboundMessageId);
       const other = await login();
+      if (process.argv.includes("--chain-journeys")) {
+        const {getChainRoutes}=await import("@/lib/services/chain-routes");
+        const {loadApproval}=await import("@/lib/mcp/http/confirm-page");
+        const {canReviewApproval}=await import("@/lib/mcp/http/review-access");
+        const saleRef=FIC.saleX1,chainId=link.chainId;
+        const api=async(name:string,args:object,token=first.access_token)=>{
+          const parts=await call(name,args,token);
+          return JSON.parse(parts[1]?.text??"{}");
+        };
+        const read=(extra:object={},token?:string)=>api("get_chain_workspace",{journeysForSale:saleRef,...extra},token);
+        const preview=(change:object)=>api("preview_manage_sale_activity",{saleRef,change});
+        const execute=(change:object,approvalRef:string,token?:string)=>api("manage_sale_activity",{saleRef,change,approvalRef},token);
+        const sale=(id:string,data:object)=>prisma.propertyTransaction.update({where:{id},data});
+        await sale(saleRef,{propertyAddress:"1 Baseline Way, ZZ1 1AA"});
+        await sale(FIC.saleX2,{propertyAddress:"2 Onward Street, ZZ2 2BB",chainLinkId:"fic-link-x2"});
+        const node=(position:number,stubPropertyAddress:string|null,branchKey="",forkFromLinkId?:string)=>
+          prisma.chainLink.create({data:{chainId,position,branchKey,forkFromLinkId,createdByUserId:id,stubPropertyAddress,
+            stubAgentEmail:"person@fic.example",stubAgentName:"Private agent",stubNotes:"Private note"}});
+        const top=await node(0,"3 Above Lane, ZZ3 3CC");
+        const branch=await node(1,"4 Branch Road, ZZ4 4DD","branch",link.id);
+        const further=await node(0,"5 Further Hill ZZ44DD","branch");
+        await node(3,null);
+        await prisma.postcodeRoute.create({data:{originPostcode:"ZZ1 1AA",destPostcode:"ZZ3 3CC",viaRoads:["A41","https://private.example/"],
+          distanceMeters:16093,durationSeconds:3655,geometry:[[1.234567,2.345678]]}});
+        const originalFetch=globalThis.fetch, previousKey=process.env.ORS_API_KEY;
+        const outbound:{url:string;body:string}[]=[];
+        let fallback=false;
+        try {
+          process.env.ORS_API_KEY="synthetic";
+          globalThis.fetch=async(input,init)=>{
+            const url=String(input),body=String(init?.body??"");
+            outbound.push({url,body});
+            if (url==="https://api.postcodes.io/postcodes") return Response.json({result:
+              (JSON.parse(body).postcodes as string[]).map((query,i)=>({query,result:{latitude:51+i/100,longitude:-1}}))});
+            if (url.startsWith("https://api.openrouteservice.org/v2/directions/")) return fallback ? new Response(null,{status:503}):
+              Response.json({features:[{geometry:{coordinates:[[0,1],[0,2]]},properties:{summary:{distance:2020,duration:140},
+                segments:[{steps:[{name:"A42",distance:1500},{name:"Private Street",distance:2}]}]}}]});
+            throw Error("Unexpected local network request");
+          };
+          const list=await read({},readonly.access_token);
+          type Move={from:{nodeRef:string},to:{nodeRef:string},branch:boolean,estimate:string,reason:string,via:string[],miles:number,minutes:number};
+          const path=(a:string,b:string)=>(list.journeys as Move[]).find(j=>j.from.nodeRef===a&&j.to.nodeRef===b);
+          const cached=path(link.id,top.id);
+          check("Map follows the household up each ladder and across a branch. Reversed cache gives driving miles, minutes and safe roads",
+            list.journeys.length===5 && cached?.estimate==="driving" && cached.minutes===61 && cached.miles===10 && cached.via.join()==="A41" &&
+            path(link.id,branch.id)?.branch && path(branch.id,further.id)?.reason==="Same postcode" &&
+            list.journeys.some((m:Move)=>m.reason==="Missing postcode"));
+          check("No network, coordinates, private names, postcodes or contact details on a simple map read",
+            !outbound.length && !JSON.stringify(list).match(/Private|@|https:|ZZ[1234]|1\.234567|coordinates/));
+          check("A foreign file and mixed requests yield no map",
+            !(await read({journeysForSale:FIC.saleB1})).journeys && !(await read({limit:1})).journeys &&
+            !(await read({choices:{kind:"existing",saleRef}})).journeys);
+          const lookup=list.lookup;
+          check("Only a current lookup can reach review",!!lookup && !(await preview({...lookup,version:"bad"})).approvalRef);
+          const ref=(await preview(lookup)).approvalRef;
+          const record=await loadApproval(prisma,ref);
+          const display=JSON.stringify(record?.display);
+          check("Signed-in review names only the missing postcode pairs and both services",!!record && await canReviewApproval(record,id) &&
+            !await canReviewApproval(record,FIC.userBDirector) && display.includes("ZZ1 1AA") && display.includes("ZZ2 2BB") &&
+            display.includes("ZZ4 4DD") && !display.includes("ZZ3 3CC") && display.includes("postcodes.io") &&
+            display.includes("OpenRouteService") && !outbound.length);
+          assert(record && await simulateReview(ref));
+          await sale(FIC.saleX2,{propertyAddress:"Revised address, ZZ8 8BB"});
+          check("Changed postcode blocks the old review and stale request",!(await execute(lookup,ref)).executed &&
+            !(await preview(lookup)).approvalRef && !outbound.length);
+          const current=(await read()).lookup;
+          const next=(await preview(current)).approvalRef;
+          assert(await simulateReview(next));
+          check("Different grant refused. Intercept consumes one approval without calling either provider",
+            !(await execute(current,next,other.access_token)).executed && (await execute(current,next)).lookup==="held" &&
+            !(await execute(current,next)).executed && !outbound.length);
+          const pair={fromPostcode:"ZZ1 1AA",toPostcode:"ZZ8 8BB"};
+          const straightLineMiles=new Map<string,number>();
+          fallback=true;
+          const missing=await getChainRoutes([pair],{straightLineMiles});
+          check("Driving failure offers a straight-line estimate without road time",!Object.keys(missing).length &&
+            (straightLineMiles.get("ZZ1 1AA__ZZ8 8BB")??0)>0 && await prisma.postcodeRoute.count()===1);
+          fallback=false;
+          const live=await getChainRoutes([pair,pair],{straightLineMiles});
+          const again=await read();
+          check("Synthetic route service receives only the postcode pair then coordinates, once per lookup. The saved result is reusable",
+            outbound.length===4 && outbound[0].body===JSON.stringify({postcodes:["ZZ1 1AA","ZZ8 8BB"]}) &&
+            !outbound[1].url.includes("ZZ") && !outbound[1].url.includes("Baseline") &&
+            live["ZZ1 1AA__ZZ8 8BB"]?.viaRoads.join()==="A42" && again.journeys.some((m:Move)=>m.via?.join()==="A42"&&m.minutes===2));
+          await prisma.chainLink.update({where:{id:branch.id},data:{forkFromLinkId:"fic-link-b1"}});
+          check("A dangling fork cannot associate a hidden chain with this sale",!(await read()).journeys);
+        } finally {
+          globalThis.fetch=originalFetch;
+          if(previousKey===undefined) delete process.env.ORS_API_KEY; else process.env.ORS_API_KEY=previousKey;
+        }
+        console.log("CHAIN JOURNEY CHECKS PASSED",passed);
+        return;
+      }
       if (process.argv.includes("--chain-composer")) {
         const { matchesReviewedCompose } = await import("@/lib/services/mcp-composed-mail");
         const { loadApproval } = await import("@/lib/mcp/http/confirm-page");

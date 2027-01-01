@@ -18,6 +18,16 @@ The table records some local evidence on 114 of 114 rows, including failed compa
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
 
+### Chain journeys
+
+- [x] [Group chain mail](https://github.com/ellis-askey/sales-progressor/commit/ea07a71a) matched GitHub. W044 now accepts journeysForSale alone on `get_chain_workspace`. [Journey lookup](../../../lib/services/mcp-chain-journeys.ts) checks the current file, chain and user before reading saved routes. Follows the household up each section and into a branch. Main positions count from the bottom. Chat omits postcodes, contact details and coordinates. Check for missing postcodes and same-postcode moves.
+- [x] Give the returned lookup as change on `preview_manage_sale_activity` and `manage_sale_activity` with the same saleRef. Review missing postcodes and both services in TSP each time. On a live lookup only postcodes go to postcodes.io and coordinates to OpenRouteService. Check the connection, access, chain, postcodes and remaining lookups again after approval. [Existing map service](../../../lib/services/chain-routes.ts) keeps its app defaults. Distinguish saved driving miles and time from a straight-line estimate when routing is unavailable.
+- [x] [Pilot](../../../scripts/mcp-pilot-verify.ts) passed 132 checks with --chain-journeys. The first runs missed a route cached in the opposite order. Fixed and retested both directions, including a postcode without commas or spaces. Also tested other agency, broken fork, old approval, changed postcode, simulated routing outage, cache reuse and held requests. No real locations shared. The first local browser run returned 404 on registration. Both signed-in Chromium cases passed on a fresh run, including review of the two missing postcodes and held lookup. Stripe.js unavailable locally. Initial 404 cause unconfirmed.
+- [x] The active [chain drawer](../../../components/chain/ChainDrawer.tsx) manages individual links. Whole-chain delete and bulk patch are found only in unmounted ChainWidget implementations. Those handlers remain in TSP. Revisit if mounted. Reviewed [portal settings and costs](../../../app/actions/portal.ts) with consumer token and agent preview bypass, and [Other professionals](../../../app/actions/professionals.ts) with identical superadmin checks in OverviewPanel and server. Excluded these five actions. Professional handover costs remain open. Keep first-sale portal prompt dismissal with the actual form. Despite the telemetry comment on the [skip handler](../../../app/api/agent/portal-invite-skip/route.ts), the [new sale page](../../../app/agent/transactions/new/page.tsx) reads the count to hide that prompt.
+- [x] Passed 448 general pilot, 46 HTTP, 172 acceptance and 615 focused checks. TypeScript passed after regenerating the duplicated tail of a local Next.js validator. No generated files included.
+- [x] **Help impact** W044 and W114 finish. [Private proposals](../../../prisma/migrations/20270101092000_help_chain_journeys/migration.sql) for chain viewers and enabled professionals cover provider review, estimate types and positions. Reviewed linked guides, registry, migration and unmatched tests. No publication.
+- [ ] Independent review, matching staging revision, Claude and ChatGPT with delivery held. Live provider outcomes require separate verification.
+
 ### Group chain messages
 
 - [x] [Personal chain notices](https://github.com/ellis-askey/sales-progressor/commit/6524fd84) matched GitHub. W048 and W067 use TSP’s [shared chain draft](../../../lib/services/chain-email-draft.ts) for the street-line subject and people. Give `prepare_email` a chain choice and explicitly select shareLatest or omit progress with false. Review the returned compose.chain selection with individual To, Cc or Bcc references on `preview_email`. Only `send_email` after the signed-in approval can queue the message. It does not count as a chase. The [experimental question writer](../../../app/actions/chain-email.ts) is founder-only and remains excluded.
@@ -1234,7 +1244,7 @@ Record a test reference in the relevant column only after checking the business 
 | completion.confirm | Confirm actual completion | D | `preview_confirm_completion` `confirm_completion` | Check actual date, prior exchange, changed plans and duplicates | [Pre-exchange refusal, changed date, other connection, replay and both sides](#sale-outcome-checks) | — | — |
 | help.w112 | Record key collection | D | `get_handover` `preview_record_handover` `record_handover` | Check collection and correction on exchanged and completed sales | [Pilot](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w043 | Read the diary and performance | D | `get_reporting` `get_pipeline_overview` | Compare diary, completed records, audience fees and samples in both clients | [Completions](#completion-diary-and-performance) | — | — |
-| help.w044 | Start or locate a chain | P | `get_chain_workspace` `get_chain_status` `preview_grow_chain` `grow_chain` `get_work_queue` `preview_manage_sale_activity` `manage_sale_activity` | [Prompt dismissal](#hub-diary-and-file-follow-up). First-use permissions and managed accounts | [Chain setup](#chain-setup-verification) · [Matching sales and agents](#matching-sales-and-agents) | — | — |
+| help.w044 | Start or locate a chain | P | `get_chain_workspace` `get_chain_status` `preview_grow_chain` `grow_chain` `get_work_queue` `preview_manage_sale_activity` `manage_sale_activity` | [Prompt dismissal](#hub-diary-and-file-follow-up). First-use permissions and managed accounts | [Chain setup](#chain-setup-verification) · [Matching sales and agents](#matching-sales-and-agents) · [Map](#chain-journeys) | — | — |
 | help.w045 | Connect or rearrange a link | P | `get_chain_workspace` `preview_manage_chain_structure` `manage_chain_structure` `set_chain_solicitor` `get_chain_checkins` `preview_manage_sale_activity` `manage_sale_activity` `preview_grow_chain` `grow_chain` | Shared links, branches and alternative role checks | [No chain and ordering](#chain-setup-verification) · [Same person](#matching-one-person) · [Private label and note checks](#search-details-labels-and-solicitor-notes) · [Matching sales and agents](#matching-sales-and-agents) | — | — |
 | help.w046 | Invite a neighbouring agent | D | `get_chain_checkins` `preview_manage_sale_activity` `manage_sale_activity` `preview_invite_chain_neighbour` `invite_chain_neighbour` | [Agent changes](#search-details-labels-and-solicitor-notes), audience and delivery restrictions | [Approval, held invitation, replay and link revocation](../../../scripts/mcp-canonical-verify.ts) · [Chain notices](#personal-chain-notices) | — | — |
 | help.w047 | Respond to an invitation | T | `get_connection_info` | Claim, authenticate, confirm or decline invitation | [Directions only](#account-and-device-destinations) | — | — |
@@ -1323,10 +1333,10 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 283 | 56 |
-| G | 29 | 58 |
-| H | 65 | 34 |
-| X | 16 | 27 |
+| R | 283 | 57 |
+| G | 24 | 54 |
+| H | 65 | 35 |
+| X | 21 | 29 |
 
 - **R** has a related MCP operation to investigate. It can be a subset. For example, a chain can be created through MCP. Starting a chain and connecting its first neighbour atomically from the Hub needs a separate check.
 - **G** needs investigation or implementation. No close operation has been mapped for this step. Include conditional actions, historical controls and preparatory reads in that investigation. Do not create capabilities for disabled features.
@@ -1477,12 +1487,12 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [onward](../../../app/actions/onward.ts) | `confirmOnwardSellerStepAction` `confirmOnwardStepAction` `confirmRelatedBuyerStepAction` `confirmRelatedSaleStepAction` `getOnwardSellerViewAction` `getOnwardTrackerViewAction` `getRelatedBuyerViewAction` `getRelatedSaleViewAction` `openOnwardSellerAction` `openOnwardTrackerAction` `openRelatedBuyerAction` `openRelatedSaleAction` `setOnwardRelatedAddressAction` `setOnwardSellerTypeFactsAction` `setOnwardTypeFactsAction` `setRelatedBuyerTypeFactsAction` `setRelatedSaleTypeFactsAction` `undoOnwardSellerStepAction` `undoOnwardStepAction` `undoRelatedBuyerStepAction` `undoRelatedSaleStepAction` `previewOnwardNudgeAction` `sendOnwardNudgeAction` | — | — | `get_chain_checkins` `preview_grow_chain` `grow_chain` `prepare_email` `preview_email` `send_email` |
 | [onward-people](../../../app/actions/onward-people.ts) | `getOnwardMatchContextAny` `saveOnwardPersonTiesAction` | — | — | `get_chain_checkins` `preview_grow_chain` `grow_chain` |
 | [pending-inbound](../../../app/actions/pending-inbound.ts) | `dismissPendingEmailAction` `dismissPendingEmailsAction` `filePendingEmailAction` `filePendingEmailsAction` | — | — | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` |
-| [portal](../../../app/actions/portal.ts) | — | `portalSaveCostsAction` `portalSaveSettingsAction` | — | — |
+| [portal](../../../app/actions/portal.ts) | — | — | — | — | `portalSaveCostsAction` `portalSaveSettingsAction` |
 | [portal-display](../../../app/actions/portal-display.ts) | `setAgencyAiExplainEmail` `setAgencyAutoInvite` `setAgencyPortalDisplay` `setTransactionKeyDatesOverride` | — | — | `change_business_settings` `get_automation_state` `preview_amend_sale_details` `amend_sale_details` |
 | [portal-glass](../../../app/actions/portal-glass.ts) | — | — | `updatePortalGlassPicksAction` | — |
 | [portal-invite](../../../app/actions/portal-invite.ts) | `inviteNewClientToPortalAction` `resendPortalInviteAction` | — | — | `invite_to_portal` |
 | [portal-preview](../../../app/actions/portal-preview.ts) | — | — | `getOrCreateBusinessPreviewPortalUrl` `getOrCreatePreviewPortalUrl` `regenerateBusinessPreviewLink` `regeneratePreviewLink` | — |
-| [professionals](../../../app/actions/professionals.ts) | — | `addProfessionalAction` `removeProfessionalAction` `updateProfessionalAction` | — | — |
+| [professionals](../../../app/actions/professionals.ts) | — | — | — | — | `addProfessionalAction` `removeProfessionalAction` `updateProfessionalAction` |
 | [profile](../../../app/actions/profile.ts) | `addProfilePhone` `updateProfileAction` | — | — | `change_personal_settings` | `markProgressorWelcomeSeenAction` `markWelcomeSeenAction` |
 | [progression-clients](../../../app/actions/progression-clients.ts) | `addClientAgencyAction` `editClientPersonAction` `makeClientMainContactAction` `reinstateClientAgencyAction` `reinstateClientPersonAction` `removeClientAgencyAction` `removeClientPersonAction` `renameClientAgencyAction` `requestConnectAgencyAction` `respondToConnectionRequestAction` `saveBusinessAutomationAction` `saveInvoiceDesignAction` `saveProgressorChasePrefsAction` `setBusinessInviteMode` `setBusinessMemberViewAllAction` `setBusinessPortalDefaultAction` `setBusinessShowTimeOnFileToAgentsAction` `setClientFeeModelAction` `setClientInvoicePaidAction` `setClientPersonFileAccessAction` `updateBusinessBillingPointAction` `updateBusinessIdentityAction` `updateBusinessShortNameAction` `updateInvoiceScheduleAction` `withdrawConnectionRequestAction` | `sendClientInvoiceAction` `updateBusinessVatAction` | `cancelBusinessPlanAction` `cancelClientInviteAction` `cancelTeamInviteAction` `createClientSetupLinkAction` `inviteClientColleagueAction` `inviteTeamMemberAction` `reactivateBusinessPlanAction` `reinstateTeamMemberAction` `removeTeamMemberAction` `resendClientInviteAction` `resendClientPersonInviteAction` `resendTeamInviteAction` `syncBusinessSubscriptionAction` | `change_business_settings` `get_business_settings` `preview_change_business_settings` |
 | [progression-migration](../../../app/actions/progression-migration.ts) | — | `migrateSaleAction` | — | — |
@@ -1653,7 +1663,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | `POST /api/agent/milestone-emails/save` | R | `preview_change_business_settings` `change_business_settings` |
 | `GET /api/agent/notifications` | R | `get_notifications` |
 | `GET /api/agent/onboarding-progress` | R | `get_personal_settings` |
-| `POST /api/agent/portal-invite-skip` | G | — |
+| `POST /api/agent/portal-invite-skip` | H | — |
 | `DELETE /api/agent/push-subscribe` | H | — |
 | `POST /api/agent/push-subscribe` | H | — |
 | `POST /api/agent/pwa` | H | — |
@@ -1715,12 +1725,12 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | `GET /api/broker-firms/[id]/handlers` | R | `find_broker` |
 | `POST /api/broker-firms/[id]/handlers` | G | — |
 | `POST /api/chain/dismiss-decline` | R | `get_chain_checkins` `preview_manage_sale_activity` `manage_sale_activity` |
-| `POST /api/chain/routes` | G | — |
+| `POST /api/chain/routes` | R | `get_chain_workspace` `preview_manage_sale_activity` `manage_sale_activity` |
 | `GET /api/chains` | R | `grow_chain` `get_chain_workspace` |
 | `POST /api/chains` | R | `grow_chain` `get_chain_workspace` |
-| `DELETE /api/chains/[id]` | G | — |
+| `DELETE /api/chains/[id]` | X | — |
 | `GET /api/chains/[id]` | R | `get_chain_status` |
-| `PATCH /api/chains/[id]` | G | — |
+| `PATCH /api/chains/[id]` | X | — |
 | `GET /api/chains/[id]/link-candidates` | R | `get_chain_workspace` |
 | `POST /api/chains/[id]/links` | R | `grow_chain` |
 | `DELETE /api/chains/[id]/links/[linkId]` | R | `manage_chain_structure` |

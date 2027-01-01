@@ -35,7 +35,7 @@ function extractViaRoads(segments: { steps?: { name?: string; distance?: number 
   return (classified.length ? classified : all).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([n]) => n);
 }
 
-async function geocode(postcodes: string[]): Promise<Record<string, LatLng>> {
+async function geocode(postcodes: string[], signal?: AbortSignal): Promise<Record<string, LatLng>> {
   const unique = Array.from(new Set(postcodes.map((p) => p.toUpperCase()).filter(Boolean)));
   const out: Record<string, LatLng> = {};
   for (let i = 0; i < unique.length; i += 100) {
@@ -43,6 +43,7 @@ async function geocode(postcodes: string[]): Promise<Record<string, LatLng>> {
     try {
       const res = await fetch("https://api.postcodes.io/postcodes", {
         method: "POST",
+        ...(signal ? { signal } : {}),
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ postcodes: chunk }),
       });
@@ -57,12 +58,12 @@ async function geocode(postcodes: string[]): Promise<Record<string, LatLng>> {
   return out;
 }
 
-async function fetchORS(o: LatLng, d: LatLng): Promise<RouteResult | null> {
+async function fetchORS(o: LatLng, d: LatLng, signal?: AbortSignal): Promise<RouteResult | null> {
   const apiKey = process.env.ORS_API_KEY;
   if (!apiKey) return null;
   try {
     const url = `https://api.openrouteservice.org/v2/directions/driving-car?api_key=${apiKey}&start=${o.lng},${o.lat}&end=${d.lng},${d.lat}`;
-    const res = await fetch(url);
+    const res = signal ? await fetch(url, { signal }) : await fetch(url);
     if (!res.ok) return null;
     const json = (await res.json()) as {
       features?: {
@@ -89,7 +90,17 @@ async function fetchORS(o: LatLng, d: LatLng): Promise<RouteResult | null> {
   }
 }
 
-export async function getChainRoutes(legs: LegInput[]): Promise<Record<string, RouteResult>> {
+// Match the chain Map fallback without publishing or storing geocoded points.
+function directMiles(a: LatLng, b: LatLng) {
+  const rad = Math.PI / 180;
+  const h = Math.sin((b.lat - a.lat) * rad / 2) ** 2 +
+    Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin((b.lng - a.lng) * rad / 2) ** 2;
+  return 2 * 3958.8 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+export async function getChainRoutes(legs: LegInput[], options?: {
+  cachedOnly?: boolean; signal?: AbortSignal; straightLineMiles?: Map<string,number>;
+}): Promise<Record<string, RouteResult>> {
   const out: Record<string, RouteResult> = {};
   const norm = legs
     .map((l) => ({
@@ -120,13 +131,19 @@ export async function getChainRoutes(legs: LegInput[]): Promise<Record<string, R
       misses.push(l);
     }
   }
-  if (misses.length === 0) return out;
+  if (misses.length === 0 || options?.cachedOnly) return out;
 
-  const geo = await geocode(Array.from(new Set(misses.flatMap((l) => [l.from, l.to]))));
+  const geo = await geocode(Array.from(new Set(misses.flatMap((l) => [l.from, l.to]))), options?.signal);
   for (const l of misses) {
     const o = geo[l.from], d = geo[l.to];
     if (!o || !d) continue;
-    const r = await fetchORS(o, d);
+    if (options?.straightLineMiles) {
+      if (![o.lat,o.lng,d.lat,d.lng].every(Number.isFinite) || Math.abs(o.lat)>90 || Math.abs(d.lat)>90 ||
+          Math.abs(o.lng)>180 || Math.abs(d.lng)>180) continue;
+      options.straightLineMiles.set(routeKey(l.from,l.to),directMiles(o,d));
+    }
+    if (options?.signal?.aborted) continue;
+    const r = await fetchORS(o, d, options?.signal);
     if (!r) continue;
     out[routeKey(l.from, l.to)] = r;
     // Upsert (not create) — a null-viaRoads row may already exist from before.

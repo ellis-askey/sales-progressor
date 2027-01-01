@@ -545,6 +545,22 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
       .toMatchObject({executed:true,toCount:1,ccCount:1,delivery:"intercepted_held"});
     console.log("Private chain email review named the agent and solicitor, showed the update and held delivery.");
 
+    const paths=js<{lookup:object}>(await account.callTool({name:"get_chain_workspace",arguments:{journeysForSale:env.saleRef}}));
+    expect(JSON.stringify(paths)).not.toContain("ZZ4 4DD");
+    const journeys={saleRef:env.saleRef,change:paths.lookup};
+    const mapReview=js<{approvalUrl:string;approvalRef:string}>(await account.callTool({
+      name:"preview_manage_sale_activity",arguments:journeys,
+    }));
+    await page.goto(mapReview.approvalUrl);
+    await expect(page.getByRole("heading",{name:"Look up driving estimates"})).toBeVisible();
+    await expect(page.getByText(/ZZ2 2BB, ZZ4 4DD/)).toBeVisible();
+    await expect(page.getByText(/No locations will be sent/)).toBeVisible();
+    await page.getByRole("button",{name:"Approve",exact:true}).click();
+    await expect(page.getByRole("heading",{name:"Action approved"})).toBeVisible();
+    expect(js(await account.callTool({name:"manage_sale_activity",arguments:{...journeys,approvalRef:mapReview.approvalRef}})))
+      .toMatchObject({executed:true,lookup:"held"});
+    console.log("Signed-in route review showed both postcodes and held the lookup.");
+
     const wording = { kind: "step", code: "PM9", side: "purchaser", tenure: "freehold", method: "mortgage" };
     const readUpdate = async () => js<{ automatedWording: { version: string; effective: { subject: string } } }>(
       await account.callTool({ name: "get_business_settings", arguments: { section: "automatedWording", wording } })).automatedWording;

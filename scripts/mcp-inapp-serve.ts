@@ -75,7 +75,7 @@ async function main() {
         stubAgentEmail:"neighbour@fic.example",stubPropertyAddress:"3 Example Close, Test town"}});
       await app.chainLink.create({data:{chainId:chainHome.chainId,position:chainHome.position+2,
         branchKey:chainHome.branchKey,createdByUserId:pilot.id,stubAgentName:"Browser Agent",stubAgencyName:"Browser Agency",
-        stubAgentEmail:"browser-agent@fic.example",stubPropertyAddress:"9 Fictional Street, Test town"}});
+        stubAgentEmail:"browser-agent@fic.example",stubPropertyAddress:"9 Fictional Street, Test town, ZZ4 4DD"}});
       // A genuine loss above the immediate neighbour. Keep every position
       // consecutive and the unclaimed agent beside our file for mail review.
       for (const row of await app.chainLink.findMany({where:{chainId:chainHome.chainId},orderBy:{position:"desc"}})) {
@@ -98,7 +98,8 @@ async function main() {
           status:"active",nextDueDate:new Date()}});
         await app.chaseTask.create({data:{transactionId,reminderLogId:log.id,dueDate:new Date()}});
       }
-      await app.propertyTransaction.update({ where: { id: FIC.saleX2 }, data: { agentUserId: pilot.id, chainLinkId:"fic-link-x2" } });
+      await app.propertyTransaction.update({ where: { id: FIC.saleX2 }, data: { agentUserId: pilot.id, chainLinkId:"fic-link-x2",
+        propertyAddress:"2 Onward Street, Alderford, ZZ2 2BB" } });
       await app.chainNodeSolicitor.create({data:{chainLinkId:lostPurchase.id,side:"buyer",sideKey:"agency:"+FIC.agencyA,
         firmName:"Prior Firm",handlerName:"Withdrawn solicitor",handlerEmail:"withdrawn@fic.example"}});
       const agentSide=await app.chainLink.findFirstOrThrow({where:{chainId:chainHome.chainId,stubAgentName:"Browser Agent"}});
