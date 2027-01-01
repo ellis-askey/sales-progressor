@@ -962,6 +962,30 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
       await run(cleared,true);
       expect((await retrieve()).dueDate).toBe(original.dueDate);
       console.log("Signed-in director cleared a personal date, then restored the same overdue date with separate approval.");
+      if (process.env.MCP_CHECK_TODOS==="1") {
+        const focused=js<{history:{events:Array<{text:string}>}}>(await account.callTool({
+          name:"get_personal_settings",arguments:{section:"personalTasks",taskRef:original.taskRef},
+        }));
+        expect(focused.history.events.some(row=>row.text.includes("created"))).toBe(true);
+        type Item={title:string;taskRef:string;saleRef:string;group:string};
+        const tasks=async(section:string)=>js<{items:Item[]}>(await account.callTool({
+          name:"get_work_queue",arguments:{lens:"todos",section,saleRef:env.saleRef},
+        })).items;
+        const open=await tasks("open"), done=await tasks("done"), checks=await tasks("reviews");
+        const mine=open.find(t=>t.title==="Check file title");
+        expect(mine).toMatchObject({saleRef:env.saleRef,group:"Overdue"});
+        expect(checks.some(t=>t.title==="Review file progress")).toBe(true);
+        expect(done.some(t=>t.title==="Concluded example")).toBe(true);
+        expect(open.some(t=>t.title==="Review file progress" || t.title==="Concluded example")).toBe(false);
+        expect(JSON.stringify([open,done,checks])).not.toContain(title);
+        const single=js<{history:{events:Array<{text:string}>}}>(await account.callTool({
+          name:"get_sale_tasks",arguments:{saleRef:env.saleRef,view:"handovers",taskRef:mine!.taskRef},
+        }));
+        expect(single.history.events.some(row=>row.text.includes("created"))).toBe(true);
+        await page.goto(BASE + "/agent/to-do", { timeout: 180000 });
+        await expect(page.getByText("Check file title",{exact:true}).first()).toBeVisible({timeout:60000});
+        console.log("Signed-in director matched an overdue file task in To Do and kept personal, completed and review items separate.");
+      }
     }
 
     const older=js<{drafts:{draftRef:string;address:string}[]}>(await account.callTool({

@@ -65,7 +65,7 @@ export type ReviewsResult = {
   done: ReviewItem[];
 };
 
-function originFromReason(reason: string | null): ReviewOrigin {
+export function originFromReason(reason: string | null): ReviewOrigin {
   if (!reason) return "hold";
   const r = reason.toLowerCase();
   if (r.includes("chain")) return "chain_wait";
@@ -86,7 +86,7 @@ function mineOr(ownerUserId?: string | null): Prisma.PropertyTransactionWhereInp
 // The transaction where-clause for hold-based reviews. Mirrors getExpiredHolds'
 // scoping rule: agency viewers only see holds on files they progress themselves;
 // internal staff see their assigned / all files.
-function holdTxFilter(scope: AccessScope, ownerUserId?: string | null): Prisma.PropertyTransactionWhereInput {
+export function holdTxFilter(scope: AccessScope, ownerUserId?: string | null): Prisma.PropertyTransactionWhereInput {
   if (scope.kind === "all") return { status: "on_hold", serviceType: "outsourced", ...TSP_ONLY_TX_WHERE };
   // Founder lists behave like "all" — god doesn't flood his reviews queue (fix 2026-10-20).
   if (scope.kind === "platform") return { status: "on_hold", serviceType: "outsourced", ...TSP_ONLY_TX_WHERE };
@@ -97,7 +97,7 @@ function holdTxFilter(scope: AccessScope, ownerUserId?: string | null): Prisma.P
 }
 
 // Linked reviews follow file scope. Personal reviews are restricted to their creator.
-function reviewTxFilter(scope: AccessScope, ownerUserId?: string | null): Prisma.PropertyTransactionWhereInput {
+export function reviewTxFilter(scope: AccessScope, ownerUserId?: string | null): Prisma.PropertyTransactionWhereInput {
   // Internal staff (all / assigned) only handle OUTSOURCED files; self-managed
   // files never appear on the internal side. Agency users keep their own.
   if (scope.kind === "all") return { serviceType: "outsourced", ...TSP_ONLY_TX_WHERE };

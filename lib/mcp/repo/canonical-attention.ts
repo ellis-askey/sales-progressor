@@ -640,17 +640,31 @@ export function registerCanonicalAttentionTools(server: McpServer, scope: Access
     {
       title: "Agency-wide attention queue (risk + cross-feature signals)",
       description:
-        "Use lens hub for the Hub diary, attention, bookings, files at risk, quiet files, mortgage dates, relists and chain prompts. Only a listed change can go to preview_manage_sale_activity. Read does not dismiss anything. Otherwise get the whole LIVE book's ATTENTION queue in one call: every live file's canonical fall-through risk (the same engine the app renders), the work-queue alerts the agent surface shows (overdue exchange, no progress 14+ days, solicitor unreachable), and cross-feature signals (open enquiry needing attention, open/blocking checkpoints, active holds, overdue/escalated chases, lastClientContactDays = days since the last RECORDED outbound client touch: an email send, a logged email, or a manually-recorded chase — NOT proof of delivery). COUNTS are EXACT over the whole live book (counts + lensTotals for at_risk/quiet/no_comms/no_solicitor/exchanging); the prioritised list is the top ~30 by severity (each item lists its own lens memberships). To get a SPECIFIC lens's highest-priority files (which may not be in the overall prioritised list), call again with lens=<key> (+ optional limit). Completed/withdrawn sales are excluded (operational surface). Complementary to get_pipeline_overview (stage/exchange/chain). Signals prioritise; they do not replace reviewing a file.",
+        "To find a linked to-do use lens todos. Choose open, done, reviews or completedReviews. Includes shared file checks and active holds with review dates. Use get_personal_settings for personal tasks and general requests. Use lens hub for the Hub diary, attention, bookings, files at risk, quiet files, mortgage dates, relists and chain prompts. Only a listed change can go to preview_manage_sale_activity. Read does not dismiss anything. Otherwise get the whole LIVE book's ATTENTION queue in one call: every live file's canonical fall-through risk (the same engine the app renders), the work-queue alerts the agent surface shows (overdue exchange, no progress 14+ days, solicitor unreachable), and cross-feature signals (open enquiry needing attention, open/blocking checkpoints, active holds, overdue/escalated chases, lastClientContactDays = days since the last RECORDED outbound client touch: an email send, a logged email, or a manually-recorded chase — NOT proof of delivery). COUNTS are EXACT over the whole live book (counts + lensTotals for at_risk/quiet/no_comms/no_solicitor/exchanging); the prioritised list is the top ~30 by severity (each item lists its own lens memberships). To get a SPECIFIC lens's highest-priority files (which may not be in the overall prioritised list), call again with lens=<key> (+ optional limit). Completed/withdrawn sales are excluded (operational surface). Complementary to get_pipeline_overview (stage/exchange/chain). Signals prioritise; they do not replace reviewing a file.",
       inputSchema: {
-        lens: z.enum(["hub", "at_risk", "quiet", "no_comms", "no_solicitor", "exchanging"]).optional().describe("Drill into one lens: return its highest-priority files (may not be in the overall prioritised list). Omit for the default triage."),
-        saleRef: z.string().min(1).max(200).optional().describe("Only for lens hub. Focus on one visible sale."),
-        offset: z.number().int().min(0).max(1000000).optional().describe("For lens hub continue with nextOffset."),
+        lens: z.enum(["todos", "hub", "at_risk", "quiet", "no_comms", "no_solicitor", "exchanging"]).optional().describe("Drill into one lens: return its highest-priority files (may not be in the overall prioritised list). Omit for the default triage."),
+        section: z.enum(["open","done","reviews","completedReviews"]).optional().describe("For lens todos only. Defaults to open."),
+        saleRef: z.string().min(1).max(200).optional().describe("For lens hub or todos. Focus on one visible sale."),
+        offset: z.number().int().min(0).max(1000000).optional().describe("For lens hub or todos continue with nextOffset."),
         limit: z.number().int().min(1).max(200).optional().describe("Size of the prioritised list / per-lens drill-down (default 30, cap 200). Counts are exact regardless."),
       },
     },
     async (a: Record<string, unknown>) => {
       const lens = typeof a.lens === "string" ? a.lens : null;
       const limit = typeof a.limit === "number" ? a.limit : undefined;
+      if (lens === "todos") {
+        return run("get_work_queue", a, async () => {
+          try {
+            const { readFileTodos } = await import("@/lib/services/mcp-todo-workspace");
+            return await readFileTodos({mcp,scope,actor}, {
+              limit, saleRef: typeof a.saleRef==="string" ? a.saleRef : undefined,
+              offset: typeof a.offset==="number" ? a.offset : undefined,
+              section: a.section as "open" | "done" | "reviews" | "completedReviews" | undefined,
+            });
+          } catch { throw new Error("Check To Do access and try again in TSP."); }
+        }, data => data.items.length + " file to-dos returned");
+      }
+      if (a.section !== undefined) return { content: [{ type: "text" as const, text: "Select lens todos for a to-do section." }] };
       if (lens === "hub") {
         return run("get_work_queue", a, async () => {
           try {

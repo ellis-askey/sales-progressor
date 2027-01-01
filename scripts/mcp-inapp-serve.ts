@@ -96,6 +96,14 @@ async function main() {
         await app.propertyTransaction.update({where:{id:file.id},data:{activeBuyerRoundId:round.id,chainLinkId:link.id}});
       }
       fixtureId = pilot.id;
+      if (process.env.MCP_CHECK_TODOS==="1") {
+        const fields={agencyId:FIC.agencyA,createdById:pilot.id,transactionId:FIC.saleX1,dueDate:new Date("2020-03-03")};
+        await app.manualTask.createMany({data:[
+          {...fields,title:"Check file title"},
+          {...fields,title:"Review file progress",isReview:true},
+          {...fields,title:"Concluded example",status:"done"},
+        ]});
+      }
       if (process.env.MCP_CHECK_TASK_UNDO==="1") {
         await app.manualTask.create({ data:{ agencyId:FIC.agencyA,createdById:pilot.id,
           title:"Overdue diary example",dueDate:new Date("2020-01-06") } });

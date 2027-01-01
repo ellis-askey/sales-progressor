@@ -6,6 +6,9 @@ import type { AccountPlan, PrivateTaskChange } from "@/lib/mcp/actions/account-r
 import { progressionBusinessesEnabled } from "@/lib/progression/flags";
 import { checkTaskChange, validateTaskDay } from "./task-change";
 import { checkTaskDate, taskUndo, taskUndoAvailable } from "./mcp-task-date";
+import { taskTimeline } from "./mcp-todo-workspace";
+import { relations } from "./task-alerts";
+import { withHandovers } from "./task-handover";
 import { manualTaskData } from "./manual-tasks";
 
 type Tx = Prisma.TransactionClient;
@@ -38,9 +41,12 @@ export async function readPersonalTasks(db: Tx, me: Member,
   { offset = 0, taskRef, query }: { offset?: number; taskRef?: string; query?: string }) {
   const where = personalWhere(me);
   if (taskRef) {
-    if (offset || query) throw new Error();
-    const row = await db.manualTask.findFirstOrThrow({ where: { ...where, id: taskRef }, select });
-    return { personalTask: describe(row) };
+    if (query) throw new Error();
+    const row = await db.manualTask.findFirstOrThrow({ where: { ...where, id: taskRef }, include: relations });
+    const enabled = await taskUndoAvailable(db, me.id);
+    if (offset && !enabled) throw new Error();
+    const [current] = enabled ? await withHandovers([row],db) : [];
+    return { personalTask: describe(row), ...(current && { history: taskTimeline(current, offset) }) };
   }
   const rows = await db.manualTask.findMany({
     where: { ...where, ...(query ? { title: { contains: query, mode: "insensitive" as const } } : {}) },

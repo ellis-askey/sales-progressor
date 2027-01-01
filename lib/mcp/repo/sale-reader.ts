@@ -60,7 +60,7 @@ export interface SaleReader {
   getTasks(ref: string): Promise<unknown | null>;
   getServiceOptions?(ref: string): Promise<{ destinations: unknown[] } | null>;
   getFileAssignment?(ref: string): Promise<{ owners: unknown[]; progressors: unknown[] } | null>;
-  getHandovers?(ref: string): Promise<{ handovers: unknown[] } | null>;
+  getHandovers?(ref: string, taskRef?: string, offset?: number): Promise<{ handovers: unknown[] } | null>;
   getChain(ref: string): Promise<unknown | null>;
   getContacts(ref: string): Promise<unknown | null>;
   getAutomationState(ref: string): Promise<unknown | null>;
@@ -266,12 +266,12 @@ export class CanonicalSaleReader implements SaleReader {
       userId: this.actor, scopeKind: this.scope.kind, agency: this.scope.kind === "agency" ? this.scope.agencyIds[0] : "(TSP internal)",
     }}, ref);
   }
-  async getHandovers(ref: string) {
+  async getHandovers(ref: string, taskRef?: string, offset?: number) {
     if (!this.actor) return null;
     const { readHandovers } = await import("@/lib/services/mcp-task-requests");
     return readHandovers({mcp: this.db, scope: this.scope, actor: {
       userId: this.actor, scopeKind: this.scope.kind, agency: this.scope.kind === "agency" ? this.scope.agencyIds[0] : "(TSP internal)",
-    }}, ref);
+    }}, ref, taskRef, offset);
   }
   getChain(ref: string) { return canonicalChain(this.db, this.scope, ref); }
   getContacts(ref: string) { return canonicalContacts(this.db, this.scope, ref); }

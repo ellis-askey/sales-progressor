@@ -5420,6 +5420,106 @@ async function main() {
         check("Completing a general request updates the creator’s list and blocks stale versions",
           (await general(note,generalFinish.approvalRef,t2)).executed && (await requests()).handovers[0].status === "done" &&
           !(await general(note,undefined,t2)).approvalRef);
+        if (process.argv.includes("--todo-workspace")) {
+          // Test file isolation between two enabled offices, past the tenant gate.
+          await prisma.agency.update({where:{id:FIC.agencyB},data:{mcpEnabled:true}});
+          const unrelated = await prisma.user.create({data:{ agencyId:FIC.agencyB,name:"Other office",role:"director",
+            email:"unrelated-office@example.invalid",mcpEnabled:true }});
+          const different = (await login(unrelated.id,unrelated.sessionVersion,scope,extras)).access_token;
+          await prisma.propertyTransaction.update({where:{id:saleRef},data:{agentUserId:id}});
+          const queue = (section: string, token = t, options:object={}) =>
+            invoke("get_work_queue", {lens:"todos",saleRef,section,...options}, token);
+          const detail = (taskRef:string, token=t, offset=0) =>
+            invoke("get_sale_tasks",{saleRef,view:"handovers",taskRef,offset},token);
+          const assigned = await detail(task.taskRef);
+          const closed = await queue("done");
+          const completed = await invoke("get_personal_settings", {section:"taskRequests",taskRef:item.taskRef}, t);
+          const timeline = assigned.history.events.map((e:{text:string})=>e.text).join(" ");
+          check("A completed request stays in the correct workspace. History explains the handover without contacts",
+            closed.total===1 && closed.items[0].taskRef===task.taskRef && (await queue("done",t2)).total===1 &&
+            !(await queue("done",t1)).total && assigned.handovers.length===1 &&
+            timeline.includes("assigned") && timeline.includes("nudged") && timeline.includes("completed") &&
+            timeline.includes("shared an update") && !/@|photoStoragePath|payload|actorId/.test(JSON.stringify(assigned.history)) &&
+            !(await detail(task.taskRef,t1)).history && !(await detail(item.taskRef)).history);
+          check("Only the named parties can see a general task history. Checking does not resend or clear the reminder",
+            completed.history.events.some((e:{text:string})=>e.text.includes("nudged")) &&
+            !(await invoke("get_personal_settings", {section:"taskRequests",taskRef:item.taskRef},t1)).history &&
+            !(await invoke("get_personal_settings", {section:"taskRequests",taskRef:task.taskRef},t)).history &&
+            !(await detail(task.taskRef,t,25)).history.events.length && await alerts("task_nudge",p2.id)===1);
+          const seed = {agencyId:FIC.agencyA, transactionId:saleRef, createdById:id, dueDate:new Date("2020-10-01")};
+          const own = await prisma.manualTask.create({data:{...seed,title:"Own overdue example"}});
+          const waiting = await prisma.manualTask.create({data:{...seed,title:"Colleague example",assignedToId:p2.id}});
+          const shared = await prisma.manualTask.create({data:{...seed,title:"Shared file check",createdById:p1.id,isReview:true}});
+          const doneReview = await prisma.manualTask.create({data:{...seed,title:"Closed check",isReview:true,status:"done"}});
+          const unlinked = await prisma.manualTask.create({data:{...seed,title:"Private deadline",transactionId:null}});
+          await prisma.manualTask.createMany({data:[
+            {...seed,title:"Not a task",isPossible:true}, {...seed,title:"Private review",transactionId:null,isReview:true},
+            {...seed,title:"Other private task",createdById:p1.id}, {...seed,title:"Internal example",isInternalSelfAssigned:true}
+          ]});
+          const open = await queue("open",t,{limit:1});
+          const more = await queue("open",t,{limit:1,offset:open.nextOffset});
+          const all = [...open.items,...more.items];
+          check("File to-dos use the existing group and UK day. Page boundaries and separate personal access hold",
+            open.total===2 && open.dueTodayOrOverdue===1 && open.nextOffset===1 && more.nextOffset===null &&
+            all.some(x=>x.taskRef===own.id && x.group==="Overdue") &&
+            all.some(x=>x.taskRef===waiting.id && x.group==="waiting") &&
+            !JSON.stringify(all).includes("Private") && !(await queue("open",different)).total &&
+            (await queue("open",t2)).items.some((x:{taskRef:string})=>x.taskRef===waiting.id));
+          const single = await invoke("get_personal_settings",{section:"personalTasks",taskRef:unlinked.id});
+          check("A private task has its own history and remains separate from file operations",
+            single.history.events.length===1 && single.history.events[0].text.includes("created") &&
+            !(await detail(unlinked.id)).history &&
+            !(await invoke("get_personal_settings",{section:"personalTasks",taskRef:unlinked.id},t2)).history);
+          const reviewItems = await queue("reviews");
+          check("A file review is shared. A finished review and private review stay off the open list",
+            reviewItems.items.length===1 && reviewItems.items[0].taskRef===shared.id && reviewItems.dueTodayOrOverdue===1 &&
+            (await queue("completedReviews")).items[0].taskRef===doneReview.id &&
+            !(await detail(shared.id)).history);
+          const finishCheck = {taskId:shared.id,idempotencyKey:"shared-finish-only-once"};
+          const reopen = {taskId:shared.id,action:"reopen",idempotencyKey:"shared-reopen-only-once"};
+          check("A shared check can be finished once, never rewritten by another user or reassigned",
+            !(await invoke("amend_task",{taskId:shared.id,title:"Wrong title"})).taskId &&
+            !(await invoke("manage_task",{action:"assign",taskId:shared.id,assigneeUserId:p2.id})).taskId &&
+            !(await invoke("complete_task",{taskId:shared.id},different)).taskId &&
+            (await invoke("complete_task",finishCheck)).status==="done" &&
+            (await invoke("complete_task",finishCheck)).duplicate && (await queue("completedReviews")).total===2 &&
+            !(await queue("reviews")).total && await alerts("task_completed",p1.id)===1);
+          const reopened = await invoke("manage_task",reopen);
+          const refreshed = await prisma.manualTask.findUniqueOrThrow({where:{id:shared.id}});
+          check("Reopening a shared check restores the original task with its date, clears completion and alerts its author once",
+            reopened.status==="open" && (await invoke("manage_task",reopen)).duplicate &&
+            !refreshed.completedAt && refreshed.title===shared.title && refreshed.dueDate?.getTime()===seed.dueDate.getTime() &&
+            refreshed.createdById===p1.id && (await queue("reviews")).items[0].taskRef===shared.id &&
+            await alerts("task_reopened",p1.id)===1 && (await queue("completedReviews")).total===1);
+          const holdRow = await prisma.transactionHoldPeriod.create({data:{transactionId:saleRef,startedById:id,
+            startedAt:new Date("2020-01-03"),plannedEndAt:new Date("2020-02-14"),reason:"Chain timing example"}});
+          check("An active file does not show a stale hold as a review", (await queue("reviews")).total===1);
+          await prisma.propertyTransaction.update({where:{id:saleRef},data:{status:"on_hold"}});
+          const withHold = await queue("reviews");
+          check("A planned return and shared task appear separately on a held sale",
+            withHold.dueTodayOrOverdue===2 && withHold.total===2 && withHold.items[0].kind==="chain_wait" &&
+            !withHold.items[0].taskRef && !JSON.stringify(withHold).includes("Chain timing example"));
+          await prisma.transactionHoldPeriod.update({where:{id:holdRow.id},data:{endedAt:new Date()}});
+          check("Ending the hold removes just the return date. A different agency sees no task or review",
+            (await queue("reviews")).total===1 && !(await queue("reviews",different)).total &&
+            !(await detail(own.id,different)).history);
+          await prisma.user.update({where:{id:p2.id},data:{canViewAllFiles:false}});
+          check("An in-house progressor can still see the task assigned to them on their current file",
+            (await queue("open",t2)).items.some((x:{taskRef:string})=>x.taskRef===waiting.id) &&
+            !!(await detail(waiting.id,t2)).history);
+          await prisma.propertyTransaction.update({where:{id:saleRef},data:{assignedUserId:id}});
+          check("Losing the sale removes the linked task, counts, shared review and timeline even with the old task id",
+            !(await queue("open",t2)).total && !(await queue("done",t2)).total &&
+            !(await queue("reviews",t2)).total && !(await detail(waiting.id,t2)).history);
+          const addressed = async()=>invoke("get_personal_settings",{section:"taskRequests",taskRef:item.taskRef},t2);
+          check("An unlinked request also requires active agency coverage for the recipient",
+            !(await addressed()).history && !!(await invoke("get_personal_settings",
+              {section:"taskRequests",taskRef:item.taskRef})).history);
+          await prisma.propertyTransaction.update({where:{id:saleRef},data:{assignedUserId:p2.id,status:"active"}});
+          check("Returning to an active file restores the eligible recipient’s general history",
+            (await addressed()).history.events.some((e:{text:string})=>e.text.includes("completed")));
+          await prisma.user.update({where:{id:p2.id},data:{canViewAllFiles:p2.canViewAllFiles}});
+        }
         if (process.argv.includes("--task-date-undo")) {
           const second = (await login(id, user.sessionVersion, scope, extras)).access_token;
           const personal = (task: object, approvalRef?: string, token = t) => invoke(
@@ -11952,9 +12052,15 @@ async function main() {
         approvalRef: approval.approvalRef, correspondenceRef: ownMail.id };
       const failures = [];
       for (const tool of catalog.filter(t => readTools.has(t.name))) {
-        const input = Object.fromEntries(Object.entries(samples).filter(([key]) => Object.hasOwn(tool.inputSchema.properties ?? {}, key)));
+        // The section enum belongs to each tool. A buyer introduction is a handover, not a queue.
+        const input = tool.name === "get_work_queue" ? {saleRef: FIC.saleX1, lens: "todos", section: "open"}
+          : Object.fromEntries(Object.entries(samples).filter(([key]) => Object.hasOwn(tool.inputSchema.properties ?? {}, key)));
         try {
           const response = await call(tool.name, input);
+          if (tool.name === "get_work_queue") {
+            const queue = JSON.parse(response[1].text);
+            assert(queue.lens === "todos" && queue.section === "open" && Array.isArray(queue.items));
+          }
           const text = response.map(row => row.text).join("\n");
           if (tool.name === "get_correspondence" && !text.includes("Example progress update for review")) failures.push(tool.name);
           if (!text || /prisma|permission denied|unexpected error|failed to|could not load|couldn't load|internal server error/i.test(text) ||

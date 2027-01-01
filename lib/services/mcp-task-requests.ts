@@ -18,6 +18,7 @@ import { touchLastActivity } from "./activity";
 import { eligibleTaskAssignees, requestRecipients, resolveTaskRoutes } from "./task-routing";
 import { checkTaskChange, validateTaskDay } from "./task-change";
 import { relations, sendTaskNudge, taskAlert } from "./task-alerts";
+import { taskTimeline } from "./mcp-todo-workspace";
 import { withHandovers } from "./task-handover";
 import { checkTaskDate, taskUndo, taskUndoAvailable } from "./mcp-task-date";
 
@@ -65,19 +66,21 @@ async function audience(db: SaleDb, { identity, scope, saleId }: Viewer): Promis
 
 async function list(db: SaleDb, viewer: Viewer, opts: { taskRef?: string; offset?: number; query?: string }, allowedIds?: string[]) {
   const { taskRef, offset = 0, query } = opts;
-  if (taskRef && (offset || query)) throw refuse();
+  if (taskRef && query) throw refuse();
   const where = await audience(db, viewer);
   const rows = await db.manualTask.findMany({ where: { ...where,
     ...(allowedIds ? { id: { in: allowedIds } } : taskRef ? { id: taskRef } : {}),
     ...(query ? { title: { contains: query, mode: "insensitive" } } : {}) },
     include: relations, orderBy: [{status: "asc"}, {createdAt: "desc"}, {id: "asc"}],
-    ...(allowedIds ? {} : {skip: offset, take: 26}) });
+    ...(allowedIds || taskRef ? {} : {skip: offset, take: 26}) });
   const shown = allowedIds ? rows : rows.slice(0,25);
   const ready = await taskUndoAvailable(db, viewer.identity.id);
   const routed = await resolveTaskRoutes(shown, viewer.scope, viewer.identity.id, db);
   if (taskRef && !routed.length) throw refuse();
   const tasks = await withHandovers(routed, db);
+  if (taskRef && offset && !ready) throw refuse();
   return {
+    ...(taskRef && ready && tasks[0] ? { history: taskTimeline(tasks[0], offset) } : {}),
     handovers: tasks.map(t => describe(t, viewer.identity.id, ready)),
     assignable: ready ? (await eligibleTaskAssignees(sessionForIdentity(viewer.identity), viewer.saleId, db))
       .map(p => ({ref: p.id, name: p.name, role: p.role})) : [],
@@ -138,13 +141,15 @@ export async function readRequests(db: SaleDb, identity: McpIdentityRow,
   return { ...tasks, ...(route && { teamNote: route.view }) };
 }
 
-export async function readHandovers(ctx: SaleClient, saleId: string) {
+export async function readHandovers(ctx: SaleClient, saleId: string, taskRef?: string, offset = 0) {
   try {
+    if (offset && !taskRef) throw refuse();
     const { who } = await currentSale(prisma, ctx, saleId);
     const visible = await ctx.mcp.withScope(ctx.scope, tx => tx.manualTask.findMany({
-      where: { transactionId: saleId, ...linkedTaskWhere(ctx.scope, who.id), isReview: false }, select: { id: true },
+      where: { transactionId: saleId, ...linkedTaskWhere(ctx.scope, who.id), isReview: false,
+        ...(taskRef && { id: taskRef, sourceMessageId: null }) }, select: { id: true },
     }));
-    return await list(prisma, { scope: ctx.scope, identity: who, saleId }, {}, visible.map(t => t.id));
+    return await list(prisma, { scope: ctx.scope, identity: who, saleId }, {taskRef, offset}, visible.map(t => t.id));
   } catch { return null; }
 }
 
