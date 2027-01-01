@@ -2,6 +2,7 @@ import "server-only";
 import type { Session } from "next-auth";
 import type { Prisma } from "@prisma/client";
 import { getAccessScope, scopeOwnershipWhere } from "@/lib/security/access-scope";
+import { canAgentAccessFile } from "@/lib/security/agent-file-access";
 import { prisma } from "@/lib/prisma";
 import { canManageStub, ownershipFromLinkRow, loadChainEditContext } from "@/lib/chain/stub-permissions";
 import { chainEmailSubject } from "@/lib/chain/chain-email";
@@ -70,17 +71,17 @@ export async function chainEmailDraftFor(
   const owned = await db.propertyTransaction.findFirst({
     where: scopeOwnershipWhere(scope, transactionId),
     select: {
-      id: true, serviceType: true, propertyAddress: true,
+      id: true, serviceType: true, propertyAddress: true, agentUserId: true, assignedUserId: true, activeBuyerRoundId: true,
       agentUser: { select: { id: true, name: true, email: true, image: true, firmName: true } },
       chainLink: { select: { chainId: true } },
     },
   });
-  if (!owned) return { ok: false, error: "You don't have access to this sale." };
+  if (!owned || !await canAgentAccessFile(session, owned)) return { ok: false, error: "You don't have access to this sale." };
   if (!owned.chainLink) return { ok: false, error: "This sale isn't in a chain yet." };
   const chainId = owned.chainLink.chainId;
 
   // Build the "Share our latest" block in parallel with the chain reads below.
-  const summaryPromise = buildSaleShareSummary(transactionId, reader);
+  const summaryPromise = buildSaleShareSummary(transactionId, reader ?? { db, activeBuyerRoundId: owned.activeBuyerRoundId });
 
   const links = await db.chainLink.findMany({
     where: { chainId },
@@ -88,7 +89,7 @@ export async function chainEmailDraftFor(
       id: true, position: true, transactionId: true,
       stubPropertyAddress: true, stubAgencyName: true, stubAgentName: true, stubAgentEmail: true,
       stubAgentPhone: true, stubNotes: true,
-      claimedByUserId: true, createdByUserId: true,
+      claimedByUserId: true, createdByUserId: true, stubSearchStatus: true, stubSearchBrief: true,
       createdBy: { select: { agencyId: true } },
       transaction: { select: { propertyAddress: true, agencyId: true, assignedUserId: true, agentUserId: true, progressionBusinessId: true } },
     },
@@ -104,8 +105,22 @@ export async function chainEmailDraftFor(
     .map((l) => splitComposeAddress(l.transaction?.propertyAddress ?? l.stubPropertyAddress ?? "").line1)
     .filter(Boolean);
 
-  // Recipients = every OTHER sale's agent (exclude your own link).
-  const others = links.filter((l) => l.transactionId !== transactionId);
+  // A client still looking for a property can occupy a link. That never
+  // makes them an agent, even if their address also appears on another link.
+  const clients = await db.contact.findMany({
+    where: { propertyTransactionId: transactionId, roleType: { in: ["vendor", "purchaser"] } },
+    select: { email: true },
+  });
+  const excluded = new Set(clients.map(c => c.email?.trim().toLowerCase()).filter(Boolean));
+  const others = links.filter(l => {
+    if (l.transactionId === transactionId) return false;
+    if (!l.transactionId && (!l.stubPropertyAddress?.trim() || l.stubSearchStatus || l.stubSearchBrief)) {
+      if (l.stubAgentEmail) excluded.add(l.stubAgentEmail.trim().toLowerCase());
+      return false;
+    }
+    return true;
+  });
+  const professional = (p: ChainEmailAgent) => !p.email || !excluded.has(p.email.trim().toLowerCase());
 
   // Claimed links point at a real user (the agency that joined) — batch their
   // name + email + photo. Stub links carry the neighbour details you entered.
@@ -209,8 +224,8 @@ export async function chainEmailDraftFor(
       anchorTransactionId: transactionId,
       chainId,
       subject: chainEmailSubject(firstLines),
-      agents,
-      solicitors,
+      agents: agents.filter(professional),
+      solicitors: solicitors.filter(professional),
       shareSummaryHtml: shareInner ? `<div data-cem-share="1">${shareInner}</div>` : null,
       canComposeFullChain,
     },

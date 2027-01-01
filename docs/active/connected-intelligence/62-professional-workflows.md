@@ -93,6 +93,14 @@ Guide counts cannot establish a percentage of professional functionality. Use th
 - [x] **Help impact** W028 finish and W046 start have [private proposals](../../../prisma/migrations/20270102010440_help_chain_responses_guard/migration.sql). The assistant access rules in W114 are unchanged. No release.
 - [ ] Confirm the affected positions, closed work and one receipt per eligible neighbour on reviewed staging with approved test addresses in TSP and each hosted client.
 
+### Current buyer and recipients in group drafts
+
+- [x] [Chain replies](https://github.com/ellis-askey/sales-progressor/commit/4b601d81) matched GitHub. W048 and W067. The [TSP draft](../../../lib/services/chain-email-draft.ts) and [assistant](../../../lib/services/mcp-chain-composer.ts) leave clients and people still searching out of the agent list, including a second entry with the same address. Check the file before returning a draft. The [shared progress block](../../../lib/chain/share-summary.ts) uses only file milestones and the current buyer. Decline a stale buyer selection. No edits to saved drafts or mail history.
+- [x] The [group email pilot](../../../scripts/mcp-pilot-verify.ts) passed 148 checks. Compared former and current mortgage offers, contract pack, later replacement, client aliases, missing agent address, restricted staff, changed permissions and delivery checks. No real messages.
+- [x] Local checks passed. The 148 group composer checks included both native ways to add progress, the assistant preview, delayed handoff and removal of access. Also 218 acceptance checks, 768 tests in 86 suites and TypeScript. Counts overlap. Hosted checks remain open.
+- [x] **Help impact** W048 finish and W067 start have [private proposals](../../../prisma/migrations/20270102010450_help_chain_group_drafts/migration.sql). No change to W114 permissions. No release.
+- [ ] Check the group composer in TSP and both hosted clients on reviewed staging. Confirm the recipients and progress, then change the buyer before sending.
+
 ### Approved corrections on 1 January
 
 The founder approved all 17 items below. An unchecked item needs implementation or verification. No repeat decision is required. Keep credentials and payments in TSP and the 6am schedule as it is. Earlier failed comparisons are historical evidence. The current status here supersedes previous requests for these decisions.
@@ -106,7 +114,7 @@ The founder approved all 17 items below. An unchecked item needs implementation 
 - [x] [Hub diary and snooze](#diary-and-snooze-access) enforce file access.
 - [x] [Chain chase copies](#client-copies-on-chain-chases) use the current eligible clients. Only accepted email sends count.
 - [x] Use ordinary withdrawal for new chain replies, reject old or duplicate decisions and record the correct reason for a lost purchase.
-- [ ] Use current buyer progress and agents only in new chain group drafts. Keep history.
+- [x] Use current buyer progress and agents only in new chain group drafts. Keep history.
 - [ ] Refuse extra contact removal if it would delete history.
 - [ ] Save the full price in pence for new client imports on the sale and the buyer’s record. Do not change existing sales.
 - [ ] Cover older TSP-managed sales in the survey quote action. Check recipient eligibility. Omit private links from new history.
@@ -500,7 +508,7 @@ The initial count of 47 direct operations left 23 rows marked partial after loca
 
 - [x] [Personal chain notices](https://github.com/ellis-askey/sales-progressor/commit/6524fd84) matched GitHub. W048 and W067 use TSP’s [shared chain draft](../../../lib/services/chain-email-draft.ts) for the street-line subject and people. Give `prepare_email` a chain choice and explicitly select shareLatest or omit progress with false. Review the returned compose.chain selection with individual To, Cc or Bcc references on `preview_email`. Only `send_email` after the signed-in approval can queue the message. It does not count as a chase. The [experimental question writer](../../../app/actions/chain-email.ts) is founder-only and remains excluded.
 - [x] [Group email pilot](../../../scripts/mcp-pilot-verify.ts) passed 143 checks with --chain-composer. Only eligible agents and solicitors were offered. No raw addresses, searching client, current client listed as an agent, hidden staff, other team’s notes, demo person or wrong firm. A negotiator saw the companion solicitor once after gaining file access. Rechecked recipient, buyer, progress, opt-out, access, timing, changed content and approval. Intercept held the group email. Ordinary --compose-mail passed 142 checks. Both signed-in Chromium tests passed, including names and addresses privately reviewed with the exact update. Stripe.js was unavailable and a request reported aborted between browser scenarios. No diagnosis of that request yet.
-- [ ] **TSP comparison** The original [summary](../../../lib/chain/share-summary.ts) included a previous buyer’s mortgage offer. TSP offered an applicant still searching and an address also held by a sale client as agents. The connector uses the current round, checks the agent and solicitor sources and excludes client addresses. Asked for a decision on the separate native composer. No change to its existing behaviour.
+- [x] **Original TSP comparison** The original [summary](../../../lib/chain/share-summary.ts) included a previous buyer’s mortgage offer. TSP offered an applicant still searching and an address also held by a sale client as agents. The connector uses the current round, checks the agent and solicitor sources and excludes client addresses. The founder approved the correction. See [the retest](#current-buyer-and-recipients-in-group-drafts).
 - [x] 615 focused tests, 448 general checks, 46 HTTP and 171 local acceptance checks passed. Counts overlap. Regenerated the duplicated local Next validator and TypeScript passed.
 - [x] **Help impact** W048 finish, W067 start and W114 finish have [private proposals](../../../prisma/migrations/20270101084500_help_chain_composer/migration.sql). Checked the shared approval and email paths, registry, review files and unmatched migration. No publication.
 - [ ] Verify group mail and scheduled delivery in both hosted clients after independent review.

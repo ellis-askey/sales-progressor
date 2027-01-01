@@ -122,13 +122,21 @@ export async function buildSaleShareSummary(transactionId: string, reader?: {
   db: Prisma.TransactionClient; activeBuyerRoundId: string | null;
 }): Promise<string | null> {
   const db = reader?.db ?? prisma;
-  const tx = await db.propertyTransaction.findUnique({
-    where: { id: transactionId },
+  // Resolve the current buyer for native drafts too. Pin the second read so
+  // a replacement between reads can never describe the old buyer as current.
+  const current = reader ?? await db.propertyTransaction.findUnique({
+    where: { id: transactionId }, select: { activeBuyerRoundId: true },
+  });
+  if (!current) return null;
+  const { activeBuyerRoundId } = current;
+  const tx = await db.propertyTransaction.findFirst({
+    where: { id: transactionId, activeBuyerRoundId,
+      ...(activeBuyerRoundId ? { activeBuyerRound: { transactionId } } : {}) },
     select: {
       propertyAddress: true,
       purchaseType: true,
       milestoneCompletions: {
-        ...(reader ? { where: milestoneScopeWhere(forRound(reader.activeBuyerRoundId, transactionId)) } : {}),
+        where: milestoneScopeWhere(forRound(activeBuyerRoundId, transactionId)),
         select: {
           state: true,
           completedAt: true,

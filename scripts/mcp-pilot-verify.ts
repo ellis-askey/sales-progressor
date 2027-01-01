@@ -1825,6 +1825,9 @@ async function main() {
         const hidden=await stub(4,"4 Other Place, Example","Private Name","private@fic.example",FIC.userBDirector);
         await stub(5,null,"Searching client","applicant@fic.example");
         await stub(6,"6 Other Lane, Example","Wrong role","vendor-x1@fic.example");
+        await stub(7,"7 Example Street","Same searching client","APPLICANT@fic.example");
+        const pending=await stub(8,"8 Example Street","Still searching","waiting@fic.example");
+        await set(pending.id,{stubSearchBrief:"Needs to find a purchase"});
         const saved=async(chainLinkId:string,agencyId:string,handlerName:string,handlerEmail:string)=>
           prisma.chainNodeSolicitor.create({data:{chainLinkId,sideKey:"agency:"+agencyId,side:"buyer",firmName:"Sample Firm",handlerName,handlerEmail}});
         const note=await saved(one.id,FIC.agencyA,"Sample Solicitor","firm@fic.example");
@@ -1843,13 +1846,14 @@ async function main() {
         const session={user:await prisma.user.findUniqueOrThrow({where:{id}}),expires:"2999-01-01T00:00:00Z"};
         const native=await chainEmailDraftFor(session as unknown as import("next-auth").Session,saleRef,false);
         assert(native.ok);
-        console.log("TSP agent list includes client still searching and client address",
-          native.draft.agents.some(p=>p.email==="applicant@fic.example"),
-          native.draft.agents.some(p=>p.email==="vendor-x1@fic.example"));
+        check("TSP excludes searching clients, their other addresses and an existing seller from the agent picker",
+          !native.draft.agents.some(p=>/applicant@|waiting@|vendor-x1@/i.test(p.email??"")) &&
+          native.draft.agents.some(p=>p.linkId===one.id) && native.draft.agents.some(p=>p.linkId===missing.id && p.editing));
         check("Chain subject matches the TSP composer. No founder-only questions or contact details",
           native.draft.subject===read.subject && !JSON.stringify(read).includes("canComposeFullChain"));
-        console.log("Earlier mortgage offer in native summary and connector",!!app?.includes("Mortgage offer received"),
-          !!read.progress?.includes("Mortgage offer received"));
+        check("Both native ways to add progress use the current buyer and preserve file-wide steps",
+          !!app?.includes("Mortgage application submitted") && app.includes("Draft contract pack issued") &&
+          !app.includes("Mortgage offer received") && !!native.draft.shareSummaryHtml?.includes(app));
         const ref=(list:typeof read,name:string)=>list.recipients?.find((p:{name:string})=>p.name===name)?.ref;
         check("Visible agents and one copy of our solicitor, no private names, addresses or client masquerading as agent",
           !!ref(read,"Neighbour One") && !!ref(read,"Tara Twofactor") && !!ref(read,"Sample Solicitor") &&
@@ -1914,8 +1918,12 @@ async function main() {
         await prisma.chainNodeSolicitor.update({where:{id:note.id},data:{handlerEmail:"firm@fic.example"}});
         await sale({activeBuyerRoundId:former.id});
         check("Changing buyer blocks delivery even without progress",!await matchesReviewedCompose(row) && !await matchesReviewedCompose(basic));
+        check("A draft bound to a previous sale round never silently switches buyers",
+          !await buildSaleShareSummary(saleRef,{db:prisma,activeBuyerRoundId:FIC.roundX1}));
         await sale({activeBuyerRoundId:FIC.roundX1});
         await stamp("PM11",FIC.roundX1);
+        check("A genuine offer on this round appears in the native progress block",
+          !!(await buildSaleShareSummary(saleRef))?.includes("Mortgage offer received"));
         check("Later mortgage offer invalidates only the version sharing progress",
           !await matchesReviewedCompose(row) && await matchesReviewedCompose(basic) && !(await preview(input)).approvalRef &&
           (await prepare()).progress.includes("Mortgage offer received"));
@@ -1944,6 +1952,9 @@ async function main() {
         check("Handler from another firm cannot become a chain recipient",!ref(await prepare(false),"Linked Solicitor"));
         await sale({agentUserId:null});
         check("Lost file rights remove the whole list",!(await prepare(false,{},limited)).recipients);
+        const otherUser={user:negotiator,expires:session.expires} as unknown as import("next-auth").Session;
+        check("TSP also refuses a new group draft after the negotiator loses access",
+          !(await chainEmailDraftFor(otherUser,saleRef,false)).ok);
         check("Nothing handed to a provider",!(await drainOutboundQueue()).sent && !await prisma.agentEmailLog.count());
         console.log("CHAIN COMPOSER CHECKS PASSED",passed);
         return;
