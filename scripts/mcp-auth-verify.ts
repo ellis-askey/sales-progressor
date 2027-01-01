@@ -17,7 +17,7 @@ process.env.NEXTAUTH_SECRET ??= "synthetic-dev-only";
 // the direct refresh-rotation verification below can mint + verify tokens (the synthetic HTTP provider
 // used by the rest of the harness does not read it).
 process.env.MCP_TOKEN_SECRET ??= "auth-verify-dev-token-secret";
-process.env.NODE_ENV ??= "development";
+if (!process.env.NODE_ENV) Object.assign(process.env, { NODE_ENV: "development" });
 
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { Server as HttpServer } from "node:http";
@@ -29,7 +29,10 @@ const BASE = `http://localhost:${PORT}`;
 const RESOURCE = `${BASE}/mcp`;
 const REDIRECT = "http://localhost:9999/callback";
 const say = (s: string) => process.stdout.write(s + "\n");
-const textOf = (r: { content?: Array<{ type: string; text?: string }> }) => (r.content ?? []).map((c) => c.text ?? "").join("\n");
+function textOf(result: Awaited<ReturnType<Client["callTool"]>>): string {
+  if (!Array.isArray(result.content)) throw new Error("Missing MCP response content");
+  return result.content.flatMap((item) => item.type === "text" ? [item.text] : []).join("\n");
+}
 
 interface Creds { email: string; password: string; totp?: string }
 
@@ -123,13 +126,14 @@ async function callToolRaw(token: string, name: string, args: Record<string, unk
 async function main(): Promise<void> {
   const { startCanonicalPg } = await import("@/lib/mcp/db/canonical-harness");
   const { McpPrisma } = await import("@/lib/mcp/db/canonical-client");
+  say("\nBringing up the isolated dev DB (real schema) + real-auth MCP server...");
+  const pg = await startCanonicalPg({ port: 0, log: (s) => say("  " + s) });
+  // Load services only after their shared Prisma client can see the disposable DB.
+  process.env.DATABASE_URL = pg.prismaAppUrl;
+  process.env.DIRECT_URL = pg.appUrl;
   const { buildApp } = await import("@/lib/mcp/http/server");
   const { FIC, DEV_PASSWORD } = await import("@/lib/mcp/db/seed-canonical");
-  const { PrismaClient } = await import("@prisma/client");
-
-  say("\nBringing up the isolated dev DB (real schema) + real-auth MCP server...");
-  const pg = await startCanonicalPg({ port: 5458, dir: "C:/Users/ellis/AppData/Local/Temp/claude/c--Users-ellis-Downloads-Sales-Prog-App-full/2d38740a-a500-4aaf-aee9-142b2656c1f3/scratchpad/pgdata-auth", log: (s) => say("  " + s) });
-  const authDb = new PrismaClient({ datasources: { db: { url: pg.appUrl } } });
+  const { prisma: authDb } = await import("@/lib/prisma");
   const mcpDb = new McpPrisma(pg.mcpUrl);
   const server: HttpServer = await new Promise((resolve) => {
     const s = buildApp(BASE, { authDb, mcpDb }).listen(PORT, () => resolve(s));
@@ -181,25 +185,37 @@ async function main(): Promise<void> {
     // (the Next /api/mcp/oauth/token route). Exercise flow.ts DIRECTLY against the real DB so this proves
     // the production rotation + replay-revocation path, not the synthetic provider.
     const { exchangeToken } = await import("@/lib/mcp/oauth/flow");
-    const { issueRefreshToken } = await import("@/lib/mcp/oauth/mcp-token");
     const store = await import("@/lib/mcp/oauth/db-store");
     const CID = "rot-test-client";
-    await authDb.mcpOAuthClient.upsert({ where: { id: CID }, create: { id: CID, redirectUris: [REDIRECT], grantTypes: ["authorization_code", "refresh_token"], responseTypes: ["code"], clientName: "rotation-test", realm: "tsp" }, update: {} }).catch(() => {});
-    const grant = await authDb.mcpOAuthGrant.create({ data: { status: "active", realm: "tsp", clientId: CID, userId: FIC.userTspProgressor, scopes: ["sales:read"], redirectUri: REDIRECT, codeChallenge: "x", resource: RESOURCE, sessionVersion: 0, refreshGen: 1, expiresAt: new Date(Date.now() + 3600_000) } }).catch((e) => { say("  (grant create err: " + (e as Error).message + ")"); return null; });
-    if (!grant) { check("seed an OAuth grant for rotation testing", false); }
-    else {
-      const claims = { userId: FIC.userTspProgressor, realm: "tsp", scopes: ["sales:read"], audience: RESOURCE, clientId: CID, grantId: grant.id };
-      const refresh1 = await issueRefreshToken({ ...claims, gen: 1 });
-      await store.setRefresh(authDb as never, grant.id, refresh1, 1);
-      const r1 = await exchangeToken(authDb as never, { grant_type: "refresh_token", refresh_token: refresh1, client_id: CID, resource: RESOURCE }).catch((e) => ({ err: (e as Error).message }));
+    await authDb.mcpOAuthClient.create({ data: { id: CID, redirectUris: [REDIRECT], grantTypes: ["authorization_code", "refresh_token"], responseTypes: ["code"], clientName: "rotation-test", realm: "tsp" } });
+    // Use the same consent and code exchange as the current connector. A fabricated
+    // legacy grant is deliberately refused before it reaches rotation or replay.
+    const verifier = randomBytes(48).toString("base64url");
+    const { grantId } = await store.createPendingAuthorization(authDb, {
+      clientId: CID, realm: "tsp", redirectUri: REDIRECT, resource: RESOURCE,
+      scopes: ["sales:read"], codeChallenge: createHash("sha256").update(verifier).digest("base64url"),
+    });
+    const { code } = await store.bindUserAndIssueCode(authDb, grantId, {
+      userId: FIC.userTspProgressor, sessionVersion: 0, realm: "tsp",
+    });
+    const issued = await exchangeToken(authDb, {
+      grant_type: "authorization_code", code, client_id: CID, redirect_uri: REDIRECT,
+      code_verifier: verifier, resource: RESOURCE,
+    });
+    const refresh1 = issued.refresh_token;
+    check("consenting to reads yields a read-only connection with refresh", !!refresh1 && issued.scope === "sales:read");
+    if (refresh1) {
+      const r1 = await exchangeToken(authDb, { grant_type: "refresh_token", refresh_token: refresh1, client_id: CID, resource: RESOURCE }).catch((e) => ({ err: (e as Error).message }));
       const ok1 = "access_token" in r1;
       check("refresh grant returns a NEW access token (retry: a dropped access token is recoverable)", ok1 && !!r1.access_token);
       check("refresh ROTATES: a NEW refresh token is issued (gen bumped), not the same one", ok1 && !!r1.refresh_token && r1.refresh_token !== refresh1);
-      const replay = await exchangeToken(authDb as never, { grant_type: "refresh_token", refresh_token: refresh1, client_id: CID, resource: RESOURCE }).catch((e) => ({ err: (e as Error).message }));
+      const replay = await exchangeToken(authDb, { grant_type: "refresh_token", refresh_token: refresh1, client_id: CID, resource: RESOURCE }).catch((e) => ({ err: (e as Error).message }));
       check("replaying the ROTATED-OUT refresh token is REFUSED + the connection is revoked", "err" in replay && /replay|revok/i.test(replay.err), "err" in replay ? replay.err : "unexpectedly succeeded");
-      const afterRevoke = await exchangeToken(authDb as never, { grant_type: "refresh_token", refresh_token: ok1 ? r1.refresh_token! : refresh1, client_id: CID, resource: RESOURCE }).catch((e) => ({ err: (e as Error).message }));
-      check("after replay-revocation, even the NEW refresh token is refused (whole chain killed)", "err" in afterRevoke && /revok/i.test(afterRevoke.err), "err" in afterRevoke ? afterRevoke.err : "unexpectedly succeeded");
-      const bad = await exchangeToken(authDb as never, { grant_type: "refresh_token", refresh_token: "garbage", client_id: CID, resource: RESOURCE }).catch((e) => ({ err: (e as Error).message }));
+      const afterRevoke = await exchangeToken(authDb, { grant_type: "refresh_token", refresh_token: ok1 ? r1.refresh_token! : refresh1, client_id: CID, resource: RESOURCE }).catch((e) => ({ err: (e as Error).message }));
+      const saved = await authDb.mcpOAuthGrant.findUniqueOrThrow({ where: { id: grantId }, select: { revokedAt: true } });
+      check("after replay-revocation, even the NEW refresh token is refused (whole chain killed)",
+        !!saved.revokedAt && ok1 && !!r1.refresh_token && "err" in afterRevoke && afterRevoke.err === "connection unavailable");
+      const bad = await exchangeToken(authDb, { grant_type: "refresh_token", refresh_token: "garbage", client_id: CID, resource: RESOURCE }).catch((e) => ({ err: (e as Error).message }));
       check("an undecodable refresh token is refused (invalid_grant), no token issued", "err" in bad && !("access_token" in bad));
     }
     void oauthLoginFull; void refreshGrant; // (kept available; production path tested directly above)
