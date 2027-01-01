@@ -119,7 +119,14 @@ async function signInForConsent(page: Page, email: string) {
     const heading = scope.includes("sales:write") ? "Allow access to read and change sales?" : "Allow read-only access to sales?";
     await expect(page.getByRole("heading", { name: heading })).toBeVisible();
     const boxes = page.getByRole("checkbox");
-    if (scope.includes("personal:settings")) {
+    if (scope.includes("personal:settings") && scope.includes("business:admin") && !scope.includes("support:messages")) {
+      await expect(boxes).toHaveCount(2);
+      for(const choice of choices) {
+        const box=page.getByRole("checkbox",{name:new RegExp(choice,"i")});
+        await expect(box).not.toBeChecked();
+        await box.check();
+      }
+    } else if (scope.includes("personal:settings")) {
       await expect(boxes).toHaveCount(3);
       await expect(page.getByText(/reminders, welcome call script, Hub weather postcode, sending addresses and personal and shared email templates/)).toBeVisible();
       await expect(page.getByText(/Your own New sale drafts include property and contact details. Sharing a memorandum needs permission to make changes and your separate approval each time. Your personal to-dos include notes and progress/)).toBeVisible();
@@ -299,6 +306,14 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     expect(liveMonth.afterCreditPence).toBe(liveMonth.beforeCreditPence - liveMonth.pendingCreditPence);
     expect(JSON.stringify(totals)).not.toMatch(/cardNumber|stripe|paymentMethod|invoiceId|password/i);
     console.log("Director read current agency totals after separate consent");
+    if (process.env.MCP_CHECK_CLIENT_INBOX==="1") {
+      const own=js<{mailboxStatus:{imap:Array<{address:string}>}}>(await account.callTool({
+        name:"get_personal_settings",arguments:{section:"mailboxStatus"},
+      }));
+      expect(own.mailboxStatus.imap.some(item=>item.address==="personal-pilot@fic.example")).toBe(true);
+      expect(JSON.stringify(own)).not.toMatch(/client-inbox|private-host|credential|password|fixture.invalid/i);
+      console.log("Ordinary IMAP connection without a client tag found. No private mailbox configuration.");
+    }
     if (process.env.MCP_CHECK_BILLING_PAGES==="1") {
       const records=js<{openInTsp:string;invoices:{inInvoiceHistory:boolean}[]}>(await account.callTool({
         name:"get_billing",arguments:{limit:1},
@@ -1539,6 +1554,25 @@ test("owner ledger keeps cancelled invoices for history and restricts payment ch
     const lost = await account.callTool({name:"get_sale_details",arguments:{saleRef:returning.saleRef}});
     expect(JSON.stringify(lost)).not.toContain("Handback Grove");
     console.log("Signed-in owner reviewed the agency, confirmed the handback and lost file access.");
+    if (process.env.MCP_CHECK_CLIENT_INBOX==="1") {
+      const args = { name:"get_business_settings",arguments:{section:"clientInbox",clientRef:"fic-agency-a"} };
+      expect(js(await account.callTool(args))).not.toHaveProperty("clientInbox");
+      const linked = await consent("sales:read personal:settings business:admin",true,["Personal settings","Business administration"]);
+      const reader = await mcpClient(linked.access_token);
+      try {
+        const result=js<{clientInbox:{address:string;manageInTsp:string;needsReconnect:boolean}}>(await reader.callTool(args));
+        expect(result.clientInbox).toMatchObject({address:"client-inbox@fic.example",needsReconnect:true,provider:"outlook"});
+        expect(JSON.stringify(result)).not.toMatch(/lastError|Private service detail|token|credential|smtp|password/i);
+        const res = await page.request.get(BASE+"/api/agent/clients/fic-agency-a/inbound");
+        expect(res.status()).toBe(200);
+        const native = await res.json();
+        expect(native.connection.email).toBe(result.clientInbox.address);
+        expect(native.connection.needsReconnect).toBe(result.clientInbox.needsReconnect);
+        await page.goto(BASE+result.clientInbox.manageInTsp);
+        await expect(page.getByText("client-inbox@fic.example",{exact:false}).first()).toBeVisible({timeout:40000});
+        console.log("Owner checked the same reply address in Clients after both opt-ins. No private error in chat.");
+      } finally { await reader.close(); }
+    }
   } finally {
     await account.close();
   }

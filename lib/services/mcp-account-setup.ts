@@ -31,12 +31,15 @@ export async function ownConnections(me: McpIdentityRow) {
   if (!canUseAgentMailbox(me) || (me.progressionBusinessId && !progressionBusinessesEnabled())) throw new Error();
   const { getMyImapStatus } = await import("@/lib/integrations/imap/connections");
   const { isOutlookConfigured } = await import("@/lib/integrations/outlook/config");
+  // Regular connections have no client pin. Include older links explicitly
+  // pinned to the person's own agency, never another agency or business client.
+  const ownMailbox = { userId: me.id, OR: [{agencyId:null}, {agencyId:me.agencyId}] };
   const [outlook, imap] = await Promise.all([
-    prisma.outlookConnection.findMany({where:{userId:me.id, purpose:"filing", agencyId:me.agencyId},
+    prisma.outlookConnection.findMany({where:{...ownMailbox, purpose:"filing"},
       select:{email:true, lastSyncedAt:true, needsReconnect:true, lastError:true}, orderBy:{createdAt:"asc"}}),
     getMyImapStatus(me.id),
   ]);
-  const inboxes = await prisma.imapConnection.findMany({where:{userId:me.id, agencyId:me.agencyId}, select:{id:true}});
+  const inboxes = await prisma.imapConnection.findMany({where:ownMailbox, select:{id:true}});
   const own = new Set(inboxes.map(item=>item.id));
   return { mailboxStatus: {
     outlookConfigured: isOutlookConfigured(),

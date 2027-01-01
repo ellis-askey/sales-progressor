@@ -5261,6 +5261,76 @@ async function main() {
         console.log("TASK REQUEST CHECKS PASSED", passed);
         return;
       }
+      if (process.argv.includes("--client-inbox")) {
+        const business = await prisma.progressionBusiness.create({data:{name:"Fixture practice",mcpEnabled:true}});
+        const progressionBusinessId = business.id;
+        const agencyId = FIC.agencyA;
+        const person = (label: string, role:"progressor"|"owner"="owner") => prisma.user.create({data:{
+          name:label,email:label+"@fic.example",mcpEnabled:true,role:"sales_progressor",progressionBusinessId,
+          progressionBusinessRole:role}});
+        const owner = await person("inboxowner"), other = await person("co-owner"), staff = await person("worker","progressor");
+        const link = await prisma.progressionBusinessClient.create({data:{progressionBusinessId,agencyId,senderEmail:"client@fic.example"}});
+        const grant = (who=owner, scopes=["personal:settings","business:admin"]) =>
+          login(who.id,who.sessionVersion,["sales:read",...scopes].join(" "),scopes);
+        const both = await grant(), token = both.access_token, coOwner = (await grant(other)).access_token;
+        const personal = (await grant(owner,["personal:settings"])).access_token;
+        const admin = (await grant(owner,["business:admin"])).access_token;
+        const director = (await login(id,user.sessionVersion,"sales:read personal:settings business:admin",
+          ["personal:settings","business:admin"])).access_token;
+        const colleague = (await login(staff.id,staff.sessionVersion)).access_token;
+        const invoke = async (name:string,args:object,t:string) => {
+          const res=await (await rpc("tools/call",{name,arguments:args},t)).json();
+          return JSON.parse(res.result?.content?.[1]?.text??"{}");
+        };
+        const checkInbox = async (t=token,clientRef:string=agencyId,extra:object={}) =>
+          (await invoke("get_business_settings",{section:"clientInbox",clientRef,...extra},t)).clientInbox;
+        const old = new Date("2020-01-01"), recent = new Date("2021-04-01");
+        const outlook = (userId:string,name:string,purpose="filing")=>prisma.outlookConnection.create({data:{
+          userId,agencyId,purpose,email:name+"@fic.example",microsoftUserId:"demo-"+name,
+          accessToken:"fictional-provider-data",refreshToken:"fictional-provider-refresh",scope:"test",tokenExpiresAt:old,
+          needsReconnect:true,lastError:"Private service problem",lastSyncedAt:old,updatedAt:recent}});
+        await outlook(other.id,"private-other");
+        await outlook(owner.id,"private-outreach","outreach");
+        const empty = await checkInbox();
+        check("Only the current owner's filing connection is checked for the named client",
+          empty.state==="not_connected" && empty.intendedAddress==="client@fic.example" &&
+          !await checkInbox(admin) && !await checkInbox(personal) && !await checkInbox(director) && !await checkInbox(colleague) &&
+          !await checkInbox(token,FIC.agencyB) && !await checkInbox(token,agencyId,{offset:1}) &&
+          !(await invoke("get_business_settings",{section:"clientInbox"},token)).clientInbox);
+        const own = await outlook(owner.id,"client");
+        const imap = await prisma.imapConnection.create({data:{userId:owner.id,agencyId,email:"replies@fic.example",
+          host:"private-host.invalid",encryptedPassword:"fake-only",updatedAt:old,lastError:"Private IMAP problem"}});
+        const expected = await checkInbox();
+        check("Newer Outlook mailbox shows reconnect and matching sender without secrets",
+          expected.state==="connected" && expected.provider==="outlook" && expected.address==="client@fic.example" &&
+          expected.needsReconnect && expected.matchesSender && expected.syncProblem && expected.lastSync===old.toISOString() &&
+          expected.manageInTsp.endsWith(agencyId+"?tab=branding&brand=replies") &&
+          !/private|lastError|password|token|fictional|smtp|host|fake-only/i.test(JSON.stringify(expected)) &&
+          (await checkInbox(coOwner)).address==="private-other@fic.example");
+        const set = (updatedAt:Date)=>prisma.imapConnection.update({where:{id:imap.id},data:{updatedAt}});
+        await set(recent);
+        check("Equal update times prefer Outlook like the TSP client page",(await checkInbox()).provider==="outlook");
+        await set(new Date("2022-01-01"));
+        const latest = await checkInbox();
+        check("Newer IMAP connection shows the sender mismatch without error text",
+          latest.provider==="imap" && latest.address==="replies@fic.example" && latest.matchesSender===false &&
+          latest.syncProblem && latest.lastSync===null && latest.needsReconnect===false &&
+          !/private|lastError|password|token|fictional|smtp|host|fake-only/i.test(JSON.stringify(latest)));
+        const ownList = await invoke("get_personal_settings",{section:"mailboxStatus"},personal);
+        check("Personal settings never list a client's inbox without business scope",
+          ownList.mailboxStatus.outlook.length===0 && ownList.mailboxStatus.imap.length===0);
+        await outlook(owner.id,"ambiguous");
+        check("Ambiguous records never guess an account", (await checkInbox()).state==="review_in_tsp" && !(await checkInbox()).address);
+        await prisma.outlookConnection.delete({where:{id:own.id}});
+        await prisma.progressionBusinessClient.update({where:{id:link.id},data:{removedAt:new Date()}});
+        check("Removal blocks both owners",!await checkInbox() && !await checkInbox(coOwner));
+        await prisma.progressionBusinessClient.update({where:{id:link.id},data:{removedAt:null}});
+        await prisma.mcpOAuthGrant.update({where:{id:both.grantId},data:{revokedAt:new Date()}});
+        await prisma.user.update({where:{id:other.id},data:{progressionBusinessRole:"progressor"}});
+        check("Revoking the grant or losing ownership closes access",!await checkInbox() && !await checkInbox(coOwner));
+        console.log("CLIENT INBOX CHECKS PASSED",passed);
+        return;
+      }
       if (process.argv.includes("--account-setup")) {
         const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
         const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
@@ -5308,11 +5378,23 @@ async function main() {
         await mailbox(id,"office-inbox");
         await prisma.imapConnection.create({data:{userId:actor.id,agencyId:FIC.agencyA,email:"personal@example.invalid",
           host:"private-host.invalid",encryptedPassword:"not-a-real-credential",lastError:"Private sync error"}});
+        const unpinned = await mailbox(actor.id,"normal");
+        await prisma.outlookConnection.update({where:{id:unpinned.id},data:{agencyId:null}});
+        const foreign = await mailbox(actor.id,"unrelated");
+        await prisma.outlookConnection.update({where:{id:foreign.id},data:{agencyId:FIC.agencyB}});
+        await prisma.imapConnection.create({data:{userId:actor.id,email:"regular@example.invalid",
+          host:"private-host.invalid",encryptedPassword:"not-a-real-credential"}});
+        await prisma.imapConnection.create({data:{userId:actor.id,agencyId:FIC.agencyB,email:"unrelated@example.invalid",
+          host:"private-host.invalid",encryptedPassword:"not-a-real-credential"}});
         const status = (await get("mailboxStatus",view)).mailboxStatus;
+        check("Normal Outlook and IMAP connections are personal without a client tag. Other agency stays hidden",
+          status.outlook.some((c:{address:string})=>c.address==="normal@example.invalid") &&
+          status.imap.some((c:{address:string})=>c.address==="regular@example.invalid") && !JSON.stringify(status).includes("unrelated"));
         check("Only own filing addresses and safe status flags appear in the assistant",
-          status.outlook.length===1 && status.outlook[0].address==="own-inbox@example.invalid" &&
-          status.outlook[0].needsReconnect && status.imap.length===1 && status.imap[0].syncProblem &&
-          status.imap[0].address==="personal@example.invalid" && status.outlook[0].syncProblem &&
+          status.outlook.length===2 && status.imap.length===2 &&
+          status.outlook.some((c:{address:string;syncProblem:boolean;needsReconnect:boolean})=>
+            c.address==="own-inbox@example.invalid" && c.syncProblem && c.needsReconnect) &&
+          status.imap.some((c:{address:string;syncProblem:boolean})=>c.address==="personal@example.invalid" && c.syncProblem) &&
           !/private-host|Private sync error|office-inbox|outreach-inbox|fictional|credential|Hidden error|accessToken|refreshToken|smtpHost|lastError/i.test(JSON.stringify(status)));
         const style = (await get("writingStyle")).writingStyle;
         const clear = { operation:"resetWritingStyle" };

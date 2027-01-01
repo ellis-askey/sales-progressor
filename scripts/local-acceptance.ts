@@ -1002,6 +1002,13 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       AND source='jan04-billing-pages' AND ((guide='help.w082' AND version=7) OR (guide='help.w097' AND version=4) OR (guide='help.w098' AND version=4) OR (guide='help.w099' AND version=6))`)).rows.length === 4 &&
       (await count()) === original + ids.length + 261 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
 
+    const clientReplyInboxProposal = migration("20270101150000_help_client_reply_inbox");
+    await admin.query(clientReplyInboxProposal);
+    await admin.query(clientReplyInboxProposal);
+    check("Help: separating personal connections from client reply inboxes", (await admin.query(`SELECT guide FROM "HelpRevision" WHERE decision='draft' AND actor IS NULL
+      AND source='jan04-client-reply-inbox' AND ((guide='help.w085' AND version=3) OR (guide='help.w095' AND version=4) OR (guide='help.w104' AND version=3))`)).rows.length === 3 &&
+      (await count()) === original + ids.length + 264 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
+
     const { guides, validCopy } = await import("../lib/command/help/registry");
     const proposals = await admin.query(`SELECT * FROM (
       SELECT DISTINCT ON (guide) guide, copy, source FROM "HelpRevision" ORDER BY guide,version DESC
@@ -1018,6 +1025,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       /document/i.test(connection.copy.finish) && /separate approval/i.test(connection.copy.finish));
 
     await admin.query("ROLLBACK TO SAVEPOINT seeded");
+    newGuides.push("help.w085", "help.w095", "help.w104");
     newGuides.push("help.w082", "help.w097", "help.w098", "help.w099");
     newGuides.push("help.w099");
     newGuides.push("help.w039");
@@ -1221,6 +1229,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     await admin.query(surveyQuoteLinkProposal);
     await admin.query(invoiceIssueProposal);
     await admin.query(billingPagesProposal);
+    await admin.query(clientReplyInboxProposal);
     check("Help: edited or released assistant guidance is protected", (await count()) === protectedCount);
     check("Help: no changes to edited, released, rejected, stale or superseded guides",
       JSON.stringify(before) === JSON.stringify(await history()));

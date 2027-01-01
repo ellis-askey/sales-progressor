@@ -22,7 +22,18 @@ async function freePort() {
 function stop(child?: ChildProcess) {
   if (!child?.pid || child.exitCode !== null || child.signalCode !== null) return;
   if (process.platform === "win32") {
-    execFileSync("taskkill.exe", ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
+    try {
+      execFileSync("taskkill.exe", ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
+    } catch (error) {
+      // The dev server can exit between the status check and taskkill, or
+      // while Windows is visiting its workers. Verify the PID is gone. A
+      // signal of zero only checks existence. Fail if it is still running.
+      try { process.kill(child.pid, 0); }
+      catch (probe) {
+        if ((probe as NodeJS.ErrnoException).code === "ESRCH") return;
+      }
+      throw error;
+    }
   } else child.kill("SIGTERM");
 }
 
@@ -38,7 +49,11 @@ async function main() {
   let browser: ChildProcess | undefined;
   const input = process.argv.includes("--interactive") ? createInterface({ input: process.stdin, output: process.stdout }) : null;
   let interrupted = false;
-  const shutdown = () => { interrupted = true; input?.close(); stop(browser); stop(dev); };
+  const shutdown = () => {
+    interrupted = true;
+    input?.close();
+    try { stop(browser); } finally { stop(dev); }
+  };
   process.once("SIGINT", shutdown);
   process.once("SIGTERM", shutdown);
   try {
@@ -167,6 +182,13 @@ async function main() {
         const owner = await app.user.create({ data: { email: ownerEmail, name: "Pilot Owner", role: "sales_progressor",
           progressionBusinessId: office.id, progressionBusinessRole: "owner", mcpEnabled: true,
           password: await hash(password, 10), totpSecret, totpActivatedAt: new Date(), totpBackupCodes: [] } });
+        if (process.env.MCP_CHECK_CLIENT_INBOX==="1") {
+          await app.imapConnection.create({data:{userId:pilot.id,email:"personal-pilot@fic.example",
+            host:"fixture.invalid",encryptedPassword:"not-a-credential",lastSyncedAt:new Date("2026-10-01")}});
+          await app.outlookConnection.create({data:{userId:owner.id,agencyId:FIC.agencyA,email:"client-inbox@fic.example",
+            microsoftUserId:"fictional-client",scope:"test",accessToken:"synthetic",refreshToken:"synthetic",
+            tokenExpiresAt:new Date("2026-01-01"),needsReconnect:true,lastError:"Private service detail"}});
+        }
         if (process.env.MCP_CHECK_QUOTE_LINK==="1") {
           const tsp=await app.progressionBusiness.findFirstOrThrow({where:{isTsp:true}});
           const sale=await app.propertyTransaction.create({data:{propertyAddress:"16 Quote Lane, Alderford",status:"active",

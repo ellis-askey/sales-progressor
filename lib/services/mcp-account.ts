@@ -10,6 +10,7 @@ import { feedbackPlan, finishFeedback } from "./mcp-help-feedback";
 import { isMcpDeliveryLive, isMcpEnabledForUser } from "./mcp-controls";
 import { businessPlan, businessSnapshot } from "./mcp-business-settings";
 import { readClientAgencies, readBusinessSender, readOutgoing, readIntroductions, finishIntroduction, finishClient } from "./mcp-client-agencies";
+import { clientInbox } from "./mcp-client-inbox";
 import { readPartners } from "./mcp-partners";
 import { invoiceLedger, invoiceSettings } from "./mcp-client-invoices";
 import { checkClientBill, finishInvoiceIssue } from "./mcp-invoice-issue";
@@ -110,7 +111,7 @@ export async function readFileSignatures(subject: Subject, ctx: import("./mcp-re
 
 export type AccountRead = {
   conversationRef?: string;
-  section?: "pendingInvitations" | "automatedWording" | "signature" | "clientSignature" | "setup" | "mailboxStatus" | "writingStyle" | "welcomeCall" | "weather" | "productUpdates" | "emailTemplates" | "clients" | "incomingRequests" | "outgoingRequests" | "partners" | "sender" | "sendingAddresses" | "crm" | "connections" | "invoices" | "invoiceSettings" | "agencyBilling" | "personalTasks" | "taskRequests" | "unfiledMail";
+  section?: "pendingInvitations" | "automatedWording" | "signature" | "clientSignature" | "clientInbox" | "setup" | "mailboxStatus" | "writingStyle" | "welcomeCall" | "weather" | "productUpdates" | "emailTemplates" | "clients" | "incomingRequests" | "outgoingRequests" | "partners" | "sender" | "sendingAddresses" | "crm" | "connections" | "invoices" | "invoiceSettings" | "agencyBilling" | "personalTasks" | "taskRequests" | "unfiledMail";
   wording?: import("@/lib/mcp/actions/account-requests").WordingTarget;
   taskRef?: string;
   solicitorRef?: string;
@@ -129,7 +130,7 @@ export async function readAccount(subject: Subject, tool: "get_sale_drafts" | "g
   if (options.section !== "automatedWording" && options.wording) throw new Error();
   if (options.section !== "emailTemplates" && (options.templateRef || options.saleRef || values)) throw new Error();
   if (options.section !== "partners" && (options.solicitorRef || options.brokerRef)) throw new Error();
-  if (options.section !== "clients" && options.section !== "sender" && options.section !== "clientSignature" && options.section !== "invoices" && options.clientRef) throw new Error();
+  if (options.section !== "clients" && options.section !== "sender" && options.section !== "clientSignature" && options.section !== "invoices" && options.section !== "clientInbox" && options.clientRef) throw new Error();
   if ((options.draftRef || options.earlier!==undefined) && tool !== "get_sale_drafts") throw new Error();
   if (options.taskRef && options.section !== "personalTasks" && options.section !== "taskRequests") throw new Error();
   if (tool !== "get_sale_drafts" && options.section !== "personalTasks" && options.section !== "taskRequests" && options.section !== "emailTemplates" && options.section !== "clients" && options.section !== "partners" &&
@@ -219,6 +220,11 @@ export async function readAccount(subject: Subject, tool: "get_sale_drafts" | "g
     if (section === "sendingAddresses") {
       if (tool !== "get_personal_settings") throw new Error();
       return sendingAddresses(db, me, options.offset);
+    }
+    if (section === "clientInbox") {
+      if (tool !== "get_business_settings" || !options.clientRef || conversationRef) throw new Error();
+      await account(db, subject, "get_personal_settings", false);
+      return clientInbox(db, me, options.clientRef);
     }
     if (section === "sender") {
       if (tool !== "get_business_settings") throw new Error();
