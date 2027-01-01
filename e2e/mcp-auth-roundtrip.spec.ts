@@ -18,7 +18,7 @@ import { generateTotp } from "../lib/security/totp";
 
 test.skip(!process.env.MCP_BROWSER_FIXTURE, "Run the isolated local MCP browser harness");
 const env = JSON.parse(process.env.MCP_BROWSER_FIXTURE || "{}") as {
-  email: string; ownerEmail: string; password: string; totpSecret: string; baseUrl: string; saleRef: string; replacementRef: string;
+  email: string; ownerEmail: string; password: string; totpSecret: string; baseUrl: string; saleRef: string; hubRef: string; replacementRef: string;
 };
 const BASE = env.baseUrl;
 const withImport = process.env.MCP_CHECK_IMPORT === "1";
@@ -415,6 +415,27 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     await page.goto(BASE + "/agent/partners", { timeout: 180000 });
     await expect(page.getByText(preference.partner.firmName, { exact: true }).first()).toBeVisible({ timeout: 60000 });
     console.log("Signed-in director checked preferred broker, contact and fees. Partners shows the saved firm.");
+
+    const hubRows = async (saleRef = env.hubRef) => js<{ items: Array<{ card: string; change?: object }> }>(
+      await account.callTool({ name: "get_work_queue", arguments: { lens: "hub", saleRef } })).items;
+    expect((await hubRows(env.saleRef)).some(row => row.card === "attention")).toBe(true);
+    const offerWarning = (await hubRows()).find(row => row.card === "mortgage_expiry");
+    expect(offerWarning?.change).toBeDefined();
+    const dismissWarning = { saleRef: env.hubRef, change: offerWarning!.change };
+    const snoozePreview = js<{ approvalRef: string; approvalUrl: string }>(await account.callTool({
+      name: "preview_manage_sale_activity", arguments: dismissWarning,
+    }));
+    expect(new URL(snoozePreview.approvalUrl).origin).toBe(BASE);
+    await page.goto(snoozePreview.approvalUrl);
+    await expect(page.getByRole("heading", { name: "Snooze this Hub warning for 14 days" })).toBeVisible();
+    await expect(page.getByText("Seller’s onward mortgage offer", { exact: true })).toBeVisible();
+    await expect(page.getByText(/everyone on the file for 14 days/)).toBeVisible();
+    await page.getByRole("button", { name: "Approve", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Action approved" })).toBeVisible();
+    expect(js<{ executed: boolean }>(await account.callTool({ name: "manage_sale_activity",
+      arguments: { ...dismissWarning, approvalRef: snoozePreview.approvalRef } })).executed).toBe(true);
+    expect((await hubRows()).some(row => row.card === "mortgage_expiry")).toBe(false);
+    console.log("Signed-in Hub snooze identified the onward mortgage and shared 14-day effect.");
 
     const wording = { kind: "step", code: "PM9", side: "purchaser", tenure: "freehold", method: "mortgage" };
     const readUpdate = async () => js<{ automatedWording: { version: string; effective: { subject: string } } }>(

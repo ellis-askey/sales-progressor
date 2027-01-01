@@ -68,6 +68,12 @@ async function main() {
       fixtureId = pilot.id;
       // Give the signed-in professional a self-managed file in their own Hub.
       await app.propertyTransaction.update({ where: { id: FIC.saleX1 }, data: { agentUserId: pilot.id } });
+      await app.propertyTransaction.update({ where: { id: FIC.saleX2 }, data: { agentUserId: pilot.id } });
+      await app.clientMoveInfo.upsert({
+        where: { transactionId_side: { transactionId: FIC.saleX2, side: "vendor" } },
+        create: { transactionId: FIC.saleX2, side: "vendor", onwardMortgageOfferExpiry: new Date(Date.now() + 7 * 86400000) },
+        update: { onwardMortgageOfferExpiry: new Date(Date.now() + 7 * 86400000) },
+      });
       await app.contact.updateMany({ where: { propertyTransactionId: FIC.saleX1, roleType: "purchaser", buyerRoundId: FIC.roundX1 },
         data: { portalEligible: true, portalToken: secret() } });
       const from = "pilot.correspondence@example.invalid";
@@ -151,7 +157,7 @@ async function main() {
       browser = spawn(process.execPath, [require.resolve("@playwright/test/cli"), "test",
         "e2e/mcp-auth-roundtrip.spec.ts", "--project=chromium", "--reporter=line", "--workers=1"], {
         windowsHide: true, stdio: ["ignore", "inherit", "inherit"],
-        env: { ...env, MCP_BROWSER_FIXTURE: JSON.stringify({ email, ownerEmail, password, totpSecret, baseUrl, saleRef: FIC.saleX1, replacementRef: FIC.saleA2 }) },
+        env: { ...env, MCP_BROWSER_FIXTURE: JSON.stringify({ email, ownerEmail, password, totpSecret, baseUrl, saleRef: FIC.saleX1, hubRef: FIC.saleX2, replacementRef: FIC.saleA2 }) },
       });
       const code = await new Promise<number | null>((ok, fail) => browser!.once("exit", ok).once("error", fail));
       if (code === 0 || interrupted || !input) { process.exitCode = code ?? 1; break; }

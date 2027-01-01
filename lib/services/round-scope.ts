@@ -57,8 +57,9 @@ export function contactRoundScopedOR(activeRoundIds: string[]) {
 // where clause. Returns the set of non-null values across in-scope txs.
 export async function loadActiveRoundIds(
   whereClause: Prisma.PropertyTransactionWhereInput,
+  db: Prisma.TransactionClient = prisma,
 ): Promise<string[]> {
-  const rows = await prisma.propertyTransaction.findMany({
+  const rows = await db.propertyTransaction.findMany({
     where: whereClause,
     select: { activeBuyerRoundId: true },
   });

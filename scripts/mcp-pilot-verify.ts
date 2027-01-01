@@ -380,6 +380,205 @@ async function main() {
       check("The queue drain leaves one unsent email on hold with a correspondence record", drained.sent === 0 &&
         drained.skipped === 1 && row.sentAt === null && row.errorAt === null && !!row.outboundMessageId);
       const other = await login();
+      if (process.argv.includes("--hub-follow-up")) {
+        const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+        const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+        const { resolveAgentVisibility, resolveInternalVisibility } = await import("@/lib/services/agent");
+        const hub = await import("@/lib/services/hub");
+        const now = new Date();
+        const day = (offset:number) => new Date(now.getTime()+offset*86400000);
+        const make = (propertyAddress:string, extra:object={}) => prisma.propertyTransaction.create({data:{
+          propertyAddress, agentUserId:id, agencyId:FIC.agencyA, status:"active", serviceType:"self_managed", isDemo:false, ...extra,
+        }});
+        const setup = await make("Setup example",{chainSetupPending:true, chainReconnectPending:true});
+        const quiet = await make("Quiet example");
+        const expiry = await make("Mortgage example");
+        const frozen = await make("Ready example");
+        const today = await make("Completion example",{completionDate:now});
+        const wrong = await make("Other agency example",{agentUserId:FIC.userBDirector,agencyId:FIC.agencyB,chainSetupPending:true});
+        const demo = await make("Training example",{chainReconnectPending:true,isDemo:true});
+        const oldSale = await make("Historic example",{status:"withdrawn",chainSetupPending:true,chainReconnectPending:true});
+        const flag = async (transactionId:string,kind:string) => prisma.transactionFlag.create({
+          data:{transactionId,agencyId:FIC.agencyA,kind,reason:"Not for disclosure",detectedAt:day(-25)}});
+        await flag(quiet.id,"portal_gone_quiet");
+        await flag(expiry.id,"portal_gone_quiet");
+        await flag(frozen.id,"long_silence");
+        const offer = await prisma.clientMoveInfo.create({data:{transactionId:expiry.id,side:"purchaser",
+          mortgageOfferExpiry:day(7), mortgageOfferExpiryApprox:true}});
+        await prisma.clientMoveInfo.create({data:{transactionId:expiry.id,side:"vendor",onwardMortgageOfferExpiry:day(8)}});
+        const milestone = async (code:string) => (await prisma.milestoneDefinition.upsert({
+          where:{code},create:{code,side:code.startsWith("VM")?"vendor":"purchaser",orderIndex:80,name:code},update:{}})).id;
+        await prisma.milestoneCompletion.create({data:{transactionId:frozen.id,milestoneDefinitionId:await milestone("VM18"),
+          state:"complete",completedAt:day(-17)}});
+        const business = await prisma.progressionBusiness.create({data:{name:"Hub practice",isTsp:false,mcpEnabled:true}});
+        const member = async (role:"owner"|"progressor") => prisma.user.create({data:{
+          role:"sales_progressor",progressionBusinessRole:role,progressionBusinessId:business.id,canViewAllFiles:false,
+          name:"Hub "+role,email:"hub-"+role+"@fic.example",mcpEnabled:true}});
+        const owner = await member("owner"), staff = await member("progressor");
+        const external = await make("Progression example",{serviceType:"outsourced",assignedUserId:staff.id,
+          progressionBusinessId:business.id,chainSetupPending:true});
+        const unassigned = await make("Needs assignment example",{serviceType:"outsourced",progressionBusinessId:business.id});
+        const buyerRound = async (roundNumber:number,name:string) => {
+          const round = await prisma.buyerRound.create({data:{transactionId:external.id,roundNumber}});
+          await prisma.contact.create({data:{propertyTransactionId:external.id,buyerRoundId:round.id,roleType:"purchaser",name}});
+          await prisma.propertyTransaction.update({where:{id:external.id},data:{activeBuyerRoundId:round.id}});
+          return round;
+        };
+        await buyerRound(1,"Former buyer");
+        const round2 = await buyerRound(2,"Current buyer");
+        await flag(external.id,"long_silence");
+        const assigned = (await login(staff.id,staff.sessionVersion)).access_token;
+        const wide = (await login(owner.id,owner.sessionVersion)).access_token;
+        type Entry = { saleRef:string; card:string; label:string; change?:{action:string;version:string};
+          approximate?:boolean;expiry?:string;currentBuyers?:string[] };
+        const token = first.access_token;
+        const get = async (who=token,options:object={}) => {
+          const r = await call("get_work_queue",{lens:"hub",...options},who);
+          return JSON.parse(r[1].text) as { items:Entry[];totalItems:number;nextOffset:number|null };
+        };
+        const card = async (saleRef:string,kind:string,who=token) => {
+          const item = (await get(who,{saleRef})).items.find(r=>r.card===kind);
+          assert(item?.change,kind+" not found");
+          return item;
+        };
+        const send = async (r:Entry,approvalRef?:string,who=token) => {
+          const data = await call((approvalRef ? "" : "preview_")+"manage_sale_activity",
+            {saleRef:r.saleRef,change:r.change,approvalRef},who);
+          return JSON.parse(data[1]?.text ?? "{}");
+        };
+        const review = async (r:Entry,who=token,actor:string=id) => {
+          const { approvalRef: ref } = await send(r,undefined,who);
+          assert(ref,"Unavailable Hub item "+r.label);
+          const record = await loadApproval(prisma, ref);
+          assert(record && await canReviewApproval(record,actor) && !await canReviewApproval(record,FIC.userBDirector));
+          return { record,ref,display:JSON.stringify(record.display),
+            approve:()=>activatePersistentApproval((sql,params)=>prisma.$queryRawUnsafe(sql,...params),ref,actor) };
+        };
+        const visible = await get(readonly.access_token);
+        const has = (saleRef:string,kind:string) => visible.items.some(r=>r.saleRef===saleRef && r.card===kind);
+        const vis = await resolveAgentVisibility(id,FIC.agencyA);
+        check("Hub diary, both chain prompts and file checks match the agency view and respect other agencies, demo and closed files",
+          has(today.id,"diary") && has(setup.id,"setup") && has(setup.id,"reconnect") && has(quiet.id,"gone_quiet") &&
+          has(frozen.id,"files_at_risk") && !has(frozen.id,"gone_quiet") && !has(expiry.id,"gone_quiet") &&
+          !has(external.id,"relist") && !has(external.id,"setup") &&
+          ![wrong,demo,oldSale].some(file=>JSON.stringify(visible).includes(file.propertyAddress)) &&
+          !JSON.stringify(visible).includes("Not for disclosure") &&
+          (await hub.getHubDiary(vis)).some(row=>row.transactionId===today.id) &&
+          (await hub.getFilesAtRisk(vis)).some(row=>row.transactionId===frozen.id) &&
+          (await hub.getGoneQuietFiles(vis)).some(row=>row.transactionId===quiet.id));
+        const page = await get(token,{limit:1});
+        check("Page through visible rows only. A read never snoozes or clears",
+          page.nextOffset===1 && page.totalItems===visible.totalItems && (await get(token,{offset:1})).items.length===visible.items.length-1 &&
+          !(await get(token,{saleRef:wrong.id})).totalItems && await prisma.hubCardDismissal.count()===0);
+        const agent = await get(assigned), all = await get(wide);
+        check("Only the owner sees unassigned files. Relists and quiet flags stay within the assigned book",
+          all.items.some(row=>row.card==="unassigned" && row.saleRef===unassigned.id) &&
+          agent.items.every(row=>row.saleRef===external.id) && agent.items.some(row=>row.card==="gone_quiet") &&
+          agent.items.some(row=>row.card==="relist" && row.currentBuyers?.[0]==="Current buyer") &&
+          !JSON.stringify(agent).includes("Former buyer") &&
+          (await hub.getHubRelistsToAcknowledge(resolveInternalVisibility(staff.id,staff.role,false,business.id,"progressor",false)))
+            .some(row=>row.roundId===round2.id));
+        const buyer = visible.items.find(row=>row.saleRef===expiry.id && row.approximate);
+        const seller = visible.items.find(row=>row.saleRef===expiry.id && row.approximate===false);
+        assert(buyer?.change && seller?.change);
+        const buyerApproval = await review(buyer);
+        check("Each approval shows the side, estimate, date and shared duration and cannot be used before consent",
+          buyerApproval.display.includes("Estimated expiry") && buyerApproval.display.includes(buyer.expiry!) &&
+          buyerApproval.display.includes("everyone") && buyerApproval.display.includes("14 days") &&
+          !(await send(buyer,buyerApproval.ref)).executed && !(await send({...buyer,saleRef:wrong.id})).approvalRef);
+        assert(await buyerApproval.approve());
+        check("A different grant or the other side cannot spend the approval",
+          !(await send(buyer,buyerApproval.ref,(await login()).access_token)).executed &&
+          !(await send(seller,buyerApproval.ref)).executed);
+        const started = Date.now();
+        const applied = await send(buyer,buyerApproval.ref);
+        const expiryRows = await hub.getUpcomingMortgageExpiries(vis);
+        check("Buyer offer hidden for 14 days, seller onward date still shown. Consent spent once",
+          applied.executed && Date.parse(applied.dismissedUntil)>=started+14*86400000 &&
+          Date.parse(applied.dismissedUntil)<=Date.now()+14*86400000 && !(await send(buyer,buyerApproval.ref)).executed &&
+          !expiryRows.some(r=>r.transactionId===expiry.id && r.side==="buyer") &&
+          expiryRows.some(r=>r.transactionId===expiry.id && r.side==="seller_onward"));
+        await prisma.clientMoveInfo.update({where:{id:offer.id},data:{mortgageOfferExpiry:day(15)}});
+        const renewed = (await get(token,{saleRef:expiry.id})).items.find(r=>r.approximate);
+        assert(renewed && renewed.expiry!==buyer.expiry);
+        const stale = await review(renewed);
+        assert(await stale.approve());
+        await prisma.clientMoveInfo.update({where:{id:offer.id},data:{mortgageOfferExpiry:day(23)}});
+        check("Renewal resurfaces immediately and invalidates an older approval, even on the same sale",
+          !await canReviewApproval(stale.record,id) && !(await send(renewed,stale.ref)).executed && !(await send(renewed)).approvalRef);
+        const booked = await prisma.milestoneCompletion.create({data:{
+          transactionId:expiry.id, milestoneDefinitionId:await milestone("PM9"),state:"complete",completedAt:day(-2),
+          eventDate:day(3), awaitingBookingConfirmation:true }});
+        const appointment = (await get(token,{saleRef:expiry.id})).items;
+        check("A pending survey booking takes priority over mortgage offers and quiet warnings",
+          appointment.length===1 && appointment[0].card==="booking" && !(await send(seller)).approvalRef);
+        await prisma.milestoneCompletion.update({where:{id:booked.id},data:{awaitingBookingConfirmation:false}});
+        for(const [file,kind] of [[frozen,"files_at_risk"],[quiet,"gone_quiet"]] as const) {
+          const r = await card(file.id,kind);
+          const accepted = await review(r);
+          assert(await accepted.approve());
+          const concurrent = await Promise.all([send(r,accepted.ref),send(r,accepted.ref)]);
+          check(kind + " concurrent approvals have one effect in both TSP and MCP",
+            concurrent.filter(x=>x.executed).length===1 && !(await get(token,{saleRef:file.id})).items.some(i=>i.card===kind) &&
+            !(kind==="gone_quiet"?await hub.getGoneQuietFiles(vis):await hub.getFilesAtRisk(vis)).some(i=>i.transactionId===file.id));
+          await prisma.hubCardDismissal.updateMany({where:{transactionId:file.id,cardKind:kind},data:{dismissedUntil:day(-1)}});
+          check(kind + " returns when the snooze ends",!!(await card(file.id,kind)).change);
+        }
+        const chain = await card(setup.id,"setup");
+        const clear = await review(chain);
+        assert(await clear.approve());
+        assert((await send(chain,clear.ref)).executed);
+        const before = await prisma.propertyTransaction.findUniqueOrThrow({where:{id:setup.id}});
+        const reconnect = await card(setup.id,"reconnect");
+        const ready = await review(reconnect);
+        assert(await ready.approve());
+        assert((await send(reconnect,ready.ref)).executed);
+        const after = await prisma.propertyTransaction.findUniqueOrThrow({where:{id:setup.id}});
+        check("Separate decisions clear only the matching chain prompt and never record a no-chain decision",
+          !before.chainSetupPending && before.chainReconnectPending && !after.chainReconnectPending &&
+          !after.noChainNeededAt && !after.chainLinkId && !(await send(chain)).approvalRef);
+        const replacement = await card(external.id,"relist",assigned);
+        const approval = await review(replacement,assigned,staff.id);
+        assert(await approval.approve());
+        await prisma.propertyTransaction.update({where:{id:external.id},data:{assignedUserId:owner.id}});
+        check("Losing assignment closes a pending relist and removes it from the list",
+          !await canReviewApproval(approval.record,staff.id) && !(await send(replacement,approval.ref,assigned)).executed &&
+          !(await get(assigned)).items.some(r=>r.saleRef===external.id));
+        const old = await send(replacement,undefined,wide);
+        check("Reassignment invalidates the previous reference",!old.approvalRef);
+        const replacement2 = await card(external.id,"relist",wide);
+        const pending = await review(replacement2,wide,owner.id);
+        assert(await pending.approve());
+        const round3 = await buyerRound(3,"Next buyer");
+        check("A further relist prevents acknowledging the previous buyer",
+          !await canReviewApproval(pending.record,owner.id) && !(await send(replacement2,pending.ref,wide)).executed);
+        const fresh = await card(external.id,"relist",wide);
+        const acknowledged = await review(fresh,wide,owner.id);
+        assert(await acknowledged.approve());
+        check("Acknowledge only the active round. The agency has no such action",
+          acknowledged.display.includes("Next buyer") && !acknowledged.display.includes("Former buyer") &&
+          !(await send(fresh)).approvalRef && (await send(fresh,acknowledged.ref,wide)).executed &&
+          !(await get(wide,{saleRef:external.id})).items.some(i=>i.card==="relist") &&
+          !(await prisma.buyerRound.findUniqueOrThrow({where:{id:round2.id}})).relistAcknowledgedAt &&
+          (await prisma.buyerRound.findUniqueOrThrow({where:{id:round3.id}})).relistAcknowledgedById===owner.id &&
+          await prisma.outboundEmailQueue.count()===1);
+        const negotiator = await prisma.user.create({data:{name:"Local negotiator",email:"hub-negotiator@fic.example",
+          role:"negotiator",agencyId:FIC.agencyA,canViewAllFiles:false,mcpEnabled:true}});
+        const personal = (await login(negotiator.id,negotiator.sessionVersion)).access_token;
+        const mine = await make("Negotiator exchange",{agentUserId:negotiator.id,expectedExchangeDate:now});
+        const colleagueSale = await make("Director exchange",{expectedExchangeDate:now});
+        const diary = await hub.getHubDiary(await resolveAgentVisibility(negotiator.id,FIC.agencyA));
+        const personalHub = await get(personal);
+        check("Negotiator can see today's own exchange but no colleague's address or prompts through MCP",
+          personalHub.items.some(i=>i.card==="diary" && i.saleRef===mine.id) &&
+          !JSON.stringify(personalHub).includes(colleagueSale.propertyAddress) && !personalHub.items.some(i=>i.saleRef===setup.id));
+        console.log("Diary role comparison. Native own, native colleague, MCP own, MCP colleague",
+          diary.some(i=>i.transactionId===mine.id),diary.some(i=>i.transactionId===colleagueSale.id),
+          personalHub.items.some(i=>i.saleRef===mine.id),personalHub.items.some(i=>i.saleRef===colleagueSale.id));
+        console.log("HUB FOLLOW-UP CHECKS PASSED", passed);
+        return;
+      }
+
       if (process.argv.includes("--automated-wording")) {
         const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
         const { loadApproval } = await import("@/lib/mcp/http/confirm-page");

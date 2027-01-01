@@ -748,6 +748,13 @@ export type GoneQuietItem = {
   portalSetupAt: Date | null;
 };
 
+// A caller with a narrower file grant may intersect the Hub's own
+// visibility and repeat the same read inside an approval transaction.
+type HubRead = { db: Prisma.TransactionClient; files: Prisma.PropertyTransactionWhereInput };
+function hubFiles(where: Prisma.PropertyTransactionWhereInput, read?: HubRead): Prisma.PropertyTransactionWhereInput {
+  return read ? { AND: [where, read.files] } : where;
+}
+
 const GONE_QUIET_PILL: Record<string, string> = {
   portal_gone_quiet: "Gone quiet",
   no_portal_activity: "Never engaged",
@@ -766,7 +773,9 @@ export async function getGoneQuietFiles(
   vis: AgentVisibility,
   excludeTxIds: string[] = [],
   opts: { isExternalProgressor?: boolean } = {},
+  read?: HubRead,
 ): Promise<GoneQuietItem[]> {
+  const db = read?.db ?? prisma;
   const txNested = buildTxNested(vis);
   const now = new Date();
   // Which signals surface, per audience (critique 2026-10-05):
@@ -791,8 +800,8 @@ export async function getGoneQuietFiles(
   // exchange milestone (VM19/PM26) complete on the ACTIVE round — the same
   // definition the pipeline uses (getHubPipelineStages), round-scoped so an
   // archived round's exchange on a relisted file doesn't wrongly suppress.
-  const activeRoundIds = await loadActiveRoundIds(buildTxWhere(vis));
-  const flags = await prisma.transactionFlag.findMany({
+  const activeRoundIds = await loadActiveRoundIds(hubFiles(buildTxWhere(vis), read), db);
+  const flags = await db.transactionFlag.findMany({
     where: {
       resolvedAt: null,
       kind: { in: [...kinds] },
@@ -812,7 +821,7 @@ export async function getGoneQuietFiles(
             },
           },
         },
-        ...txNested,
+        ...hubFiles(txNested, read),
         // Don't repeat a file that's already in "Needs your attention".
         ...(excludeTxIds.length ? { id: { notIn: excludeTxIds } } : {}),
         // Not dismissed (snooze still active).
@@ -848,7 +857,7 @@ export async function getGoneQuietFiles(
     .filter((f) => f.kind === "portal_gone_quiet")
     .flatMap((f) => f.transaction.contacts.map((c) => c.id));
   const visitAgg = quietContactIds.length
-    ? await prisma.portalVisit.groupBy({
+    ? await db.portalVisit.groupBy({
         by: ["contactId"],
         where: { contactId: { in: quietContactIds } },
         _count: { day: true },
@@ -882,7 +891,7 @@ export async function getGoneQuietFiles(
   const candidateTxIds = [...new Set(flags.map((f) => f.transaction.id))];
   const [touchRows, portalChat] = candidateTxIds.length
     ? await Promise.all([
-        prisma.outboundMessage.findMany({
+        db.outboundMessage.findMany({
           where: {
             transactionId: { in: candidateTxIds },
             OR: [{ sentAt: { gte: outreachSince } }, { sentAt: null, createdAt: { gte: outreachSince } }],
@@ -895,7 +904,7 @@ export async function getGoneQuietFiles(
           },
           select: { transactionId: true, contactIds: true },
         }),
-        prisma.portalMessage.findMany({
+        db.portalMessage.findMany({
           where: { transactionId: { in: candidateTxIds }, fromClient: false, createdAt: { gte: outreachSince } },
           select: { transactionId: true },
         }),
@@ -1482,7 +1491,8 @@ export async function getStalledEnquiries(vis: AgentVisibility): Promise<Stalled
   return out;
 }
 
-export async function getBookingsToConfirm(vis: AgentVisibility, excludeTxIds: string[] = []): Promise<BookingToConfirmItem[]> {
+export async function getBookingsToConfirm(vis: AgentVisibility, excludeTxIds: string[] = [], read?: HubRead): Promise<BookingToConfirmItem[]> {
+  const db = read?.db ?? prisma;
   const txNested = buildTxNested(vis);
   // Agency viewers confirm their own self-managed files; internal staff confirm
   // outsourced files (scoped by txNested to admin=all / progressor=assigned).
@@ -1495,14 +1505,14 @@ export async function getBookingsToConfirm(vis: AgentVisibility, excludeTxIds: s
   // Relist safety: PM6/PM9 are purchaser (per-round) codes — scope to the active
   // round so a fallen-through buyer's awaiting-booking row doesn't surface a
   // stale "confirm this booking" card on the relisted file.
-  const bookingRoundIds = await loadActiveRoundIds(txFilter);
-  const rows = await prisma.milestoneCompletion.findMany({
+  const bookingRoundIds = await loadActiveRoundIds(hubFiles(txFilter, read), db);
+  const rows = await db.milestoneCompletion.findMany({
     where: {
       awaitingBookingConfirmation: true,
       state: "complete",
       milestoneDefinition: { code: { in: ["PM6", "PM9"] } },
       transaction: {
-        ...txFilter,
+        ...hubFiles(txFilter, read),
         ...(excludeTxIds.length ? { id: { notIn: excludeTxIds } } : {}),
       },
       OR: roundScopedOR(bookingRoundIds),
@@ -1554,7 +1564,8 @@ export async function getBookingsToConfirm(vis: AgentVisibility, excludeTxIds: s
 // same dates the property-file Overview card shows — so a lapsing offer is
 // visible without opening every file. The stepped bell/push alerts are fired
 // separately by the morning-digest cron (fireMortgageExpiryAlerts).
-export async function getUpcomingMortgageExpiries(vis: AgentVisibility, excludeTxIds: string[] = []): Promise<MortgageExpiryItem[]> {
+export async function getUpcomingMortgageExpiries(vis: AgentVisibility, excludeTxIds: string[] = [], read?: HubRead): Promise<MortgageExpiryItem[]> {
+  const db = read?.db ?? prisma;
   const now = new Date();
   const todayMs = new Date().setUTCHours(0, 0, 0, 0);
   const horizon = new Date(todayMs + 30 * 86400000);
@@ -1571,9 +1582,9 @@ export async function getUpcomingMortgageExpiries(vis: AgentVisibility, excludeT
     ? base
     : { ...base, agencyId: vis.agencyId };
 
-  const rows = await prisma.clientMoveInfo.findMany({
+  const rows = await db.clientMoveInfo.findMany({
     where: {
-      transaction: txFilter,
+      transaction: hubFiles(txFilter, read),
       OR: [
         { mortgageOfferExpiry: { gte: floor, lte: horizon } },
         { onwardMortgageOfferExpiry: { gte: floor, lte: horizon } },
@@ -1644,7 +1655,8 @@ export type FilesAtRiskItem = {
 
 const FILES_AT_RISK_STALLED_DAYS = 14; // mirrors the revenue-at-risk detector
 
-export async function getFilesAtRisk(vis: AgentVisibility, excludeTxIds: string[] = []): Promise<FilesAtRiskItem[]> {
+export async function getFilesAtRisk(vis: AgentVisibility, excludeTxIds: string[] = [], read?: HubRead): Promise<FilesAtRiskItem[]> {
+  const db = read?.db ?? prisma;
   const now = new Date();
   const stalledCutoff = new Date(now.getTime() - FILES_AT_RISK_STALLED_DAYS * 86_400_000);
   const txNested = buildTxNested(vis);
@@ -1665,15 +1677,15 @@ export async function getFilesAtRisk(vis: AgentVisibility, excludeTxIds: string[
 
   // Ready but frozen — relist-safe via the active-round OR (Phase-3 pattern):
   // without it a relisted file matches the PREVIOUS buyer's old PM25.
-  const activeRoundIds = await loadActiveRoundIds(txFilter);
-  const frozen = await prisma.milestoneCompletion.findMany({
+  const activeRoundIds = await loadActiveRoundIds(hubFiles(txFilter, read), db);
+  const frozen = await db.milestoneCompletion.findMany({
     where: {
       state: "complete",
       milestoneDefinition: { code: { in: ["VM18", "PM25"] } },
       completedAt: { lt: stalledCutoff },
       OR: roundScopedOR(activeRoundIds),
       transaction: {
-        ...txFilter,
+        ...hubFiles(txFilter, read),
         // "Nothing has moved": no exchange recorded (belt + braces on top of
         // exchangedAt null) and no step confirmed since the cutoff. May
         // over-suppress on reconciled archived rounds — hides, never leaks.
@@ -1717,8 +1729,8 @@ export async function getFilesAtRisk(vis: AgentVisibility, excludeTxIds: string[
   )];
   const suppressedByChain = new Set<string>();
   if (chainIds.length) {
-    const nodes = await prisma.chainLink.findMany({
-      where: { chainId: { in: chainIds }, transaction: { is: buildTxWhere(vis) } },
+    const nodes = await db.chainLink.findMany({
+      where: { chainId: { in: chainIds }, transaction: { is: hubFiles(buildTxWhere(vis), read) } },
       select: { chainId: true, transactionId: true, exchangeReadyConfirmedAt: true },
     });
     const byChain = new Map<string, { txId: string | null; ready: boolean }[]>();
@@ -2952,6 +2964,7 @@ export async function exchangeReadyMap(
 export async function getHubAttentionItems(
   vis: AgentVisibility,
   restriction?: Prisma.PropertyTransactionWhereInput,
+  db: Prisma.TransactionClient = prisma,
 ): Promise<HubAttentionItem[]> {
   const now = new Date();
   const txNested = buildTxNested(vis);
@@ -2980,7 +2993,7 @@ export async function getHubAttentionItems(
   // we also need chased-out rows whose stored next-chase date is in the future so
   // the compute-on-read hand-over schedule (below) can surface them. The JS
   // classifier still drops anything that isn't overdue/due-today/escalated.
-  const logs = await prisma.reminderLog.findMany({
+  const logs = await db.reminderLog.findMany({
     where: {
       transaction: txLogFilter,
       status: "active",
@@ -3061,7 +3074,7 @@ export async function getHubAttentionItems(
   // query so an archived round's completions can't false-positive.
   const satisfiedByTx = new Map<string, Set<string>>(txIdsForChase.map((id) => [id, new Set<string>()]));
   if (txIdsForChase.length > 0) {
-    const satisfiedRows = await prisma.$queryRaw<{ transactionId: string; code: string }[]>`
+    const satisfiedRows = await db.$queryRaw<{ transactionId: string; code: string }[]>`
       SELECT mc."transactionId", md.code
       FROM "MilestoneCompletion" mc
       JOIN "MilestoneDefinition" md ON mc."milestoneDefinitionId" = md.id
@@ -3078,7 +3091,7 @@ export async function getHubAttentionItems(
   // the hand-over compute below (relist safety — see the filter after the read).
   const activeRoundByTx = new Map(logs.map((l) => [l.transaction.id, l.transaction.activeBuyerRoundId]));
   if (txIdsForChase.length > 0 && codesForChase.length > 0) {
-    const rawStates = await prisma.clientChaseState.findMany({
+    const rawStates = await db.clientChaseState.findMany({
       where: { transactionId: { in: txIdsForChase }, milestoneCode: { in: codesForChase }, status: { in: ["active", "escalated"] } },
       select: { transactionId: true, milestoneCode: true, chaseCount: true, firstChasedAt: true, lastChasedAt: true, lastEngagedAt: true, buyerRoundId: true },
     });
@@ -3119,14 +3132,14 @@ export async function getHubAttentionItems(
   });
   if (txIdsForChase.length > 0 && hasSolCodes) {
     const [solStates, solRules, roundRows, clientStates] = await Promise.all([
-      prisma.solicitorChaseState.findMany({
+      db.solicitorChaseState.findMany({
         where: { transactionId: { in: txIdsForChase }, resolvedAt: null },
         select: { transactionId: true, side: true, milestoneCode: true, chaseCount: true, firstChasedAt: true, lastChasedAt: true, status: true, snoozeUntil: true },
       }),
-      prisma.solicitorReminderRule.findMany({ select: { milestoneCode: true, maxChases: true } }),
+      db.solicitorReminderRule.findMany({ select: { milestoneCode: true, maxChases: true } }),
       // Relist boundary + both-lanes hand-off (#299) — see reminders.ts getAgentReminderLogs.
-      prisma.propertyTransaction.findMany({ where: { id: { in: txIdsForChase } }, select: { id: true, activeBuyerRoundId: true, activeBuyerRound: { select: { createdAt: true } } } }),
-      prisma.clientChaseState.findMany({
+      db.propertyTransaction.findMany({ where: { id: { in: txIdsForChase } }, select: { id: true, activeBuyerRoundId: true, activeBuyerRound: { select: { createdAt: true } } } }),
+      db.clientChaseState.findMany({
         where: { transactionId: { in: txIdsForChase } },
         select: { transactionId: true, milestoneCode: true, chaseCount: true, status: true, buyerRoundId: true },
       }),
@@ -3186,9 +3199,9 @@ export async function getHubAttentionItems(
   // kept. Same split the Reminders work queue uses for needs-you vs on-autopilot.
   const agencyIds = [...new Set(enrichedLogs.map((l) => l.transaction.agencyId).filter((a): a is string => !!a))];
   const [solSettings, agencies] = await Promise.all([
-    prisma.solicitorChaseSettings.findFirst({ select: { enabledByDefault: true } }),
+    db.solicitorChaseSettings.findFirst({ select: { enabledByDefault: true } }),
     agencyIds.length
-      ? prisma.agency.findMany({ where: { id: { in: agencyIds } }, select: { id: true, chaseEmailsEnabled: true, solicitorChaseEnabled: true } })
+      ? db.agency.findMany({ where: { id: { in: agencyIds } }, select: { id: true, chaseEmailsEnabled: true, solicitorChaseEnabled: true } })
       : Promise.resolve([]),
   ]);
   const flags: AutopilotFlags = {
@@ -3258,7 +3271,7 @@ export async function getHubAttentionItems(
   // milestone confirm refreshes expectedExchangeDate to a future prediction
   // (lib/services/exchange-prediction.ts) so it never reaches this window.
   // See docs/active/three-notes-distilled-2026-08-26.md (Note 1, Scenario D).
-  const overdueCandidates = await prisma.propertyTransaction.findMany({
+  const overdueCandidates = await db.propertyTransaction.findMany({
     where: {
       AND: [
         txLogFilter,
@@ -3295,8 +3308,8 @@ export async function getHubAttentionItems(
   // round-scoped, keyed by tx.
   const overdueLastByTx = new Map<string, Date | null>();
   if (overdueCandidates.length > 0) {
-    const ocRoundIds = await loadActiveRoundIds(txLogFilter);
-    const grouped = await prisma.milestoneCompletion.groupBy({
+    const ocRoundIds = await loadActiveRoundIds(txLogFilter, db);
+    const grouped = await db.milestoneCompletion.groupBy({
       by: ["transactionId"],
       where: {
         transactionId: { in: overdueCandidates.map((t) => t.id) },
@@ -3399,13 +3412,13 @@ export type DiaryItem = {
   readyToExchange?: boolean;
 };
 
-export async function getHubDiary(vis: AgentVisibility): Promise<DiaryItem[]> {
+export async function getHubDiary(vis: AgentVisibility, restriction?: Prisma.PropertyTransactionWhereInput): Promise<DiaryItem[]> {
   const now = new Date();
   const todayStr = toUKDateStr(now);
   // Generous window — refined by JS filter below using UK date string.
   const windowStart = new Date(now.getTime() - 26 * 60 * 60 * 1000);
   const windowEnd   = new Date(now.getTime() + 26 * 60 * 60 * 1000);
-  const txWhere = buildTxWhere(vis);
+  const txWhere = restriction ? { AND: [buildTxWhere(vis), restriction] } : buildTxWhere(vis);
 
   const [exchanges, completions] = await Promise.all([
     prisma.propertyTransaction.findMany({
@@ -3802,7 +3815,8 @@ export type HubRelistAck = {
   photoStoragePath: string | null;
 };
 
-export async function getHubRelistsToAcknowledge(vis: AgentVisibility): Promise<HubRelistAck[]> {
+export async function getHubRelistsToAcknowledge(vis: AgentVisibility, read?: HubRead): Promise<HubRelistAck[]> {
+  const db = read?.db ?? prisma;
   // Build the visibility-scoped tx filter using the same pattern as the
   // assign card. Agency callers see nothing here.
   let txWhere: Prisma.PropertyTransactionWhereInput;
@@ -3817,14 +3831,14 @@ export async function getHubRelistsToAcknowledge(vis: AgentVisibility): Promise<
   // Round-side filter: roundNumber > 1 AND relistAcknowledgedAt IS NULL.
   // We query BuyerRound directly (not PropertyTransaction) so the
   // partial index on relistAcknowledgedAt IS NULL is hit.
-  const rounds = await prisma.buyerRound.findMany({
+  const rounds = await db.buyerRound.findMany({
     where: {
       relistAcknowledgedAt: null,
       roundNumber: { gt: 1 },
       // The active round on this tx — there's only ever one round per
       // tx with activeForTransaction relation set. The transaction-side
       // filter scopes this to the right visibility set.
-      activeForTransaction: { is: txWhere },
+      activeForTransaction: { is: hubFiles(txWhere, read) },
     },
     orderBy: { createdAt: "asc" },
     take: 20,
@@ -3842,11 +3856,11 @@ export async function getHubRelistsToAcknowledge(vis: AgentVisibility): Promise<
   // and purchaser Contact (for buyer name).
   const txIds = rounds.map((r) => r.transactionId);
   const [txs, contacts] = await Promise.all([
-    prisma.propertyTransaction.findMany({
+    db.propertyTransaction.findMany({
       where: { id: { in: txIds } },
       select: { id: true, propertyAddress: true, photoStoragePath: true, agency: { select: { name: true } } },
     }),
-    prisma.contact.findMany({
+    db.contact.findMany({
       where: { buyerRoundId: { in: rounds.map((r) => r.id) }, roleType: "purchaser" },
       orderBy: { createdAt: "asc" },
       select: { name: true, buyerRoundId: true },
@@ -3886,7 +3900,8 @@ export type HubChainSetupPending = {
   photoStoragePath: string | null;
 };
 
-export async function getHubChainSetupPending(vis: AgentVisibility): Promise<HubChainSetupPending[]> {
+export async function getHubChainSetupPending(vis: AgentVisibility, read?: HubRead): Promise<HubChainSetupPending[]> {
+  const db = read?.db ?? prisma;
   // Mirrors the visibility branches used by other hub services. Internal
   // staff: admin sees all, SP sees assigned. Agent callers: scoped to
   // their own agency / firm.
@@ -3909,8 +3924,8 @@ export async function getHubChainSetupPending(vis: AgentVisibility): Promise<Hub
     txWhere = { status: "active", chainSetupPending: true, serviceType: "self_managed", agencyId: vis.agencyId, OR: [{ agentUserId: vis.userId }, { assignedUserId: vis.userId }] };
   }
 
-  const txs = await prisma.propertyTransaction.findMany({
-    where: txWhere,
+  const txs = await db.propertyTransaction.findMany({
+    where: hubFiles(txWhere, read),
     orderBy: { updatedAt: "desc" },
     take: 20,
     select: {
@@ -3925,7 +3940,7 @@ export async function getHubChainSetupPending(vis: AgentVisibility): Promise<Hub
   if (txs.length === 0) return [];
 
   const roundIds = txs.map((t) => t.activeBuyerRoundId).filter((id): id is string => id !== null);
-  const purchasers = await prisma.contact.findMany({
+  const purchasers = await db.contact.findMany({
     where: { buyerRoundId: { in: roundIds }, roleType: "purchaser" },
     orderBy: { createdAt: "asc" },
     select: { name: true, buyerRoundId: true },

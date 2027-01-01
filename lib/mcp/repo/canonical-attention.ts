@@ -640,15 +640,30 @@ export function registerCanonicalAttentionTools(server: McpServer, scope: Access
     {
       title: "Agency-wide attention queue (risk + cross-feature signals)",
       description:
-        "The whole LIVE book's ATTENTION queue in one call: every live file's canonical fall-through risk (the same engine the app renders), the work-queue alerts the agent surface shows (overdue exchange, no progress 14+ days, solicitor unreachable), and cross-feature signals (open enquiry needing attention, open/blocking checkpoints, active holds, overdue/escalated chases, lastClientContactDays = days since the last RECORDED outbound client touch: an email send, a logged email, or a manually-recorded chase — NOT proof of delivery). COUNTS are EXACT over the whole live book (counts + lensTotals for at_risk/quiet/no_comms/no_solicitor/exchanging); the prioritised list is the top ~30 by severity (each item lists its own lens memberships). To get a SPECIFIC lens's highest-priority files (which may not be in the overall prioritised list), call again with lens=<key> (+ optional limit). Completed/withdrawn sales are excluded (operational surface). Complementary to get_pipeline_overview (stage/exchange/chain). Signals prioritise; they do not replace reviewing a file.",
+        "Use lens hub for the Hub diary, attention, bookings, files at risk, quiet files, mortgage dates, relists and chain prompts. Only a listed change can go to preview_manage_sale_activity. Read does not dismiss anything. Otherwise get the whole LIVE book's ATTENTION queue in one call: every live file's canonical fall-through risk (the same engine the app renders), the work-queue alerts the agent surface shows (overdue exchange, no progress 14+ days, solicitor unreachable), and cross-feature signals (open enquiry needing attention, open/blocking checkpoints, active holds, overdue/escalated chases, lastClientContactDays = days since the last RECORDED outbound client touch: an email send, a logged email, or a manually-recorded chase — NOT proof of delivery). COUNTS are EXACT over the whole live book (counts + lensTotals for at_risk/quiet/no_comms/no_solicitor/exchanging); the prioritised list is the top ~30 by severity (each item lists its own lens memberships). To get a SPECIFIC lens's highest-priority files (which may not be in the overall prioritised list), call again with lens=<key> (+ optional limit). Completed/withdrawn sales are excluded (operational surface). Complementary to get_pipeline_overview (stage/exchange/chain). Signals prioritise; they do not replace reviewing a file.",
       inputSchema: {
-        lens: z.enum(["at_risk", "quiet", "no_comms", "no_solicitor", "exchanging"]).optional().describe("Drill into one lens: return its highest-priority files (may not be in the overall prioritised list). Omit for the default triage."),
+        lens: z.enum(["hub", "at_risk", "quiet", "no_comms", "no_solicitor", "exchanging"]).optional().describe("Drill into one lens: return its highest-priority files (may not be in the overall prioritised list). Omit for the default triage."),
+        saleRef: z.string().min(1).max(200).optional().describe("Only for lens hub. Focus on one visible sale."),
+        offset: z.number().int().min(0).max(1000000).optional().describe("For lens hub continue with nextOffset."),
         limit: z.number().int().min(1).max(200).optional().describe("Size of the prioritised list / per-lens drill-down (default 30, cap 200). Counts are exact regardless."),
       },
     },
     async (a: Record<string, unknown>) => {
       const lens = typeof a.lens === "string" ? a.lens : null;
       const limit = typeof a.limit === "number" ? a.limit : undefined;
+      if (lens === "hub") {
+        return run("get_work_queue", a, async () => {
+          try {
+            const { readHubFollowUp } = await import("@/lib/services/mcp-hub-follow-up");
+            return await readHubFollowUp({ mcp, scope, actor }, {
+              limit, saleRef: typeof a.saleRef === "string" ? a.saleRef : undefined,
+              offset: typeof a.offset === "number" ? a.offset : undefined,
+            });
+          } catch { throw new Error("Check Hub access and try again in TSP."); }
+        }, data => data.items.length + " Hub items returned");
+      }
+      if (a.saleRef !== undefined || a.offset !== undefined)
+        return { content: [{ type: "text" as const, text: "Choose lens hub for a single sale or another page." }] };
       return run("get_work_queue", a ?? {}, () => canonicalWorkQueue(mcp, scope, { nowMs: Date.now(), lens, limit }), (d) => `${d.totalLive} live, ${d.counts.atRisk} at-risk, ${d.counts.noSolicitor} no-solicitor, ${d.prioritised.length} returned${(d as { lens?: string }).lens ? ` (+${(d as { returned: { lensFiles?: number } }).returned.lensFiles ?? 0} ${(d as { lens?: string }).lens})` : ""}`);
     },
   );
