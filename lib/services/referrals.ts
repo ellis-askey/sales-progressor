@@ -185,7 +185,8 @@ export async function isBrokerEarned(client: Client, transactionId: string, buye
     where: {
       transactionId,
       buyerRoundId,
-      state: { in: ["complete", "not_required"] },
+      // A skipped step on a cash purchase is not a submitted application.
+      state: "complete",
       milestoneDefinition: { code: BROKER_EARNED_CODE },
     },
     select: { id: true },

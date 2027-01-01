@@ -125,6 +125,14 @@ Guide counts cannot establish a percentage of professional functionality. Use th
 - [x] **Help impact** W039 start [private proposal](../../../prisma/migrations/20270102010600_help_legacy_quote_link/migration.sql). No release.
 - [ ] Check the existing action in both appearances on reviewed staging and in both hosted clients. Compare older and newer files, a blocked email and the accepted history entry with intercepted mail.
 
+### Broker referral earnings on mortgage application
+
+- [x] [Survey quote links](https://github.com/ellis-askey/sales-progressor/commit/afc6d938) matched GitHub. W026. The [shared broker rule](../../../lib/services/referrals.ts) requires the current buyer's completed PM5 before a new fee can count as earned. Skipping an application leaves the fee pending. Recording an actual receipt remains separate. No backfill or money movement.
+- [x] The [fee pilot](../../../scripts/mcp-pilot-verify.ts) passed 158 referral, 129 native comparison and 134 replacement checks. Tried a cash buyer, cash from proceeds, an explicit receipt and reversal, the former buyer's mortgage, the current application and a changed decision. Existing earnings were protected.
+- [x] Local checks passed. New cash buyer fee, receipt, current application and buyer replacement checks passed in isolated databases. Also 222 acceptance checks, 789 tests in 87 suites and TypeScript. Counts overlap. Hosted checks remain open.
+- [x] **Help impact** W026 finish [private proposal](../../../prisma/migrations/20270102010610_help_broker_application/migration.sql). No release.
+- [ ] Check the fee label, receipt, history and restricted roles on reviewed staging in both hosted clients.
+
 ### Approved corrections on 1 January
 
 The founder approved all 17 items below. An unchecked item needs implementation or verification. No repeat decision is required. Keep credentials and payments in TSP and the 6am schedule as it is. Earlier failed comparisons are historical evidence. The current status here supersedes previous requests for these decisions.
@@ -142,7 +150,7 @@ The founder approved all 17 items below. An unchecked item needs implementation 
 - [x] Refuse extra contact removal if it would delete history.
 - [x] Save the full price in pence for new client imports on the sale and the buyer’s record. Do not change existing sales.
 - [x] Cover older TSP-managed sales in the survey quote action. Check recipient eligibility. Omit private links from new history.
-- [ ] A new broker fee needs a real application to count as earned. Keep received payments and older records.
+- [x] A new broker fee needs a real application to count as earned. Keep received payments and older records.
 - [ ] Correct the Nudge evidence in Help only. The colleague gets a bell alert. Boardwalk is separate.
 - [ ] Use current buyer survey quotes when booking and undoing. Preserve older quotes and settled fees.
 - [ ] Show the existing File setup, Reminders and To-Do counts on first open.
@@ -274,7 +282,7 @@ The founder approved all 17 items below. An unchecked item needs implementation 
 - [x] Match the legacy file values to the exact kind and current buyer round before changing a fee. The former solicitor lookup could return earlier rows for the same firm. The preview now uses TSP’s saved VAT setting (`inc` or `plus`), checks the person and firm, and shows the proposed status. Check again at review and save. The fee is entered in pounds and recorded in pence. A recorded zero differs from a cleared amount. No changes to the introduction, firm, VAT, charges, reminders or payment services. No retrospective edits to older files.
 - [x] [Pilot](../../../scripts/mcp-pilot-verify.ts) --referral-fees passed 156 checks including a shared firm across buyers, role changes, two simultaneous submissions, stale amounts, demo firms, cash guards, completion, VAT, earning and receipt dates, clearing and zero. Both signed-in Chromium scenarios passed, including confirming the onward referral, reading it back and refusing reuse. Local runs passed 957 tests in 115 suites, 448 general, 46 HTTP, 283 canonical and 195 acceptance checks. TypeScript and Help gates passed. The development browser logged an aborted request between unrelated template and team checks, and could not load Stripe.js. No payment or live delivery was tested.
 - [x] **Help impact** W026 finish. [Private proposal](../../../prisma/migrations/20270101190000_help_mcp_referral_fees/migration.sql) explains director review of each fee and receipt. Other users retain their existing file, billing and reporting permissions. No publication.
-- [ ] **TSP comparison failed.** In a separate isolated run of `--referral-fees --compare-cash-referrals`, saving £120 for a cash buyer with PM5 marked not required and no receipt returned `earned 12000`. The [shared rule](../../../lib/services/referrals.ts) treats an unnecessary application as submitted. The [ledger decision](../referral-ledger/00-spec.md) ties earnings to submission. A founder decision is pending for TSP. The assistant blocks the conflicting new earning. Existing data was left alone.
+- [x] **Original TSP comparison** A new £120 broker fee for a cash buyer was incorrectly earned when the application was marked unnecessary. The founder approved matching the [ledger decision](../referral-ledger/00-spec.md). See [the retest](#broker-referral-earnings-on-mortgage-application).
 - [ ] Recheck each side on the integrated file and in both hosted clients. Do not infer the side of an unmatched or ambiguous legacy firm. Use TSP to set the initial referral.
 
 ### Portal invitations and resends

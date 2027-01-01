@@ -6872,7 +6872,12 @@ async function main() {
           const record = await prisma.referral.findFirstOrThrow({ where: { transactionId: saleRef,
             buyerRoundId: current.id, kind: "buyer_broker" } });
           console.log("Synthetic TSP broker save. Cash buyer, application not required, no receipt.", record.status, record.feePence);
-          check("A cash buyer with no mortgage application does not earn a mortgage referral", record.status === "pending");
+          check("A cash buyer with no mortgage application does not earn a mortgage referral", record.status === "pending" && !record.earnedAt && !record.receivedAt);
+          await saveBrokerReferralForScope(saleRef, { brokerFirmId: broker.id, brokerContactId: person.id,
+            brokerReferralFee: 12000, brokerReferralFeeReceived: true }, "purchaser", false, scope, prisma);
+          const paid=await prisma.referral.findUniqueOrThrow({where:{id:record.id}});
+          check("A separate receipt counts as received even without an application",paid.status==="received" && !!paid.receivedAt);
+          console.log("NATIVE CASH REFERRAL CHECKS PASSED",passed);
           return;
         }
         const beforeSave = (await saved()).lastActivityAt;
@@ -6922,9 +6927,17 @@ async function main() {
           milestoneDefinitionId: mortgage.id, state: "not_required" } });
         for (const purchaseType of ["cash_buyer", "cash_from_proceeds"] as const) {
           await update({ purchaseType });
-          check("The assistant stops before it could create false earnings for " + purchaseType,
-            !(await preview(amount)).approvalRef && (await saved()).brokerReferralFee === 10000);
+          const cashFee = { ...by, feeInPounds: purchaseType === "cash_buyer" ? 120 : 130 };
+          const decision = await sign(cashFee);
+          check("A skipped application leaves the new fee pending for " + purchaseType,
+            decision.shown.includes("pending") && (await execute(cashFee,decision.ref)).status === "pending" &&
+            (await saved()).brokerReferralFee === cashFee.feeInPounds * 100);
         }
+        const receivedCash = { ...by, received: true };
+        check("Cash fee requires its own reviewed receipt", (await execute(receivedCash, (await sign(receivedCash)).ref)).status === "received");
+        const undoCash = { ...by, received: false };
+        check("Undo receipt before a mortgage application returns to pending",
+          (await execute(undoCash, (await sign(undoCash)).ref)).status === "pending");
         await prisma.milestoneCompletion.delete({ where: { id: skipped.id } });
         await update({ purchaseType: "mortgage" });
         await prisma.milestoneCompletion.create({ data: { transactionId: saleRef, buyerRoundId: old.id,
