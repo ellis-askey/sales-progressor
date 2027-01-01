@@ -1,6 +1,7 @@
 import "server-only";
 import { revalidatePath } from "next/cache";
 import { planAction, type ExchangePlanAction } from "@/lib/mcp/actions/exchange-plan";
+import { isExchangeDayActive } from "./exchange-day";
 import { prisma } from "@/lib/prisma";
 import { scopeTransactionWhere } from "@/lib/security/access-scope";
 import { hashPayload } from "@/lib/mcp/actions/persistence";
@@ -29,7 +30,7 @@ async function details(db: SaleDb, ctx: SaleClient, saleRef: string) {
   const dates = await db.propertyTransaction.findFirstOrThrow({
     where: { AND: [scopeTransactionWhere(ctx.scope), { id: saleRef, status: "active", isDemo: false }] },
     select: { overridePredictedDate: true, expectedExchangeDate: true, exchangeReminderSnoozedUntil: true,
-      exchangedAt: true, chainLink: { select: { chainId: true } }, updatedAt: true },
+      exchangedAt: true, exchangeDayStartedAt: true, exchangeDayCancelledAt: true, chainLink: { select: { chainId: true } }, updatedAt: true },
   });
   if (dates.exchangedAt) throw refuse();
   const progress = await db.milestoneCompletion.aggregate({
@@ -64,6 +65,7 @@ export async function readExchangePlan(ctx: SaleClient, saleRef: string) {
     return {
       storedEstimate: day(main.dates.expectedExchangeDate), manualDate: day(main.dates.overridePredictedDate),
       overdue: main.overdue, reminder: main.reminder, snoozedUntil: main.dates.exchangeReminderSnoozedUntil,
+      exchangeDayActive: isExchangeDayActive(main.dates),
       canRecalculateReminder: main.reminder && !main.ready, readyOnHub: main.ready,
     };
   } catch (error) {

@@ -7336,6 +7336,112 @@ async function main() {
         console.log("AGENCY BILLING CHECKS PASSED", passed);
         return;
       }
+      if (process.argv.includes("--exchange-schedule")) {
+        const { sendDueExchangeDayClientEmails: clients } = await import("@/lib/exchange-day/client-send");
+        const { sendDueExchangeDayEmails: solicitors } = await import("@/lib/exchange-day/send");
+        const sg = (await import("@sendgrid/mail")).default;
+        const transport = sg.send;
+        const originalFetch = globalThis.fetch;
+        assert.equal(process.env.DEV_EMAIL_REDIRECT,"sink@example.invalid");
+        assert(!process.env.SENDGRID_API_KEY && !process.env.VERCEL_ENV);
+        let accepted = 0;
+        let fail = false;
+        let onAccepted: undefined | (()=>Promise<void>);
+        Object.defineProperty(sg,"send",{configurable:true,value:async (out:{to:string})=>{
+          assert.equal(out.to,"sink@example.invalid");
+          if (fail) throw Error("Synthetic handoff failed");
+          accepted++;
+          if (onAccepted) await onAccepted();
+          return [{statusCode:202},{}];
+        }});
+        globalThis.fetch = async () => { throw Error("Network disabled during synthetic handoff"); };
+        try {
+          const day = (hour:number,minute=0) => new Date(Date.UTC(2027,0,6,hour,minute));
+          const firm = await prisma.solicitorFirm.create({data:{name:"Example Practice"}});
+          const solicitor = (n:number) => prisma.solicitorContact.create({data:{firmId:firm.id,
+            name:"Test solicitor "+n,email:"office"+n+"@exchange.example.org"}});
+          const one = await solicitor(1), two = await solicitor(2);
+          const file = await prisma.propertyTransaction.create({data:{agencyId:FIC.agencyA, agentUserId:id,
+            propertyAddress:"Exchange Day Test", status:"active", serviceType:"self_managed", exchangeDayStartedAt:day(8,30),
+            vendorSolicitorFirmId:firm.id,vendorSolicitorContactId:one.id,
+            purchaserSolicitorFirmId:firm.id,purchaserSolicitorContactId:two.id}});
+          const transactionId=file.id, where={id:transactionId};
+          const makeRound = (roundNumber:number) => prisma.buyerRound.create({data:{transactionId,roundNumber}});
+          const earlier = await makeRound(1), current = await makeRound(2);
+          const person = (name:string,buyerRoundId:string|null,roleType:"vendor"|"purchaser"="purchaser") =>
+            prisma.contact.create({data:{propertyTransactionId:transactionId, name, roleType, buyerRoundId,
+              email:name.toLowerCase()+"@exchange.example.org", portalToken:"fic-exchange-"+name}});
+          const earlierBuyer = await person("Earlier",earlier.id);
+          await person("Legacy",null);
+          const seller = await person("Seller",null,"vendor");
+          const buyer = await person("Buyer",current.id);
+          // The active buyer returning with the same address must still receive their own email.
+          await prisma.contact.update({where:{id:earlierBuyer.id},data:{email:buyer.email}});
+          const paused = await person("Paused",current.id);
+          await prisma.contact.update({where:{id:paused.id},data:{emailsPausedAt:day(8)}});
+          await prisma.propertyTransaction.update({where,data:{activeBuyerRoundId:current.id}});
+          const sent = () => prisma.outboundMessage.findMany({where:{transactionId,type:"outbound",status:"sent"},
+            select:{contactIds:true,recipientEmail:true}});
+          const stamp = () => prisma.propertyTransaction.findUniqueOrThrow({where});
+          check("No client delivery before nine", !(await clients(day(8,59))).files && !accepted);
+          const am = await Promise.all([clients(day(9)),clients(day(9))]);
+          const ids = (await sent()).flatMap(m=>m.contactIds);
+          check("One 9am claim, one seller and only the replacement buyer, including a returning address",
+            am[0].files+am[1].files===1 && am[0].emails+am[1].emails===2 && accepted===2 && ids.length===2 &&
+            ids.includes(buyer.id) && ids.includes(seller.id) && !(await clients(day(9,15))).files);
+          await prisma.contact.update({where:{id:seller.id},data:{exchangeAuthorityGivenAt:day(10)}});
+          const remind = await Promise.all([clients(day(11)),clients(day(11))]);
+          const after = (await sent()).flatMap(m=>m.contactIds);
+          check("At 11am only the buyer still owes authority. The seller, paused and previous buyers are skipped",
+            remind[0].emails+remind[1].emails===1 && after.filter(v=>v===seller.id).length===1 &&
+            after.filter(v=>v===buyer.id).length===2 && after.length===3 && accepted===3);
+          const sol = await Promise.all([solicitors(day(8,45)),solicitors(day(8,45))]);
+          check("Concurrent workers take the solicitor slot once too", sol[0].emails+sol[1].emails===2 &&
+            sol[0].files+sol[1].files===1 && accepted===5 && (await sent()).length===5);
+          onAccepted = async () => {
+            await prisma.propertyTransaction.update({where,data:{exchangeDayCancelledAt:day(12,30)}});
+          };
+          const noon = await solicitors(day(12,30));
+          check("A cancellation after the first solicitor stops the second and all later slots", noon.emails===1 &&
+            accepted===6 && !(await solicitors(day(15,30))).files);
+          onAccepted = undefined;
+          const reactivate = async (minute:number) => {
+            await prisma.propertyTransaction.update({where,data:{exchangeDayStartedAt:day(10,minute),exchangeDayCancelledAt:null,
+              exchangeDayClientAuthorityEmailAt:null, vendorEmailsPaused:false, purchaserEmailsPaused:false}});
+          };
+          await reactivate(1);
+          onAccepted = async () => {
+            await prisma.propertyTransaction.update({where,data:{clientEmailsPaused:true}});
+          };
+          const updated = await clients(day(11,5));
+          check("Pausing during a handoff prevents a second client send", updated.emails===1 && accepted===7);
+          onAccepted = undefined;
+          await reactivate(2);
+          await prisma.propertyTransaction.update({where,data:{clientEmailsPaused:false,purchaserEmailsPaused:true}});
+          const side = await clients(day(11,10));
+          check("A side pause protects the buyer without excluding the seller", side.emails===1 && accepted===8 &&
+            (await sent()).filter(r=>r.contactIds.includes(seller.id)).length>=2);
+          await reactivate(3);
+          const history = (await sent()).length;
+          fail=true;
+          const failed=await clients(day(11,15));
+          fail=false;
+          check("Provider failures create no successful history and the claimed slot cannot be taken twice",
+            failed.files===1 && !failed.emails && !(await clients(day(11,30))).files &&
+            !!(await stamp()).exchangeDayClientAuthorityEmailAt && (await sent()).length===history);
+          await prisma.propertyTransaction.update({where,data:{exchangeDayStartedAt:day(11,1),exchangeDayClientAuthorityEmailAt:null}});
+          check("Starting after eleven skips both client slots", !(await clients(day(11,45))).files);
+          await reactivate(5);
+          await prisma.propertyTransaction.update({where,data:{exchangedAt:day(10,50)}});
+          check("Actual exchange closes any outstanding slot", !(await clients(day(11,45))).files &&
+            !(await solicitors(day(15,30))).files && accepted===8);
+        } finally {
+          Object.defineProperty(sg,"send",{configurable:true,value:transport});
+          globalThis.fetch=originalFetch;
+        }
+        console.log("EXCHANGE SCHEDULE CHECKS PASSED",passed);
+        return;
+      }
       if (process.argv.includes("--exchange-plan")) {
         const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
         const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
@@ -7373,6 +7479,21 @@ async function main() {
         }
         const prior = await messages();
         const queue = await prisma.outboundEmailQueue.count();
+        const activation = new Date();
+        await prisma.propertyTransaction.update({where:{id:solo},data:{
+          exchangeDayStartedAt:activation,exchangeDayCancelledAt:null}});
+        const activated = await read(solo);
+        check("The connector can check Exchange Day without claiming authority or starting it",
+          activated.exchangeDayActive===true && !("authority" in activated) && !("email" in activated) &&
+          (await read(FIC.saleB1)).exchangeDayActive===undefined &&
+          !await preview(solo,{operation:"startExchangeDay"}) && !await preview(solo,{operation:"cancelExchangeDay"}));
+        await prisma.propertyTransaction.update({where:{id:solo},data:{exchangeDayCancelledAt:new Date()}});
+        check("Cancellation changes the same read without confirming an exchange",
+          (await read(solo)).exchangeDayActive===false && !(await current(solo)).exchangedAt);
+        await prisma.propertyTransaction.update({where:{id:solo},data:{
+          exchangeDayStartedAt:new Date(activation.getTime()-36*3_600_000),exchangeDayCancelledAt:null}});
+        check("A previous day's plan has expired", (await read(solo)).exchangeDayActive===false);
+        await prisma.propertyTransaction.update({where:{id:solo},data:{exchangeDayStartedAt:null}});
         const set = { operation: "set", date: "2034-06-03" };
         const rolled = rollToBusinessDay(new Date(set.date));
         const clear = { operation: "clear" };

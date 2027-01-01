@@ -17,12 +17,12 @@ const calls: string[] = [];
 
 jest.mock("@/lib/prisma", () => ({
   prisma: {
-    propertyTransaction: { findMany: jest.fn(), update: jest.fn() },
+    propertyTransaction: { findMany: jest.fn(), updateMany: jest.fn(), findFirst: jest.fn() },
     user: { findUnique: jest.fn().mockResolvedValue({ name: "Pat Progressor" }) },
     outboundMessage: { create: jest.fn().mockResolvedValue({}) },
   },
 }));
-jest.mock("@/lib/email", () => ({ sendEmail: jest.fn() }));
+jest.mock("@/lib/email", () => ({ sendEmail: jest.fn(), isSuppressed: (r: any) => !!r?.suppressedBucket, isNonDeliverableRecipient: () => false }));
 jest.mock("@/lib/services/solicitor-cc", () => ({ solicitorCcForAgency: jest.fn().mockResolvedValue(undefined), resolveSolicitorContactForAgency: jest.fn().mockResolvedValue(null) }));
 jest.mock("@/lib/contacts/displayName", () => ({ greetingFirstName: (n: string) => n }));
 jest.mock("@/lib/email/agency-sender", () => ({
@@ -68,12 +68,14 @@ beforeEach(() => {
   jest.clearAllMocks();
   calls.length = 0;
   p.propertyTransaction.findMany.mockResolvedValue([fileFixture]);
-  p.propertyTransaction.update.mockImplementation(async () => {
+  p.propertyTransaction.findFirst.mockResolvedValue({ id: fileFixture.id });
+  p.propertyTransaction.updateMany.mockImplementation(async () => {
     calls.push("stamp");
-    return {};
+    return { count: 1 };
   });
   mockSend.mockImplementation(async () => {
     calls.push("send");
+    return [{statusCode: 202}];
   });
 });
 
@@ -83,14 +85,28 @@ describe("sendDueExchangeDayEmails — claim before send", () => {
     expect(res).toEqual({ files: 1, emails: 2 });
     expect(calls[0]).toBe("stamp");
     expect(calls).toEqual(["stamp", "send", "send"]);
-    expect(p.propertyTransaction.update).toHaveBeenCalledWith({
-      where: { id: "t1" },
+    expect(p.propertyTransaction.updateMany).toHaveBeenCalledWith({
+      where: expect.objectContaining({ id: "t1", status: "active", exchangeDayStartedAt: startedAt, exchangeDayMorningEmailAt: null, exchangedAt: null }),
       data: { exchangeDayMorningEmailAt: now },
     });
   });
 
+  it("a lost claim skips both recipients", async () => {
+    p.propertyTransaction.updateMany.mockResolvedValueOnce({count: 0});
+    expect(await sendDueExchangeDayEmails(now)).toEqual({files: 0, emails: 0});
+    expect(mockSend).not.toHaveBeenCalled();
+  });
+
+  it("rechecks the appointment between sends and excludes a suppressed handoff from history", async () => {
+    p.propertyTransaction.findFirst.mockResolvedValueOnce({id: fileFixture.id}).mockResolvedValueOnce(null);
+    mockSend.mockResolvedValueOnce({suppressedBucket: "solicitor"});
+    expect(await sendDueExchangeDayEmails(now)).toEqual({files: 1, emails: 0});
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    expect(p.outboundMessage.create).not.toHaveBeenCalled();
+  });
+
   it("a failed stamp means NO send and no throw — the next tick retries", async () => {
-    p.propertyTransaction.update.mockRejectedValue(new Error("db down"));
+    p.propertyTransaction.updateMany.mockRejectedValue(new Error("db down"));
     const res = await sendDueExchangeDayEmails(now);
     expect(mockSend).not.toHaveBeenCalled();
     expect(res).toEqual({ files: 0, emails: 0 });
@@ -99,7 +115,7 @@ describe("sendDueExchangeDayEmails — claim before send", () => {
   it("a failed send never un-claims the slot (missed beats doubled)", async () => {
     mockSend.mockRejectedValue(new Error("sendgrid 500"));
     const res = await sendDueExchangeDayEmails(now);
-    expect(p.propertyTransaction.update).toHaveBeenCalledTimes(1);
+    expect(p.propertyTransaction.updateMany).toHaveBeenCalledTimes(1);
     expect(res).toEqual({ files: 1, emails: 0 });
   });
 });

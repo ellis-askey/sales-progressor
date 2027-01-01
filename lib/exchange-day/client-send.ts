@@ -14,7 +14,9 @@
 // alongside the portal card (not replacing it). See docs/active/exchange-day-SPEC.md.
 
 import { prisma } from "@/lib/prisma";
-import { sendEmail } from "@/lib/email";
+import { sendEmail, isSuppressed, isNonDeliverableRecipient } from "@/lib/email";
+import { activationWhere, claimExchangeSlot } from "./slot";
+import { isActiveRoundContact } from "@/lib/contacts/round-scope";
 import { greetingFirstName } from "@/lib/contacts/displayName";
 import { resolveAgencySenderForTransaction } from "@/lib/email/agency-sender";
 import { resolveEmailTheme } from "@/lib/email/brand-theme";
@@ -75,12 +77,12 @@ export function computeDueClientSlots(tx: SlotFields, now: Date): typeof SLOTS {
 
 export async function sendDueExchangeDayClientEmails(now: Date = new Date()): Promise<{ files: number; emails: number }> {
   const candidates = await prisma.propertyTransaction.findMany({
-    where: { exchangeDayStartedAt: { not: null }, exchangedAt: null, status: "active" },
+    where: { isDemo: false, exchangeDayStartedAt: { not: null }, exchangedAt: null, status: "active" },
     select: {
       id: true, propertyAddress: true, completionDate: true, exchangedAt: true,
       exchangeDayStartedAt: true, exchangeDayCancelledAt: true,
       exchangeDayClientMorningEmailAt: true, exchangeDayClientAuthorityEmailAt: true,
-      clientEmailsPaused: true,
+      clientEmailsPaused: true, activeBuyerRoundId: true, vendorEmailsPaused: true, purchaserEmailsPaused: true,
       agencyId: true,
       progressionBusinessId: true,
       agentUserId: true, assignedUserId: true,
@@ -90,7 +92,7 @@ export async function sendDueExchangeDayClientEmails(now: Date = new Date()): Pr
       contacts: {
         where: { roleType: { in: ["vendor", "purchaser"] } },
         select: {
-          id: true, name: true, email: true, roleType: true, portalToken: true,
+          id: true, name: true, email: true, roleType: true, portalToken: true, buyerRoundId: true, emailBouncedAt: true, portalEligible: true,
           exchangeAuthorityGivenAt: true, unsubscribedAt: true, emailsPausedAt: true, chasesPausedUntil: true,
         },
       },
@@ -129,8 +131,13 @@ export async function sendDueExchangeDayClientEmails(now: Date = new Date()): Pr
 
     let touchedFile = false;
     for (const s of due) {
+      if (!await claimExchangeSlot(tx, s.field, now)) continue;
+      touchedFile = true;
       for (const c of tx.contacts) {
-        if (!c.email) continue;
+        if (!c.email || isNonDeliverableRecipient(c.email) || !c.portalEligible || c.emailBouncedAt) continue;
+        const buyer = c.roleType === "purchaser";
+        if (!isActiveRoundContact(c, tx.activeBuyerRoundId) || (buyer && c.buyerRoundId !== tx.activeBuyerRoundId)) continue;
+        if (buyer ? tx.purchaserEmailsPaused : tx.vendorEmailsPaused) continue;
         // Pause gates — "if they turned off" rules, most-specific respected.
         if (c.unsubscribedAt) continue;
         if (fileOff) continue;
@@ -151,7 +158,25 @@ export async function sendDueExchangeDayClientEmails(now: Date = new Date()): Pr
         }
 
         try {
-          await sendEmail({ to: c.email, from, replyTo, subject: built.subject, text: built.text, html: built.html, emailType: "EXCHANGE_DAY_CLIENT" });
+          // A previous handoff can take time. A cancellation, replacement,
+          // pause, new address or authority response must take effect now.
+          const eligible = await prisma.contact.findFirst({
+            where: {
+              id: c.id, propertyTransactionId: tx.id, roleType: c.roleType, buyerRoundId: c.buyerRoundId,
+              email: c.email, name: c.name, portalEligible: true, unsubscribedAt: null, emailBouncedAt: null,
+              emailsPausedAt: null, OR: [{ chasesPausedUntil: null }, { chasesPausedUntil: { lte: now } }],
+              ...(s.slot === "authority" ? { portalToken: c.portalToken, exchangeAuthorityGivenAt: c.exchangeAuthorityGivenAt } : {}),
+              transaction: {
+                ...activationWhere(tx), [s.field]: now, clientEmailsPaused: false,
+                ...(buyer ? { purchaserEmailsPaused: false, ...(tx.activeBuyerRoundId
+                  ? { activeBuyerRound: { transactionId: tx.id, status: "active" as const } }
+                  : { buyerRounds: { none: {} } }) } : { vendorEmailsPaused: false }),
+              },
+            }, select: { id: true },
+          });
+          if (!eligible) continue;
+          const result = await sendEmail({ to: c.email, from, replyTo, subject: built.subject, text: built.text, html: built.html, emailType: "EXCHANGE_DAY_CLIENT" });
+          if (result == null || isSuppressed(result)) continue;
           emails++;
           await prisma.outboundMessage.create({
             data: {
@@ -163,12 +188,9 @@ export async function sendDueExchangeDayClientEmails(now: Date = new Date()): Pr
             },
           }).catch(() => {});
         } catch (err) {
-          console.error(`[exchange-day-client] send failed tx=${tx.id} slot=${s.slot} to=${c.email}:`, err);
+          console.error("[exchange-day-client] Could not send slot", tx.id, s.slot);
         }
       }
-      // Stamp the slot as processed (once per activation) so it never re-fires.
-      await prisma.propertyTransaction.update({ where: { id: tx.id }, data: { [s.field]: now } });
-      touchedFile = true;
     }
     if (touchedFile) files++;
   }

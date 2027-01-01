@@ -14,7 +14,8 @@
 //     are excluded, and marking exchange auto-drops them from the active set.
 
 import { prisma } from "@/lib/prisma";
-import { sendEmail } from "@/lib/email";
+import { sendEmail, isSuppressed, isNonDeliverableRecipient } from "@/lib/email";
+import { activationWhere, claimExchangeSlot } from "./slot";
 import { resolveSolicitorContactForAgency } from "@/lib/services/solicitor-cc";
 import { greetingFirstName } from "@/lib/contacts/displayName";
 import { resolveAgencySenderForTransaction } from "@/lib/email/agency-sender";
@@ -72,14 +73,15 @@ export function computeDueExchangeSlots(tx: SlotFields, now: Date): typeof SLOTS
 
 export async function sendDueExchangeDayEmails(now: Date = new Date()): Promise<{ files: number; emails: number }> {
   const candidates = await prisma.propertyTransaction.findMany({
-    where: { exchangeDayStartedAt: { not: null }, exchangedAt: null, status: "active" },
+    where: { isDemo: false, exchangeDayStartedAt: { not: null }, exchangedAt: null, status: "active" },
     select: {
       id: true, propertyAddress: true, completionDate: true, exchangedAt: true,
       exchangeDayStartedAt: true, exchangeDayCancelledAt: true,
       exchangeDayMorningEmailAt: true, exchangeDayMiddayEmailAt: true, exchangeDayAfternoonEmailAt: true,
-      agentUserId: true, assignedUserId: true, agencyId: true,
+      agentUserId: true, assignedUserId: true, agencyId: true, progressionBusinessId: true, activeBuyerRoundId: true,
       agency: { select: { name: true } },
       assignedUser: { select: { name: true } },
+      vendorSolicitorFirmId: true, purchaserSolicitorFirmId: true,
       vendorSolicitorContact: { select: { id: true, name: true, email: true, secondaryEmail: true } },
       purchaserSolicitorContact: { select: { id: true, name: true, email: true, secondaryEmail: true } },
     },
@@ -111,19 +113,7 @@ export async function sendDueExchangeDayEmails(now: Date = new Date()): Promise<
 
     let touchedFile = false;
     for (const s of due) {
-      // Stamp the slot BEFORE sending (audit AUTO-002). The old order sent to
-      // both solicitors and stamped afterwards with no guard: a stamp failure
-      // threw out of the whole run, left the slot unstamped, and the 15-minute
-      // cron re-sent to both solicitors on every tick inside the 2h staleness
-      // window. Claiming the slot first flips the failure mode to a missed
-      // slot email (bounded by the same staleness window) instead of repeats —
-      // the claim-before-send convention used by drainOutboundQueue.
-      try {
-        await prisma.propertyTransaction.update({ where: { id: tx.id }, data: { [s.field]: now } });
-      } catch (err) {
-        console.error(`[exchange-day] slot stamp failed tx=${tx.id} slot=${s.slot}, skipping send:`, err);
-        continue; // never send an unclaimed slot; next tick retries the stamp
-      }
+      if (!await claimExchangeSlot(tx, s.field, now)) continue;
       touchedFile = true;
 
       for (const sol of recipients) {
@@ -135,7 +125,21 @@ export async function sendDueExchangeDayEmails(now: Date = new Date()): Promise<
           firstName: firstName(greetName), address: tx.propertyAddress, addressShort, completionDate, senderName, agencyName,
         });
         try {
-          await sendEmail({ to: toEmail, cc: eff?.secondaryEmail ? [eff.secondaryEmail] : undefined, from, replyTo, subject, text, html, emailType: "EXCHANGE_DAY" });
+          const buyer = sol === tx.purchaserSolicitorContact;
+          const firmId = buyer ? tx.purchaserSolicitorFirmId : tx.vendorSolicitorFirmId;
+          const handler = { id: sol.id, name: sol.name, email: sol.email, secondaryEmail: sol.secondaryEmail,
+            ...(firmId ? { firmId } : {}), isDemo: false, firm: { isDemo: false } };
+          const file = await prisma.propertyTransaction.findFirst({
+            where: {
+              ...activationWhere(tx), [s.field]: now,
+              ...(buyer ? { purchaserSolicitorContact: handler, purchaserSolicitorFirmId: firmId }
+                : { vendorSolicitorContact: handler, vendorSolicitorFirmId: firmId }),
+            },
+            select: { id: true },
+          });
+          if (!file || !toEmail || isNonDeliverableRecipient(toEmail)) continue;
+          const result = await sendEmail({ to: toEmail, cc: eff?.secondaryEmail ? [eff.secondaryEmail] : undefined, from, replyTo, subject, text, html, emailType: "EXCHANGE_DAY" });
+          if (result == null || isSuppressed(result)) continue;
           emails++;
           await prisma.outboundMessage.create({
             data: {
@@ -147,7 +151,7 @@ export async function sendDueExchangeDayEmails(now: Date = new Date()): Promise<
             },
           }).catch(() => {});
         } catch (err) {
-          console.error(`[exchange-day] send failed tx=${tx.id} slot=${s.slot} to=${toEmail}:`, err);
+          console.error("[exchange-day] Could not send slot", tx.id, s.slot);
         }
       }
     }
