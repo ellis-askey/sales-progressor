@@ -194,7 +194,11 @@ async function main() {
           password: await hash(password, 10), totpSecret, totpActivatedAt: new Date(), totpBackupCodes: [] } });
         if (process.env.MCP_CHECK_CLIENT_INBOX==="1") {
           await app.imapConnection.create({data:{userId:pilot.id,email:"personal-pilot@fic.example",
+            sendEnabled:process.env.MCP_CHECK_SENDER_CHOICE==="1",
             host:"fixture.invalid",encryptedPassword:"not-a-credential",lastSyncedAt:new Date("2026-10-01")}});
+          if (process.env.MCP_CHECK_SENDER_CHOICE==="1") {
+            await app.user.update({where:{id:pilot.id},data:{preferredSenderEmail:"personal-pilot@fic.example"}});
+          }
           await app.outlookConnection.create({data:{userId:owner.id,agencyId:FIC.agencyA,email:"client-inbox@fic.example",
             microsoftUserId:"fictional-client",scope:"test",accessToken:"synthetic",refreshToken:"synthetic",
             tokenExpiresAt:new Date("2026-01-01"),needsReconnect:true,lastError:"Private service detail"}});

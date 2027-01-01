@@ -14,11 +14,21 @@ Use the [pilot evidence](61-january-pilot.md) for the earlier local run. Every r
 | T · Current signed-in TSP, identity provider or device step | 13 |
 | X · Retired professional workflow, separate from coverage | 1 |
 
+Five [additional appointment guides](#open-decisions-and-remaining-work) on staging are outside the original 100. Comparing stable guide IDs at `57cfde22` and [staging `522da54c`](https://github.com/ellis-askey/sales-progressor/blob/522da54c/lib/command/help/registry.ts) gives 119 distinct guides, including the retired workflow. At that checkpoint 77 of 118 active guides (65.3%) had their main action in the local connector. This comparison includes signed-in steps and the five unassessed appointment guides.
+
 The table records some local evidence on 114 of 114 rows, including failed comparisons. Verified in hosted Claude on 0 rows and in ChatGPT on 0 rows. A link can describe only one step and does not certify the guide.
 
 **Zero unmatched guides does not mean full coverage.** For example, an assistant can request a memorandum from a draft. Upload, extraction and submission still happen in TSP. See the [implementation review](#implementation-review) for other open actions and API methods.
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
+
+### Choosing a personal sender
+
+- [x] [Portal settings](https://github.com/ellis-askey/sales-progressor/commit/57cfde22) matched GitHub. W085, W087, W102 and W104. With Personal settings and drafts, check `get_personal_settings` for `sendingAddresses` and `mailboxStatus`. On self-managed sales compare the configured [personal route](../../../lib/integrations/imap/connections.ts), the address used to sign in and the verification status. The address used on a particular email can also depend on the sale and message type. Owners check a business or client sender separately with Business administration.
+- [x] `stopSending` on one personal IMAP inbox with sending enabled uses the same [off switch](../../../lib/services/mcp-mailbox-sync.ts) after signed-in approval. The inbox stays connected. The preferred address clears only when it matches. A verified domain can still send. Enabling uses the saved provider password and sends a test. Keep that, connection, repair and verification in TSP. The new page links contain no secrets.
+- [x] Local checks passed for 145 mailbox, 130 client inbox, 131 account setup, 46 end-to-end, 448 general, 284 database and 199 acceptance checks. All 1,082 tests in 127 suites passed. Two signed-in Chromium scenarios passed after restarting the unresponsive local test server with a fresh cache. A work inbox changed once, incoming mail stayed connected and the fallback matched. A change to domain verification stopped an older approval. TypeScript passed. Stripe.js was unavailable. No messages went to a provider and no payments were processed.
+- [x] **Help impact** W085 and W104 finish, W087 and W102 start. [Four private proposals](../../../prisma/migrations/20270101210000_help_mcp_personal_sender/migration.sql) keep the account and business audiences separate. No publication.
+- [ ] Verify client-specific senders and the handoff in both hosted clients. W085, W087 and W102 stay partial. The IMAP sending route now has a related operation for turning off sending only.
 
 ### Portal defaults and client views
 
@@ -1562,9 +1572,9 @@ Record a test reference in the relevant column only after checking the business 
 | help.w082 | Manage agency billing | P | `get_billing` `get_business_settings` | Page through older bills. Check credits and preview availability. Terms and payments stay in TSP | [Current month and credits](#agency-billing-and-invoice-records) · [Signed-in page](#signed-in-billing-pages) | — | — |
 | help.w083 | Missing alerts | P | `get_notifications` `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Individual alert changes covered. Device and delivery checks remain | [Independent choices](../../../e2e/mcp-auth-roundtrip.spec.ts) | — | — |
 | help.w084 | Install and enable notifications | T | `get_connection_info` | Install on device and grant notification permission | [Directions only](#account-and-device-destinations) | — | — |
-| help.w085 | Connect or repair a mailbox | P | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Check one personal inbox. Connect, repair and authorise a provider in TSP | [Personal connections and setup](#account-setup-and-connections) · [Reply inbox](#client-reply-inbox) · [Check now](#checking-a-connected-inbox) | — | — |
+| help.w085 | Connect or repair a mailbox | P | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Check one personal inbox. Connect, repair and authorise a provider in TSP | [Personal connections and setup](#account-setup-and-connections) · [Reply inbox](#client-reply-inbox) · [Check now](#checking-a-connected-inbox) · [Personal sender](#choosing-a-personal-sender) | — | — |
 | help.w086 | Request a CRM connection | D | `get_support` `preview_manage_support` `manage_support` | Check listed and custom products, original requester and duplicate handling | [Interest only](#agency-requests) | — | — |
-| help.w087 | Set who sends emails | P | `get_personal_settings` | Complete setup and verify the address in TSP | [Personal status](#personal-sending-addresses) | — | — |
+| help.w087 | Set who sends emails | P | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Check the sender and turn off sending. Enable and verify in TSP | [Personal status](#personal-sending-addresses) · [Personal sender](#choosing-a-personal-sender) | — | — |
 | help.w088 | Edit or reset a template | D | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` `get_business_settings` `preview_change_business_settings` `change_business_settings` | Private copy, edit, remove and switch visibility. Rich formatting and automated copy remain open | [Template checks](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w089 | Set automatic chase rules | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Six agency switches and client timings. Check live delivery and welcome variants separately | [Switches, isolation and saved schedules](../../../scripts/mcp-pilot-verify.ts) · [Chase sample](#example-for-one-chase-step) · [Email design](#email-studio-designs) | — | — |
 | help.w090 | Configure the client experience | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` `get_automation_state` `preview_amend_sale_details` `amend_sale_details` | Check the managing organisation and file overrides in both clients | [Key dates](#client-settings-verification) · [Portal options](#portal-defaults-and-client-views) | — | — |
@@ -1579,9 +1589,9 @@ Record a test reference in the relevant column only after checking the business 
 | help.w099 | Invoice clients | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Verify live delivery and receipt separately. Keep invoice text, bank fields and PDF access in TSP | [Owner list](#client-invoice-ledger) and [payment records](#payment-records-and-completion-reminders) · [Invoice settings](#client-invoice-settings) · [Issue](#email-a-client-invoice) · [Signed-in page](#signed-in-billing-pages) | — | — |
 | help.w100 | Set business automation | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Verify all six switches with downstream automation and the feature gate | [Weekly updates, timings and presets](../../../scripts/mcp-pilot-verify.ts) · [Chase sample](#example-for-one-chase-step) · [Email design](#email-studio-designs) | — | — |
 | help.w101 | Set portal defaults | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Verify portal fields and invitations across business and client-managed files | [Costs and invitations](../../../scripts/mcp-pilot-verify.ts) · [Owner policies](#portal-defaults-and-client-views) | — | — |
-| help.w102 | Verify a business sender | P | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Check sender and domain status. Verification remains in TSP | [Owner status](#business-sender-status) · [Email design](#email-studio-designs) | — | — |
+| help.w102 | Verify a business sender | P | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Check sender and domain status. Verification remains in TSP | [Owner status](#business-sender-status) · [Email design](#email-studio-designs) · [Personal sender](#choosing-a-personal-sender) | — | — |
 | templates.share | Share templates | D | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` `get_business_settings` `preview_change_business_settings` `change_business_settings` | Test all owner and director variations. Sending an email is separate | [Private and shared copies](../../../scripts/mcp-pilot-verify.ts) | — | — |
-| help.w104 | Check personal integrations | D | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Status and a one-use check. Provider setup, repair and credentials stay in TSP | [Personal connections and setup](#account-setup-and-connections) · [Reply inbox](#client-reply-inbox) · [Check now](#checking-a-connected-inbox) | — | — |
+| help.w104 | Check personal integrations | D | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Status and a one-use check. Provider setup, repair and credentials stay in TSP | [Personal connections and setup](#account-setup-and-connections) · [Reply inbox](#client-reply-inbox) · [Check now](#checking-a-connected-inbox) · [Personal sender](#choosing-a-personal-sender) | — | — |
 | help.w105 | Change personal details | D | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Profile fields. Sign-in address and photos stay in TSP | [Four profile fields](#property-and-personal-details) · [Personal connections and setup](#account-setup-and-connections) · [Signatures](#email-signatures-and-sign-offs) | — | — |
 | help.w106 | Manage account security | T | `get_connection_info` | Business account password, two-factor and sessions | [Directions only](#account-and-device-destinations) | — | — |
 | help.w107 | Choose business alerts | D | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Own choices only. Device permissions in TSP | [Personal choices and business gate](../../../scripts/mcp-pilot-verify.ts) | — | — |
@@ -1609,8 +1619,8 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 298 | 77 |
-| G | 8 | 27 |
+| R | 298 | 78 |
+| G | 8 | 26 |
 | H | 66 | 42 |
 | X | 21 | 29 |
 
@@ -2034,7 +2044,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | `POST /api/file-time/start` | X | — |
 | `POST /api/integrations/imap/connect` | H | — |
 | `POST /api/integrations/imap/disconnect` | H | — |
-| `POST /api/integrations/imap/send` | G | — |
+| `POST /api/integrations/imap/send` | R | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` |
 | `GET /api/integrations/imap/status` | R | `get_personal_settings` |
 | `POST /api/integrations/imap/sync` | R | `preview_change_personal_settings` `change_personal_settings` |
 | `GET /api/integrations/outlook/connect` | H | — |
@@ -2187,6 +2197,7 @@ After branch review and staging approval, use two separate disposable sales and 
 | “Only some replies are in. Keep the rest due on Friday.” | Confirm the existing promise first. Check both client updates and the private note, then approve once. Check the same side and date. Try closing after another reply and expect a fresh review. | — | — |
 | “Why is the buyer due a call? I left a voicemail yesterday.” | Check who was selected and whether this was an outbound voicemail or an internal missed call. Compare a joint buyer, a bounced email, an automated message and a separate seller promise. | — | — |
 | “Hide the progress figure. Leave the seller’s dates alone.” | Check the managing organisation. Review the one display option. Verify both sides in TSP and check that no invitation went out. Repeat with client dates overridden. | — | — |
+| “Which address do I send from? Stop sending from my work inbox and keep receiving.” | Compare personal, verification and business details. Review one exact inbox. Confirm once. Check receiving, fallback and replay. Leave setup in TSP. | — | — |
 | “Why hasn’t this chase gone out? What else needs attention across my files?” | Compare a paused sale with a missing address, queued notice, forecast and actual receipt. Never infer a platform job outcome from a schedule. | — | — |
 | “Is this month’s agency total final? Did that credit come off?” | Check the live UK month, credit and issued items with a director. Retry without Business administration, as a negotiator and as a progression owner. Keep payment details inside TSP. | — | — |
 | “Why is there still a fee after reversing exchange? Can I reply to TSP?” | Match Steps. Check the amount, reason, question and proposed reply. Refuse a different question, removed access or duplicate response. The charge can only be decided by TSP. | — | — |

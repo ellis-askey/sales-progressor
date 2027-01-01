@@ -64,10 +64,11 @@ const iso = (d: Date | null): string | null => (d ? d.toISOString() : null);
 
 // The caller's sign-in address and whether its domain is DNS-verified for
 // their agency — the facts that decide whether a mailbox may send at all.
-async function senderContext(
+export async function senderContext(
   userId: string,
+  db: import("@prisma/client").Prisma.TransactionClient = prisma,
 ): Promise<{ email: string | null; login: string | null; agencyId: string | null; domainVerified: boolean }> {
-  const user = await prisma.user.findUnique({
+  const user = await db.user.findUnique({
     where: { id: userId },
     select: { email: true, agencyId: true, preferredSenderEmail: true },
   });
@@ -78,11 +79,19 @@ async function senderContext(
   const domain = email?.split("@")[1] ?? null;
   const agencyId = user?.agencyId ?? null;
   if (!email || !domain || !agencyId) return { email, login, agencyId, domainVerified: false };
-  const verified = await prisma.verifiedDomain.findFirst({
+  const verified = await db.verifiedDomain.findFirst({
     where: { agencyId, domain, status: "verified" },
     select: { id: true },
   });
   return { email, login, agencyId, domainVerified: !!verified };
+}
+
+export function personalSendsFrom(ctx: { email: string | null; domainVerified: boolean }, mailboxSends: boolean): SendsFrom {
+  return ctx.domainVerified && ctx.email
+      ? { address: ctx.email, via: "domain" }
+      : mailboxSends && ctx.email
+        ? { address: ctx.email, via: "mailbox" }
+        : { address: "updates@thesalesprogressor.co.uk", via: "platform" };
 }
 
 export async function getMyImapStatus(userId: string): Promise<MyImapStatus> {
@@ -157,12 +166,7 @@ export async function getMyImapStatus(userId: string): Promise<MyImapStatus> {
   // our shared address. Only a SIGN-IN mailbox counts here — a stale enabled
   // row for a previous sign-in must not claim the current address sends.
   const mailboxSends = connections.some((c) => c.sendState === "sends" && !!ctx.email && c.email === ctx.email);
-  const sendsFrom: SendsFrom =
-    ctx.domainVerified && ctx.email
-      ? { address: ctx.email, via: "domain" }
-      : mailboxSends && ctx.email
-        ? { address: ctx.email, via: "mailbox" }
-        : { address: "updates@thesalesprogressor.co.uk", via: "platform" };
+  const sendsFrom = personalSendsFrom(ctx, mailboxSends);
 
   return { connections, userEmail: ctx.email, userDomainVerified: ctx.domainVerified, sendsFrom, replyCaptureOn: isReplyCaptureEnabled() };
 }
@@ -354,16 +358,16 @@ export async function enableMailboxSending(
 }
 
 /** Turn sending off for a connection the caller owns. Receiving is untouched. */
-export async function disableMailboxSending(userId: string, id: string): Promise<{ ok: true }> {
-  const conn = await prisma.imapConnection.findFirst({ where: { id, userId }, select: { email: true } });
-  await prisma.imapConnection.updateMany({
+export async function disableMailboxSending(userId: string, id: string, db: import("@prisma/client").Prisma.TransactionClient = prisma): Promise<{ ok: true }> {
+  const conn = await db.imapConnection.findFirst({ where: { id, userId }, select: { email: true } });
+  await db.imapConnection.updateMany({
     where: { id, userId },
     data: { sendEnabled: false, smtpLastError: null, smtpFailCount: 0 },
   });
   // If this was the user's chosen sending address, clear it so they fall back to
   // their login address (today's default) rather than a now-disabled mailbox.
   if (conn) {
-    await prisma.user.updateMany({
+    await db.user.updateMany({
       where: { id: userId, preferredSenderEmail: { equals: conn.email, mode: "insensitive" } },
       data: { preferredSenderEmail: null },
     });

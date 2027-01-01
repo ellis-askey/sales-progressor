@@ -5558,6 +5558,80 @@ async function main() {
             c.address==="own-inbox@example.invalid" && c.syncProblem && c.needsReconnect) &&
           status.imap.some((c:{address:string;syncProblem:boolean})=>c.address==="personal@example.invalid" && c.syncProblem) &&
           !/private-host|Private sync error|office-inbox|outreach-inbox|fictional|credential|Hidden error|accessToken|refreshToken|smtpHost|lastError/i.test(JSON.stringify(status)));
+        if (process.argv.includes("--sender-choice")) {
+          const inbox = await prisma.imapConnection.findFirstOrThrow({ where: { userId: actor.id, email: "regular@example.invalid" } });
+          const opted = await prisma.imapConnection.update({ where: { id: inbox.id }, data: { sendEnabled: true,
+            smtpLastError: "Provider detail", smtpFailCount: 1 } });
+          const where = { id: actor.id };
+          const setChoice = (preferredSenderEmail: string | null) => prisma.user.update({ where, data: { preferredSenderEmail } });
+          await setChoice(inbox.email);
+          const snapshot = async () => (await get("sendingAddresses", view)).sendingAddresses;
+          const list = async () => (await get("mailboxStatus")).mailboxStatus;
+          const one = async () => (await list()).imap.find((c:{address:string})=>c.address===inbox.email);
+          const current = await snapshot();
+          const queue = await prisma.outboundEmailQueue.count();
+          check("Sending address differs from sign-in. No other inbox, provider detail or private configuration in chat",
+            current.workAddress !== inbox.email && current.personalSending.address === inbox.email &&
+            current.personalSending.via === "mailbox" && (await one()).sending === "sends" &&
+            !/Provider detail|private-host|credential|lastError|smtpHost|unrelated@example/i.test(JSON.stringify([current, await list()])));
+          const make = async () => ({ operation: "stopSending", syncRef: (await one()).syncRef });
+          const propose = (change:object, t=token) => invoke("preview_change_personal_settings",{change},t);
+          const run = (change:object, approvalRef:string, t=token) => invoke("change_personal_settings",{change,approvalRef},t);
+          const sign = async () => {
+            const change = await make();
+            const preview = await propose(change);
+            assert(preview.approvalRef,preview.note);
+            const record = await loadApproval(prisma, preview.approvalRef);
+            assert(record && await canReviewApproval(record,actor.id) && !await canReviewApproval(record,id));
+            assert(!(await run(change, preview.approvalRef)).executed);
+            assert(await activatePersistentApproval((sql,params)=>prisma.$queryRawUnsafe(sql,...params),preview.approvalRef,actor.id));
+            return {change, record, save:(t=token)=>run(change,preview.approvalRef,t)};
+          };
+          const pendingDomain = await sign();
+          const domain = await prisma.verifiedDomain.create({ data: { agencyId:FIC.agencyA, domain:"example.invalid",
+            status:"verified", createdByUserId:id, sendgridDomainId:987654125, cnameRecords:[{value:"private-dns-entry"}] } });
+          const verified = await snapshot();
+          const priority = await sign();
+          check("The verified domain takes precedence. A route change invalidates review and leaves mailbox sending alone",
+            verified.personalSending.via==="domain" && verified.personalSending.address===inbox.email &&
+            verified.agencyDomainVerified && !await canReviewApproval(pendingDomain.record,actor.id) &&
+            !(await pendingDomain.save()).executed && (await one()).sending==="sends" &&
+            JSON.stringify(priority.record.display).includes("takes priority") &&
+            !/private-dns-entry|987654125/.test(JSON.stringify([verified,priority.record.display])));
+          await prisma.verifiedDomain.update({where:{id:domain.id},data:{status:"removed"}});
+          check("Removing verification returns to the work inbox. No stale review is accepted",
+            (await snapshot()).personalSending.via==="mailbox" && !(await priority.save()).executed);
+          const first = await sign();
+          const content = JSON.stringify(first.record.display);
+          const denied = await rpc("tools/call", {name:"preview_change_personal_settings",arguments:{change:first.change}},view);
+          check("Only the named owner with write access can review. A disabled or invented inbox is refused",
+            content.includes(inbox.email) && content.includes("incoming mail") &&
+            !/Provider detail|private-host|credential|password|smtpHost/.test(content) &&
+            /disabled|not found/i.test(JSON.stringify(await denied.json())) &&
+            !(await propose(first.change,director)).approvalRef && !(await propose({operation:"stopSending",syncRef:"other"})).approvalRef &&
+            !(await propose({operation:"stopSending",syncRef:status.imap.find((i:{address:string})=>i.address==="personal@example.invalid").syncRef})).approvalRef);
+          await setChoice(null);
+          check("A changed personal choice invalidates the previous review and stops the write",
+            !await canReviewApproval(first.record,actor.id) && !(await first.save()).executed && (await one()).sending === "sends");
+          await setChoice(inbox.email);
+          const second = await sign();
+          await prisma.imapConnection.update({where:{id:inbox.id},data:{agencyId:FIC.agencyB}});
+          check("A client-specific inbox disappears immediately. Even its address stays out of the sender result",
+            !(await one()) && !(await second.save()).executed && !JSON.stringify(await snapshot()).includes(inbox.email));
+          await prisma.imapConnection.update({where:{id:inbox.id},data:{agencyId:null}});
+          const last = await sign();
+          const other = (await personal(actor.id,actor.sessionVersion)).access_token;
+          check("An independent connection cannot apply the choice", !(await last.save(other)).executed);
+          const pair = await Promise.all([last.save(),last.save()]);
+          const saved = await prisma.imapConnection.findUniqueOrThrow({where:{id:inbox.id}});
+          check("Two concurrent saves have a single winner. Receiving and sync stay put. No outgoing test",
+            pair.filter(r=>r.executed).length===1 && !saved.sendEnabled && !saved.smtpLastError && !saved.smtpFailCount &&
+            saved.lastSyncedAt?.getTime()===opted.lastSyncedAt?.getTime() && saved.encryptedPassword===opted.encryptedPassword &&
+            (await prisma.user.findUniqueOrThrow({where})).preferredSenderEmail===null &&
+            (await snapshot()).personalSending.via==="platform" && !(await last.save()).executed &&
+            !(await propose(await make())).approvalRef && (await list()).imap.length===2 &&
+            await prisma.outboundEmailQueue.count()===queue);
+        }
         if (process.argv.includes("--check-mail")) {
           const { runMailboxSync } = await import("@/lib/integrations/mail/ingest");
           const { resolveMcpIdentity } = await import("@/lib/mcp/oauth/identity");

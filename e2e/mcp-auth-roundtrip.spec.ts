@@ -421,6 +421,31 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
         expect((await run()).executed).toBe(false);
         console.log("Review named one inbox. Held once with filing explained and repeat refused.");
       }
+      if (process.env.MCP_CHECK_SENDER_CHOICE==="1") {
+        const route = async () => js<{ connectionsPage:string; sendingAddresses:{ personalSending:{address:string;via:string} } }>(
+          await account.callTool({name:"get_personal_settings",arguments:{section:"sendingAddresses"}}));
+        const prior = await route();
+        expect(prior.connectionsPage).toBe(BASE+"/agent/account/connections");
+        expect(prior.sendingAddresses.personalSending).toMatchObject({via:"mailbox",address:"personal-pilot@fic.example"});
+        const inbox = own.mailboxStatus.imap.find(item=>item.address==="personal-pilot@fic.example");
+        const change = {operation:"stopSending",syncRef:inbox!.syncRef};
+        const review=js<{approvalRef:string;approvalUrl:string}>(await account.callTool({
+          name:"preview_change_personal_settings",arguments:{change},
+        }));
+        const apply = async()=>js<{executed:boolean}>(await account.callTool({
+          name:"change_personal_settings",arguments:{change,approvalRef:review.approvalRef},
+        }));
+        await page.goto(review.approvalUrl);
+        await expect(page.getByRole("heading",{name:"Turn off sending from this inbox"})).toBeVisible();
+        await expect(page.getByText("personal-pilot@fic.example",{exact:true}).first()).toBeVisible();
+        await expect(page.getByText(/stays connected for incoming mail/)).toBeVisible();
+        await page.getByRole("button",{name:"Approve",exact:true}).click();
+        await expect(page.getByRole("heading",{name:"Action approved"})).toBeVisible();
+        expect((await apply()).executed).toBe(true);
+        expect((await apply()).executed).not.toBe(true);
+        expect((await route()).sendingAddresses.personalSending.via).toBe("platform");
+        console.log("Confirmed the selected work inbox, turned off sending once and checked the fallback on the same grant.");
+      }
     }
     if (process.env.MCP_CHECK_BILLING_PAGES==="1") {
       const records=js<{openInTsp:string;invoices:{inInvoiceHistory:boolean}[]}>(await account.callTool({

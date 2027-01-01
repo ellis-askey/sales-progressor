@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { getMcpDb } from "@/lib/mcp/db/restricted";
 import { resolveMcpIdentity, sessionForIdentity, type McpIdentityRow } from "@/lib/mcp/oauth/identity";
 import { hashPayload } from "@/lib/mcp/actions/approval";
-import type { AccountPlan, SyncInbox } from "@/lib/mcp/actions/account-requests";
+import type { AccountPlan, SyncInbox, StopSending } from "@/lib/mcp/actions/account-requests";
 import { safeActivityInput } from "@/lib/mcp/secure-copy";
 import { canUseAgentMailbox } from "@/lib/integrations/mailbox-access";
 import { isOutlookConfigured } from "@/lib/integrations/outlook/config";
@@ -46,6 +46,63 @@ async function inspect(db: Db, me: McpIdentityRow, change: SyncInbox) {
   const readEmail = process.env.EMAIL_AI_READ_ENABLED === "true";
   const version = hashPayload({connection,scope,live,sent,readEmail});
   return {connection,scope,live,sent,readEmail,version};
+}
+
+// Use the route shown on Connections. A personal filing inbox is separate
+// from the client-facing route on a sale managed by a progression business.
+export async function sendingRoute(db: Db, me: { id: string; agencyId: string | null }) {
+  if (!me.agencyId) return { scope: "personal_inbox", checkInTsp: true,
+    note: "A personal inbox does not determine the sender buyers and sellers see on a managed sale." };
+  const { senderContext, personalSendsFrom } = await import("@/lib/integrations/imap/connections");
+  const ctx = await senderContext(me.id, db);
+  if (ctx.agencyId !== me.agencyId) throw new Error();
+  const matches = ctx.email ? await db.imapConnection.findMany({
+    where: { userId: me.id, email: { equals: ctx.email, mode: "insensitive" } },
+    select: { agencyId: true, sendEnabled: true, email: true },
+  }) : [];
+  if (matches.some(row => row.agencyId && row.agencyId !== me.agencyId) ||
+      (ctx.email && (!safeActivityInput(ctx.email) || !z.string().email().safeParse(ctx.email).success)))
+    return { scope: "personal_inbox", checkInTsp: true };
+  const { address, via } = personalSendsFrom(ctx, matches.some(row => row.sendEnabled && row.email === ctx.email));
+  return { scope: "personal_on_self_managed_sales", address, via,
+    note: "Configured personal sending on self-managed sales. Updates and managed sales can use a different sender. This does not confirm delivery." };
+}
+
+// Disabling an already linked inbox does not need any server credentials.
+// Enabling sends a test message and checks the provider password, which
+// are both part of setup inside TSP.
+export async function stopSendingPlan(db: Db, me: McpIdentityRow, change: StopSending): Promise<AccountPlan> {
+  permitted(me);
+  const inboxes = await db.imapConnection.findMany({
+    where: { userId: me.id, OR: [{ agencyId: null }, { agencyId: me.agencyId }], sendEnabled: true },
+    select: { ...fields, sendEnabled: true },
+  });
+  const inbox = inboxes.find(row => syncReference(me.id, "imap", row) === change.syncRef);
+  if (!inbox) throw new Error();
+  const owner = await db.user.findUniqueOrThrow({ where: { id: me.id },
+    select: { preferredSenderEmail: true, email: true } });
+  const route = await sendingRoute(db, me);
+  const preferred = owner.preferredSenderEmail?.toLowerCase() === inbox.email.toLowerCase();
+  const reset = preferred ? "TSP will clear this sending choice and use your sign-in address to select a sender." :
+    "Your saved sending choice stays unchanged.";
+  const { disableMailboxSending } = await import("@/lib/integrations/imap/connections");
+  return {
+    heading: "Turn off sending from this inbox",
+    rows: [
+      { label: "Inbox", value: inbox.email },
+      ...("via" in route && route.via === "domain" ? [{ label: "Verified domain",
+        value: "A verified domain currently takes priority over mailbox sending on self-managed sales." }] : []),
+      { label: "Receiving", value: "The inbox stays connected for incoming mail." },
+      { label: "Sending", value: reset },
+    ],
+    bodyLabel: "What changes",
+    body: "Only mailbox sending turns off. Verified domains can still send. TSP may use the shared address. No test email will be sent. Turn sending back on in Connections.",
+    state: { inbox, owner, route },
+    apply: async () => {
+      await disableMailboxSending(me.id, inbox.id, db);
+      return { paths: [[me.agencyId ? "/agent/account/connections" : "/agent/settings/connections", "page"]] };
+    },
+  };
 }
 
 export async function syncPlan(db: Db, me: McpIdentityRow, change: SyncInbox): Promise<AccountPlan> {
