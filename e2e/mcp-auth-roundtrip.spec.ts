@@ -127,6 +127,7 @@ async function signInForConsent(page: Page, email: string) {
       await expect(page.getByText(/Owners also share client agencies, contacts, rates, sending addresses, invoice totals, status and schedules/)).toBeVisible();
       await expect(page.getByText(/Owners can check outgoing requests/)).toBeVisible();
       await expect(page.getByText(/Owners can also review invoice layout/)).toBeVisible();
+      await expect(page.getByText(/Share attachment names and sizes/)).toBeVisible();
       await expect(page.getByText(/Directors can also share billing totals, pending credits and terms status/)).toBeVisible();
       await expect(page.getByText(/Agencies can also share CRM requests/)).toBeVisible();
       await expect(page.getByText("Each change needs your approval in TSP.", { exact: false })).toHaveCount(scope.includes("sales:write") ? 1 : 0);
@@ -276,7 +277,7 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
   expect(complete.scope).toBe("sales:read sales:write" + options);
   const account = await mcpClient(complete.access_token);
   try {
-    expect((await account.listTools()).tools).toHaveLength(withImport ? 141 : 138);
+    expect((await account.listTools()).tools).toHaveLength(withImport ? 143 : 140);
     const totals = js<{ agencyBilling: { month: string; current: { beforeCreditPence: number; pendingCreditPence: number; afterCreditPence: number } } }>(
       await account.callTool({ name: "get_business_settings", arguments: { section: "agencyBilling" } }));
     expect(totals.agencyBilling.month).toMatch(/^\d{4}-\d{2}$/);

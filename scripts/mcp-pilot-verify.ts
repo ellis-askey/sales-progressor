@@ -366,6 +366,163 @@ async function main() {
       check("The queue drain leaves one unsent email on hold with a correspondence record", drained.sent === 0 &&
         drained.skipped === 1 && row.sentAt === null && row.errorAt === null && !!row.outboundMessageId);
       const other = await login();
+      if (process.argv.includes("--support-file")) {
+        const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+        const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+        const action = "read_support_attachment";
+        const preview = "preview_" + action;
+        const scope = "sales:read sales:write support:messages";
+        const connect = (uid = id, version = user.sessionVersion, permission = scope) =>
+          login(uid, version, permission, ["support:messages"]);
+        const access = (await connect()).access_token;
+        const other = (await connect()).access_token;
+        const reader = (await connect(id, user.sessionVersion, "sales:read support:messages")).access_token;
+        const stale = await connect();
+        await prisma.mcpOAuthGrant.update({ where: { id: stale.grantId },
+          data: { accountBinding: JSON.stringify(["agency", FIC.agencyA, "director", 18]) } });
+        const agencyPath = "support/agency-" + FIC.agencyA + "/";
+        const business = await prisma.progressionBusiness.create({ data: { name: "Test support", mcpEnabled: true } });
+        const member = await prisma.user.create({ data: { name: "Test member", email: "test-member@example.invalid",
+          role: "sales_progressor", progressionBusinessId: business.id, progressionBusinessRole: "progressor", mcpEnabled: true } });
+        const staff = (await connect(member.id, member.sessionVersion)).access_token;
+        const thread = await prisma.supportConversation.create({ data: { subject: "Sales query", agencyId: FIC.agencyA, openedById: id } });
+        const partner = await prisma.supportConversation.create({ data: { subject: "Private client query", businessId: business.id, openedById: member.id } });
+        const another = await prisma.supportConversation.create({ data: { subject: "Another agency", agencyId: FIC.agencyB, openedById: FIC.userBDirector } });
+        const pdf = Buffer.from("%PDF-1.7\nSample sales file");
+        const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aFZEAAAAASUVORK5CYII=", "base64");
+        const objects = new Map<string, { bytes: Buffer; type: string; version: string }>();
+        let sequence = 0;
+        const attach = async (conversationId: string, folder: string, senderKind = "customer", photo = false, size?: number) => {
+          const bytes = photo ? png : pdf;
+          const type = photo ? "image/png" : "application/pdf";
+          const fileName = photo ? "Screen.png" : "Terms.pdf";
+          const key = folder + "1780000000000-a" + (++sequence) + (photo ? ".png" : ".pdf");
+          objects.set(key, { bytes, type, version: "v1" });
+          const record = await prisma.supportMessage.create({ data: {
+            conversationId, senderUserId: senderKind !== "customer" ? "test-support" :
+              conversationId === partner.id ? member.id : conversationId === another.id ? FIC.userBDirector : id,
+            senderKind, body: senderKind === "system" ? "Private incident" : "Fixture",
+            attachments: { create: { storagePath: key, fileName, mimeType: type, sizeBytes: size ?? bytes.length } }
+          }, include: { attachments: true } });
+          return { attachment: { conversationRef: conversationId, attachmentRef: record.attachments[0].id }, key };
+        };
+        const doc = await attach(thread.id, agencyPath);
+        const reply = await attach(thread.id, "support/tsp/", "tsp", true);
+        const hidden = await attach(thread.id, "support/tsp/", "system");
+        const wrong = await attach(thread.id, "support/agency-" + FIC.agencyB + "/");
+        const malformed = await attach(thread.id, agencyPath + "../");
+        const invalid = await attach(thread.id, "support/tsp/");
+        const large = await attach(thread.id, agencyPath, "customer", false, 3145729);
+        const company = await attach(partner.id, "support/business-" + business.id + "/");
+        const outside = await attach(another.id, "support/agency-" + FIC.agencyB + "/");
+        const detail = async (t = reader, conversationRef = thread.id) =>
+          JSON.parse((await call("get_support", { conversationRef }, t))[1]?.text ?? "{}");
+        const ask = async (item = doc, token = access) =>
+          JSON.parse((await call(preview, { attachment: item.attachment }, token))[1]?.text ?? "{}").approvalRef;
+        const read = async (approvalRef: string, item = doc, token = access) => {
+          const res = await rpc("tools/call", { name: action, arguments: { attachment: item.attachment, approvalRef } }, token);
+          return JSON.stringify((await res.json()).result?.content || []);
+        };
+        const approve = async (ref: string, uid = id) => {
+          const record = await loadApproval(prisma, ref);
+          assert(record && await canReviewApproval(record, uid) && !await canReviewApproval(record, FIC.userBDirector));
+          assert(await activatePersistentApproval((sql, params) => prisma.$queryRawUnsafe(sql, ...params), ref, uid));
+        };
+        const denied = (result: string) => !result.includes(pdf.toString("base64")) &&
+          !result.includes(png.toString("base64")) && !/tsp-document|support\/agency-|storagePath|signedUrl/i.test(result);
+        const transport = globalThis.fetch;
+        process.env.NEXT_PUBLIC_SUPABASE_URL = "https://objects.example.invalid";
+        process.env.SUPABASE_SERVICE_ROLE_KEY = randomUUID();
+        let metadata = 0;
+        let reads = 0;
+        let during: (() => Promise<void>) | undefined;
+        globalThis.fetch = async input => {
+          const url = new URL(input instanceof Request ? input.url : String(input));
+          assert.equal(url.origin, "https://objects.example.invalid");
+          const path = url.pathname.split("/transaction-documents/")[1];
+          const obj = objects.get(path);
+          if (!obj) return Response.json({ message: "Missing" }, { status: 404 });
+          if (url.pathname.includes("/object/info/")) {
+            metadata++;
+            return Response.json({ id: "object-" + path, version: obj.version, size: obj.bytes.length, content_type: obj.type });
+          }
+          reads++;
+          await during?.();
+          return new Response(obj.bytes, { headers: { "content-type": obj.type } });
+        };
+        try {
+          const list = await detail();
+          const visible = JSON.stringify(list);
+          check("Support lists file references and names only on visible messages without reading storage",
+            list.unreadCount === 1 && visible.includes("Terms.pdf") && visible.includes(reply.attachment.attachmentRef) &&
+            !visible.includes(hidden.attachment.attachmentRef) && !visible.includes("Private incident") && denied(visible) &&
+            metadata === 0 && reads === 0);
+          const blocked = async (token: string, tool: string) => /disabled|not found/i.test(JSON.stringify(
+            await (await rpc("tools/call", { name: tool, arguments: { attachment: doc.attachment } }, token)).json()));
+          const substituted = { ...doc, attachment: { ...doc.attachment, conversationRef: another.id } };
+          check("Require new Support consent, write permission and membership before opening storage",
+            (await rpc("tools/list", {}, stale.access_token)).status === 401 &&
+            await blocked(first.access_token, preview) && await blocked(reader, preview) &&
+            !await ask(doc, staff) && !await ask(company) && !await ask(outside) && !await ask(substituted) &&
+            !await ask(hidden) && !await ask(wrong) && !await ask(malformed) && !await ask(large) && !await ask(invalid) &&
+            metadata === 0);
+          const ref = await ask();
+          assert(ref);
+          const record = await loadApproval(prisma, ref);
+          const summary = JSON.stringify(record?.display);
+          check("Only the reviewing account sees a specific file and destination, never the storage path or contents",
+            summary.includes("Terms.pdf") && summary.includes("Sales query") && summary.includes("Connection") &&
+            !summary.includes(doc.key) && denied(summary) && reads === 0 && denied(await read(ref)) && reads === 0);
+          await approve(ref);
+          check("An approval cannot switch organisation, connection or file",
+            denied(await read(ref, doc, other)) && denied(await read(ref, reply)) && denied(await read(ref, company, staff)) && reads === 0);
+          const concurrent = await Promise.all([read(ref), read(ref)]);
+          check("One transfer and one download, no private link or repeated approval",
+            concurrent.filter(s => s.includes(pdf.toString("base64"))).length === 1 &&
+            !concurrent.some(s => s.includes(doc.key) || s.includes("objects.example")) &&
+            denied(await read(ref)) && Number(reads) === 1);
+          const screen = await ask(reply);
+          await approve(screen);
+          const picture = await read(screen, reply);
+          const own = await ask(company, staff);
+          await approve(own, member.id);
+          check("A TSP reply and a business member's file each need a new decision. Reading does not clear the thread",
+            picture.includes(png.toString("base64")) && picture.includes("image/png") &&
+            (await read(own, company, staff)).includes(pdf.toString("base64")) && (await detail()).unreadCount === 1);
+          const obsolete = await ask();
+          const prior = await loadApproval(prisma, obsolete);
+          const old = await ask();
+          await approve(old);
+          const original = objects.get(doc.key)!;
+          original.version = "v2";
+          check("A different object version closes both the outstanding review and an earlier approval",
+            !!prior && !await canReviewApproval(prior, id) && denied(await read(old)) && Number(reads) === 3);
+          const edited = await ask();
+          await approve(edited);
+          during = async () => { original.version = "v3"; };
+          check("Replacing the object during download withholds the result and consumes approval",
+            denied(await read(edited)) && denied(await read(edited)) && Number(reads) === 4);
+          const withdrawn = await connect();
+          const last = await ask(doc, withdrawn.access_token);
+          await approve(last);
+          during = async () => {
+            await prisma.mcpOAuthGrant.update({ where: { id: withdrawn.grantId }, data: { revokedAt: new Date() } });
+          };
+          check("Disconnecting during the download withholds the bytes, including on another connection",
+            denied(await read(last, doc, withdrawn.access_token)) && denied(await read(last)) && Number(reads) === 5);
+          during = undefined;
+          const removed = await ask();
+          await approve(removed);
+          objects.delete(doc.key);
+          check("A missing object cannot be read", denied(await read(removed)) && Number(reads) === 5);
+          console.log("SUPPORT FILE CHECKS PASSED", passed);
+          return;
+        } finally {
+          globalThis.fetch = transport;
+          delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+          delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+        }
+      }
       if (process.argv.includes("--invoice-settings")) {
         const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
         const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
@@ -6064,8 +6221,8 @@ async function main() {
         data: { accountBinding: JSON.stringify(["agency", FIC.agencyA, "director", 10]) } });
       check("Sharing a draft memorandum requires renewed personal consent",
         (await rpc("tools/list", {}, beforeMemo.access_token)).status === 401);
-      check("All three explicit opt-ins expose exactly fourteen additional tools",
-        optionalCatalogue.length === 138 && extraNames.every(n => optionalCatalogue.includes(n)));
+      check("All three explicit opt-ins expose exactly sixteen additional tools",
+        optionalCatalogue.length === 140 && extraNames.every(n => optionalCatalogue.includes(n)));
       check("Unticked options and original connections stay sales-only", defaults.scope === "sales:read sales:write" &&
         (await available(defaults.access_token)).length === 124 && (await available(first.access_token)).length === 124);
       for (const name of extraNames) check("Old write grant refuses " + name, await blocked(first.access_token, name));
@@ -6075,7 +6232,7 @@ async function main() {
         const names = await available(single.access_token);
         grants.set(option, single.access_token);
         const eligible = extraNames.filter(n => (accountReads[n] ?? accountActions[n.replace(/^preview_/, "")]) === option);
-        check("Independent grant " + option, eligible.length === (option === "personal:settings" ? 8 : 3) &&
+        check("Independent grant " + option, eligible.length === (option === "personal:settings" ? 8 : option === "support:messages" ? 5 : 3) &&
           names.length === 124 + eligible.length && eligible.every(n => names.includes(n)));
         for (const name of extraNames.filter(n => !names.includes(n))) assert(await blocked(single.access_token, name));
         await assert.rejects(() => flow.exchangeToken(prisma, { grant_type: "refresh_token", refresh_token: single.refresh_token!,

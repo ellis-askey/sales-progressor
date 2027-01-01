@@ -234,7 +234,9 @@ export async function readAccount(subject: Subject, tool: "get_sale_drafts" | "g
     if (!thread) throw new Error();
     return { conversationRef, subject: thread.subject, status: thread.status, kind: thread.kind,
       unreadCount: thread.unreadCount, messages: thread.messages.map(({ senderKind, createdAt, body, attachments }) =>
-        ({ senderKind, createdAt, body, attachmentCount: attachments?.length ?? 0 })) };
+        ({ senderKind, createdAt, body, attachmentCount: attachments?.length ?? 0,
+          attachments: (attachments ?? []).map(({ id, fileName, sizeBytes, mimeType }) =>
+            ({ attachmentRef: id, fileName, sizeBytes, mimeType })) })) };
   }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
 }
 

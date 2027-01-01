@@ -194,6 +194,9 @@ export const businessChange = z.discriminatedUnion("operation", [
     "chaseSolicitorsEnabled", "chaseEnquiriesEnabled", "weeklyClientUpdatesEnabled", "chainUpdatesEnabled",
     "autoChainInvitesEnabled"]), enabled: z.boolean() }).strict(),
 ]);
+export const supportFile = z.object({ conversationRef: id, attachmentRef: id }).strict();
+export type SupportFile = z.infer<typeof supportFile>;
+
 export const supportChange = z.discriminatedUnion("operation", [
   crmInterest,
   z.object({ operation: z.literal("start"), subject: z.string().trim().min(1).max(200),

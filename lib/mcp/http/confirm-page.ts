@@ -73,6 +73,7 @@ export interface ApprovalDisplay {
   requestReview?: { change: Extract<import("../actions/account-requests").PersonalChange, {operation: "taskRequest"}>; snapshot: string };
   taskReview?: { change: import("../actions/account-requests").PrivateTaskChange; snapshot: string };
   directoryReview?: import("@/lib/services/professional-selection").DirectoryChoice | null;
+  supportFileReview?: { ref: import("../actions/account-requests").SupportFile; stateVersion: string };
   memoReview?: { ref: import("../actions/sale-draft-requests").DraftMemo; stateVersion: string };
   importReview?: { change: import("../actions/sale-import").SaleImport; state: string };
   draftReview?: { change: import("../actions/sale-draft-requests").DraftChange; snapshot: string };

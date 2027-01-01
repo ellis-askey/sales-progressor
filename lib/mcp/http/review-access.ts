@@ -27,6 +27,14 @@ export async function canReviewApproval(a: ApprovalRecord, uid: string): Promise
       const { directoryChoice } = await import("@/lib/services/professional-selection");
       return isDeepStrictEqual(choice, await directoryChoice(choice.kind, choice.firmId, choice.handlerId));
     }
+    if (live.action === "read_support_attachment") {
+      if (!a.display?.supportFileReview) return false;
+      const { reviewSupportFile } = await import("@/lib/services/mcp-support-file");
+      const { supportFile } = await import("@/lib/mcp/actions/account-requests");
+      const fresh = await reviewSupportFile({ identity, grantId: a.grant_id, permissions: grant.scopes },
+        supportFile.parse(a.display.supportFileReview.ref));
+      return isDeepStrictEqual(fresh.display, a.display);
+    }
     if (live.action === "read_draft_memo") {
       if (!a.display?.memoReview) return false;
       const { reviewDraftMemo } = await import("@/lib/services/mcp-draft-memo");
