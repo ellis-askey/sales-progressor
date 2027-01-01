@@ -671,6 +671,24 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     expect(await postUpdate()).toMatchObject({ executed: true, delivery: "intercepted_held" });
     expect((await postUpdate()).duplicate).toBe(true);
     console.log("Signed-in approval posted one portal update. Private link withheld and both external routes held.");
+    const summaryRequest = { saleRef: env.saleRef, change: { type: "refreshSummary" } };
+    const summaryPreview = js<{ approvalUrl: string; approvalRef: string }>(await client.callTool({
+      name: "preview_manage_sale_activity", arguments: summaryRequest,
+    }));
+    expect(new URL(summaryPreview.approvalUrl).origin).toBe(BASE);
+    await page.goto(summaryPreview.approvalUrl);
+    await expect(page.getByText("Street lines for the AI service", { exact: true })).toBeVisible();
+    await expect(page.getByText("Everyone with access to this file", { exact: true })).toBeVisible();
+    await expect(page.getByText(/A successful refresh replaces the shared summary/)).toBeVisible();
+    await page.getByRole("button", { name: "Reject", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Action rejected" })).toBeVisible();
+    const rejectedRefresh = js<{ executed: boolean }>(await client.callTool({
+      name: "manage_sale_activity", arguments: { ...summaryRequest, approvalRef: summaryPreview.approvalRef },
+    }));
+    expect(rejectedRefresh.executed).toBe(false);
+    expect(js<{ state: string }>(await client.callTool({ name: "get_sale_details",
+      arguments: { saleRef: env.saleRef, view: "fileSummary" } })).state).toBe("missing");
+    console.log("Signed-in rejection kept File Summary empty. Refresh refused.");
     // Use a separate withdrawn property for a real, independent buyer approval.
     const replacement = { saleRef: env.replacementRef, buyer: { name: "Incoming Example" },
       purchaseType: "mortgage", pricePounds: 312500 };

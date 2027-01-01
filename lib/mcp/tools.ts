@@ -140,10 +140,16 @@ export function registerReadTools(
     "get_sale_details",
     {
       title: "Get sale overview",
-      description: "Use view setup for the File setup checklist, its outstanding items and blank details. Otherwise get a proportionate overview of one sale: stage, next action, milestone counts, open-task count, most-recent activity, chain size. For full detail use the dedicated tools. Returns not-found if out of scope.",
-      inputSchema: { ...saleRefSchema, ...(reader.getSetup ? { view: z.literal("setup").optional() } : {}) },
+      description: "Use view fileSummary to read TSP’s last saved AI summary without generating one. Check state and generatedAt. To request a fresh one use preview_manage_sale_activity with refreshSummary. Use view setup for the File setup checklist, its outstanding items and blank details. Otherwise get a proportionate overview of one sale: stage, next action, milestone counts, open-task count, most-recent activity, chain size. For full detail use the dedicated tools. Returns not-found if out of scope.",
+      inputSchema: { ...saleRefSchema, ...(reader.getSetup ? { view: (reader.getFileSummary ? z.enum(["setup", "fileSummary"]) : z.literal("setup")).optional() } : {}) },
     },
     auditHandler(actor, "get_sale_details", async (a) => {
+      if (a.view === "fileSummary") {
+        const data = await reader.getFileSummary?.(String(a.saleRef));
+        if (!data) return notFound(String(a.saleRef));
+        return { output: out("Saved File Summary. A stale or missing summary cannot confirm the current position.", data),
+          outcome: "ok", summary: "file summary" };
+      }
       if (a.view === "setup") {
         const setup = await reader.getSetup?.(String(a.saleRef));
         if (!setup) return notFound(String(a.saleRef));

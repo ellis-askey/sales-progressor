@@ -1,0 +1,26 @@
+-- Private Command proposals only. Never overwrite a manual edit, decision or release.
+INSERT INTO "HelpRevision" ("guide","version","decision","copy","reason","source","fingerprint")
+SELECT r.guide, r.version + 1, 'draft', r.copy || jsonb_build_object(p.part, p.proposed),
+       p.reason, 'jan04-file-summary', p.new_hash
+FROM "HelpRevision" r JOIN (VALUES
+  ('help.w022', 8, 'jan04-client-updates', 'start',
+    'From Files, open the sale and check the address and current buyer. In Overview, check the linked move. You can ask a seller to update their onward purchase or a buyer to update their own sale. Check portal access and review the message for that person in TSP. A connected assistant can show saved client updates in Activity. Check the name and final text. A saved update cannot tell you whether it appeared for the client or reached them. Agency staff can see shared updates. A note marked private to the progression team stays with that team. For a discussion, ask for an Activity entry and its replies. Basic sale notes have no thread. To alert the author or a colleague, check the names in TSP. Sharing a conversation with clients is separate. Check who can see it as well as who took part. At present every seller can see a conversation shared with a seller.',
+    'Open the sale from Files. Check the address and current buyer. In Overview a seller can update their onward purchase and a buyer can update their own sale. Check portal access and review each message in TSP. A connected assistant can read a saved File Summary and tell you if it may be out of date. For a refresh, review the street lines and shared audience in TSP. AI uses sale facts. A successful refresh replaces the summary for everyone with file access. Verify dates against the steps. In Activity check the client name and final text. A saved update cannot confirm receipt. Agency staff see shared updates. Progression team notes marked private stay with the team. Ask for a discussion and its replies. A basic sale note has no thread. Check who will get alerts. Sharing a conversation with clients is separate. All sellers see logs shared with a seller.',
+    'W022 start. People with file access can check a saved File Summary. Generating with TSP AI uses one signed approval and updates the shared cache only on success.',
+    ('6d56d082' || 'c6e78bf2' || '4879d422' || '0b5644c4' || '366390f8' || 'b6fc3adc' || '209e0231' || '460e2d10'),
+    ('a9599b26' || '620b6c83' || '06b5e9fe' || 'ceb6babd' || 'a9bf3b44' || '4153b6df' || '9c8ed235' || '5d4134a0')),
+  ('help.w114', 38, 'jan04-client-updates', 'finish',
+    'Personal settings covers tasks, colleague requests, progress, drafts, preferences, templates, sending addresses, inbox status, filing suggestions and writing style. Business administration can share team settings, partners, notes, fees, clients, requests, introductions, invoices, layout, schedules, credits and totals by role. Support shares team conversations, attachment names and agency CRM requests. Approve feedback and ratings. Reconnect for changes. Write access allows basic notes and task edits. Review portal sharing, replies and alerts in TSP, plus email suggestions, new clients, buyer changes and automatic invoice email. Every document needs separate approval, including memoranda and support attachments. Check the file. Saved updates do not prove delivery. Providers may retain copies. Approve once. Keep private links, passwords and payment details in TSP.',
+    'Personal settings shares tasks, requests, progress, drafts, preferences, templates, sending addresses, inbox status, filing suggestions and writing style. Business administration covers team settings, partners, notes, fees, clients, requests, introductions, invoices, layout, schedules, credits and totals by role. Support shares team conversations, attachment names and CRM requests. Approve feedback and ratings. Reconnect for changes. Write access allows basic notes and task edits. Review portal sharing, replies, alerts, email suggestions, new clients, buyer changes and automatic invoice email in TSP. Approve an AI refresh to replace the shared File Summary. Each document needs separate approval, including memoranda and support attachments. Check the file. Saved updates cannot prove delivery. Providers may keep copies. Keep private links, passwords and payment details in TSP.',
+    'W114 finish. Reading an existing file summary needs file access. A new shared AI summary requires approval on the same connection. The private prototype stays out of scope.',
+    ('e837bd55' || '5eef2a7c' || '56dcaae8' || '6c1d03ab' || '0db2a6c5' || 'b92b79c5' || '7e8ed45d' || 'ba67a0c4'),
+    ('4a3984b7' || '71862ffa' || '59cf4aef' || '14f12bbd' || '60b40843' || '771d3c48' || 'd7cc42ea' || 'e198f8fb'))
+) AS p(id,old_version,old_source,part,prior,proposed,reason,old_hash,new_hash)
+ON r.guide=p.id AND r.version=p.old_version AND r.source=p.old_source AND r.fingerprint=p.old_hash
+WHERE r.decision='draft' AND r.actor IS NULL AND r.copy->>p.part=p.prior
+AND NOT EXISTS (
+  SELECT 1 FROM "HelpRevision" h WHERE h.guide=r.guide
+    AND (h.version>r.version OR h.actor IS NOT NULL OR h.decision<>'draft')
+)
+AND NOT EXISTS (SELECT 1 FROM "HelpRelease" l WHERE l.guide=r.guide)
+ON CONFLICT ("guide","version") DO NOTHING;

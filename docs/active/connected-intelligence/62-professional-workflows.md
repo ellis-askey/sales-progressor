@@ -18,6 +18,15 @@ The table records some local evidence on 114 of 114 rows, including failed compa
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
 
+### File Summary
+
+- [x] Ask for the File Summary already saved in TSP. `get_sale_details` view fileSummary reads the same cache and stale rule as the [file button](../../../components/transaction/FileSummaryButton.tsx). A missing summary triggers no AI call. Content from before the current buyer or containing private details is withheld. Check current steps independently.
+- [x] Only on request, use `preview_manage_sale_activity` with change type refreshSummary. Check the sale, street lines and shared audience. Approve once in TSP. `manage_sale_activity` consumes the approval before requesting generation. Check refreshed and reread the file. Everyone with file access shares the result. A failed generation, changed facts, revoked access or newer summary prevents replacement. No client alert.
+- [x] The [offline pilot](../../../scripts/mcp-pilot-verify.ts) with --file-summary passed 139 checks including agency loss and unstructured addresses. Both signed-in Chromium scenarios passed. Rejecting the summary request blocked execution and left the cache empty. Other local results were 605 focused, 163 acceptance, 146 Activity and 46 HTTP checks. Counts overlap. It used the real [TSP service](../../../lib/services/file-summary.ts) with a fake provider. Covered older prompts, activity changes, a disabled AI switch, duplicate approval, cross-connection and agency refusal, interrupted refresh, new buyer, private output and concurrent changes. No live AI request.
+- [ ] **Native privacy decision.** The provider fixture received no main postcode but did receive the linked town and postcode from TSP. The [MCP](../../../lib/services/mcp-file-summary.ts) included neither. It omits unclear address lines. The TSP behaviour is unchanged pending founder review. The [older prototype](../../../app/actions/transaction-summary.ts) is identity restricted and [disabled](../../../components/transaction/OverviewPanel.tsx). It has no professional assistant path.
+- [x] **Help impact** W022 start and W114 finish have [private proposals](../../../prisma/migrations/20270101044000_help_file_summary/migration.sql). Registry, migration and shared activity paths reviewed. No other guide instructions changed. Nothing approved or published.
+- [ ] Repeat in hosted Claude and ChatGPT on the reviewed build. Confirm accuracy against the file with an authorised provider test.
+
 ### Saved client updates
 
 - [x] Ask for the final wording of a saved update. In `get_sale_activity`, follow the portal record’s activityRef with view thread and page with nextOffset. Check the name and side. A saved record in Activity, the sale overview or portal engagement cannot confirm client visibility, read status or alert delivery. These entries have no email status, private draft, editable version or internal replies.
@@ -604,7 +613,8 @@ Use these after the [earlier stack](61-january-pilot.md). The last branch in thi
 | activity-threads | `5977da30` | File activity notes, logs, replies, reactions and author corrections. |
 | activity-alerts | `86f3840a` | Only alert the requested original author and eligible named colleagues on the current discussion. |
 | activity-sharing | `fdb05748` | Explicit conversation sharing, portal audience and reviewed delivery. |
-| client-updates | This candidate | Read saved client updates and distinguish the final record from alert delivery. |
+| client-updates | `961fb702` | Read saved client updates and distinguish the final record from alert delivery. |
+| file-summary | This candidate | Read the saved summary and approve an AI refresh for this file. |
 
 **Help impact** covers private proposals for the connected assistant, file notes and documents, introduction calls, key collection, automated emails and Client Care. The [migration history](../../../prisma/migrations) records stable guide IDs, changed keys, versions and previous words. Review evidence with eligible and restricted users. The file boundary proposal updates the finish step in W010 and W114. The replacement proposal updates the same step in W029 and W114. The read tools update W015, W029 and W114 (finish) and W111 (answer). Additional private proposals cover W010 and W065 (finish) and W016 and W017 (retry). Existing file-list filters stay unchanged. Email outcomes update W068 (finish) and W070 (retry).
 
@@ -1126,7 +1136,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w019 | Use a memorandum of sale | P | `get_sale_drafts` `preview_read_draft_memo` `read_draft_memo` | Upload, extraction, relist and promotion stay in TSP. Verify native rendering | [Current draft only](#draft-memorandum) | — | — |
 | help.w020 | Bring in an existing sale | P | `get_import_steps` `preview_import_existing_sale` `import_existing_sale` | Enabled agencies only. Self-managed history. Other agents, documents, fees, chain and professional contacts stay in TSP at import | [Existing sale import](#existing-sale-import) | — | — |
 | files.find | Find and open a file | D | `list_sales` `search_sales` `get_sale_details` | Check on a changing portfolio in both clients | [File search](#finding-sales-across-pages) and [access](#file-access-release-check) | — | — |
-| help.w022 | Understand the property file | P | `get_sale_details` `get_sale_activity` `get_portal_engagement` `preview_manage_sale_activity` `manage_sale_activity` `get_sale_milestones` `get_evidence_log` `get_chain_checkins` `preview_grow_chain` `grow_chain` `prepare_email` `preview_email` `send_email` | Compare all conditional panels and file history | [File overview](#property-and-personal-details) and [linked properties](#linked-sale-reports) · [Client reminders](#linked-move-reminders) · [Discussions](#file-activity-discussions) · [Activity privacy](#activity-privacy-on-a-shared-sale) · [Reply alerts](#activity-reply-alerts) · [Client sharing](#sharing-a-conversation-with-clients) · [Saved updates](#saved-client-updates) | — | — |
+| help.w022 | Understand the property file | P | `get_sale_details` `get_sale_activity` `get_portal_engagement` `preview_manage_sale_activity` `manage_sale_activity` `get_sale_milestones` `get_evidence_log` `get_chain_checkins` `preview_grow_chain` `grow_chain` `prepare_email` `preview_email` `send_email` | Compare all conditional panels and file history | [File overview](#property-and-personal-details) and [linked properties](#linked-sale-reports) · [Client reminders](#linked-move-reminders) · [Discussions](#file-activity-discussions) · [Activity privacy](#activity-privacy-on-a-shared-sale) · [Reply alerts](#activity-reply-alerts) · [Client sharing](#sharing-a-conversation-with-clients) · [Saved updates](#saved-client-updates) · [Summary](#file-summary) | — | — |
 | help.w023 | Finish setup | D | `get_sale_details` `preview_amend_sale_details` `amend_sale_details` | Check the current buyer and one missing detail at a time | [Existing sale setup](#existing-sale-setup) | — | — |
 | help.w024 | Correct property details | D | `preview_amend_sale_details` `amend_sale_details` `preview_amend_sale_price` `amend_sale_price` `preview_amend_share_of_freehold` `amend_share_of_freehold` | Check refreshed steps and reminders on staging | [Price, address, tenure and purchase variants](#property-and-personal-details) | — | — |
 | help.w025 | Update people or solicitors | P | `get_sale_contacts` `preview_contact_change` `manage_contact` `preview_assign_solicitor` `assign_solicitor` `preview_assign_broker` `assign_broker` `get_chain_checkins` `preview_grow_chain` `grow_chain` | Check each contact role, partner and onward relationship | [Named approvals, wrong firm, demo, changed person and fees](#sale-outcome-checks) · [Same person](#matching-one-person) | — | — |
@@ -1218,7 +1228,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w109 | Report an issue or suggest a change | D | `preview_manage_support` `manage_support` | Text issue and suggestion forms. Keep screenshots in TSP | [One linked suggestion](../../../scripts/mcp-pilot-verify.ts) · [Help feedback](#help-feedback-and-guide-ratings) | — | — |
 | help.w110 | Change cookie preferences | T | `get_connection_info` | Local consent and cookie preferences | [Directions only](#account-and-device-destinations) | — | — |
 | help.w111 | Find relevant guidance | D | `search_help` `preview_manage_support` `manage_support` | Search eligible guides, rate a published version and open support. Replay welcome in TSP | [Pilot](../../../scripts/mcp-pilot-verify.ts) publication, evidence, file and audience · [Help feedback](#help-feedback-and-guide-ratings) | — | — |
-| help.w114 | Connect an assistant | P | `get_connection_info` `list_pending_approvals` `check_approval_status` | Account links only. Sign in, connect, revoke and approve in TSP | [Consent, refresh, role and revocation](../../../scripts/mcp-pilot-verify.ts) · [Directions only](#account-and-device-destinations) | — | — |
+| help.w114 | Connect an assistant | P | `get_connection_info` `list_pending_approvals` `check_approval_status` | Account links only. Sign in, connect, revoke and approve in TSP | [Consent, refresh, role and revocation](../../../scripts/mcp-pilot-verify.ts) · [Directions only](#account-and-device-destinations) · [Approved refresh](#file-summary) | — | — |
 
 ## Additional work found in the application
 
@@ -1238,10 +1248,10 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 258 | 38 |
-| G | 58 | 76 |
+| R | 260 | 38 |
+| G | 55 | 76 |
 | H | 63 | 34 |
-| X | 14 | 27 |
+| X | 15 | 27 |
 
 - **R** has a related MCP operation to investigate. It can be a subset. For example, a chain can be created through MCP. Starting a chain and connecting its first neighbour atomically from the Hub needs a separate check.
 - **G** needs investigation or implementation. No close operation has been mapped for this step. Include conditional actions, historical controls and preparatory reads in that investigation. Do not create capabilities for disabled features.
@@ -1373,7 +1383,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [export-my-data](../../../app/actions/export-my-data.ts) | — | — | `exportMyData` | — |
 | [file-hero-contacts](../../../app/actions/file-hero-contacts.ts) | `getFileHeroContactsAction` | — | — | `get_sale_contacts` |
 | [file-preview](../../../app/actions/file-preview.ts) | `getFilePreviewExtras` | — | — | `get_sale_details` |
-| [file-summary](../../../app/actions/file-summary.ts) | — | `getFileSummaryAction` `refreshFileSummaryAction` | — | — |
+| [file-summary](../../../app/actions/file-summary.ts) | `getFileSummaryAction` `refreshFileSummaryAction` | — | — | `get_sale_details` `preview_manage_sale_activity` `manage_sale_activity` |
 | [file-surveyors](../../../app/actions/file-surveyors.ts) | `getSavedSurveyors` | — | — | `preview_manage_booking` `preview_milestone_confirmation` `confirm_milestone` |
 | [forecast-target](../../../app/actions/forecast-target.ts) | `setAgencyMonthlyFeeTarget` | — | — | `change_business_settings` `get_business_settings` `get_reporting` `preview_change_business_settings` |
 | [future-glass-automated-emails](../../../app/actions/future-glass-automated-emails.ts) | `getFutureGlassEmailPreview` `getFutureGlassForecastPreview` | — | — | `get_email_activity` |
@@ -1416,7 +1426,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [survey-booking](../../../app/actions/survey-booking.ts) | `getSurveyBookingOptions` `recordSurveyBooking` | — | — | `preview_manage_booking` `manage_booking` `preview_milestone_confirmation` `confirm_milestone` |
 | [survey-email](../../../app/actions/survey-email.ts) | `buildSurveyorEmailDraft` | — | — | `prepare_email` `preview_email` `send_email` |
 | [tasks](../../../app/actions/tasks.ts) | `advanceChaseTaskAction` `advanceManyChaseTasksAction` `chaseNowFromLogAction` `completeTaskAction` `extendReminderSnoozeAction` `getTransactionReminderCountAction` `markStepsChasedAction` `snoozeManyAction` `snoozeTaskAction` `wakeupReminderAction` | — | — | `confirm_milestone` `get_sale_tasks` `manage_chase` `preview_milestone_confirmation` | `runReminderEngineAction` |
-| [transaction-summary](../../../app/actions/transaction-summary.ts) | — | `generateTransactionSummaryAction` | — | — |
+| [transaction-summary](../../../app/actions/transaction-summary.ts) | — | — | — | — | `generateTransactionSummaryAction` |
 | [transactions](../../../app/actions/transactions.ts) | `assignUserAction` `changeStatusAction` `confirmSaleDetailsAction` `createTransactionAction` `getSaleDetailsDelta` `reassignAgentAction` `recalibrateExchangeDateAction` `recoverSaleSetupAction` `relistTransactionAction` `reviseOverdueExchangeDateAction` `saveAddressAction` `saveAgentFeeAction` `saveBrokerReferralAction` `saveCompletionDateAction` `saveContactEmailAction` `saveIsShareOfFreeholdAction` `saveOverrideDateAction` `savePriceAction` `savePurchaseTypeAction` `saveSolicitorsAction` `snoozeExchangeReminderAction` `toggleSuppressPortalConfirmEmailsAction` | `acknowledgeRelistAction` `applyRelistFileUpdatesAction` `attachRelistMosAction` `clearChainReconnectPendingAction` `clearChainSetupPendingAction` `discardDraftAction` `getPriorEarnedReferralAction` `saveDraftAction` `saveHousingAssociationAction` `switchServiceTypeAction` | `getSolicitorPortalLinkAction` | `amend_sale_details` `amend_sale_price` `amend_share_of_freehold` `assign_broker` `assign_file` `assign_solicitor` `change_exchange_plan` `change_status` `create_sale` `get_automation_state` `get_handover` `get_sale_details` `get_sale_milestones` `manage_contact` `preview_amend_sale_details` `preview_change_exchange_plan` `preview_replace_buyer` `record_handover` `replace_buyer` |
 | [two-factor](../../../app/actions/two-factor.ts) | — | — | `disableTwoFactor` `enableTwoFactor` `getTwoFactorStatus` `startTwoFactorEnrollment` | — |
 | [user-weather](../../../app/actions/user-weather.ts) | `setUserWeatherPostcode` | — | — | `get_personal_settings` `change_personal_settings` |

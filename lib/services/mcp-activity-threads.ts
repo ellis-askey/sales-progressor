@@ -142,6 +142,10 @@ export async function readActivityThread(ctx: SaleClient, saleRef: string, activ
 }
 
 async function prepare(db: SaleDb, ctx: SaleClient, request: ActivityChange): Promise<SaleReview> {
+  if (request.change.type === "refreshSummary") {
+    const { reviewFileSummary } = await import("./mcp-file-summary");
+    return reviewFileSummary(db, ctx, request);
+  }
   const c = await context(db, ctx, request.saleRef);
   const { sale, who, scope } = c;
   const userId = who.id;

@@ -18,6 +18,7 @@
 // through getTransactionByScope for defence in depth.
 
 import { prisma } from "@/lib/prisma";
+import type { Prisma } from "@prisma/client";
 import { anthropic } from "@/lib/anthropic";
 import type { AccessScope } from "@/lib/security/access-scope";
 import { getTransactionByScope } from "@/lib/services/transactions";
@@ -51,6 +52,13 @@ export async function getCachedFileSummary(
     where: { transactionId },
     select: { body: true, generatedAt: true, promptVersion: true },
   });
+  return fileSummaryView(row, lastActivityAt);
+}
+
+export function fileSummaryView(
+  row: { body: string; generatedAt: Date; promptVersion: number } | null,
+  lastActivityAt: Date | null,
+): FileSummaryView | null {
   if (!row) return null;
   const stale =
     row.promptVersion !== PROMPT_VERSION ||
@@ -66,6 +74,18 @@ export async function generateFileSummary(
   scope: AccessScope,
   generatedById: string | null,
 ): Promise<FileSummaryView | null> {
+  const facts = await fileSummaryFacts(transactionId, scope);
+  if (!facts) return null;
+  const result = await renderFileSummary(facts);
+  return storeFileSummary(prisma, transactionId, generatedById, result);
+}
+
+// Assemble a preview without calling a model or writing to the shared cache.
+export async function fileSummaryFacts(
+  transactionId: string,
+  scope: AccessScope,
+  addresses?: (address: string) => string,
+) {
   const transaction = await getTransactionByScope(transactionId, scope);
   if (!transaction) return null;
 
@@ -173,7 +193,7 @@ export async function generateFileSummary(
 
   const context = {
     property: {
-      address: shortenAddress(transaction.propertyAddress),
+      address: (addresses ?? shortenAddress)(transaction.propertyAddress),
       tenure: transaction.tenure,
       purchaseType: transaction.purchaseType,
       serviceType: transaction.serviceType,
@@ -197,11 +217,16 @@ export async function generateFileSummary(
     scheduledAppointments,
     onward: (extra?.onwardTrackers ?? [])
       .filter((o) => o.status === "active")
-      .map((o) => ({ status: o.status, relatedAddress: o.relatedPropertyAddress })),
+      .map((o) => ({ status: o.status, relatedAddress: addresses && o.relatedPropertyAddress
+        ? addresses(o.relatedPropertyAddress) : o.relatedPropertyAddress })),
     tasks: { open: openTasks.length, overdue: overdueTasks.length },
     escalated: !!tracker?.escalatedAt || chased >= 3,
   };
 
+  return context;
+}
+
+export async function renderFileSummary(context: NonNullable<Awaited<ReturnType<typeof fileSummaryFacts>>>) {
   const msg = await anthropic.messages.create({
     model: MODEL,
     max_tokens: 600,
@@ -214,14 +239,22 @@ export async function generateFileSummary(
   const body = block.text.trim();
   if (!body) throw new Error("Empty summary from the AI service");
 
+  return { body, model: MODEL, promptVersion: PROMPT_VERSION, tokensIn: msg.usage.input_tokens, tokensOut: msg.usage.output_tokens };
+}
+
+export async function storeFileSummary(
+  db: Prisma.TransactionClient, transactionId: string, generatedById: string | null,
+  result: Awaited<ReturnType<typeof renderFileSummary>>,
+): Promise<FileSummaryView> {
   const generatedAt = new Date();
-  await prisma.fileSummary.upsert({
+  const data = { ...result, generatedAt, generatedById };
+  await db.fileSummary.upsert({
     where: { transactionId },
-    create: { transactionId, body, generatedAt, model: MODEL, promptVersion: PROMPT_VERSION, tokensIn: msg.usage.input_tokens, tokensOut: msg.usage.output_tokens, generatedById },
-    update: { body, generatedAt, model: MODEL, promptVersion: PROMPT_VERSION, tokensIn: msg.usage.input_tokens, tokensOut: msg.usage.output_tokens, generatedById },
+    create: { transactionId, ...data },
+    update: data,
   });
 
-  return { body, generatedAt, stale: false };
+  return { body: result.body, generatedAt, stale: false };
 }
 
 // ── helpers ─────────────────────────────────────────────────────────────────

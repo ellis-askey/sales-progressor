@@ -18,6 +18,7 @@ process.env.MIGRATE_SALE_AGENCY_IDS = "";
 process.env.DEV_EMAIL_REDIRECT = "sink@example.invalid";
 process.env.SENDGRID_API_KEY = "";
 process.env.POSTHOG_API_KEY = "";
+process.env.ANTHROPIC_API_KEY = "";
 process.env.STRIPE_SECRET_KEY = "";
 process.env.VAPID_PRIVATE_KEY = "";
 process.env.WHATSAPP_ACCESS_TOKEN = "";
@@ -379,6 +380,132 @@ async function main() {
       check("The queue drain leaves one unsent email on hold with a correspondence record", drained.sent === 0 &&
         drained.skipped === 1 && row.sentAt === null && row.errorAt === null && !!row.outboundMessageId);
       const other = await login();
+      if (process.argv.includes("--file-summary")) {
+        // Keep the SDK's master switch in the path. Replace its transport
+        // with a local fake before calling the real TSP service.
+        globalThis.fetch = async () => { throw new Error("Unexpected outbound request"); };
+        const { anthropic } = await import("@/lib/anthropic");
+        const { generateFileSummary } = await import("@/lib/services/file-summary");
+        const { summaryStreet } = await import("@/lib/services/mcp-file-summary");
+        check("Unclear, unseparated, sensitive or postcode-bearing address lines are omitted",
+          ["15 Private Road", "18 Street Test Town ZZ1 3ZZ", "12 Mail ZZ1 3ZZ Road, Town",
+            "3 Password Street, Place", "10 https://example.invalid Lane, City"].every(address => !summaryStreet(address)) &&
+          summaryStreet("17b Example Lane, Town, ZZ1 3ZZ") === "17b Example Lane");
+        const { resolveMcpIdentity } = await import("@/lib/mcp/oauth/identity");
+        const { scope } = await resolveMcpIdentity(getMcpDb(), id, user.sessionVersion);
+        const saleRef = FIC.saleX1;
+        const facts: string[] = [];
+        let reply = "Fixture summary of the sale";
+        let duringCall: (() => Promise<unknown>) | undefined;
+        Object.defineProperty(anthropic.messages, "create", { configurable: true,
+          value: async (data: {messages: { content: string }[]}) => {
+            facts.push(data.messages[0].content);
+            if (duringCall) await duringCall();
+            if (!reply) throw new Error("Simulated provider failure");
+            return { content: [{ type: "text", text: reply }], usage: { input_tokens: 18, output_tokens: 9 } };
+          },
+        });
+        await prisma.onwardTracker.upsert({ where: { transactionId_kind: { transactionId: saleRef, kind: "onward_purchase" } },
+          create: { transactionId: saleRef, kind: "onward_purchase", relatedPropertyAddress: "6 Fixture Road, Test Town, ZZ1 1ZZ", status: "active" },
+          update: { relatedPropertyAddress: "6 Fixture Road, Test Town, ZZ1 1ZZ", status: "active" } });
+        await prisma.propertyTransaction.update({ where: { id: saleRef }, data: { propertyAddress: "1 Test Way, Local Town, ZZ1 2ZZ" } });
+        const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+        const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+        const { activityChange } = await import("@/lib/mcp/actions/activity-entry");
+        const invoke = async (name: string, args: object, token = first.access_token) => {
+          const r = await call(name, { saleRef, ...args }, token);
+          return { text: r[0].text, ...JSON.parse(r[1]?.text ?? "{}") };
+        };
+        const read = (ref: string = saleRef) => invoke("get_sale_details", { saleRef: ref, view: "fileSummary" }, readonly.access_token);
+        const change = { type: "refreshSummary" };
+        const preview = (ref: string = saleRef) => invoke("preview_manage_sale_activity", { saleRef: ref, change });
+        const review = async () => {
+          const r = await preview();
+          assert(r.approvalRef, r.text);
+          const record = await loadApproval(prisma, r.approvalRef);
+          assert(record && await canReviewApproval(record, id) && !await canReviewApproval(record, FIC.userBDirector));
+          return { record, ref: r.approvalRef, display: JSON.stringify(record.display) };
+        };
+        const apply = (approvalRef: string, token = first.access_token) =>
+          invoke("manage_sale_activity", { change, approvalRef }, token);
+        const approve = async () => {
+          const { ref } = await review();
+          assert(await simulateReview(ref));
+          return ref;
+        };
+        const cache = () => prisma.fileSummary.findUniqueOrThrow({ where: { transactionId: saleRef } });
+        check("An empty read never generates. A different agency and an injected prompt are refused",
+          (await read()).state === "missing" && !(await read(FIC.saleB1)).state &&
+          !(await preview(FIC.saleB1)).approvalRef && !activityChange.safeParse({saleRef,change:{...change, prompt:"Extra"}}).success &&
+          !facts.length);
+        const saved = await generateFileSummary(saleRef, scope, id);
+        check("Native File Summary uses one stubbed provider call", facts.length === 1 && saved?.body === reply);
+        console.log("AI test fixture includes main postcode, linked postcode",
+          facts[0].includes("ZZ1 2ZZ"), facts[0].includes("ZZ1 1ZZ"));
+        const initial = await read();
+        check("The assistant reads the native summary and its date, without re-generating or disclosing author or token usage",
+          initial.summary === reply && initial.state === "saved" && !!initial.generatedAt &&
+          !/generatedById|tokensIn|tokensOut/.test(JSON.stringify(initial)) && facts.length === 1);
+        await prisma.fileSummary.update({ where: { transactionId: saleRef }, data: { promptVersion: 1 } });
+        check("An older prompt is marked stale just as in TSP", (await read()).state === "stale");
+        const planned = await review();
+        const leaked = (value: string) => /Test Town|ZZ1 1ZZ|Fixture summary of the sale|@example|Excluded test|agreed test update/.test(value);
+        check("No call or write during preview, approval display or an attempt with no decision",
+          planned.display.includes("6 Fixture Road") && planned.display.includes("1 Test Way") && !leaked(planned.display) &&
+          !(await apply(planned.ref)).executed && facts.length === 1);
+        assert(await simulateReview(planned.ref));
+        check("An approval belongs to one connection", !(await apply(planned.ref, other.access_token)).executed && facts.length === 1);
+        reply = "New status. Waiting for the next step.";
+        const success = await apply(planned.ref);
+        const stored = await cache();
+        const fresh = await read();
+        check("One approved request replaces the shared summary once and a retry makes no second AI call",
+          success.refreshed === true && fresh.state === "saved" && stored.body === reply && stored.generatedById === id &&
+          stored.tokensIn === 18 && stored.tokensOut === 9 && fresh.summary === reply &&
+          !(await apply(planned.ref)).refreshed && facts.length === 2);
+        check("The MCP uses facts and street lines only, with no linked town, postcode, correspondence or email",
+          !leaked(facts[1]) && !/ZZ1 2ZZ|Local Town/.test(facts[1]) && facts[1].includes("6 Fixture Road") &&
+          facts[1].includes("1 Test Way") && facts[1].includes("waitingOn"));
+        const stale = await review();
+        assert(await simulateReview(stale.ref));
+        await prisma.propertyTransaction.update({ where: { id: saleRef }, data: { lastActivityAt: new Date(stored.generatedAt.getTime()+1) } });
+        check("Newer activity marks cached text stale and invalidates approval before any generation",
+          (await read()).state === "stale" && !await canReviewApproval(stale.record, id) &&
+          !(await apply(stale.ref)).executed && facts.length === 2);
+        const switched = await approve();
+        process.env.AI_GLOBAL_DISABLE = "true";
+        check("TSP's AI switch blocks preview and execution, leaving saved text readable",
+          !(await read()).canRequestRefresh && !(await preview()).approvalRef && !(await apply(switched)).executed &&
+          facts.length === 2 && (await read()).summary === stored.body);
+        delete process.env.AI_GLOBAL_DISABLE;
+        reply = "";
+        const failed = await approve();
+        const result = await apply(failed);
+        check("A provider error preserves the last good copy. The spent approval cannot be retried",
+          result.executed && result.refreshed === false && !(await apply(failed)).refreshed &&
+          facts.length === 3 && (await cache()).body === stored.body);
+        reply = "The password appears in this unsafe output";
+        check("Private provider output is withheld from the cache", !(await apply(await approve())).refreshed &&
+          facts.length === 4 && (await cache()).body === stored.body);
+        reply = "New model response for a superseded request";
+        duringCall = async () => prisma.fileSummary.update({ where: {transactionId:saleRef}, data:{ body: "A newer human refresh" } });
+        check("A slow generation never overwrites a newer summary", !(await apply(await approve())).refreshed &&
+          (await read()).summary === "A newer human refresh" && facts.length === 5);
+        const next = await prisma.buyerRound.create({data:{ transactionId:saleRef,roundNumber:2,createdAt:new Date(Date.now()+1000) }});
+        duringCall = async () => prisma.propertyTransaction.update({ where: {id:saleRef}, data:{ activeBuyerRoundId: next.id } });
+        const pending = await approve();
+        check("Changing buyer during a call withholds both an old cache and the new result",
+          !(await apply(pending)).refreshed && facts.length === 6 && (await read()).state === "earlier_buyer" &&
+          !(await read()).summary && (await cache()).body === "A newer human refresh");
+        check("No extra mail, client update or portal message was written", await prisma.outboundEmailQueue.count() === 1 &&
+          await prisma.portalMessage.count() === 0);
+        const pendingAccess = await approve();
+        await prisma.propertyTransaction.update({ where: { id: saleRef }, data: { agencyId: FIC.agencyB } });
+        check("Removing the sale from the agency refuses both read and paid refresh on the original connection",
+          !(await read()).state && !(await apply(pendingAccess)).executed && facts.length === 6);
+        console.log("FILE SUMMARY CHECKS PASSED", passed);
+        return;
+      }
       if (process.argv.includes("--client-updates")) {
         const { sendProgressorPortalReply, getPortalMessages } = await import("@/lib/services/portal-messages");
         const { getPortalTimeline } = await import("@/lib/services/portal");

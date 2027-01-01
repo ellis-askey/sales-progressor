@@ -62,7 +62,7 @@ export function registerCanonicalWriteTools(server: McpServer, scope: AccessScop
   server.registerTool(
     "preview_manage_sale_activity",
     {
-      description: "Review one change to file Activity in TSP. Use get_sale_activity view noteOptions for a new note or a manual log with named participants. For a reply, edit, removal or reaction use activityRef and version from view thread. Choose selected true to react, false to undo. Removal permanently deletes your own internal note or reply with no replies. For an explicitly requested reply alert, use view replyOptions. Pass the original author's personRef in notifyAuthorRef or include each @Full Name and its personRef in mentionRefs. Never include the same person twice. Only shareLog shares a new entry with clients. Use contactRefs for conversation participants and shareWithRefs for explicit names from portalChoices. Sharing can send email and device alerts. Review everyone and all wording in TSP. No chase.",
+      description: "Review one Activity change in TSP. For an explicit request to generate a shared File Summary use refreshSummary with no other change fields. This uses TSP’s AI service after approval. Use get_sale_activity view noteOptions for a new note or a manual log with named participants. For a reply, edit, removal or reaction use activityRef and version from view thread. Choose selected true to react, false to undo. Removal permanently deletes your own internal note or reply with no replies. For an explicitly requested reply alert, use view replyOptions. Pass the original author's personRef in notifyAuthorRef or include each @Full Name and its personRef in mentionRefs. Never include the same person twice. Only shareLog shares a new entry with clients. Use contactRefs for conversation participants and shareWithRefs for explicit names from portalChoices. Sharing can send email and device alerts. Review everyone and all wording in TSP. No chase.",
       inputSchema: activityChange.shape,
     },
     async request => {
@@ -74,7 +74,7 @@ export function registerCanonicalWriteTools(server: McpServer, scope: AccessScop
   server.registerTool(
     "manage_sale_activity",
     {
-      description: "Save only the exact file Activity change approved in TSP. Each change needs its own approval on this connection. Reopen the thread to check the result.",
+      description: "Save only the exact file Activity change approved in TSP. Each change needs its own approval on this connection. For refreshSummary check refreshed and read get_sale_details view fileSummary again. For discussions reopen the thread.",
       inputSchema: { ...activityChange.shape, approvalRef: z.string().min(1) },
     },
     async ({ approvalRef, ...request }) => {

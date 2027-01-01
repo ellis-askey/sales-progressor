@@ -8,6 +8,7 @@ export const reactions = ["👍", "❤️", "🎉", "👀", "🚀", "✅"] as co
 export const activityChange = z.object({
   saleRef: ref,
   change: z.discriminatedUnion("type", [
+    z.object({ type: z.literal("refreshSummary") }).strict(),
     z.object({ type: z.literal("note"), audience: z.enum(["file", "business"]), content }).strict(),
     z.object({ type: z.literal("log"), method: z.enum(["phone", "voicemail", "email", "sms", "post"]),
       direction: z.enum(["inbound", "outbound"]), contactRefs, content }).strict(),
