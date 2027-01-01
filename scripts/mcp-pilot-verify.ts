@@ -380,6 +380,150 @@ async function main() {
       check("The queue drain leaves one unsent email on hold with a correspondence record", drained.sent === 0 &&
         drained.skipped === 1 && row.sentAt === null && row.errorAt === null && !!row.outboundMessageId);
       const other = await login();
+      if (process.argv.includes("--sale-parties")) {
+        const {loadApproval}=await import("@/lib/mcp/http/confirm-page");
+        const {canReviewApproval}=await import("@/lib/mcp/http/review-access");
+        const saleRef=FIC.saleX1;
+        const api=async(name:string,args:object,token=first.access_token)=>{
+          const res=await (await rpc("tools/call",{name,arguments:args},token)).json();
+          return JSON.parse(res.result?.content?.[1]?.text??"{}");
+        };
+        const position="buyer_position", association="housing_association";
+        const read=(section:string,token?:string,ref:string=saleRef)=>api("get_handover",{saleRef:ref,section},token);
+        const preview=(change:object,token?:string)=>api("preview_record_handover",change,token);
+        const execute=(change:object,approvalRef:string,token?:string)=>api("record_handover",{...change,approvalRef},token);
+        const approve=async(ref:string,uid:string=id)=>{
+          assert(ref,"Expected a proposal");
+          const record=await loadApproval(prisma,ref);
+          assert(record && await canReviewApproval(record,uid) && !await canReviewApproval(record,FIC.userBDirector));
+          assert(await activatePersistentApproval((sql,p)=>prisma.$queryRawUnsafe(sql,...p),ref,uid));
+          return JSON.stringify(record.display);
+        };
+        const write=(data:object)=>prisma.propertyTransaction.update({where:{id:saleRef},data});
+        const state=()=>prisma.propertyTransaction.findUniqueOrThrow({where:{id:saleRef}});
+        const initial=await write({clientDepositGBP:543210,clientMortgageGBP:1234567,clientOtherFundsSentGBP:129996,
+          clientAdditionalProperty:false,clientFirstTimeBuyer:null,isSharedOwnership:false,agentUserId:id});
+        const amount=/543210|1234567|129996|clientDeposit|clientMortgage|otherFunds/;
+        const details=await read(position,readonly.access_token);
+        check("Current buyer position omits all monetary fields",details.buyers?.length===1 &&
+          details.additionalProperty===false && details.firstTimeBuyer===null && !amount.test(JSON.stringify(details)));
+        check("Hidden sale, agency on outsourced introduction and non-shared housing association are refused",
+          !(await read(position,undefined,FIC.saleB1)).reviewRef && !(await read(position,undefined,FIC.saleA1)).reviewRef &&
+          !(await read("seller_introduction",undefined,FIC.saleA1)).reviewRef && !(await read(association)).reviewRef);
+        const change={saleRef,section:position,operation:"update_position",reviewRef:details.reviewRef,position:{firstTimeBuyer:true}};
+        check("No mixed, monetary, empty, unchanged or mismatched buyer answers",!(await preview({...change,position:{}})).approvalRef &&
+          !(await preview({...change,position:{additionalProperty:false}})).approvalRef &&
+          !(await preview({...change,notes:"Mixed"})).approvalRef && !(await preview({...change,operation:"complete_call"})).approvalRef &&
+          !(await preview({...change,position:{firstTimeBuyer:true,mortgageGBP:313}})).approvalRef);
+        const prior=await preview(change);
+        const shown=await approve(prior.approvalRef);
+        check("The private review names the buyer and shows only the changed answer",shown.includes("First-time buyer") &&
+          shown.includes(details.buyers[0]) && !amount.test(shown) && !shown.includes("Will own another"));
+        const different=await prisma.buyerRound.create({data:{transactionId:saleRef,roundNumber:2}});
+        const historic=await prisma.contact.create({data:{propertyTransactionId:saleRef,roleType:"purchaser",
+          name:"Different buyer",buyerRoundId:different.id}});
+        await write({activeBuyerRoundId:different.id});
+        check("A different buyer stops both approval and execution",!(await preview(change)).approvalRef &&
+          !(await execute(change,prior.approvalRef)).executed && (await state()).clientFirstTimeBuyer===null);
+        await write({activeBuyerRoundId:FIC.roundX1});
+        const ref=(await preview(change)).approvalRef;
+        await approve(ref);
+        check("Grant, one-time use and buyer change are independent",!(await execute(change,ref,other.access_token)).executed &&
+          (await execute(change,ref)).executed && !(await execute(change,ref)).executed);
+        const updated=await state();
+        check("First-time answer alone changes, preserving monetary fields and introduction status",updated.clientFirstTimeBuyer===true &&
+          updated.clientAdditionalProperty===false && updated.clientDepositGBP===543210 && updated.clientMortgageGBP===1234567 &&
+          updated.clientOtherFundsSentGBP===129996 && updated.introCallCompletedAt===initial.introCallCompletedAt &&
+          updated.purchaseType===initial.purchaseType);
+        const clear={...change,reviewRef:(await read(position)).reviewRef,position:{firstTimeBuyer:null,additionalProperty:true}};
+        const reset=(await preview(clear)).approvalRef;
+        await approve(reset);
+        check("Explicit null clears an answer and the other answer saves",(await execute(clear,reset)).executed &&
+          (await read(position)).additionalProperty===true && (await state()).clientFirstTimeBuyer===null);
+        await write({isSharedOwnership:true,housingAssociationName:"Cedar Association",housingAssociationEmail:"old@fic.example",
+          housingAssociationPhone:"01234567890",housingAssociationContactName:"Cedar officer"});
+        const home=await read(association);
+        check("Shared-ownership contact has the association name, but private phone and email stay in TSP",
+          home.name==="Cedar Association" && home.phoneRecorded && home.emailRecorded && !JSON.stringify(home).match(/01234567890|@fic/));
+        const edit={section:association,saleRef,operation:"update_association",reviewRef:home.reviewRef,
+          association:{email:"  TEST-OFFICER@fic.example ",contactName:null}};
+        check("Reject invalid email, mixed sections and unrelated file",!(await preview({...edit,association:{email:"broken"}})).approvalRef &&
+          !(await preview({...edit,position:{firstTimeBuyer:true}})).approvalRef && !(await preview({...edit,saleRef:FIC.saleB1})).approvalRef);
+        const old=(await preview(edit)).approvalRef;
+        await write({isSharedOwnership:false});
+        const record=await loadApproval(prisma,old);
+        check("Losing shared ownership withdraws the approval",!!record && !(await canReviewApproval(record,id)) &&
+          !(await preview(edit)).approvalRef);
+        await write({isSharedOwnership:true});
+        const homeRef=(await preview(edit)).approvalRef;
+        const view=await approve(homeRef);
+        const count=()=>prisma.outboundMessage.count({where:{transactionId:saleRef,content:"Housing association details updated."}});
+        const delivery=await prisma.outboundEmailQueue.count();
+        check("Association review shows both addresses. The save normalises the new address and retains the phone",
+          view.includes("old@fic.example") && view.includes("test-officer@fic.example") && (await execute(edit,homeRef)).executed &&
+          !(await execute(edit,homeRef)).executed && (await state()).housingAssociationEmail==="test-officer@fic.example" &&
+          !(await state()).housingAssociationContactName && (await state()).housingAssociationPhone==="01234567890" &&
+          await count()===1 && await prisma.outboundEmailQueue.count()===delivery);
+        const helper=(name:string)=>prisma.contact.create({data:{name,roleType:"vendor",propertyTransactionId:saleRef,
+          isPrincipal:false,portalEligible:true,email:name.replace(/ /g,"")+"@fic.example",portalToken:randomUUID()}});
+        const keep=await helper("Pending contact");
+        const request=(contactId:string)=>({action:"remove",transactionId:saleRef,contactId});
+        const remove=(contactId:string,extra:object={})=>api("preview_contact_change",{...request(contactId),...extra});
+        const apply=(contactId:string,approvalRef:string,token?:string)=>api("manage_contact",{...request(contactId),approvalRef},token);
+        check("Cannot remove the sole buyer, former buyer or another sale's person",
+          !(await remove(buyer.id)).approvalRef && !(await remove(historic.id)).approvalRef &&
+          !(await remove(keep.id,{transactionId:FIC.saleB1})).approvalRef);
+        const pendingReview=(await remove(keep.id)).approvalRef;
+        const review=await approve(pendingReview);
+        check("Removal review shows who and why, without disclosing any portal token",
+          review.includes(keep.name) && review.includes(keep.email!) && !review.includes(keep.portalToken!) && review.includes("cannot be undone"));
+        const reply=await prisma.portalMessage.create({data:{contactId:keep.id,transactionId:saleRef,content:"A late reply"}});
+        check("A reply after approval prevents deletion and remains visible in storage",
+          !(await apply(keep.id,pendingReview)).executed && !(await remove(keep.id)).approvalRef &&
+          !!await prisma.portalMessage.findUnique({where:{id:reply.id}}));
+        const unused=await helper("Mistaken helper");
+        check("No removal without approval or by mixing edits",!(await remove(unused.id,{name:"Other"})).approvalRef &&
+          !(await api("manage_contact",request(unused.id))).executed);
+        const reviewId=(await remove(unused.id)).approvalRef;
+        await approve(reviewId);
+        check("Wrong grant and different contact cannot use the approval",!(await apply(unused.id,reviewId,other.access_token)).executed &&
+          !(await apply(keep.id,reviewId)).executed);
+        const results=await Promise.all([apply(unused.id,reviewId),apply(unused.id,reviewId)]);
+        check("A mistaken helper can be removed once. One history entry and no email",
+          results.filter(r=>r.executed).length===1 && !await prisma.contact.findUnique({where:{id:unused.id}}) &&
+          await prisma.outboundMessage.count({where:{transactionId:saleRef,content:"Mistaken helper removed from the file."}})===1 &&
+          await prisma.outboundEmailQueue.count()===delivery);
+        const company=await prisma.progressionBusiness.create({data:{name:"Fictitious progression office",isTsp:false,mcpEnabled:true}});
+        const staff=await prisma.user.create({data:{role:"sales_progressor",email:"position@fic.example",progressionBusinessId:company.id,
+          progressionBusinessRole:"progressor",mcpEnabled:true,name:"Local handler"}});
+        await write({serviceType:"outsourced",progressionBusinessId:company.id,assignedUserId:staff.id});
+        const token=(await login(staff.id,staff.sessionVersion)).access_token;
+        const own=await read(association,token);
+        const proposed={...edit,reviewRef:own.reviewRef,association:{name:"New office"}};
+        const handle=(await preview(proposed,token)).approvalRef;
+        await approve(handle,staff.id);
+        check("Assigned progressor can review both records. The agency cannot read an outsourced intro",
+          own.editable && !!(await read(position,token)).reviewRef && !(await read(position)).reviewRef &&
+          !(await read("buyer_introduction")).reviewRef);
+        await write({assignedUserId:null});
+        check("Removal from the sale closes both views and stops the approved update",!(await read(association,token)).reviewRef &&
+          !(await read(position,token)).reviewRef && !(await execute(proposed,handle,token)).executed &&
+          (await state()).housingAssociationName==="Cedar Association");
+        console.log("SALE PARTY CHECKS PASSED",passed);
+        return;
+      }
+      if (process.argv.includes("--contact-removal-comparison")) {
+        const {deleteContact}=await import("@/lib/services/contacts");
+        const transactionId=FIC.saleX1;
+        const temp=await prisma.contact.create({data:{name:"Temporary helper",roleType:"vendor",
+          isPrincipal:false,portalEligible:true,propertyTransactionId:transactionId}});
+        const message=await prisma.portalMessage.create({data:{contactId:temp.id,transactionId,content:"Synthetic client reply"}});
+        const count=()=>prisma.portalMessage.count({where:{id:message.id}});
+        const before=await count();
+        await deleteContact(temp.id,{kind:"agency",agencyIds:[FIC.agencyA]});
+        console.log("Native removal comparison. Client reply count before, after",before,await count());
+        return;
+      }
       if (process.argv.includes("--service-handover")) {
         const {loadApproval}=await import("@/lib/mcp/http/confirm-page");
         const {canReviewApproval}=await import("@/lib/mcp/http/review-access");

@@ -101,7 +101,9 @@ async function main() {
         await app.chaseTask.create({data:{transactionId,reminderLogId:log.id,dueDate:new Date()}});
       }
       await app.propertyTransaction.update({ where: { id: FIC.saleX2 }, data: { agentUserId: pilot.id, chainLinkId:"fic-link-x2",
-        propertyAddress:"2 Onward Street, Alderford, ZZ2 2BB" } });
+        propertyAddress:"2 Onward Street, Alderford, ZZ2 2BB",isSharedOwnership:true,housingAssociationName:"Alder Homes" } });
+      await app.contact.create({data:{propertyTransactionId:FIC.saleX2,roleType:"vendor",name:"Unneeded helper",
+        isPrincipal:false,portalEligible:false,email:"helper-test@fic.example"}});
       await app.chainNodeSolicitor.create({data:{chainLinkId:lostPurchase.id,side:"buyer",sideKey:"agency:"+FIC.agencyA,
         firmName:"Prior Firm",handlerName:"Withdrawn solicitor",handlerEmail:"withdrawn@fic.example"}});
       const agentSide=await app.chainLink.findFirstOrThrow({where:{chainId:chainHome.chainId,stubAgentName:"Browser Agent"}});

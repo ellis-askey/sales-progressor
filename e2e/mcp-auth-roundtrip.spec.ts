@@ -711,6 +711,45 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     expect(listedDraft.draft).toMatchObject({ street: draftInput.street, pricePounds: draftInput.pricePounds });
     console.log("A separately approved private draft reopened in New sale with the same property and price.");
 
+    const partyRead=async(saleRef:string,section:string)=>js<{reviewRef:string;firstTimeBuyer?:boolean;contactName?:string}>(
+      await account.callTool({name:"get_handover",arguments:{saleRef,section}}));
+    const partySave=async(selection:Record<string,unknown>,heading:string,expected:string)=>{
+      const proposal=js<{approvalUrl:string;approvalRef:string}>(await account.callTool({name:"preview_record_handover",arguments:selection}));
+      await page.goto(proposal.approvalUrl);
+      await expect(page.getByRole("heading",{name:heading})).toBeVisible();
+      await expect(page.getByText(expected,{exact:false}).first()).toBeVisible();
+      await page.getByRole("button",{name:"Approve",exact:true}).click();
+      await expect(page.getByRole("heading",{name:"Action approved"})).toBeVisible();
+      expect(js(await account.callTool({name:"record_handover",arguments:{...selection,approvalRef:proposal.approvalRef}})))
+        .toMatchObject({executed:true});
+    };
+    const circumstances=await partyRead(env.saleRef,"buyer_position");
+    await partySave({saleRef:env.saleRef,section:"buyer_position",operation:"update_position",reviewRef:circumstances.reviewRef,
+      position:{firstTimeBuyer:true}},"Update the buyer’s circumstances","First-time buyer");
+    expect((await partyRead(env.saleRef,"buyer_position")).firstTimeBuyer).toBe(true);
+    const housing=await partyRead(env.hubRef,"housing_association");
+    await partySave({saleRef:env.hubRef,section:"housing_association",operation:"update_association",reviewRef:housing.reviewRef,
+      association:{contactName:"Ash Example"}},"Update the housing association","Ash Example");
+    expect((await partyRead(env.hubRef,"housing_association")).contactName).toBe("Ash Example");
+    const clientList=async()=>js<{contacts:{name:string;ref:string}[]}>(await account.callTool({
+      name:"get_sale_contacts",arguments:{saleRef:env.hubRef},
+    })).contacts;
+    const helper=(await clientList()).find(row=>row.name==="Unneeded helper")!;
+    const removal={transactionId:env.hubRef,action:"remove",contactId:helper.ref};
+    const removeReview=js<{approvalUrl:string;approvalRef:string}>(await account.callTool({
+      name:"preview_contact_change",arguments:removal,
+    }));
+    await page.goto(removeReview.approvalUrl);
+    await expect(page.getByRole("heading",{name:"Permanently remove this contact"})).toBeVisible();
+    await expect(page.getByText("Unneeded helper",{exact:true})).toBeVisible();
+    await expect(page.getByText(/cannot be undone/)).toBeVisible();
+    await page.getByRole("button",{name:"Approve",exact:true}).click();
+    await expect(page.getByRole("heading",{name:"Action approved"})).toBeVisible();
+    expect(js(await account.callTool({name:"manage_contact",arguments:{...removal,approvalRef:removeReview.approvalRef}})))
+      .toMatchObject({executed:true,removed:true});
+    expect((await clientList()).some(row=>row.ref===helper.ref)).toBe(false);
+    console.log("Buyer answer, association contact and unused helper removal separately approved and re-read.");
+
     const pendingTeam = js<{pendingInvitations: {email:string;role:string;expired:boolean}[]}>(await account.callTool({
       name:"get_business_settings",arguments:{section:"pendingInvitations"},
     }));

@@ -28,6 +28,8 @@ export type SaleReview = {
   emailDecision?: import("@/lib/mcp/actions/email-decision").EmailDecision;
   activityChange?: import("@/lib/mcp/actions/activity-entry").ActivityChange;
   exchangePlan?: import("@/lib/mcp/actions/exchange-plan").ExchangePlanAction;
+  partyEdit?: import("@/lib/mcp/actions/sale-parties").PartyRequest;
+  contactRemoval?: import("@/lib/mcp/actions/sale-parties").RemovalRequest;
   fileAssignment?: import("./mcp-file-assignment").FileAssignment;
   chainCompose?: import("./mcp-composed-mail").ComposedChainEmail;
   chainMail?: import("@/lib/mcp/actions/chain-agent-mail").ChainMail;
@@ -71,6 +73,8 @@ export async function currentSale(db: SaleDb, ctx: SaleClient, saleId: string) {
 export function reviewedState(review: Omit<SaleReview, "save">) {
   const { heading, rows, body, bodyLabel = "What will change", state } = review;
   const display = { kind: "generic", heading, rows, bodyLabel, body,
+    ...(review.partyEdit ? { partyEdit: { request: review.partyEdit, snapshot: hashPayload(state) } } : {}),
+    ...(review.contactRemoval ? { contactRemoval: { request: review.contactRemoval, snapshot: hashPayload(state) } } : {}),
     ...(review.fileAssignment ? { fileAssignment: { request: review.fileAssignment, snapshot: hashPayload(state) } } : {}),
     ...(review.chainCompose ? { chainCompose: { request: review.chainCompose, snapshot: hashPayload(state) } } : {}),
     ...(review.chainMail ? { chainMail: { request: review.chainMail, snapshot: hashPayload(state) } } : {}),

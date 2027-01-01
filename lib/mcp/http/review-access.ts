@@ -87,6 +87,14 @@ export async function canReviewApproval(a: ApprovalRecord, uid: string): Promise
       const fresh = await currentSetupChoice({ mcp, scope, actor: { ...actor, grantId: a.grant_id } }, a.display.setupChoice.request);
       return isDeepStrictEqual(fresh, a.display);
     }
+    if (live.action === "contact_remove" || a.display?.partyEdit) {
+      const remove = live.action === "contact_remove";
+      const selection = remove ? a.display?.contactRemoval : a.display?.partyEdit;
+      if ((!remove && live.action !== "record_handover") || !selection || selection.request.saleRef !== live.saleId) return false;
+      const { currentPartyReview } = await import("@/lib/services/mcp-sale-parties");
+      const fresh = await currentPartyReview({ mcp, scope, actor: { ...actor, grantId: a.grant_id } }, selection.request, remove);
+      return isDeepStrictEqual(fresh, a.display);
+    }
     if (live.action === "assign_file") {
       const selection = a.display?.fileAssignment;
       if (!selection || selection.request.saleRef !== live.saleId) return false;

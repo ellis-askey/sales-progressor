@@ -97,14 +97,16 @@ export function registerCanonicalContactTools(server: McpServer, scope: AccessSc
   server.registerTool(
     "preview_contact_change",
     {
-      title: "Preview a contact edit or portal-link reset + mint an approval",
+      title: "Review a contact edit, removal or portal link reset",
       description:
+        "To remove a contact use remove with transactionId and contactId from the same file. This permanently removes an unused contact. File history and the last principal client are protected. Use buyer replacement separately. " +
         "Show the consequence of editing a contact's details or resetting their portal link WITHOUT changing anything, and mint a bound approval the user must independently confirm. " +
         "Actions: edit (change name/phone/email - note: changing the email REDIRECTS where this client's future emails go; the existing portal link keeps working); " +
         "reissue_portal_link (mint a fresh portal link - the client's EXISTING link stops working immediately). " +
         "To ADD a contact use manage_contact(action:\"create\") directly (that needs no approval). Nothing is changed here.",
       inputSchema: {
-        action: z.enum(["edit", "reissue_portal_link"]),
+        action: z.enum(["edit", "reissue_portal_link", "remove"]),
+        transactionId: z.string().min(1).max(128).optional().describe("Required only for removal. Use the same sale as get_sale_contacts."),
         contactId: z.string().min(1).describe("Contact id (from get_sale_contacts)"),
         name: z.string().optional().describe("New name (edit)"),
         phone: z.string().nullable().optional().describe("New phone, or null to clear (edit)"),
@@ -112,6 +114,12 @@ export function registerCanonicalContactTools(server: McpServer, scope: AccessSc
       },
     },
     async (a) => {
+      if (a.action==="remove") {
+        const {action,transactionId,...input}=a;
+        const {removeParty}=await import("@/lib/services/mcp-sale-parties");
+        return removeParty({mcp,scope,actor,baseUrl},{saleRef:transactionId,...input});
+      }
+      if (a.transactionId!==undefined) return out("Give a sale reference here only for removal.");
       const action = String(a.action) as "edit" | "reissue_portal_link";
       const cp = await loadContact(String(a.contactId));
       if (!cp) return out("No contact found for that contactId within your permitted scope.");
@@ -142,16 +150,16 @@ export function registerCanonicalContactTools(server: McpServer, scope: AccessSc
   server.registerTool(
     "manage_contact",
     {
-      title: "Add, edit or reset a contact's portal link",
+      title: "Add, edit or remove a contact or reset a portal link",
       description:
-        "Manage a client contact on a sale in your scope. Actions: " +
+        "Use remove with the exact transactionId and contactId after separate approval in preview_contact_change. Removal is permanent. " +
         "create (ADD a new vendor/purchaser contact - internal, no approval needed; sends NOTHING; mints a portal link that is NOT sent until you invite_to_portal; refused if another contact on the file already has that phone/email - it never edits an existing contact); " +
         "edit (change name/phone/email - REQUIRES an approvalRef from preview_contact_change because changing an email redirects the client's comms); " +
         "reissue_portal_link (reset the portal link - REQUIRES an approvalRef because it invalidates the client's existing link). " +
         "Canonical write through the restricted role; idempotent via idempotencyKey; audited.",
       inputSchema: {
-        action: z.enum(["create", "edit", "reissue_portal_link"]),
-        transactionId: z.string().optional().describe("Sale id (create)"),
+        action: z.enum(["create", "edit", "reissue_portal_link", "remove"]),
+        transactionId: z.string().optional().describe("Sale id for create or remove"),
         contactId: z.string().optional().describe("Contact id (edit / reissue_portal_link), from get_sale_contacts"),
         role: z.enum(["vendor", "purchaser"]).optional().describe("Which client (create). Solicitors/brokers are set with assign_solicitor / assign_broker, not here."),
         name: z.string().optional().describe("Contact name (create / edit)"),
@@ -164,6 +172,12 @@ export function registerCanonicalContactTools(server: McpServer, scope: AccessSc
       },
     },
     async (a) => {
+      if (a.action==="remove") {
+        if (!a.approvalRef) return out("Review and approve the exact removal in TSP first.");
+        const {action,transactionId,approvalRef,...input}=a;
+        const {removeParty}=await import("@/lib/services/mcp-sale-parties");
+        return removeParty({mcp,scope,actor,baseUrl},{saleRef:transactionId,...input},approvalRef);
+      }
       const action = String(a.action) as "create" | "edit" | "reissue_portal_link";
       const idempotencyKey = a.idempotencyKey ? String(a.idempotencyKey) : undefined;
 

@@ -1960,20 +1960,10 @@ export async function saveHousingAssociationAction(
   });
   if (!tx) throw new Error("Transaction not found");
 
-  const name = input.name.trim();
-  const contactName = input.contactName.trim();
-  const email = input.email.trim().toLowerCase();
-  const phone = input.phone.trim();
-  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("That email address doesn't look right");
-
+  const {associationValues} = await import("@/lib/services/sale-party-details");
   await prisma.propertyTransaction.update({
     where: { id: transactionId },
-    data: {
-      housingAssociationName: name || null,
-      housingAssociationContactName: contactName || null,
-      housingAssociationEmail: email || null,
-      housingAssociationPhone: phone || null,
-    },
+    data: associationValues(input),
   });
 
   await logActivity(

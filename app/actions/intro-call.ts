@@ -272,8 +272,8 @@ export async function saveClientCostsAgentAction(
   if (input.depositGBP !== undefined) data.clientDepositGBP = toPence(input.depositGBP);
   if (input.mortgageGBP !== undefined) data.clientMortgageGBP = toPence(input.mortgageGBP);
   if (input.otherFundsGBP !== undefined) data.clientOtherFundsSentGBP = toPence(input.otherFundsGBP);
-  if (input.firstTimeBuyer !== undefined) data.clientFirstTimeBuyer = input.firstTimeBuyer;
-  if (input.additionalProperty !== undefined) data.clientAdditionalProperty = input.additionalProperty;
+  const {buyerPositionValues} = await import("@/lib/services/sale-party-details");
+  Object.assign(data,buyerPositionValues(input));
 
   await prisma.propertyTransaction.update({ where: { id: transactionId }, data });
   revalidatePath(`/agent/transactions/${transactionId}`);
