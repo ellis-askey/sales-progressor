@@ -5683,6 +5683,127 @@ async function main() {
         console.log("ACCOUNT SETUP CHECKS PASSED",passed);
         return;
       }
+      if (process.argv.includes("--care-timing")) {
+        const { after, assess } = await import("@/components/focus/client-care/care");
+        const { dayKey, readCareBook, sideKey } = await import("@/lib/services/client-care");
+        const at = (days: number) => new Date(Date.now() - days * 86_400_000);
+        const sale = await prisma.propertyTransaction.create({ data: { propertyAddress: "Fictional Care Lane",
+          agencyId: FIC.agencyA, agentUserId: id, status: "active", serviceType: "self_managed", createdAt: at(70) } });
+        const saleRef = sale.id;
+        const previous = await prisma.buyerRound.create({ data: { transactionId: saleRef, roundNumber: 1, createdAt: at(69) } });
+        const round = await prisma.buyerRound.create({ data: { transactionId: saleRef, roundNumber: 2, createdAt: at(45) } });
+        const update = (data: import("@prisma/client").Prisma.PropertyTransactionUncheckedUpdateInput) =>
+          prisma.propertyTransaction.update({ where: { id: saleRef }, data });
+        await update({ activeBuyerRoundId: round.id, introCallPurchaserCompletedAt: at(60) });
+        const client = (name: string, buyerRoundId: string | null) => prisma.contact.create({ data: {
+          propertyTransactionId: saleRef, roleType: buyerRoundId ? "purchaser" : "vendor", isPrincipal: true,
+          buyerRoundId, name, email: "private-" + name + "@example.invalid", phone: "07700 900434",
+        } });
+        const old = await client("Previous", previous.id);
+        const buyer = await client("Applicant", round.id);
+        const joint = await client("Joint", round.id);
+        const seller = await client("Seller", null);
+        const care = async (args: object, token = readonly.access_token) => JSON.parse((await call("get_client_care", { ...args }, token))[1].text);
+        type Evidence = { type: string; countsAsPersonal: boolean; medium: string; date: string; emailStatus?: string };
+        type Side = { side: string; state: string; due: string | null; reviewRef: string; interval: number; lastEmailFailed: boolean;
+          contactTiming: { basis: string; lastPersonal: Evidence | null; recent: Evidence[] } };
+        const side = async (name = "Buyer"): Promise<Side> => {
+          const book = await care({ saleRef, view: "Everyone" });
+          const entry = book.items.find((s: Side) => s.side === name);
+          assert(entry?.contactTiming);
+          return entry;
+        };
+        const native = async (name = "Buyer") => {
+          const book = await readCareBook({ where: { id: saleRef, agencyId: FIC.agencyA }, agency: true, userId: id },
+            { summary: true, transactionId: saleRef });
+          return assess(book.rows.find(row => row.side === name)!, book.interval, book.day);
+        };
+        const log = (days: number, data: Partial<import("@prisma/client").Prisma.OutboundMessageUncheckedCreateInput> = {}) =>
+          prisma.outboundMessage.create({ data: { transactionId: saleRef, contactIds: [buyer.id], buyerRoundId: round.id,
+            method: "phone", type: "outbound", status: "sent", content: "Private test words", createdById: id,
+            createdAt: at(days), ...data } });
+        await log(1, { contactIds: [old.id], buyerRoundId: previous.id });
+        await log(51);
+        await log(5, { type: "internal_note", method: null });
+        await log(5, { externalHandoff: true });
+        await log(5, { businessOnly: true });
+        for (const status of ["queued", "draft", "scheduled", "cancelled"] as const) await log(4, { status, method: "email" });
+        const firstDue = await side();
+        check("Read-only sale timing starts with the new buyer, excludes private or pending events and matches TSP",
+          firstDue.contactTiming.basis === "first_contact" && !firstDue.contactTiming.lastPersonal &&
+          !firstDue.contactTiming.recent.length && firstDue.due === after(1, dayKey(round.createdAt)) && firstDue.due === (await native()).due);
+        check("General queues remain compact. No timing evidence on a foreign sale",
+          !JSON.stringify(await care({ view: "Everyone" })).includes("contactTiming") && !(await care({ saleRef: FIC.saleB1 })).items.length);
+        const sellerBefore = await side("Seller");
+        await log(25, { method: "voicemail", contactIds: [joint.id] });
+        const voice = await side();
+        check("An outbound voicemail to the joint buyer counts for their side only", voice.contactTiming.basis === "personal" &&
+          voice.contactTiming.lastPersonal?.medium === "voicemail" && voice.contactTiming.lastPersonal.countsAsPersonal &&
+          voice.due === (await native()).due && voice.due === after(voice.interval, voice.contactTiming.lastPersonal.date) &&
+          (await side("Seller")).reviewRef === sellerBefore.reviewRef);
+        await log(24, { method: "voicemail", type: "internal_note" });
+        await log(23, { type: "inbound", method: "phone" });
+        await log(22, { isAutomated: true, method: "email", deliveredAt: at(20), subject: "Hidden subject" });
+        await log(21, { method: "email", status: "bounced" });
+        await log(20, { method: "email", failedAt: at(19) });
+        const failed = await side();
+        check("Attempt, inbound, automated and bounced or failed mail stay separate from personal contact",
+          failed.contactTiming.recent.map(e => e.type).join(",") === "failed,failed,auto,incoming,attempt,personal" &&
+          failed.contactTiming.recent.filter(e => e.countsAsPersonal).length === 1 &&
+          failed.contactTiming.recent[1].emailStatus === "bounced" && failed.contactTiming.recent[2].emailStatus === "delivered" &&
+          failed.lastEmailFailed && failed.due === voice.due && failed.due === (await native()).due);
+        const mail = await log(18, { method: "email", subject: "Hidden subject" });
+        const mailStatus = async () => (await side()).contactTiming.lastPersonal?.emailStatus;
+        const receipt = (data: import("@prisma/client").Prisma.OutboundMessageUpdateInput) =>
+          prisma.outboundMessage.update({ where: { id: mail.id }, data });
+        check("A personal email logged by hand is not proof of delivery", await mailStatus() === "logged");
+        await receipt({ providerMessageId: "hidden-provider-marker" });
+        check("A provider reference alone shows sent", await mailStatus() === "sent");
+        await receipt({ deliveredAt: at(17) });
+        check("A delivery receipt shows delivered", await mailStatus() === "delivered");
+        await receipt({ openedAt: at(16) });
+        check("Open receipt matches TSP and preserves the contact date", await mailStatus() === "opened" &&
+          (await side()).contactTiming.lastPersonal?.date === dayKey(mail.createdAt));
+        await receipt({ failedAt: at(15) });
+        check("A later failure restores the earlier personal contact", (await side()).due === voice.due &&
+          (await side()).contactTiming.lastPersonal?.medium === "voicemail");
+        const portal = (days:number, fromClient:boolean, sentById:string|null) => prisma.portalMessage.create({ data: {
+          transactionId: saleRef, contactId: buyer.id, fromClient, createdAt: at(days), sentById,
+          buyerRoundId: round.id, content: "Hidden portal content" } });
+        await portal(14, false, id);
+        await portal(13, false, null);
+        await portal(12, true, null);
+        const portalSide = await side();
+        check("Personal portal contact counts. Automatic and client posts leave the date alone",
+          portalSide.contactTiming.recent.slice(0,3).map(e => e.type).join(",") === "incoming,auto,personal" &&
+          portalSide.contactTiming.lastPersonal?.medium === "portal" && portalSide.due === (await native()).due);
+        const key = sideKey(saleRef, "purchaser", round.id);
+        const until = after(3, dayKey(new Date()));
+        const plan = await prisma.clientCarePlan.create({ data: { transactionId: saleRef, sideKey: key, plan: {
+          deferredAt: at(11).getTime(), until, interval: 7 } } });
+        await log(10, { type: "internal_note", method: "voicemail" });
+        check("A retry date after a missed call is distinct from a new personal contact",
+          (await side()).contactTiming.basis === "deferred" && (await side()).due === until);
+        const spoke = await log(9, { contactIds: [buyer.id, joint.id] });
+        const resumed = await side();
+        check("A joint conversation counts once, clears deferral and uses the custom interval",
+          resumed.contactTiming.basis === "personal" && resumed.contactTiming.recent.filter(e => e.medium === "phone" && e.countsAsPersonal).length === 1 &&
+          resumed.due === after(7, dayKey(spoke.createdAt)) && resumed.due === (await native()).due);
+        await prisma.clientCarePlan.update({ where: { sideKey: plan.sideKey }, data: { plan: { paused: true } } });
+        await log(8);
+        check("A pause is preserved after a new call", (await side()).contactTiming.basis === "paused" && !(await side()).due);
+        await update({ introCallVendorCompletedAt: at(7) });
+        check("A recorded seller introduction counts independently", (await side("Seller")).contactTiming.lastPersonal?.medium === "introduction call");
+        for(let i=0;i<24;i++)await log(6, { isAutomated:true, method:"email" });
+        const many = await side();
+        check("The last personal date survives a busy history, with no private message, contact values or transport identifiers",
+          many.contactTiming.recent.length === 20 && many.contactTiming.lastPersonal?.medium === "phone" &&
+          !/Previous|Private test words|Hidden subject|hidden-provider|Hidden portal|private-|07700/.test(JSON.stringify(await care({ saleRef }))));
+        await update({ isDemo: true });
+        check("A hidden file disappears from the explanation", !(await care({saleRef})).items.length);
+        console.log("CLIENT CARE TIMING CHECKS PASSED", passed);
+        return;
+      }
       if (process.argv.includes("--enquiry-progress")) {
         const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
         const { loadApproval } = await import("@/lib/mcp/http/confirm-page");

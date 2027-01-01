@@ -52,11 +52,41 @@ function record(row: Side, interval: number, day: string) {
     plan, last: last?.timestamp, latest: latest?.timestamp }) };
 }
 
+// Only the same small set of Client Care signals used on the file.
+// Never pass notes, message text, subjects, actors, links, IDs or provider data here.
+function contactTiming(a: ReturnType<typeof assess>) {
+  const { row, last } = a;
+  const signal = (event: Side["events"][number]) => {
+    const { kind, at, channel, emailStatus } = event;
+    const medium = kind === "attempt" ? "call attempt" :
+      channel ?? (kind === "personal" ? "introduction call" : "record");
+    const reason = kind === "attempt" ? "Attempt only. A retry date is separate." :
+      kind === "incoming" ? "Incoming contact." : kind === "auto" ? "Automated update." :
+      kind === "failed" ? "A failed or bounced contact does not count." :
+      medium === "voicemail" ? "Recorded as a voicemail left for the client." :
+      medium === "email" ? "Recorded as a personal email. This alone does not prove delivery." :
+      "Recorded as personal contact.";
+    return { date: at, type: kind, medium, countsAsPersonal: kind === "personal", reason,
+      ...(emailStatus ? { emailStatus } : {}) };
+  };
+  return {
+    basis: row.paused ? "paused" : row.until ? "deferred" : last ? "personal" : "first_contact",
+    started: row.started, lastPersonal: last ? signal(last) : null,
+    nextContact: row.paused ? "Paused. No active contact deadline." :
+      row.until ? "A separate date is set for this side." :
+      last ? "The working-day interval runs from the last personal contact." :
+      "First contact is due one working day after this side started.",
+    recent: row.events.filter(e => e.kind !== "progress" && e.kind !== "note").slice(0, 20).map(signal),
+  };
+}
+
 export async function careList(ctx: CareContext, saleRef: string | undefined, view: string, offset: number, limit: number) {
   const access = await contextFor(ctx, saleRef);
-  const { day, interval, rows } = await readCareBook(access, { summary: true });
+  const { day, interval, rows } = await readCareBook(access, { summary: true, contactSignals: !!saleRef });
   const ordered = careQueue(rows.map(row => assess(row, interval, day)), view);
-  const items = ordered.slice(offset, offset + limit).map(a => record(a.row, interval, day));
+  const items = ordered.slice(offset, offset + limit).map(a => ({
+    ...record(a.row, interval, day), ...(saleRef ? { contactTiming: contactTiming(a) } : {}),
+  }));
   return { day, defaultInterval: interval, view, totalSides: ordered.length, items,
     nextOffset: offset + items.length < ordered.length ? offset + items.length : null };
 }

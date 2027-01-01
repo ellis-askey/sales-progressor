@@ -1447,8 +1447,14 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
 
       type CareClient = { contactRef: string; name: string; hasEmail: boolean; hasPhone: boolean };
       const currentBuyer = async () => {
-        const sides = js<{ items: Array<{ side: string; reviewRef: string; people: CareClient[] }> }>(
+        const sides = js<{ items: Array<{ side: string; reviewRef: string; people: CareClient[]; contactTiming: { basis: string; recent: unknown[] } }> }>(
           await client.callTool({ name: "get_client_care", arguments: { saleRef: env.saleRef } }));
+        expect(sides.items).toHaveLength(2);
+        for (const row of sides.items) {
+          expect(row.contactTiming.basis).toMatch(/^(personal|first_contact|deferred|paused)$/);
+          expect(row.contactTiming.recent.length).toBeLessThanOrEqual(20);
+          expect(JSON.stringify(row.contactTiming)).not.toMatch(/"subject"|"content"|"contactRef"|"actor"|"emailId"/);
+        }
         return sides.items.find(s => s.side === "Buyer")!;
       };
       const current = await currentBuyer();

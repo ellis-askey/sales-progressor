@@ -1072,6 +1072,13 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       AND source='jan04-enquiry-progress' AND ((guide='help.w055' AND version=4))`)).rows.length === 1 &&
       (await count()) === original + ids.length + 281 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
 
+    const careTimingProposal = migration("20270101200000_help_mcp_care_timing");
+    await admin.query(careTimingProposal);
+    await admin.query(careTimingProposal);
+    check("Help: contact timing and call outcomes", (await admin.query(`SELECT guide FROM "HelpRevision" WHERE decision='draft' AND actor IS NULL
+      AND source='jan04-care-timing' AND ((guide='help.w058' AND version=3))`)).rows.length === 1 &&
+      (await count()) === original + ids.length + 282 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
+
     const { guides, validCopy } = await import("../lib/command/help/registry");
     const proposals = await admin.query(`SELECT * FROM (
       SELECT DISTINCT ON (guide) guide, copy, source FROM "HelpRevision" ORDER BY guide,version DESC
@@ -1088,6 +1095,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       /document/i.test(connection.copy.finish) && /separate approval/i.test(connection.copy.finish));
 
     await admin.query("ROLLBACK TO SAVEPOINT seeded");
+    newGuides.push("help.w058");
     newGuides.push("help.w055");
     newGuides.push("help.w026");
     newGuides.push("help.w032");
@@ -1311,6 +1319,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     await admin.query(portalInvitationProposal);
     await admin.query(referralFeesProposal);
     await admin.query(enquiryProgressProposal);
+    await admin.query(careTimingProposal);
     check("Help: edited or released assistant guidance is protected", (await count()) === protectedCount);
     check("Help: no changes to edited, released, rejected, stale or superseded guides",
       JSON.stringify(before) === JSON.stringify(await history()));

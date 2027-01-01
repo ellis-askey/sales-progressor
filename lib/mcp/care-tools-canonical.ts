@@ -33,7 +33,9 @@ export function registerCareTools(server: McpServer, ctx: CareContext) {
 
   server.registerTool("get_client_care", {
     description: "Check buyer and seller contact separately using TSP Client Care. " +
-      "Includes working-day deadlines, last personal contact, automation, pauses and missing details. Use Everyone before a change.",
+      "Includes working-day deadlines, last personal contact, automation, pauses and missing details. Use Everyone before a change. " +
+      "Supply saleRef to explain the date for each side, including recorded calls, attempts, automation and email outcomes. " +
+      "The recent events are a summary. A personal entry alone does not prove email delivery.",
     inputSchema: {
       saleRef: ref.optional(), view: z.enum(["Due", "Upcoming", "Paused", "Everyone"]).optional(),
       offset: z.number().int().min(0).optional(), limit: z.number().int().min(1).max(100).optional(),

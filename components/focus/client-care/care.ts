@@ -26,7 +26,7 @@ export function after(n:number,start=today){
   return iso(d);
 }
 export const display = (s:string,day=today) => s===day ? "Today" : date(s).toLocaleDateString("en-GB",{day:"numeric",month:"short",...(s.slice(0,4)!==day.slice(0,4)?{year:"numeric"}:{})});
-export type Event = {kind:"personal"|"incoming"|"auto"|"progress"|"attempt"|"note"|"failed";title:string; at:string; timestamp?:number; emailId?:string; actor?:{name:string|null;image:string|null}; channel?:string; text?:string};
+export type Event = {kind:"personal"|"incoming"|"auto"|"progress"|"attempt"|"note"|"failed";title:string; at:string; timestamp?:number; emailId?:string; emailStatus?:"incoming"|"failed"|"bounced"|"logged"|"sent"|"delivered"|"opened"; actor?:{name:string|null;image:string|null}; channel?:string; text?:string};
 export type Person = {id?:string; name:string;email:string;phone:string};
 export type Side = {
   id:number|string; transactionId?:string; people:Person[]; side:"Buyer"|"Seller"; address:string; town:string; photo:string|null;

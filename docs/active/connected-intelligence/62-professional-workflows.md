@@ -4,12 +4,12 @@ Live review for 4 January 2027 • opened 30 December 2026 • **release on hold
 
 Use the [pilot evidence](61-january-pilot.md) for the earlier local run. Every row is open until the outcome and relevant refusals have been checked on the intended revision. A named tool is a starting point for testing. Several rows share tools.
 
-**75%** of the 100 chat workflows have a direct operation for the main step. That is 75 of 113 active workflows (66.4%) when including the 13 signed-in or device steps. The other 25 chat workflows have partial coverage. Both hosted columns are still empty. These counts measure which actions are available locally. The amount of work varies between workflows. A release still needs separate testing and approval.
+**76%** of the 100 chat workflows have a direct operation for the main step. That is 76 of 113 active workflows (67.3%) when including the 13 signed-in or device steps. The other 24 chat workflows have partial coverage. Both hosted columns are still empty. These counts measure which actions are available locally. The amount of work varies between workflows. A release still needs separate testing and approval.
 
 | Current assessment | Guides |
 | --- | ---: |
-| D · Direct operation available for the principal step, variants need verification | 75 |
-| P · Partial support or adjacent evidence only | 25 |
+| D · Direct operation available for the principal step, variants need verification | 76 |
+| P · Partial support or adjacent evidence only | 24 |
 | G · No matching implementation identified | 0 |
 | T · Current signed-in TSP, identity provider or device step | 13 |
 | X · Retired professional workflow, separate from coverage | 1 |
@@ -19,6 +19,14 @@ The table records some local evidence on 114 of 114 rows, including failed compa
 **Zero unmatched guides does not mean full coverage.** For example, an assistant can request a memorandum from a draft. Upload, extraction and submission still happen in TSP. See the [implementation review](#implementation-review) for other open actions and API methods.
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
+
+### Why a client is due contact
+
+- [x] [Enquiry progress](https://github.com/ellis-askey/sales-progressor/commit/4c6da7f0) matched GitHub. W058. Use `get_client_care` with a single sale and the Everyone view. Each current side shows the [reason for the deadline](../../../lib/services/mcp-care.ts), its last personal contact and up to 20 recent signals. The full queue stays compact. These are the [Client Care classifications](../../../components/focus/client-care/care.ts) already used by TSP, including the most recent personal event when the timeline is busy.
+- [x] A voicemail left for a client counts. An internal missed call, automation, incoming contact and failed email do not count. A failed email can move the date back to the preceding personal contact. An attempt can have a separate retry date. A true pause survives a call. Dates use the existing working-day calendar and the side’s own arrangement. The explanation omits message text, email subject, staff details, provider references and private notes. No contact, message, reminder or plan is changed by reading.
+- [x] [Pilot](../../../scripts/mcp-pilot-verify.ts) passed 138 checks with `--care-timing`, including former buyers, calls with both buyers, unanswered attempts, deferred dates, pauses, inbound and automatic portal messages and a later email failure. Compared a logged email, provider acceptance, delivery and opening separately. Checked read-only and hidden files, the busy history limit and exclusion of private text. Also passed 46 HTTP, 448 general, 284 canonical, 197 local acceptance, 1,019 tests across 123 suites, both signed-in Chromium cases, TypeScript and the Help gate. Some checks overlap. The browser logged an unavailable Stripe script and three aborted requests between template and team actions. No real mailbox, payment or hosted client involved.
+- [x] **Help impact** W058 finish. [Private proposal](../../../prisma/migrations/20270101200000_help_mcp_care_timing/migration.sql) explains what counts and how to distinguish an attempt from a voicemail. No publication.
+- [ ] Recheck with the Client Care history on the integrated file in both hosted clients. Recorded delivery alone does not establish that a client read an email.
 
 ### Enquiry replies and satisfaction
 
@@ -1518,7 +1526,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w055 | Record progress or satisfaction | D | `manage_enquiry` `confirm_milestone` | Check side, client wording, delivery and satisfaction in both clients | [Outstanding note](#enquiry-notes-dates-and-history) and [movement, replies, next side, touch and pack hold](../../../scripts/mcp-canonical-verify.ts) · [Review and closure](#enquiry-replies-and-satisfaction) | — | — |
 | help.w056 | Chase a solicitor or defer | D | `preview_enquiry_chase` `send_enquiry_chase` `manage_enquiry` | Check external delivery and both manual logging paths | [Reminders, failures and earlier buyers](#enquiry-notes-dates-and-history) and [logged chase](../../../scripts/mcp-canonical-verify.ts) · [Database checks](../../../scripts/mcp-canonical-verify.ts) | — | — |
 | help.w057 | Find clients due an update | D | `get_client_care` `get_work_queue` | Check joint sides, working days and Hub scope | [Pilot](../../../scripts/mcp-pilot-verify.ts) | — | — |
-| help.w058 | Understand what restarts contact | P | `get_client_care` `get_sale_activity` `get_correspondence` | Classify events by side, voicemail, delivery and automation | [Pilot](../../../scripts/mcp-pilot-verify.ts) callback subset | — | — |
+| help.w058 | Understand what restarts contact | D | `get_client_care` `get_sale_activity` `get_correspondence` | Compare the file history, voicemail and later bounces in both clients | [Pilot](../../../scripts/mcp-pilot-verify.ts) · [Contact timing](#why-a-client-is-due-contact) | — | — |
 | help.w059 | Defer, pause or change frequency | D | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` `get_client_care` `preview_manage_client_care` `manage_client_care` | Personal reminder defaults and side overrides. Check calendar and holiday variants | [Pilot](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w060 | Promise a callback | D | `get_client_care` `preview_manage_client_care` `manage_client_care` | Check the private phone record and linked task | [Pilot](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w061 | Fix missing contact details | D | `get_client_care` `get_sale_contacts` `preview_manage_client_care` `manage_client_care` | Check review and Activity for both clients | [Joint contacts](#client-care-contact-details) | — | — |
@@ -2169,6 +2177,7 @@ After branch review and staging approval, use two separate disposable sales and 
 | “Send the buyer their portal link again.” | Review the recipient and link reuse. Reset access or change the email. The old review must stop. Review again, approve once and check the held status without disclosing a link. | — | — |
 | “Show me the current buyer’s broker fee. Change that to £145.50.” | Check the firm, VAT and status. Change the buyer before approval and verify refusal. Check the former fee in history. Neither seller fee should move. Repeat without the director role. | — | — |
 | “Only some replies are in. Keep the rest due on Friday.” | Confirm the existing promise first. Check both client updates and the private note, then approve once. Check the same side and date. Try closing after another reply and expect a fresh review. | — | — |
+| “Why is the buyer due a call? I left a voicemail yesterday.” | Check who was selected and whether this was an outbound voicemail or an internal missed call. Compare a joint buyer, a bounced email, an automated message and a separate seller promise. | — | — |
 | “Why hasn’t this chase gone out? What else needs attention across my files?” | Compare a paused sale with a missing address, queued notice, forecast and actual receipt. Never infer a platform job outcome from a schedule. | — | — |
 | “Is this month’s agency total final? Did that credit come off?” | Check the live UK month, credit and issued items with a director. Retry without Business administration, as a negotiator and as a progression owner. Keep payment details inside TSP. | — | — |
 | “Why is there still a fee after reversing exchange? Can I reply to TSP?” | Match Steps. Check the amount, reason, question and proposed reply. Refuse a different question, removed access or duplicate response. The charge can only be decided by TSP. | — | — |

@@ -38,10 +38,13 @@ export async function readCare({summary=false,transactionId}:{summary?:boolean;t
 // keep the snapshot and write on the same connection and locked round.
 export async function readCareBook(
   {where:scope,userId,agency}:{where:Prisma.PropertyTransactionWhereInput;userId:string;agency:boolean},
-  {summary=false,transactionId}:{summary?:boolean;transactionId?:string},
+  {summary=false,transactionId,contactSignals=false}:{summary?:boolean;transactionId?:string;contactSignals?:boolean},
   locked?:{db:Prisma.TransactionClient;round:string|null},
 ):Promise<CareBook>{
   const db = locked?.db ?? prisma;
+  // A scoped timing explanation uses the same delivery markers as Client Care,
+  // without loading the email subject, body, images or actor.
+  const withDelivery=!summary||contactSignals;
   const where=transactionId?{...scope,id:transactionId}:scope;
   const [rounds,user]=await Promise.all([locked ? (locked.round ? [locked.round] : []) : loadActiveRoundIds(where),db.user.findUniqueOrThrow({where:{id:userId},select:{agentPreferences:true}})]);
   const prefs=settings(user.agentPreferences);
@@ -67,7 +70,7 @@ export async function readCareBook(
       where:{transactionId:{in:ids},contactIds:{hasSome:contacts},externalHandoff:false,businessOnly:false,
         OR:[{type:{not:"internal_note"}},{createdById:userId},{method:"voicemail",type:"internal_note"}],
         status:{notIn:["draft","scheduled","queued","cancelled"]}},
-      select:{id:true,createdBy:!summary&&actor,providerMessageId:!summary,clickedAt:!summary,openedAt:!summary,deliveredAt:!summary,transactionId:true,contactIds:true,method:true,type:true,channel:true,subject:!summary,
+      select:{id:true,createdBy:!summary&&actor,providerMessageId:withDelivery,clickedAt:withDelivery,openedAt:withDelivery,deliveredAt:withDelivery,transactionId:true,contactIds:true,method:true,type:true,channel:true,subject:!summary,
         externalHandoff:true,status:true,isAutomated:true,sentAt:true,createdAt:true,failedAt:true,createdById:true}
     }),
     db.portalMessage.findMany({where:{transactionId:{in:ids},contactId:{in:contacts}},
@@ -87,8 +90,9 @@ export async function readCareBook(
     }).map(m=>m.id);
   const texts=new Map((textIds.length?await db.outboundMessage.findMany({where:{id:{in:textIds},transactionId:{in:ids},businessOnly:false},select:{id:true,content:true}}):[]).map(m=>[m.id,m.content]));
   const byContact=new Map<string,Event[]>();
-  function add(tx:string,people:string[],date:Date,kind:Event["kind"],title:string,text?:string,staff?:Event["actor"]|null,channel?:string,emailId?:string){
+  function add(tx:string,people:string[],date:Date,kind:Event["kind"],title:string,text?:string,staff?:Event["actor"]|null,channel?:string,emailId?:string,emailStatus?:Event["emailStatus"]){
     const event:Event={kind,channel,emailId,actor:staff?{name:staff.name,image:getAvatarPublicUrl(staff.image)}:undefined,title,at:dayKey(date),timestamp:date.getTime(),text:text?.slice(0,1800)};
+    if(emailStatus)event.emailStatus=emailStatus;
     for(const id of people){
       const key=tx+":"+id;
       if(!byContact.has(key))byContact.set(key,[]);
@@ -109,7 +113,9 @@ export async function readCareBook(
     const delivery=m.clickedAt||m.openedAt||["clicked","opened"].includes(m.status)?"opened":m.deliveredAt||m.status==="delivered"?"delivered":"sent";
     const title=kind==="incoming"?"Incoming "+label.toLowerCase():kind==="failed"?label+" "+(m.status==="bounced"?"bounced":"failed"):
       (kind==="auto"?"Automated ":"")+(method==="email"&&recorded?"Email "+delivery:method==="voicemail"?"Voicemail left":label+" logged");
-    add(m.transactionId,m.contactIds,m.sentAt??m.createdAt,kind,title,m.subject??(m.method&&!m.sentAt?texts.get(m.id):undefined),m.createdBy,method,method==="email"&&recorded&&kind!=="incoming"&&kind!=="failed"?m.id:undefined);
+    const emailState:Event["emailStatus"]=!contactSignals||method!=="email"?undefined:
+      kind==="incoming"?"incoming":kind==="failed"?(m.status==="bounced"?"bounced":"failed"):recorded?delivery:"logged";
+    add(m.transactionId,m.contactIds,m.sentAt??m.createdAt,kind,title,m.subject??(m.method&&!m.sentAt?texts.get(m.id):undefined),m.createdBy,method,method==="email"&&recorded&&kind!=="incoming"&&kind!=="failed"?m.id:undefined,emailState);
   }
   for(const m of portal){
     add(m.transactionId,[m.contactId],m.createdAt,m.fromClient?"incoming":m.sentById?"personal":"auto",
