@@ -1389,12 +1389,50 @@ export type CreateCommInput = {
   status?: OutboundStatus;
 };
 
+// A private note must never fall back to shared Activity. Assignment-only
+// progressors belong to a team too. Recheck both membership and current file
+// access when writing or notifying, including the original author of a reply.
+export function privateNoteBusiness(scope: AccessScope, userId: string): string | null {
+  if (scope.kind === "business") return scope.businessId;
+  return scope.kind === "assigned" && scope.userId === userId ? scope.businessId ?? null : null;
+}
+
+export async function canAccessPrivateNote(
+  transactionId: string, businessId: string, userId: string, db: Prisma.TransactionClient = prisma,
+) {
+  const user = await db.user.findFirst({
+    where: { id: userId, role: "sales_progressor", progressionBusinessId: businessId,
+      agencyId: null, isDemo: false, deactivatedAt: null },
+    select: { progressionBusinessRole: true, canViewAllFiles: true },
+  });
+  if (!user) return false;
+  const scope: AccessScope = user.progressionBusinessRole === "owner" || user.canViewAllFiles === true
+    ? { kind: "business", businessId } : { kind: "assigned", businessId, userId };
+  return !!await db.propertyTransaction.findFirst({
+    where: { AND: [scopeOwnershipWhere(scope, transactionId), { progressionBusinessId: businessId, isDemo: false }] },
+    select: { id: true },
+  });
+}
+
+async function requirePrivateNoteTeam(db: Prisma.TransactionClient, scope: AccessScope, transactionId: string, userId: string) {
+  const business = privateNoteBusiness(scope, userId);
+  if (!business || !await canAccessPrivateNote(transactionId, business, userId, db)) {
+    throw new Error("Check your team and access to this file.");
+  }
+  return business;
+}
+
 async function writeCommunicationRecord(input: CreateCommInput, db: Prisma.TransactionClient, inTransaction: boolean) {
   const tx = await db.propertyTransaction.findFirst({
     where: scopeOwnershipWhere(input.scope, input.transactionId),
     select: { id: true, propertyAddress: true, activeBuyerRoundId: true },
   });
   if (!tx) throw new Error("Transaction not found");
+  if (input.businessOnly) {
+    if (input.type !== "internal_note" || input.visibleToClient || input.sharedWithContactIds?.length ||
+        input.isAutomated || input.chaseTaskId) throw new Error("A team note cannot be shared with a client.");
+    await requirePrivateNoteTeam(db, input.scope, input.transactionId, input.createdById);
+  }
 
   const chase = input.chaseTaskId ? await scopedChaseTask(input.transactionId, input.chaseTaskId, input.scope, db) : null;
   if (input.chaseTaskId && !chase) throw new Error("Chase task not found for this property");
@@ -1453,10 +1491,7 @@ async function writeCommunicationRecord(input: CreateCommInput, db: Prisma.Trans
       wasEdited: input.wasEdited ?? false,
       isAutomated: input.isAutomated ?? false,
       visibleToClient: input.visibleToClient ?? false,
-      // Private notes are a progression-business feature: only honoured for a
-      // business-scope author (an external progression-business member), and
-      // never client-visible. Defence-in-depth behind the UI gate.
-      businessOnly: input.businessOnly && input.scope.kind === "business" ? !input.visibleToClient : false,
+      businessOnly: !!input.businessOnly,
       createdById: input.createdById,
       createdByRole: input.createdByRole ?? null,
       buyerRoundId: stampBuyerRoundId,
@@ -1488,7 +1523,7 @@ export async function writeCareCallback(input: CreateCommInput, db: Prisma.Trans
 export async function writeInternalActivity(input: CreateCommInput, db: Prisma.TransactionClient) {
   if (input.visibleToClient || input.chaseTaskId || input.sharedWithContactIds?.length || input.isAutomated ||
       (input.type !== "internal_note" && (!input.method || input.method === "whatsapp" || !input.contactIds.length)) ||
-      (input.businessOnly && (input.type !== "internal_note" || input.scope.kind !== "business"))) {
+      (input.businessOnly && (input.type !== "internal_note" || !privateNoteBusiness(input.scope, input.createdById)))) {
     throw new Error("Check the activity and its audience.");
   }
   const { record } = await writeCommunicationRecord(input, db, true);
@@ -1513,7 +1548,9 @@ export async function createCommunicationRecord(input: CreateCommInput) {
   }
   const { record, tx, replay, echo, code } = input.chaseTaskId
     ? await commitChaseLog((db) => writeCommunicationRecord(input, db, true))
-    : await writeCommunicationRecord(input, prisma, false);
+    : input.businessOnly
+      ? await prisma.$transaction(db => writeCommunicationRecord(input, db, true), { isolationLevel: "Serializable" })
+      : await writeCommunicationRecord(input, prisma, false);
   if (replay) return record;
   if (echo && code) {
     postChaseEcho({
@@ -1887,7 +1924,7 @@ export type AddNoteReplyInput = {
 export async function addNoteReply(
   input: AddNoteReplyInput,
   db: Prisma.TransactionClient = prisma,
-): Promise<{ reply: NoteReply; noteAuthorId: string | null; notePreview: string; propertyAddress: string }> {
+): Promise<{ reply: NoteReply; noteAuthorId: string | null; notePreview: string; propertyAddress: string; privateBusinessId?: string }> {
   // Same access-scope / ownership gate as createCommunicationRecord.
   const tx = await db.propertyTransaction.findFirst({
     where: scopeOwnershipWhere(input.scope, input.transactionId),
@@ -1974,13 +2011,16 @@ export async function addNoteReply(
       where: { id: parent.parentNoteId, transactionId: input.transactionId },
       select: { id: true, businessOnly: true, createdById: true, content: true },
     });
-    if (!root) throw new Error("Note not found");
+    if (!root || root.businessOnly !== parent.businessOnly) throw new Error("Note not found");
     topLevelId = root.id;
     businessOnly = root.businessOnly;
     noteAuthorId = root.createdById ?? null;
     topLevelContent = root.content;
   }
 
+  const privateBusinessId = businessOnly
+    ? await requirePrivateNoteTeam(db, input.scope, input.transactionId, input.userId)
+    : undefined;
   const record = await db.outboundMessage.create({
     data: {
       transactionId: input.transactionId,
@@ -2006,7 +2046,7 @@ export async function addNoteReply(
   const flat = topLevelContent.replace(/\s+/g, " ").trim();
   const notePreview = flat.length > 80 ? `${flat.slice(0, 80).trimEnd()}…` : flat;
 
-  return { reply, noteAuthorId, notePreview, propertyAddress: tx.propertyAddress };
+  return { reply, noteAuthorId, notePreview, privateBusinessId, propertyAddress: tx.propertyAddress };
 }
 
 // ─── WhatsApp chat bulk-import ────────────────────────────────────────────────

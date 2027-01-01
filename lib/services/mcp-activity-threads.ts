@@ -13,7 +13,7 @@ import { scopeOwnershipWhere } from "@/lib/security/access-scope";
 import {
   addNoteReply, deleteCommunicationRecord, isAuthorEditableComm, parseReactions,
   toggleCommReaction, toggleMilestoneReaction, updateCommunicationRecord,
-  visibleCommsWhere, writeInternalActivity,
+  privateNoteBusiness, visibleCommsWhere, writeInternalActivity,
 } from "./comms";
 import { forRound, milestoneScopeWhere } from "./milestone-scope";
 import { currentSale, reviewedState, reviewSaleChange, type SaleClient, type SaleDb, type SaleReview } from "./mcp-reviewed-sale";
@@ -39,7 +39,7 @@ async function context(db: SaleDb, ctx: SaleClient, saleRef: string) {
       activeBuyerRoundId: sale.activeBuyerRoundId, activeRoundCreatedAt: sale.activeBuyerRound?.createdAt ?? null }),
     channel: { not: "whatsapp" },
   };
-  const privateNotes = progressionBusinessesEnabled() && ctx.scope.kind === "business" &&
+  const privateNotes = progressionBusinessesEnabled() && privateNoteBusiness(ctx.scope, who.id) === sale.progressionBusinessId &&
     !!who.progressionBusinessId && who.progressionBusinessId === sale.progressionBusinessId;
   return { sale, who, messages, privateNotes, scope: ctx.scope };
 }
@@ -230,6 +230,7 @@ async function prepare(db: SaleDb, ctx: SaleClient, request: ActivityChange): Pr
   if (entry.activityRef !== root.activityRef) rows.push({ label: "Thread", value: root.content });
   rows.push({ label: "Current entry", value: entry.content });
   if (a.type === "reply") {
+    if (root.businessOnly && !c.privateNotes) throw unavailable();
     const alerts = await planActivityAlerts(db, c, { authorId, businessOnly: root.businessOnly }, a);
     const count = alerts.state.recipients.length;
     rows.push({ label: "Effect", value: count ? "Internal reply on the original thread. No client access." :

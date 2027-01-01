@@ -12,6 +12,7 @@ import {
   deleteCommunicationRecord,
   updateCommunicationRecord,
   addNoteReply,
+  canAccessPrivateNote,
   logPortalLinkCopied,
   importWhatsAppChat,
   undoWhatsAppImport,
@@ -119,7 +120,7 @@ export async function replyToNoteAction(input: {
   mentionedUserIds?: string[];
 }) {
   const session = await requireSession();
-  const { reply, noteAuthorId, notePreview, propertyAddress } = await addNoteReply({
+  const { reply, noteAuthorId, notePreview, propertyAddress, privateBusinessId } = await prisma.$transaction(db => addNoteReply({
     transactionId: input.transactionId,
     parentNoteId: input.parentNoteId,
     parentMilestoneId: input.parentMilestoneId,
@@ -127,8 +128,12 @@ export async function replyToNoteAction(input: {
     userId: session.user.id,
     userRole: session.user.role,
     scope: getAccessScope(session),
-  });
+  }, db), { isolationLevel: "Serializable" });
 
+  // Recheck each private recipient when dispatching. Client-supplied
+  // mention IDs and a previous author are not evidence of current access.
+  const permitted = async (id: string) => !privateBusinessId ||
+    await canAccessPrivateNote(input.transactionId, privateBusinessId, id);
   // Opt-in notify to the note's author (never the replier). Fired the way the
   // relist flow fires its bell + push: each wrapped so a throw is swallowed +
   // logged, never bubbling up to fail the reply the agent just wrote.
@@ -137,6 +142,7 @@ export async function replyToNoteAction(input: {
     void (async () => {
       try {
         const { notifyNoteReply } = await import("@/lib/services/notifications");
+        if (!await permitted(noteAuthorId)) return;
         await notifyNoteReply({
           userId: noteAuthorId,
           transactionId: input.transactionId,
@@ -150,6 +156,7 @@ export async function replyToNoteAction(input: {
     })();
     void (async () => {
       try {
+        if (!await permitted(noteAuthorId)) return;
         const { pushNoteReply } = await import("@/lib/agent/push-events");
         await pushNoteReply({
           userId: noteAuthorId,
@@ -172,6 +179,7 @@ export async function replyToNoteAction(input: {
       void (async () => {
         try {
           const { notifyNoteMention } = await import("@/lib/services/notifications");
+          if (!await permitted(uid)) return;
           await notifyNoteMention({ userId: uid, transactionId: input.transactionId, mentionerName, notePreview, propertyAddress });
         } catch (err) {
           console.error("[replyToNoteAction] mention bell failed", err);
@@ -180,6 +188,7 @@ export async function replyToNoteAction(input: {
       void (async () => {
         try {
           const { pushNoteMention } = await import("@/lib/agent/push-events");
+          if (!await permitted(uid)) return;
           await pushNoteMention({ userId: uid, transactionId: input.transactionId, mentionerName, propertyAddress });
         } catch (err) {
           console.error("[replyToNoteAction] mention push failed", err);
@@ -265,8 +274,7 @@ export async function logCommAction(input: {
   // Explicit "who sees this" audience (contact ids), decoupled from contactIds.
   // Only meaningful when visibleToClient is true; empty = legacy side scoping.
   sharedWithContactIds?: string[];
-  // Progression-business private note. Only honoured for a business-scope author
-  // (enforced in createCommunicationRecord); ignored otherwise.
+  // Private notes require a current member of the progression team on this file.
   businessOnly?: boolean;
 }) {
   const session = await requireSession();

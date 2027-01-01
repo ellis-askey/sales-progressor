@@ -8,6 +8,15 @@
  * client-visible. Zero-regression: the filter only applies businessOnly:false,
  * which is a no-op for every existing note.
  */
+jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
+jest.mock("@/lib/session", () => ({ requireSession: jest.fn(async()=>({user:{
+  id:"assignee", name:"Staff", role:"sales_progressor", progressionBusinessId:"biz_sarah",
+  progressionBusinessRole:"progressor", canViewAllFiles:false, agencyId:null,
+}})) }));
+jest.mock("@/lib/services/notifications", () => ({ notifyNoteReply:jest.fn(),notifyNoteMention:jest.fn() }));
+jest.mock("@/lib/agent/push-events", () => ({ pushNoteReply:jest.fn(),pushNoteMention:jest.fn() }));
+jest.mock("@/lib/analytics/posthog-server", () => ({ trackServerEvent:jest.fn() }));
+jest.mock("@/lib/supabase-storage", () => ({ getSignedUrl:jest.fn() }));
 jest.mock("@/lib/command/events/write", () => ({ recordEvent: jest.fn() }));
 jest.mock("@/lib/services/push", () => ({
   pushToTransaction: jest.fn(async () => {}),
@@ -16,6 +25,8 @@ jest.mock("@/lib/services/push", () => ({
 }));
 jest.mock("@/lib/prisma", () => ({
   prisma: {
+    $transaction: jest.fn(),
+    user: { findFirst: jest.fn() },
     propertyTransaction: { findFirst: jest.fn(), update: jest.fn() },
     milestoneCompletion: { findMany: jest.fn(async () => []) },
     outboundMessage: { findMany: jest.fn(async () => []), findFirst: jest.fn(async () => null), create: jest.fn(async (a: any) => ({ id: "m1", ...a.data })) },
@@ -52,6 +63,8 @@ afterAll(() => {
 beforeEach(() => {
   jest.clearAllMocks();
   p.propertyTransaction.findFirst.mockResolvedValue(txRow);
+  p.$transaction.mockImplementation((fn: (db: unknown) => unknown) => fn(p));
+  p.user.findFirst.mockResolvedValue({ progressionBusinessRole: "owner", canViewAllFiles: true });
 });
 
 describe("getActivityTimeline private-note filter", () => {
@@ -157,10 +170,25 @@ describe("createCommunicationRecord businessOnly write mapping", () => {
     expect(data.visibleToClient).toBe(false);
   });
 
-  it("never marks a client-visible note as businessOnly", async () => {
-    await createCommunicationRecord({ ...base, businessOnly: true, visibleToClient: true });
-    const data = p.outboundMessage.create.mock.calls[0][0].data;
-    expect(data.businessOnly).toBe(false);
+  it("refuses conflicting private and client-facing choices without saving either", async () => {
+    await expect(createCommunicationRecord({ ...base, businessOnly: true, visibleToClient: true })).rejects.toThrow();
+    expect(p.outboundMessage.create).not.toHaveBeenCalled();
+  });
+
+  it("preserves the private choice even when access is by assignment", async () => {
+    const scope: AccessScope = {kind:"assigned",userId:base.createdById,businessId:"biz_sarah"};
+    p.user.findFirst.mockResolvedValue({progressionBusinessRole:"progressor",canViewAllFiles:false});
+    await createCommunicationRecord({...base,scope,businessOnly:true});
+    expect(p.outboundMessage.create.mock.calls[0][0].data).toMatchObject({businessOnly:true,visibleToClient:false});
+    expect(p.propertyTransaction.findFirst.mock.calls[1][0].where.AND[0]).toMatchObject({
+      id:base.transactionId,assignedUserId:base.createdById,progressionBusinessId:scope.businessId,
+    });
+  });
+
+  it("a former team member cannot keep using an old grant", async () => {
+    p.user.findFirst.mockResolvedValue(null);
+    await expect(createCommunicationRecord({...base,businessOnly:true})).rejects.toThrow();
+    expect(p.outboundMessage.create).not.toHaveBeenCalled();
   });
 
   it("defaults businessOnly=false", async () => {
@@ -169,10 +197,39 @@ describe("createCommunicationRecord businessOnly write mapping", () => {
     expect(data.businessOnly).toBe(false);
   });
 
-  it("ignores businessOnly for a non-business author (defence-in-depth)", async () => {
+  it("rejects a private save from an agency rather than creating a shared note", async () => {
     const agencyScope: AccessScope = { kind: "agency", agencyIds: ["ag_donna"] };
-    await createCommunicationRecord({ ...base, scope: agencyScope, businessOnly: true });
-    const data = p.outboundMessage.create.mock.calls[0][0].data;
-    expect(data.businessOnly).toBe(false);
+    await expect(createCommunicationRecord({ ...base, scope: agencyScope, businessOnly: true })).rejects.toThrow();
+    expect(p.outboundMessage.create).not.toHaveBeenCalled();
+  });
+});
+
+describe("Private reply alerts from TSP", () => {
+  it("keeps an outside author and mentions out of both the bell and device deliveries", async () => {
+    const { replyToNoteAction } = await import("@/app/actions/comms");
+    const { notifyNoteReply, notifyNoteMention } = await import("@/lib/services/notifications");
+    const { pushNoteReply, pushNoteMention } = await import("@/lib/agent/push-events");
+    p.user.findFirst.mockImplementation(async (query: any) => {
+      const {where} = query;
+      if (where.progressionBusinessId !== "biz_sarah" || where.deactivatedAt !== null || where.agencyId !== null) return null;
+      if (where.id === "assignee") return { progressionBusinessRole:"progressor", canViewAllFiles:false };
+      if (where.id === "owner") return { progressionBusinessRole:"owner", canViewAllFiles:true };
+      return null;
+    });
+    p.outboundMessage.findFirst.mockResolvedValue({id:"root",type:"internal_note",businessOnly:true,
+      parentNoteId:null,createdById:"former",content:"Private discussion"});
+    p.outboundMessage.create.mockImplementation(async ({data}: any)=>({
+      ...data,id:"child",createdAt:new Date(),createdBy:{name:"Staff",image:null},
+    }));
+    await replyToNoteAction({transactionId:"tx1",parentNoteId:"root",content:"For my team only",
+      notify:true,mentionedUserIds:["owner","outsider","assignee","owner"]});
+    await new Promise<void>(resolve=>setImmediate(resolve));
+    expect(p.outboundMessage.create.mock.calls[0][0].data).toMatchObject({businessOnly:true,visibleToClient:false});
+    expect(notifyNoteReply).not.toHaveBeenCalled();
+    expect(pushNoteReply).not.toHaveBeenCalled();
+    for(const action of [notifyNoteMention,pushNoteMention]){
+      expect(action).toHaveBeenCalledTimes(1);
+      expect(action).toHaveBeenCalledWith(expect.objectContaining({userId:"owner",transactionId:"tx1"}));
+    }
   });
 });

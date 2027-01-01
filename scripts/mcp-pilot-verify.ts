@@ -4172,7 +4172,7 @@ async function main() {
           (await policyRows(owner)).includes(privateNote.id) && !(await policyRows(teammate)).length);
         const assign=async (assignedUserId:string|null)=>prisma.propertyTransaction.update({where:{id:saleRef},data:{assignedUserId}});
         await assign(teammate.id);
-        if (process.argv.includes("--assigned-note-check")) {
+        {
           const { createCommunicationRecord } = await import("@/lib/services/comms");
           const { progressionBusinessesEnabled } = await import("@/lib/progression/flags");
           const actor = await resolveMcpIdentity(restricted, teammate.id, teammate.sessionVersion);
@@ -4186,10 +4186,51 @@ async function main() {
             { saleRef, change: { type: "note", audience: "business", content: "Another internal note" } }, grip.access_token))[1].text);
           console.log("ASSIGNED PRIVATE NOTE - native switch, native private flag, agency sees, MCP approved preview",
             intended, nativeEntry.businessOnly, showAgency, !!requested.approvalRef);
-          check("The assistant must never offer a private save if TSP would share it with the agency",
-            intended && (!requested.approvalRef || (nativeEntry.businessOnly && !showAgency)));
-          if (!nativeEntry.businessOnly || showAgency) console.log("OPEN TSP ISSUE: assigned progressor privacy failed the native comparison.");
-          return;
+          check("A private request by an assigned progressor stays private and the connector can propose the same audience",
+            intended && nativeEntry.businessOnly && !nativeEntry.visibleToClient && !showAgency && !!requested.approvalRef &&
+            (await policyRows(owner)).includes(nativeEntry.id) && !(await policyRows(director)).includes(nativeEntry.id));
+          const { addNoteReply, canAccessPrivateNote } = await import("@/lib/services/comms");
+          const nativeReply = {transactionId:saleRef,parentNoteId:nativeEntry.id,content:"Team reply",
+            userId:teammate.id,userRole:teammate.role,scope:actor.scope};
+          const response = await addNoteReply(nativeReply);
+          const second = await addNoteReply({...nativeReply,parentNoteId:response.reply.id,content:"Team follow-up"});
+          check("A reply to a private reply inherits privacy and agency readers cannot join even by ID",
+            response.privateBusinessId===business.id && second.privateBusinessId===business.id &&
+            !(await native(FIC.agencyA)).includes(second.reply.id) && (await policyRows(owner)).includes(second.reply.id) &&
+            !await addNoteReply({...nativeReply,userId:id,userRole:"director",
+              scope:{kind:"agency",agencyIds:[FIC.agencyA]}}).then(()=>true,()=>false));
+          const mayAlert=(userId:string)=>canAccessPrivateNote(saleRef,business.id,userId);
+          check("Only current team members with access can receive a private reply or mention",
+            await mayAlert(teammate.id) && await mayAlert(owner.id) && !await mayAlert(id) && !await mayAlert(FIC.userBDirector));
+          const change={type:"note",audience:"business",content:"Another internal note"};
+          const run = async(name:string,values:object) =>
+            JSON.parse((await call(name,{saleRef,...values},grip.access_token))[1]?.text??"{}");
+          const approve = (ref:string)=>activatePersistentApproval((sql,params)=>prisma.$queryRawUnsafe(sql,...params),ref,teammate.id);
+          const apply = (change:object,approvalRef:string)=>run("manage_sale_activity",{change,approvalRef});
+          assert(await approve(requested.approvalRef));
+          const saved=await apply(change,requested.approvalRef);
+          const savedId = saved.activityRef?.slice(8);
+          check("One approved assigned-only team note stays off the agency timeline and cannot be replayed",
+            saved.executed && !!savedId && (await policyRows(owner)).includes(savedId) &&
+            !(await policyRows(director)).includes(savedId) && !(await apply(change,requested.approvalRef)).executed);
+          const thread = await run("get_sale_activity",{view:"thread",activityRef:saved.activityRef});
+          const answer = {type:"reply",activityRef:saved.activityRef,version:thread.entry.version,content:"Private follow-up"};
+          const proposal = await run("preview_manage_sale_activity",{change:answer});
+          assert(proposal.approvalRef && await approve(proposal.approvalRef));
+          const posted = await apply(answer,proposal.approvalRef);
+          check("The approved reply is private to the same team and creates no agency notification",
+            posted.executed && !(await policyRows(director)).includes(posted.activityRef.slice(8)) &&
+            (await policyRows(owner)).includes(posted.activityRef.slice(8)) &&
+            !await prisma.notification.count({where:{userId:id,type:{in:["note_reply","note_mention"]}}}));
+          const pending = await run("preview_manage_sale_activity",{change});
+          assert(pending.approvalRef && await approve(pending.approvalRef));
+          await assign(null);
+          check("Reassignment blocks the old approval, private notifications, new replies and stale private reads",
+            !(await apply(change,pending.approvalRef)).executed && !await mayAlert(teammate.id) && await mayAlert(owner.id) &&
+            !await addNoteReply(nativeReply).then(()=>true,()=>false) &&
+            !await createCommunicationRecord({transactionId:saleRef,type:"internal_note",contactIds:[],
+              content:"Must not save",businessOnly:true,createdById:teammate.id,scope:actor.scope}).then(()=>true,()=>false));
+          await assign(teammate.id);
         }
         check("A current assignee can read the team's note, never another agency's file",
           (await policyRows(teammate)).includes(privateNote.id) && leaked(await read("get_sale_activity",assigned.access_token)) &&
