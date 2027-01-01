@@ -564,7 +564,7 @@ export async function reviewAccountChange(subject: Subject, request: AccountChan
         : await businessPlan(db, me, request.change);
     const display = {
       heading: plan.heading, kind: "account" as const, propertyAddress: org.name, rows: plan.rows,
-      ...(request.action === "change_business_settings" && (request.change.operation === "agencyMember" || request.change.operation === "cancelTeamInvitation")
+      ...(request.action === "change_business_settings" && (request.change.operation === "agencyMember" || request.change.operation === "cancelTeamInvitation" || request.change.operation === "teamInvitation")
         ? { agencyMemberReview:{change:request.change,snapshot:hashPayload(plan.state)} } : {}),
       ...(request.action === "change_business_settings" && (request.change.operation === "invoicePayment" || request.change.operation === "invoiceOption" || request.change.operation === "sendClientInvoice")
         ? { invoiceReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
@@ -614,6 +614,12 @@ export async function reviewAccountChange(subject: Subject, request: AccountChan
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
   if (!result.saved) return { binding: result.binding, display: result.display };
+  if (request.action === "change_business_settings" && request.change.operation === "teamInvitation" && result.saved.teamMail) {
+    const { finishTeamInvitation } = await import("./mcp-business-settings");
+    const teamDelivery = await finishTeamInvitation(result.saved.teamMail, request.change.role,
+      async db => (await account(db, subject, request.action, true)).me).catch(() => "unconfirmed" as const);
+    return { executed: true as const, teamDelivery };
+  }
   if (request.action === "change_personal_settings" && request.change.operation === "personalSender" && result.saved.senderTest) {
     const expected = result.saved.senderTest;
     const change = request.change;

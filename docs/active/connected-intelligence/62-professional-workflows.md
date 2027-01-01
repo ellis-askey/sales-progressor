@@ -4,17 +4,17 @@ Live review for 4 January 2027 • opened 30 December 2026 • **release on hold
 
 Use the [pilot evidence](61-january-pilot.md) for the earlier local run. Every row is open until the outcome and relevant refusals have been checked on the intended revision. A named tool is a starting point for testing. Several rows share tools.
 
-**89%** of the 100 chat workflows have a direct operation for the main step. That is 89 of 113 active workflows (78.8%) when including the 13 signed-in or device steps. The other 11 chat workflows have partial coverage. Both hosted columns are still empty. These counts measure which actions are available locally. The amount of work varies between workflows. A release still needs separate testing and approval.
+**90%** of the 100 chat workflows have a direct operation for the main step. That is 90 of 113 active workflows (79.6%) when including the 13 signed-in or device steps. The other 10 chat workflows have partial coverage. Both hosted columns are still empty. These counts measure which actions are available locally. The amount of work varies between workflows. A release still needs separate testing and approval.
 
 | Current assessment | Guides |
 | --- | ---: |
-| D · Direct operation available for the principal step, variants need verification | 89 |
-| P · Partial support or adjacent evidence only | 11 |
+| D · Direct operation available for the principal step, variants need verification | 90 |
+| P · Partial support or adjacent evidence only | 10 |
 | G · No matching implementation identified | 0 |
 | T · Current signed-in TSP, identity provider or device step | 13 |
 | X · Retired professional workflow, separate from coverage | 1 |
 
-Five [additional appointment guides](#open-decisions-and-remaining-work) on staging are outside the original 100. Comparing stable guide IDs at `57cfde22` and [staging `522da54c`](https://github.com/ellis-askey/sales-progressor/blob/522da54c/lib/command/help/registry.ts) gives 119 distinct guides, including the retired workflow. Of those guides, 89 of 118 (75.4%) now have their main action in the local connector. This comparison includes signed-in steps and the five [pilot appointment guides](https://github.com/ellis-askey/sales-progressor/blob/522da54c/lib/services/appointments/README.md).
+Five [additional appointment guides](#open-decisions-and-remaining-work) on staging are outside the original 100. Comparing stable guide IDs at `57cfde22` and [staging `522da54c`](https://github.com/ellis-askey/sales-progressor/blob/522da54c/lib/command/help/registry.ts) gives 119 distinct guides, including the retired workflow. Of those guides, 90 of 118 (76.3%) now have their main action in the local connector. This comparison includes signed-in steps and the five [pilot appointment guides](https://github.com/ellis-askey/sales-progressor/blob/522da54c/lib/services/appointments/README.md).
 
 The table records some local evidence on 114 of 114 rows, including failed comparisons. Verified in hosted Claude on 0 rows and in ChatGPT on 0 rows. A link can describe only one step and does not certify the guide.
 
@@ -184,6 +184,12 @@ Guide counts cannot establish a percentage of professional functionality. Use th
 - [x] Local checks passed. 453 general and saved draft checks and 133 earlier draft checks. The author approved one postcode correction and kept a separate price check open. First runs failed at CRM registration and the outgoing message privilege check. Reruns without changes to either path passed, including a database permission refusal. Those first failures remain unexplained. The invoice test then ran out of disk saving its screenshot. A separate local server exited during login. The isolated invoice run then passed. The harness now supports separate groups and fails when the server exits or local resources run low. The shared editor validator also needed a Jest transformation, now covered by a draft test. Also 46 HTTP, 284 database integration, 226 acceptance checks, 1,249 tests in 149 suites, TypeScript and three signed-in Chromium scenarios across two runs. Counts overlap. No hosted run.
 - [x] **Help impact** W018 and W019 answer [private proposals](../../../prisma/migrations/20270102012000_help_mcp_saved_fields/migration.sql). No publication or change to audiences.
 - [ ] Compare the original in TSP with both hosted clients. Try a second author, a stale revision and one changed email address. Keep unreviewed solicitor information, files, custom invitations, removing attached drafts and final submission in TSP.
+
+### Invite and resend as a director
+
+- [x] W080. Director with Business administration. Review the agency, name, address, role and expiry separately for each new invitation or resend. No invitation links in chat. The colleague accepts in TSP. No automatic membership change. Respect the existing [move flag](../../../lib/auth/move-invites.ts) and [terms](../invite-to-move/SPEC.md). The negotiator route to invite an agency’s first director stays in TSP for now.
+- [x] [Cancellation](https://github.com/ellis-askey/sales-progressor/commit/b60cf209) matched GitHub. Combined tests caught and corrected a missing filter on cancellation after sharing the invitation lookup. 482 local connector checks, 143 assignment and invitation checks, 233 local acceptance checks, 1,256 regression tests in 150 suites and TypeScript passed. Tested a new account appearing during approval, the move flag off and on, refusal of a cancelled resend, role and address substitution and both expiry rules. No external delivery. Help impact W080 finish. The changes to the shared account and review paths cover only director invitations and resends. See the [private proposal](../../../prisma/migrations/20270102030000_help_mcp_team_invitations/migration.sql).
+- [ ] Test both assistants against the reviewed staging build with intercepted mail. Never infer acceptance or provider delivery from a pending record. Check the live delivery path separately. Verify the transfer flag decision and existing-account resend behaviour before enabling transfers.
 
 ### Cancel an agency invitation
 
@@ -1906,7 +1912,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w077 | Maintain personal details | P | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Profile details and photo reset with review. Choose an image and change sign-in details in TSP | [Job title](../../../scripts/mcp-pilot-verify.ts) · [Personal connections and setup](#account-setup-and-connections) · [Signatures](#email-signatures-and-sign-offs) · [Photo](#your-profile-photo) | — | — |
 | help.w078 | Secure or recover access | T | `get_connection_info` | Password, two-factor and session management | [Directions only](#account-and-device-destinations) | — | — |
 | help.w079 | Request data or account changes | T | `get_connection_info` | Export personal data or request deletion | [Directions only](#account-and-device-destinations) | — | — |
-| help.w080 | Invite and manage colleagues | P | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Agency rename, file visibility, details, photo reset, removal and reinstatement. List and cancel invitations. Send or resend in TSP | [Team scope](../../../scripts/mcp-pilot-verify.ts) · [Invitation list](#team-assignments) · [Membership](#agency-negotiators) · [Cancel](#cancel-an-agency-invitation) | — | — |
+| help.w080 | Invite and manage colleagues | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Agency rename, file visibility, details, photo reset, removal and reinstatement. Directors can invite, resend and cancel. Negotiators invite a first director in TSP | [Team scope](../../../scripts/mcp-pilot-verify.ts) · [Invitation list](#team-assignments) · [Membership](#agency-negotiators) · [Cancel](#cancel-an-agency-invitation) · [Directors](#invite-and-resend-as-a-director) | — | — |
 | help.w081 | Respond to a business connection | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Compare the Hub request and result, assigned access and rates in each client | [Director decision](#agency-requests) | — | — |
 | help.w082 | Manage agency billing | D | `get_billing` `get_business_settings` `get_sale_milestones` `preview_reply_to_exchange_fee` `reply_to_exchange_fee` | Compare totals, credit and separate fee responses in both hosted clients. Terms and payments stay in TSP | [Current month and credits](#agency-billing-and-invoice-records) · [Signed-in page](#signed-in-billing-pages) · [Fee and credit scenarios](#comparing-agency-charges-and-credits) | — | — |
 | help.w083 | Missing alerts | D | `get_notifications` `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Verify physical device settings and actual receipt separately. Test both hosted clients | [Independent choices](../../../e2e/mcp-auth-roundtrip.spec.ts) · [Missing alerts](#why-an-alert-may-be-missing) | — | — |
@@ -1958,9 +1964,9 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 303 | 84 |
+| R | 307 | 84 |
 | G | 4 | 19 |
-| H | 64 | 43 |
+| H | 60 | 43 |
 | X | 21 | 29 |
 
 - **R** has a related MCP operation to investigate. It can be a subset. For example, a chain can be created through MCP. Starting a chain and connecting its first neighbour atomically from the Hub needs a separate check.
@@ -2100,8 +2106,8 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [help (page)](../../../app/agent/help/actions.ts) | `helpSignal` `loadHelp` | — | `beginSupport` | `manage_support` `preview_manage_support` `search_help` |
 | [hub-cards](../../../app/actions/hub-cards.ts) | `dismissHubCardAction` | — | — | `get_work_queue` `manage_sale_activity` `preview_manage_sale_activity` |
 | [intro-call](../../../app/actions/intro-call.ts) | `completeIntroCallAction` `getIntroCallDataAction` `saveClientCostsAgentAction` `saveIntroCallNotesAction` `saveMoveInfoAgentAction` | — | — | `get_handover` `preview_record_handover` `record_handover` |
-| [invite-director](../../../app/actions/invite-director.ts) | `cancelDirectorInvitation` | — | `inviteDirector` `resendInvitation` | `preview_change_business_settings` `change_business_settings` |
-| [invite-negotiator](../../../app/actions/invite-negotiator.ts) | `cancelNegotiatorInvitation` | — | `inviteNegotiator` `resendNegotiatorInvitation` | `preview_change_business_settings` `change_business_settings` |
+| [invite-director](../../../app/actions/invite-director.ts) | `cancelDirectorInvitation` `inviteDirector` `resendInvitation` | — | — | `preview_change_business_settings` `change_business_settings` |
+| [invite-negotiator](../../../app/actions/invite-negotiator.ts) | `cancelNegotiatorInvitation` `inviteNegotiator` `resendNegotiatorInvitation` | — | — | `preview_change_business_settings` `change_business_settings` |
 | [join-requests](../../../app/actions/join-requests.ts) | — | — | `approveJoinRequestAction` `rejectJoinRequestAction` | — |
 | [manual-tasks](../../../app/actions/manual-tasks.ts) | `createFutureGlassManualTaskAction` `createManualTaskAction` `nudgeTaskAction` `updateFutureGlassManualTaskAction` `updateManualTaskAction` | — | `deleteManualTaskAction` | `amend_task` `change_personal_settings` `complete_task` `create_task` `get_personal_settings` `get_sale_tasks` `manage_task` `preview_change_personal_settings` `reschedule_task` | `dismissPossiblePromiseAction` `promotePossiblePromiseAction` |
 | [messaging](../../../app/actions/messaging.ts) | `fetchStaffSideAction` `markStaffConversationReadAction` `sendStaffMessageAction` | — | — | `get_sale_details` `manage_sale_activity` `preview_manage_sale_activity` |

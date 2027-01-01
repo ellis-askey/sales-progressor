@@ -277,6 +277,16 @@ export const emailDesign = z.object({
 export type DesignEdit = z.infer<typeof designEdit>;
 export type DesignChange = z.infer<typeof emailDesign>;
 
+export const sendTeamInvite = z.object({
+  operation: z.literal("teamInvitation"),
+  role: z.enum(["director", "negotiator"]),
+  choice: z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("invite"), name: z.string().trim().min(1).max(100),
+      email: z.string().trim().email().max(255).toLowerCase() }).strict(),
+    z.object({ kind: z.literal("resend"), invitationRef: id, version: id }).strict(),
+  ]),
+}).strict();
+export type TeamInvitation = z.infer<typeof sendTeamInvite>;
 export const cancelTeamInvite = z.object({
   operation: z.literal("cancelTeamInvitation"),
   role: z.enum(["director", "negotiator"]),
@@ -294,6 +304,7 @@ export const agencyMemberChange = z.object({
 }).strict();
 export const businessChange = z.discriminatedUnion("operation", [
   agencyMemberChange,
+  sendTeamInvite,
   cancelTeamInvite,
   emailDesign,
   automatedWording,
@@ -387,6 +398,7 @@ export type AccountPlan = {
       requestRef: string; businessId: string; businessName: string; userId: string; agencyId: string;
       requesterUserId: string; accepted: boolean; live: boolean; to: { name: string; email: string };
     };
+    teamMail?: {live:boolean; version:string; pending: {id:string; version:string} | null};
     newClient?: CreatedClient;
     draftLookup?: { live:boolean; snapshot:string };
     draft?: DraftResult;

@@ -13848,6 +13848,91 @@ async function main() {
       const negotiator = await prisma.user.create({ data: { role: "negotiator", name: "Synthetic colleague",
         email: "script@example.invalid", agencyId: FIC.agencyA, mcpEnabled: true } });
       const colleague = (await login(negotiator.id, negotiator.sessionVersion, extraScope, ["personal:settings"])).access_token;
+      if (process.argv.includes("--team-invitations")) {
+        const action = "change_business_settings";
+        const request = { operation:"teamInvitation", role:"director",
+          choice: {kind:"invite",name:"Example teammate",email:"New.Director@team.example.invalid"} };
+        const address = request.choice.email.toLowerCase();
+        const readPending = async () => (await invoke(readExtras.access_token,"get_business_settings",
+          { section:"pendingInvitations" })).pendingInvitations as {email:string;role:string;invitationRef:string;version:string}[];
+        const refused = async(change: object) => !(await invoke(extras.access_token,"preview_"+action,{change})).approvalRef;
+        const self = await prisma.user.findUniqueOrThrow({where:{id},select:{email:true}});
+        const one = await previewAccount(action, request);
+        check("An invitation requires the agency director, an explicit role and a separate decision",
+          await blocked(colleague,"preview_"+action) && await blocked(readExtras.access_token,"preview_"+action) &&
+          await refused({...request,choice:{...request.choice,email:self.email}}) &&
+          !(await one.apply()).executed && !JSON.stringify(one).includes("/invite/"));
+        await approve(one.approvalRef);
+        check("The email and role are fixed before sending",
+          !(await one.apply({...request,role:"negotiator"})).executed &&
+          !(await one.apply({...request,choice:{...request.choice,email:"another@team.example.invalid"}})).executed);
+        const response = await one.apply();
+        const director = await prisma.directorInvitation.findFirstOrThrow({where:{agencyId:FIC.agencyA,directorEmail:address}});
+        check("One pending director invitation with delivery held, no account and no private link in chat",
+          response.executed && response.teamDelivery==="held" && !(await one.apply()).executed &&
+          !JSON.stringify([one,response,await readPending()]).includes(director.token) && await refused(request) &&
+          await prisma.user.count({where:{email:address}})===0 && director.invitedByUserId===id &&
+          director.expiresAt.getTime()>Date.now()+6*86400000);
+        const again = async (email:string) => {
+          const row = (await readPending()).find(x=>x.email===email);
+          assert(row);
+          return {operation:"teamInvitation",role:row.role,
+            choice:{kind:"resend",invitationRef:row.invitationRef,version:row.version}};
+        };
+        const fresh = await again(address);
+        const attempt = await previewAccount(action,fresh);
+        await approve(attempt.approvalRef);
+        const held = await attempt.apply();
+        const original = await prisma.directorInvitation.findUniqueOrThrow({where:{id:director.id}});
+        check("A director resend keeps its original expiry and cannot consume the same decision again",
+          held.executed && held.teamDelivery==="held" && original.token===director.token &&
+          +original.expiresAt===+director.expiresAt && !(await attempt.apply()).executed && await refused(fresh));
+        const old = await previewAccount(action,await again(address));
+        await approve(old.approvalRef);
+        await prisma.directorInvitation.update({where:{id:director.id},data:{cancelledAt:new Date()}});
+        check("Cancellation stops a previously approved resend", !(await old.apply()).executed);
+        const email = "team.offer@team.example.invalid";
+        const offer = {...request,role:"negotiator",choice:{...request.choice,email}};
+        const proposed = await previewAccount(action,offer);
+        await approve(proposed.approvalRef);
+        const sent = await proposed.apply();
+        const negotiatorInvite = await prisma.negotiatorInvitation.findFirstOrThrow({where:{agencyId:FIC.agencyA,negotiatorEmail:email}});
+        await prisma.negotiatorInvitation.update({where:{id:negotiatorInvite.id},data:{expiresAt:new Date(Date.now()-1000)}});
+        const retry = await previewAccount(action,await again(email));
+        await approve(retry.approvalRef);
+        const extended = await retry.apply();
+        const changed = await prisma.negotiatorInvitation.findUniqueOrThrow({where:{id:negotiatorInvite.id}});
+        check("An expired negotiator invitation can be extended for seven days without duplicating it",
+          sent.executed && sent.teamDelivery==="held" && extended.executed && extended.teamDelivery==="held" &&
+          +changed.expiresAt>Date.now()+6*86400000 && changed.token===negotiatorInvite.token &&
+          !JSON.stringify([sent,extended,retry]).includes(changed.token) && await refused(offer));
+        const savedFlag = process.env.MOVE_INVITES_ENABLED;
+        try {
+          const recipient={...offer,choice:{...offer.choice,email:"team.registrant@example.invalid"}};
+          process.env.MOVE_INVITES_ENABLED="false";
+          const pending=await previewAccount(action,recipient);
+          await approve(pending.approvalRef);
+          await prisma.user.create({data:{agencyId:FIC.agencyB,email:recipient.choice.email,role:"negotiator",name:"Existing identity"}});
+          check("An account created during review prevents an outdated team invitation",!(await pending.apply()).executed);
+          const existing=await previewAccount(action,recipient);
+          await approve(existing.approvalRef);
+          const off=await existing.apply();
+          check("Move invitations off keeps the existing account and no invitation, without revealing a match",
+            off.teamDelivery==="held" && !JSON.stringify([existing,off]).includes(FIC.agencyB) &&
+            await prisma.negotiatorInvitation.count({where:{agencyId:FIC.agencyA,negotiatorEmail:recipient.choice.email}})===0);
+          process.env.MOVE_INVITES_ENABLED="true";
+          const enabled=await previewAccount(action,recipient);
+          await approve(enabled.approvalRef);
+          const move=await enabled.apply();
+          check("Enabling a move invitation never moves a person before signed-in consent",
+            move.teamDelivery==="held" && !JSON.stringify([enabled,move]).includes(FIC.agencyB) &&
+            await prisma.negotiatorInvitation.count({where:{agencyId:FIC.agencyA,negotiatorEmail:recipient.choice.email}})===1 &&
+            (await prisma.user.findUniqueOrThrow({where:{email:recipient.choice.email}})).agencyId===FIC.agencyB);
+        } finally {
+          if(savedFlag===undefined) delete process.env.MOVE_INVITES_ENABLED;
+          else process.env.MOVE_INVITES_ENABLED=savedFlag;
+        }
+      }
       if(process.argv.includes("--cancel-invitation")) {
         const action="change_business_settings";
         const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
