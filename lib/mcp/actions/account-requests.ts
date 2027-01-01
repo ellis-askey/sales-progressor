@@ -277,7 +277,17 @@ export const emailDesign = z.object({
 export type DesignEdit = z.infer<typeof designEdit>;
 export type DesignChange = z.infer<typeof emailDesign>;
 
+export const agencyMemberChange = z.object({
+  operation:z.literal("agencyMember"),
+  memberRef:id, version:id,
+  choice:z.discriminatedUnion("kind",[
+    z.object({kind:z.enum(["remove","reinstate","removePhoto"])}).strict(),
+    z.object({kind:z.literal("edit"), field:z.enum(["name","jobTitle","directMobile"]),
+      value:z.string().trim().max(100)}).strict(),
+  ]),
+}).strict();
 export const businessChange = z.discriminatedUnion("operation", [
+  agencyMemberChange,
   emailDesign,
   automatedWording,
   clientSignature,

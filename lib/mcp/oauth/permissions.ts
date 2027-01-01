@@ -33,7 +33,8 @@ export interface Membership {
 const CONSENT_VERSION = 24;
 export function membershipKey(user: Membership) {
   if (user.agencyId && !user.progressionBusinessId && ["director","negotiator"].includes(user.role)) {
-    return JSON.stringify(["agency", user.agencyId, user.role, CONSENT_VERSION]);
+    // Existing directors must opt back in before sharing removed members or contact details.
+    return JSON.stringify(["agency", user.agencyId, user.role, user.role === "director" ? `${CONSENT_VERSION}:team` : CONSENT_VERSION]);
   }
   if (user.role === "sales_progressor" && user.progressionBusinessId && !user.agencyId &&
       (user.progressionBusinessRole === "owner" || user.progressionBusinessRole === "progressor")) {

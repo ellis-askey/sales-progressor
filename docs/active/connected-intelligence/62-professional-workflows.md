@@ -185,6 +185,14 @@ Guide counts cannot establish a percentage of professional functionality. Use th
 - [x] **Help impact** W018 and W019 answer [private proposals](../../../prisma/migrations/20270102012000_help_mcp_saved_fields/migration.sql). No publication or change to audiences.
 - [ ] Compare the original in TSP with both hosted clients. Try a second author, a stale revision and one changed email address. Keep unreviewed solicitor information, files, custom invitations, removing attached drafts and final submission in TSP.
 
+### Agency negotiators
+
+- [x] W080. Follow [Team](../../../app/api/agent/team/route.ts), the [member route](../../../app/api/agent/team/%5Bid%5D/route.ts) and [member photo](../../../app/api/agent/team/%5Bid%5D/photo/route.ts). Only a director with Business administration may review one negotiator change. Match the active list to the director's agency and firm. The removed list is agency-wide. Do not include photo URLs, credentials or session versions. Reconnect an earlier director grant with optional scopes. No change to sales-only connections.
+- [x] Check name, job title, direct mobile, reset to the default avatar, remove, and reinstate separately. Removal ends access and keeps attribution. Reinstatement preserves the applicable file access and leaves the earlier session invalid. New photo selection and invitations remain in TSP for now.
+- [x] [Profile photo branch](https://github.com/ellis-askey/sales-progressor/commit/57408c17) matched GitHub. Team checks passed in a 468-check isolated pilot, including an older connection, a changed decision, another role, a different grant and old session rejection after reinstatement. Earlier checks corrected the expected refusal after reinstatement and stale consent assertions. A timed-out mailbox check passed on rerun without changing the timeout. All 10 database consent tests, 231 acceptance checks, 1,256 tests in 150 suites and TypeScript passed.
+- [x] Help impact W080 and W114 finish. The shared paths add director-only membership changes and reconnection. Reviewed the [private proposals](../../../prisma/migrations/20270102023000_help_mcp_agency_member/migration.sql), dependencies and review files. Shortened W114 to fit Command. No publication.
+- [ ] Check both appearances of the consent and approval screens on the reviewed build. Verify actual results and denials through both hosted clients.
+
 ### Your profile photo
 
 - [x] W077. [Profile](../../../components/account/v2/ProfileFormPlain.tsx) uses the [signed-in avatar route](../../../app/api/agent/upload-avatar/route.ts). Images are JPG, PNG or WebP up to 5 MB. Choose the file in TSP. A reset returns to the default avatar and leaves the stored file in place. No image, URL or third-party user ID in chat. Use the Personal settings grant. Check the current image again before applying a signed-in approval.
@@ -1872,7 +1880,7 @@ Record a test reference in the relevant column only after checking the business 
 | help.w077 | Maintain personal details | P | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Profile details and photo reset with review. Choose an image and change sign-in details in TSP | [Job title](../../../scripts/mcp-pilot-verify.ts) · [Personal connections and setup](#account-setup-and-connections) · [Signatures](#email-signatures-and-sign-offs) · [Photo](#your-profile-photo) | — | — |
 | help.w078 | Secure or recover access | T | `get_connection_info` | Password, two-factor and session management | [Directions only](#account-and-device-destinations) | — | — |
 | help.w079 | Request data or account changes | T | `get_connection_info` | Export personal data or request deletion | [Directions only](#account-and-device-destinations) | — | — |
-| help.w080 | Invite and manage colleagues | P | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Agency rename and file visibility. Invitation list checked. Membership changes remain in TSP | [Team scope](../../../scripts/mcp-pilot-verify.ts) · [Invitation list](#team-assignments) | — | — |
+| help.w080 | Invite and manage colleagues | P | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Agency rename, file visibility, details, photo reset, removal and reinstatement. Invitations listed. Send or cancel in TSP | [Team scope](../../../scripts/mcp-pilot-verify.ts) · [Invitation list](#team-assignments) · [Membership](#agency-negotiators) | — | — |
 | help.w081 | Respond to a business connection | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` | Compare the Hub request and result, assigned access and rates in each client | [Director decision](#agency-requests) | — | — |
 | help.w082 | Manage agency billing | D | `get_billing` `get_business_settings` `get_sale_milestones` `preview_reply_to_exchange_fee` `reply_to_exchange_fee` | Compare totals, credit and separate fee responses in both hosted clients. Terms and payments stay in TSP | [Current month and credits](#agency-billing-and-invoice-records) · [Signed-in page](#signed-in-billing-pages) · [Fee and credit scenarios](#comparing-agency-charges-and-credits) | — | — |
 | help.w083 | Missing alerts | D | `get_notifications` `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Verify physical device settings and actual receipt separately. Test both hosted clients | [Independent choices](../../../e2e/mcp-auth-roundtrip.spec.ts) · [Missing alerts](#why-an-alert-may-be-missing) | — | — |
@@ -1924,9 +1932,9 @@ The guide list covers professional goals. This second view counts code reference
 
 | Status | Action names | API methods |
 | --- | ---: | ---: |
-| R | 301 | 81 |
-| G | 4 | 21 |
-| H | 66 | 44 |
+| R | 301 | 84 |
+| G | 4 | 19 |
+| H | 66 | 43 |
 | X | 21 | 29 |
 
 - **R** has a related MCP operation to investigate. It can be a subset. For example, a chain can be created through MCP. Starting a chain and connecting its first neighbour atomically from the Hub needs a separate check.
@@ -2276,11 +2284,11 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | `POST /api/agent/signature-image` | G | — |
 | `GET /api/agent/team` | R | `get_business_settings` |
 | `POST /api/agent/team` | H | — |
-| `DELETE /api/agent/team/[id]` | H | — |
+| `DELETE /api/agent/team/[id]` | R | `preview_change_business_settings` `change_business_settings` |
 | `PATCH /api/agent/team/[id]` | R | `change_business_settings` |
-| `POST /api/agent/team/[id]` | H | — |
-| `DELETE /api/agent/team/[id]/photo` | G | — |
-| `POST /api/agent/team/[id]/photo` | G | — |
+| `POST /api/agent/team/[id]` | R | `preview_change_business_settings` `change_business_settings` |
+| `DELETE /api/agent/team/[id]/photo` | R | `preview_change_business_settings` `change_business_settings` |
+| `POST /api/agent/team/[id]/photo` | H | Choose the local image on Team in TSP |
 | `GET /api/agent/team/pending` | R | `get_business_settings` |
 | `POST /api/agent/team/resend-invite` | H | — |
 | `GET /api/agent/to-do/assignees` | R | `get_sale_tasks` `get_personal_settings` |
@@ -2516,6 +2524,7 @@ After branch review and staging approval, use two separate disposable sales and 
 | “Show me the buyer conversation on this file. Leave it unread.” | Compare both sides with the staff pilot. Approve marking one side read separately. Approve a staff reply, try again after replacing the buyer and removing access. No client notification or chase. | — | — |
 | “Which details do I still need to check against my memorandum?” | Check one draft as its author. Approve only one detail. Compare another revision. The document still needs separate approval before sharing. | — | — |
 | “Could we start Exchange Day today and are both sides ready?” | Check UK working day, agreed completion date and the control on the file. Compare a previous buyer, one side ready and enquiries not required. Never assume authority or start an exchange. | — | — |
+| “Change this negotiator’s job title, then remove and reinstate them.” | Review one person and effect at a time. Check old sessions fail and earlier file access returns. Repeat as a negotiator, a different agency and a progression owner. | — | — |
 | “Am I using a photo? Restore my default avatar.” | Check the picture in TSP without passing a link or its contents into chat. Choose a new photo before approval and check that the old request cannot clear it. Approve a fresh reset only once. | — | — |
 | “Test my sending address, then remove my other pending address.” | Check the signed-in person, each address and separate approvals. Try a colleague's entry and a revoked domain. Check the held test, the removed entry and refusal of the previous link and code. | — | — |
 | “Where do I add my memorandum and is there already a matching copy?” | Open the right sale in TSP. Compare category and size. Recheck after a signed-in upload. Never infer the contents from the filename. | — | — |

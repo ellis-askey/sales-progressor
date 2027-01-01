@@ -564,6 +564,8 @@ export async function reviewAccountChange(subject: Subject, request: AccountChan
         : await businessPlan(db, me, request.change);
     const display = {
       heading: plan.heading, kind: "account" as const, propertyAddress: org.name, rows: plan.rows,
+      ...(request.action === "change_business_settings" && request.change.operation === "agencyMember"
+        ? { agencyMemberReview:{change:request.change,snapshot:hashPayload(plan.state)} } : {}),
       ...(request.action === "change_business_settings" && (request.change.operation === "invoicePayment" || request.change.operation === "invoiceOption" || request.change.operation === "sendClientInvoice")
         ? { invoiceReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
       ...(request.action === "change_business_settings" && request.change.operation === "emailDesign"

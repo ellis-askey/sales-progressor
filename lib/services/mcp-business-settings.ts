@@ -13,6 +13,8 @@ import { partnerPlan } from "./mcp-partners";
 import { connectionPlan } from "./mcp-agency-requests";
 import { invoicePaymentPlan, invoiceOptionPlan } from "./mcp-client-invoices";
 import { invoiceIssuePlan } from "./mcp-invoice-issue";
+import { hashPayload } from "@/lib/mcp/actions/persistence";
+import { safeActivityInput, activityCopy as safeTeamField } from "@/lib/mcp/secure-copy";
 import { wordingPlan } from "./mcp-automated-wording";
 
 type Operator = Membership & { id: string; firmName: string | null };
@@ -44,6 +46,68 @@ const inviteText = { auto: "Every new sale", agent_only: "Agency handovers only"
 const onOff = (value: boolean) => value ? "On" : "Off";
 
 // The management boundary is an agency director or an external owner.
+// Never include the image URL, credentials or session version in the assistant response.
+const changeFields = {
+  id:true, name:true, email:true, role:true, deactivatedAt:true, image:true, jobTitle:true,
+  directMobile:true, canViewAllFiles:true, sessionVersion:true, firmName:true,
+} as const;
+type AgencyMember = Prisma.UserGetPayload<{select:typeof changeFields}>;
+function memberVersion(agencyId:string, m:AgencyMember) {
+  return hashPayload({ agencyId,id:m.id,name:m.name,email:m.email,role:m.role,deactivatedAt:m.deactivatedAt,
+    image:m.image,jobTitle:m.jobTitle,directMobile:m.directMobile,canViewAllFiles:m.canViewAllFiles,
+    sessionVersion:m.sessionVersion,firmName:m.firmName });
+}
+
+async function agencyMemberPlan(db: Prisma.TransactionClient,user:Operator,
+  change:Extract<BusinessChange,{operation:"agencyMember"}>):Promise<AccountPlan>{
+  const agencyId=user.agencyId;
+  if(!agencyId || user.progressionBusinessId || user.role!=="director" || change.memberRef===user.id) throw new Error();
+  const {choice}=change;
+  const restoring=choice.kind==="reinstate";
+  const member=await db.user.findFirstOrThrow({where:{
+    id:change.memberRef, agencyId, isDemo:false, progressionBusinessId:null,
+    ...(restoring ? {role:"viewer" as const,deactivatedAt:{not:null}} :
+      {role:"negotiator" as const,deactivatedAt:null,...(user.firmName?{firmName:user.firmName}:{})}),
+  },select:changeFields});
+  if(change.version!==memberVersion(agencyId,member) || !safeActivityInput(member.email) ||
+      (member.name && !safeActivityInput(member.name)))throw new Error();
+  const rows=[{label:"Negotiator",value:member.name||"Name not set"},{label:"Email",value:member.email}];
+  let heading:string, body:string, data:Prisma.UserUpdateManyMutationInput;
+  if(choice.kind==="edit"){
+    const {field,value}=choice;
+    if((field==="name" && !value) || (value && !safeActivityInput(value)) ||
+        (member[field]??"")===value || (member[field] && !safeActivityInput(member[field] ?? "")))throw new Error();
+    const label={name:"Name",jobTitle:"Job title",directMobile:"Direct mobile"}[field];
+    rows.push({label:"Current "+label.toLowerCase(),value:member[field]||"Empty"},
+      {label:"New "+label.toLowerCase(),value:value||"Clear this field"});
+    heading="Change a negotiator’s details";
+    body="Update this field only. Sign-in and file access stay the same.";
+    data={[field]:value||null};
+  }else if(choice.kind==="removePhoto"){
+    if(!member.image)throw new Error();
+    heading="Remove a negotiator’s photo";
+    body="Show the default avatar. The stored file stays in place.";
+    data={image:null};
+  }else if(choice.kind==="remove"){
+    heading="Remove a negotiator from the team";
+    body="This stops sign-in and ends existing sessions. History stays attributed to this person. A director can reinstate them later.";
+    data={role:"viewer",deactivatedAt:new Date(),sessionVersion:{increment:1}};
+  }else{
+    heading="Reinstate a negotiator";
+    body="This allows the person to sign in again with their previous file access. Check that access before approving.";
+    rows.push({label:"File access",value:member.canViewAllFiles?"All agency files":"Assigned files"});
+    data={role:"negotiator",deactivatedAt:null};
+  }
+  return {heading,rows,bodyLabel:"Effect",body,state:{agencyId,version:change.version},
+    apply:async()=>{
+      const {count}=await db.user.updateMany({
+        where:{...member,agencyId,isDemo:false,progressionBusinessId:null},data,
+      });
+      if(count!==1)throw new Error();
+      return {paths:[["/agent","layout"],["/agent/account/team"]]};
+    }};
+}
+
 // Neither scope.kind === business nor canViewAllFiles alone confers this right.
 // The Team screen merges both roles newest first. Keep expired entries
 // until accepted or cancelled. Page the union without reading invite tokens.
@@ -86,12 +150,28 @@ export async function businessSnapshot(db: Prisma.TransactionClient, user: Opera
         autoChainInvitesEnabled: true, autoInviteOnAgentAdd: true, autoInviteOnOwnAdd: true } });
   const members = await db.user.findMany({
     where: director
-      ? { agencyId, role: { in: ["director", "negotiator"] }, ...(user.firmName ? { firmName: user.firmName } : {}) }
+      ? { agencyId, isDemo:false, progressionBusinessId:null, role: { in: ["director", "negotiator"] }, ...(user.firmName ? { firmName: user.firmName } : {}) }
       : { progressionBusinessId: businessId, role: "sales_progressor" },
-    select: { id: true, name: true, role: true, progressionBusinessRole: true, email: true, canViewAllFiles: true, deactivatedAt: true },
+    select: {
+      id: true, name: true, email: true, role: true, progressionBusinessRole: true,
+      canViewAllFiles: true, deactivatedAt: true, image: director, jobTitle: director,
+      directMobile: director, sessionVersion: director, firmName: director,
+    },
     orderBy: [{ name: "asc" }, { id: "asc" }],
   });
+  const removed = director ? await db.user.findMany({
+    where:{agencyId,role:"viewer",deactivatedAt:{not:null},progressionBusinessId:null,isDemo:false},
+    select:changeFields,orderBy:[{deactivatedAt:"desc"},{id:"asc"}],
+  }) : [];
+  const removedMembers=removed.map(m=>({
+    memberRef:m.id,name:m.name && safeTeamField(m.name),email:safeTeamField(m.email),removedAt:m.deactivatedAt,canViewAllFiles:m.canViewAllFiles,
+    version:memberVersion(agencyId!,m),
+  }));
   const team = members.map(member => ({
+    ...(director && member.role==="negotiator" && !member.deactivatedAt ? {
+      version:memberVersion(agencyId!,member), jobTitle:member.jobTitle && safeTeamField(member.jobTitle), directMobile:member.directMobile && safeTeamField(member.directMobile),
+      hasPhoto:!!member.image,
+    } : {}),
     memberRef: member.id, name: member.name, email: member.email, role: director ? member.role : member.progressionBusinessRole,
     canViewAllFiles: member.canViewAllFiles, removed: !!member.deactivatedAt,
     canChangeAccess: !member.deactivatedAt && member.id !== user.id &&
@@ -107,7 +187,7 @@ export async function businessSnapshot(db: Prisma.TransactionClient, user: Opera
     preview: "Choose Open the example on the signed-in Client portal settings page. This is an example sale.",
     ...(director ? { emailExplanationAvailable: explainEnabled } : {}),
   };
-  return { organisation: director ? "agency" : "progression business", settings, portalPolicy, team, automation };
+  return { organisation: director ? "agency" : "progression business", settings, portalPolicy, team, automation, ...(director?{removedMembers}:{}) };
 }
 
 export async function businessPlan(db: Prisma.TransactionClient, user: Operator, change: Exclude<BusinessChange, TemplateChange | { operation: "welcomeCall" | "clientSignature" }>): Promise<AccountPlan> {
@@ -115,6 +195,7 @@ export async function businessPlan(db: Prisma.TransactionClient, user: Operator,
   if (change.operation === "automatedWording") return wordingPlan(db, user, change);
   const agencyId = user.agencyId;
   const businessId = user.progressionBusinessId;
+  if (change.operation === "agencyMember") return agencyMemberPlan(db,user,change);
   if (change.operation === "invoicePayment") return invoicePaymentPlan(db, user, change);
   if (change.operation === "sendClientInvoice") return invoiceIssuePlan(db, user, change);
   if (change.operation === "invoiceOption") return invoiceOptionPlan(db, user, change);

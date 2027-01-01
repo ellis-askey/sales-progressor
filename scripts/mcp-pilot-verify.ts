@@ -13848,6 +13848,91 @@ async function main() {
       const negotiator = await prisma.user.create({ data: { role: "negotiator", name: "Synthetic colleague",
         email: "script@example.invalid", agencyId: FIC.agencyA, mcpEnabled: true } });
       const colleague = (await login(negotiator.id, negotiator.sessionVersion, extraScope, ["personal:settings"])).access_token;
+      if (process.argv.includes("--agency-member")) {
+        const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+        const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+        const earlier = await login(id, user.sessionVersion, extraScope, ["business:admin"]);
+        await prisma.mcpOAuthGrant.update({where:{id:earlier.grantId},data:{
+          accountBinding:JSON.stringify(["agency",FIC.agencyA,"director",24])}});
+        check("Earlier team permissions require a new connection for removed members and contact details",
+          (await rpc("tools/list",{},earlier.access_token)).status===401);
+        const { firmName } = await prisma.user.findUniqueOrThrow({ where: { id }, select: { firmName: true } });
+        const image = "https://avatar.example.invalid/team-photo";
+        const target = await prisma.user.create({ data: { agencyId: FIC.agencyA, firmName, role: "negotiator",
+          name: "Example negotiator", email: "team-change@example.invalid", canViewAllFiles: true, image, mcpEnabled: true } });
+        const member = await login(target.id, target.sessionVersion, extraScope, ["personal:settings"]);
+        const action = "change_business_settings";
+        const list = () => invoke(readExtras.access_token, "get_business_settings");
+        const find = (rows: {memberRef:string; version:string}[]) => rows.find(x => x.memberRef === target.id);
+        const entry = async (removed = false) => {
+          const snapshot = await list();
+          return find(removed ? snapshot.removedMembers : snapshot.team);
+        };
+        const readTarget = () => prisma.user.findUniqueOrThrow({ where: { id: target.id } });
+        const propose = async (choice:object, removed=false) => ({ operation:"agencyMember", memberRef:target.id,
+          version:(await entry(removed))!.version, choice });
+        const identity = { kind:"edit", field:"name", value:"New colleague name" };
+        const change = await propose(identity);
+        const refused = async (item:object) => !(await invoke(extras.access_token,"preview_"+action,{change:item})).approvalRef;
+        check("Team changes need agency management and a current negotiator in the same agency",
+          await blocked(member.access_token,"preview_"+action) && await blocked(readExtras.access_token,"preview_"+action) &&
+          await refused({...change,memberRef:id}) && await refused({...change,memberRef:FIC.userBDirector}) &&
+          await refused({...change,choice:{kind:"reinstate"}}) && await refused({...change,version:"old"}) &&
+          !JSON.stringify(await list()).includes(image));
+        const draft = await previewAccount(action,change);
+        const pending = await loadApproval(prisma,draft.approvalRef);
+        assert(pending && await canReviewApproval(pending,id) && !await canReviewApproval(pending,target.id));
+        await prisma.user.update({where:{id:target.id},data:{jobTitle:"Initial title"}});
+        check("Changing details during review invalidates old team reviews",
+          !await canReviewApproval(pending,id) && await refused(change));
+        const edit = await previewAccount(action,await propose(identity));
+        await approve(edit.approvalRef);
+        check("An approved name edit cannot remove a member, transfer to another grant or run twice",
+          !(await edit.apply(await propose({kind:"remove"}))).executed &&
+          !(await edit.apply(await propose(identity),grants.get("business:admin")!)).executed &&
+          (await edit.apply()).executed && !(await edit.apply()).executed &&
+          (await readTarget()).name===identity.value && (await readTarget()).jobTitle==="Initial title");
+        const confirm = async (item:object) => {
+          const draft = await previewAccount(action,item);
+          assert(!(await draft.apply()).executed);
+          await approve(draft.approvalRef);
+          assert((await draft.apply()).executed && !(await draft.apply()).executed);
+        };
+        await confirm(await propose({kind:"edit",field:"jobTitle",value:""}));
+        await confirm(await propose({kind:"edit",field:"directMobile",value:"07700 900123"}));
+        const photo = await previewAccount(action,await propose({kind:"removePhoto"}));
+        await approve(photo.approvalRef);
+        await prisma.user.update({where:{id:target.id},data:{image:image+"?replacement"}});
+        check("A changed team photo stays in place after a stale approval", !(await photo.apply()).executed &&
+          (await readTarget()).image===image+"?replacement" && !JSON.stringify(photo).includes(image));
+        await confirm(await propose({kind:"removePhoto"}));
+        const edited = await readTarget();
+        check("Approved edits clear only selected fields, without changing access",
+          edited.image===null && edited.jobTitle===null && edited.directMobile==="07700 900123" && edited.canViewAllFiles);
+        const removal = await propose({kind:"remove"});
+        await confirm(removal);
+        const former = await readTarget();
+        check("Deactivation preserves identity, closes live sessions and prevents duplicate removal",
+          former.role==="viewer" && !!former.deactivatedAt && former.sessionVersion===target.sessionVersion+1 &&
+          !await entry() && !!await entry(true) && await refused(removal) &&
+          (await rpc("tools/list",{},member.access_token)).status===401);
+        const restore = await propose({kind:"reinstate"},true);
+        const reinstate = await previewAccount(action,restore);
+        await approve(reinstate.approvalRef);
+        await prisma.user.update({where:{id:target.id},data:{canViewAllFiles:false}});
+        check("A changed access level needs a new reinstatement decision", !(await reinstate.apply()).executed &&
+          (await readTarget()).role==="viewer");
+        await confirm(await propose({kind:"reinstate"},true));
+        const returned=await readTarget();
+        const previousSession = await rpc("tools/list", {}, member.access_token);
+        const currentSession = await login(target.id, returned.sessionVersion, extraScope, ["personal:settings"]);
+        check("Reinstatement preserves current file limits and cannot revive the previous session",
+          returned.role==="negotiator" && !returned.deactivatedAt && !returned.canViewAllFiles &&
+          returned.sessionVersion===former.sessionVersion &&
+          !!await entry() && !await entry(true) && await refused(restore) &&
+          previousSession.status===403 && (await previousSession.json()).error?.code===-32003 &&
+          (await rpc("tools/list",{},currentSession.access_token)).status===200);
+      }
       if(process.argv.includes("--personal-photo")){
         const photo = async(token=readExtras.access_token)=>(await invoke(token,"get_personal_settings")).profilePhoto;
         const action="change_personal_settings";
