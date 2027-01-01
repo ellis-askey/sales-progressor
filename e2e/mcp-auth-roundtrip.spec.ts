@@ -526,6 +526,25 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     expect(await notices()).toEqual([]);
     console.log("Signed-in chain reply left the sale active, cleared the warning and sent no email.");
 
+    const roster=js<{subject:string;chain:object;progress:string;recipients:{ref:string;name:string}[]}>(
+      await account.callTool({name:"prepare_email",arguments:{saleRef:env.saleRef,chain:{shareLatest:true}}}));
+    expect(JSON.stringify(roster)).not.toMatch(/@|Withdrawn solicitor/);
+    const group={saleRef:env.saleRef,subject:roster.subject,body:"Please confirm the latest position.",compose:{
+      chain:roster.chain,to:[roster.recipients.find(p=>p.name==="Browser Agent")!.ref],
+      cc:[roster.recipients.find(p=>p.name==="Review Solicitor")!.ref]}};
+    const groupReview=js<{approvalUrl:string;approvalRef:string}>(
+      await account.callTool({name:"preview_email",arguments:group}));
+    await page.goto(groupReview.approvalUrl);
+    await expect(page.getByText(/browser-agent@fic\.example/)).toBeVisible();
+    await expect(page.getByText(/review-firm@fic\.example/)).toBeVisible();
+    await expect(page.getByText(/Includes your sale’s progress/)).toBeVisible();
+    await expect(page.getByText(/Conveyancing just getting underway/)).toBeVisible();
+    await page.getByRole("button",{name:"Approve",exact:true}).click();
+    await expect(page.getByRole("heading",{name:"Action approved"})).toBeVisible();
+    expect(js(await account.callTool({name:"send_email",arguments:{...group,approvalRef:groupReview.approvalRef}})))
+      .toMatchObject({executed:true,toCount:1,ccCount:1,delivery:"intercepted_held"});
+    console.log("Private chain email review named the agent and solicitor, showed the update and held delivery.");
+
     const wording = { kind: "step", code: "PM9", side: "purchaser", tenure: "freehold", method: "mortgage" };
     const readUpdate = async () => js<{ automatedWording: { version: string; effective: { subject: string } } }>(
       await account.callTool({ name: "get_business_settings", arguments: { section: "automatedWording", wording } })).automatedWording;

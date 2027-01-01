@@ -50,6 +50,12 @@ export async function canReviewApproval(a: ApprovalRecord, uid: string): Promise
       const fresh = await prepareImport({ identity, grantId: a.grant_id }, saleImport.parse(a.display.importReview.change));
       return !!fresh.display && isDeepStrictEqual(fresh.display, a.display);
     }
+    if (a.display?.chainCompose) {
+      if (live.action !== "send_email" || live.saleId !== a.display.chainCompose.request.saleRef) return false;
+      const { currentChainComposition } = await import("@/lib/services/mcp-composed-mail");
+      const fresh = await currentChainComposition({ mcp, scope, actor: { ...actor, grantId: a.grant_id } }, a.display.chainCompose.request);
+      return isDeepStrictEqual(fresh, a.display);
+    }
     if (a.display?.chainMail) {
       if (live.action !== "send_email" || live.saleId !== a.display.chainMail.request.saleRef) return false;
       const { currentAgentMail } = await import("@/lib/services/mcp-chain-agent-mail");

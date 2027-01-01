@@ -98,7 +98,12 @@ async function main() {
           status:"active",nextDueDate:new Date()}});
         await app.chaseTask.create({data:{transactionId,reminderLogId:log.id,dueDate:new Date()}});
       }
-      await app.propertyTransaction.update({ where: { id: FIC.saleX2 }, data: { agentUserId: pilot.id } });
+      await app.propertyTransaction.update({ where: { id: FIC.saleX2 }, data: { agentUserId: pilot.id, chainLinkId:"fic-link-x2" } });
+      await app.chainNodeSolicitor.create({data:{chainLinkId:lostPurchase.id,side:"buyer",sideKey:"agency:"+FIC.agencyA,
+        firmName:"Prior Firm",handlerName:"Withdrawn solicitor",handlerEmail:"withdrawn@fic.example"}});
+      const agentSide=await app.chainLink.findFirstOrThrow({where:{chainId:chainHome.chainId,stubAgentName:"Browser Agent"}});
+      await app.chainNodeSolicitor.create({data:{chainLinkId:agentSide.id,side:"seller",sideKey:"agency:"+FIC.agencyA,
+        firmName:"Review Firm",handlerName:"Review Solicitor",handlerEmail:"review-firm@fic.example"}});
       await app.clientMoveInfo.upsert({
         where: { transactionId_side: { transactionId: FIC.saleX2, side: "vendor" } },
         create: { transactionId: FIC.saleX2, side: "vendor", onwardMortgageOfferExpiry: new Date(Date.now() + 7 * 86400000) },

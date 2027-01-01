@@ -18,6 +18,8 @@
 // file's own strip uses — so the two can never disagree.
 
 import { prisma } from "@/lib/prisma";
+import type { Prisma } from "@prisma/client";
+import { forRound, milestoneScopeWhere } from "@/lib/services/milestone-scope";
 import {
   resolveDisplayStages,
   type MilestoneRowForStages,
@@ -116,13 +118,17 @@ const NEXT_PHRASE: Record<DisplayStageKey, string> = {
  * replace it on a re-click) — the full chain email wraps this plus its questions
  * in a single such block.
  */
-export async function buildSaleShareSummary(transactionId: string): Promise<string | null> {
-  const tx = await prisma.propertyTransaction.findUnique({
+export async function buildSaleShareSummary(transactionId: string, reader?: {
+  db: Prisma.TransactionClient; activeBuyerRoundId: string | null;
+}): Promise<string | null> {
+  const db = reader?.db ?? prisma;
+  const tx = await db.propertyTransaction.findUnique({
     where: { id: transactionId },
     select: {
       propertyAddress: true,
       purchaseType: true,
       milestoneCompletions: {
+        ...(reader ? { where: milestoneScopeWhere(forRound(reader.activeBuyerRoundId, transactionId)) } : {}),
         select: {
           state: true,
           completedAt: true,

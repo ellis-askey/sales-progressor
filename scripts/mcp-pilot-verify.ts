@@ -380,6 +380,153 @@ async function main() {
       check("The queue drain leaves one unsent email on hold with a correspondence record", drained.sent === 0 &&
         drained.skipped === 1 && row.sentAt === null && row.errorAt === null && !!row.outboundMessageId);
       const other = await login();
+      if (process.argv.includes("--chain-composer")) {
+        const { matchesReviewedCompose } = await import("@/lib/services/mcp-composed-mail");
+        const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
+        const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
+        const { buildSaleShareSummary } = await import("@/lib/chain/share-summary");
+        const saleRef=FIC.saleX1, chainId=link.chainId;
+        const invoke = async (name:string, args:object, token=first.access_token) => {
+          const parts=await call(name,{saleRef,...args},token);
+          return JSON.parse(parts[1]?.text ?? "{}");
+        };
+        const prepare=(shareLatest=true,extra:object={},token?:string)=>invoke("prepare_email",{chain:{shareLatest},...extra},token);
+        const preview=(data:object)=>invoke("preview_email",data);
+        const set=(id:string,data:object)=>prisma.chainLink.update({where:{id},data});
+        const sale=(data:object)=>prisma.propertyTransaction.update({where:{id:saleRef},data});
+        const stub=(position:number,stubPropertyAddress:string|null,stubAgentName:string,stubAgentEmail:string|null,createdByUserId=id)=>
+          prisma.chainLink.create({data:{chainId,position,createdByUserId,stubPropertyAddress,stubAgentName,stubAgentEmail}});
+        await set(link.id,{claimedByUserId:id});
+        await set("fic-link-x2",{claimedByUserId:FIC.user2fa});
+        await prisma.propertyTransaction.update({where:{id:FIC.saleX2},data:{chainLinkId:"fic-link-x2"}});
+        const one=await stub(0,"1 Draft Street, Sample Town","Neighbour One","agent@fic.example");
+        const missing=await stub(3,"3 Reply Road, Example","Missing Agent",null);
+        const hidden=await stub(4,"4 Other Place, Example","Private Name","private@fic.example",FIC.userBDirector);
+        await stub(5,null,"Searching client","applicant@fic.example");
+        await stub(6,"6 Other Lane, Example","Wrong role","vendor-x1@fic.example");
+        const saved=async(chainLinkId:string,agencyId:string,handlerName:string,handlerEmail:string)=>
+          prisma.chainNodeSolicitor.create({data:{chainLinkId,sideKey:"agency:"+agencyId,side:"buyer",firmName:"Sample Firm",handlerName,handlerEmail}});
+        const note=await saved(one.id,FIC.agencyA,"Sample Solicitor","firm@fic.example");
+        await saved(missing.id,FIC.agencyA,"Duplicate Solicitor","FIRM@fic.example");
+        await saved(hidden.id,FIC.agencyB,"Other solicitor","secret@fic.example");
+        const defs=await prisma.milestoneDefinition.findMany();
+        const stamp=(code:string,buyerRoundId:string|null)=>prisma.milestoneCompletion.create({data:{
+          transactionId:saleRef,milestoneDefinitionId:defs.find(d=>d.code===code)!.id,buyerRoundId,state:"complete",completedAt:new Date()}});
+        const former=await prisma.buyerRound.create({data:{transactionId:saleRef,roundNumber:2,status:"superseded"}});
+        await stamp("PM11",former.id);
+        await stamp("PM5",FIC.roundX1);
+        await stamp("VM7",null);
+        const read=await prepare(true,{},readonly.access_token);
+        const app=await buildSaleShareSummary(saleRef);
+        const { chainEmailDraftFor }=await import("@/lib/services/chain-email-draft");
+        const session={user:await prisma.user.findUniqueOrThrow({where:{id}}),expires:"2999-01-01T00:00:00Z"};
+        const native=await chainEmailDraftFor(session as unknown as import("next-auth").Session,saleRef,false);
+        assert(native.ok);
+        console.log("TSP agent list includes client still searching and client address",
+          native.draft.agents.some(p=>p.email==="applicant@fic.example"),
+          native.draft.agents.some(p=>p.email==="vendor-x1@fic.example"));
+        check("Chain subject matches the TSP composer. No founder-only questions or contact details",
+          native.draft.subject===read.subject && !JSON.stringify(read).includes("canComposeFullChain"));
+        console.log("Earlier mortgage offer in native summary and connector",!!app?.includes("Mortgage offer received"),
+          !!read.progress?.includes("Mortgage offer received"));
+        const ref=(list:typeof read,name:string)=>list.recipients?.find((p:{name:string})=>p.name===name)?.ref;
+        check("Visible agents and one copy of our solicitor, no private names, addresses or client masquerading as agent",
+          !!ref(read,"Neighbour One") && !!ref(read,"Tara Twofactor") && !!ref(read,"Sample Solicitor") &&
+          read.recipients.length===3 && !JSON.stringify(read).match(/@|Private Name|Other solicitor|Searching client|Wrong role|Duplicate Solicitor/) &&
+          read.needsAgentEmail.length===1 && read.needsAgentEmail[0].nodeRef===missing.id);
+        check("Street-line subject and current sale summary without a prior offer, money or client data",
+          read.subject.includes("1 Draft St") && read.subject.includes("2 Onward St") && !read.subject.includes("Sample Town") &&
+          read.progress.includes("Mortgage application submitted") && read.progress.includes("Draft contract pack issued") &&
+          !read.progress.match(/Mortgage offer received|500000|Vendor-X|Buyer-X/));
+        const plain=await prepare(false);
+        check("Can omit progress. Wrong file and mixed client or chase requests refuse",
+          !plain.progress && !plain.chain.shareLatest && !(await prepare(true,{saleRef:FIC.saleB1})).recipients &&
+          !(await prepare(true,{recipientContactId:buyer.id})).recipients &&
+          !(await prepare(true,{chainChase:{kind:"neighbour",direction:"onward"}})).recipients);
+        const scheduledFor=new Date(Date.now()+2*86400000).toISOString();
+        const send=(d:typeof read)=>({subject:d.subject,body:"Please confirm your progress.",compose:{chain:d.chain,scheduledFor,
+          to:[ref(d,"Neighbour One")],cc:[ref(d,"Sample Solicitor")],bcc:[ref(d,"Tara Twofactor")]}});
+        const review=async(data:object)=>{
+          const approvalRef=(await preview(data)).approvalRef;
+          assert(approvalRef,"Expected chain email preview");
+          const record=await loadApproval(prisma,approvalRef);
+          assert(record && await canReviewApproval(record,id) && !await canReviewApproval(record,FIC.userBDirector));
+          return {record,display:JSON.stringify(record.display), approve:()=>simulateReview(approvalRef),
+            execute:(token=first.access_token,input=data)=>invoke("send_email",{...input,approvalRef},token)};
+        };
+        const input=send(read);
+        const choice=(ref:string)=>({...input,compose:{...input.compose,to:[ref]}});
+        check("No raw or forged email recipient and no automatic progress upgrade",
+          !(await preview(choice("agent@fic.example"))).approvalRef && !(await preview(choice(hidden.id))).approvalRef &&
+          !(await preview({...input,compose:{...input.compose,chain:{...read.chain,shareLatest:false}}})).approvalRef);
+        const outdated=await review(input);
+        await set(one.id,{stubAgentEmail:"new@fic.example"});
+        check("A changed agent address invalidates the private page and earlier choices",
+          !await canReviewApproval(outdated.record,id) && !(await preview(input)).approvalRef);
+        await set(one.id,{stubAgentEmail:"agent@fic.example"});
+        const scheduled=await review(input);
+        check("TSP names all three addresses and shows the complete progress text before approval",
+          ["agent@fic.example","firm@fic.example",FIC.email2fa,"Mortgage application submitted","Please confirm your progress."].every(t=>scheduled.display.includes(t)) &&
+          !(await scheduled.execute()).executed);
+        assert(await scheduled.approve());
+        check("A different client and changed message are refused",!(await scheduled.execute(other.access_token)).executed &&
+          !(await scheduled.execute(first.access_token,{...input,body:"Change it"})).executed);
+        const result=await scheduled.execute();
+        const row=await prisma.outboundEmailQueue.findUniqueOrThrow({where:{id:result.queueId}});
+        const payload=row.payload as {text:string;html:string;to:string[];cc:string[];bcc:string[]};
+        check("Schedule once, preserve To Cc Bcc, revalidate against the reviewed message and hold delivery",
+          result.delivery==="intercepted_held" && payload.to.join()==="agent@fic.example" &&
+          payload.cc.join()==="firm@fic.example" && payload.bcc.join()===FIC.email2fa &&
+          payload.text.split("Mortgage application submitted").length===2 && payload.html.includes("Draft contract pack issued") &&
+          !row.sentAt && await matchesReviewedCompose(row) && !(await scheduled.execute()).queueId);
+        const simple=await review(send(plain));
+        assert(await simple.approve());
+        const basic=await prisma.outboundEmailQueue.findUniqueOrThrow({where:{id:(await simple.execute()).queueId}});
+        check("Omitted progress is absent from both versions",!JSON.stringify(basic.payload).includes("Mortgage application") &&
+          await matchesReviewedCompose(basic));
+        await prisma.user.update({where:{id:FIC.user2fa},data:{emailUnsubscribedAt:new Date()}});
+        check("Agent email opt-out prevents later delivery and removes the choice",
+          !await matchesReviewedCompose(row) && !ref(await prepare(),"Tara Twofactor"));
+        await prisma.user.update({where:{id:FIC.user2fa},data:{emailUnsubscribedAt:null}});
+        await prisma.chainNodeSolicitor.update({where:{id:note.id},data:{handlerEmail:"different@fic.example"}});
+        check("New solicitor details block stale delivery",!await matchesReviewedCompose(row));
+        await prisma.chainNodeSolicitor.update({where:{id:note.id},data:{handlerEmail:"firm@fic.example"}});
+        await sale({activeBuyerRoundId:former.id});
+        check("Changing buyer blocks delivery even without progress",!await matchesReviewedCompose(row) && !await matchesReviewedCompose(basic));
+        await sale({activeBuyerRoundId:FIC.roundX1});
+        await stamp("PM11",FIC.roundX1);
+        check("Later mortgage offer invalidates only the version sharing progress",
+          !await matchesReviewedCompose(row) && await matchesReviewedCompose(basic) && !(await preview(input)).approvalRef &&
+          (await prepare()).progress.includes("Mortgage offer received"));
+        await set(one.id,{stubPropertyAddress:null});
+        check("Removing the property leaves no hidden recipient and invalidates delivery",
+          !ref(await prepare(),"Neighbour One") && !await matchesReviewedCompose(basic));
+        const negotiator=await prisma.user.create({data:{name:"Chain composer negotiator",email:"compose-neg@fic.example",
+          role:"negotiator",agencyId:FIC.agencyA,canViewAllFiles:false,mcpEnabled:true}});
+        const limited=(await login(negotiator.id,negotiator.sessionVersion)).access_token;
+        const firm=await prisma.solicitorFirm.create({data:{name:"Linked firm"}});
+        const handler=await prisma.solicitorContact.create({data:{firmId:firm.id,name:"Linked Solicitor",email:"linked@fic.example"}});
+        const adjacent=(data:object)=>prisma.propertyTransaction.update({where:{id:FIC.saleX2},data});
+        await adjacent({vendorSolicitorFirmId:firm.id,vendorSolicitorContactId:handler.id});
+        await sale({agentUserId:negotiator.id});
+        const restricted=await prepare(false,{},limited);
+        check("A director sees a second permitted file’s solicitor. A negotiator on just our file cannot see that contact or the adjacent prefill",
+          !!ref(await prepare(false),"Linked Solicitor") && !!ref(restricted,"Sample Solicitor") && !ref(restricted,"Linked Solicitor"));
+        await adjacent({agentUserId:negotiator.id});
+        check("An eligible second file adds its real solicitor once",
+          (await prepare(false,{},limited)).recipients.filter((r:{name:string})=>r.name==="Linked Solicitor").length===1);
+        await prisma.solicitorContact.update({where:{id:handler.id},data:{isDemo:true}});
+        check("Demo solicitor from an old assignment is hidden",!ref(await prepare(false),"Linked Solicitor"));
+        await prisma.solicitorContact.update({where:{id:handler.id},data:{isDemo:false}});
+        const anotherFirm=await prisma.solicitorFirm.create({data:{name:"Different firm"}});
+        await adjacent({vendorSolicitorFirmId:anotherFirm.id});
+        check("Handler from another firm cannot become a chain recipient",!ref(await prepare(false),"Linked Solicitor"));
+        await sale({agentUserId:null});
+        check("Lost file rights remove the whole list",!(await prepare(false,{},limited)).recipients);
+        check("Nothing handed to a provider",!(await drainOutboundQueue()).sent && !await prisma.agentEmailLog.count());
+        console.log("CHAIN COMPOSER CHECKS PASSED",passed);
+        return;
+      }
       if (process.argv.includes("--chain-responses")) {
         const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
         const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
