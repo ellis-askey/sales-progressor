@@ -156,8 +156,9 @@ export async function sendAgentEmail(params: SendAgentEmailParams) {
   // Send first; a send failure propagates exactly as with a bare sendEmail.
   const result = await sendEmail({ to, subject, text, html, from, replyTo, cc, emailType, templateVersion, attachments, audienceBucket: bucket });
 
-  // If the bucket is switched off the send was skipped; don't log it as sent.
-  if (isSuppressed(result)) return result;
+  // A reserved address returns no handoff. Do not create sent history
+  // for a skipped chain chase, including when the bucket is switched off.
+  if (isSuppressed(result) || (kind === "chain_neighbour_chase" && !result)) return result;
 
   // Then log, best-effort. Never let a logging failure surface to the caller.
   try {

@@ -18,7 +18,9 @@
 import { prisma } from "@/lib/prisma";
 import { getOnwardTrackerView } from "@/lib/services/onward";
 import { sendAgentEmail } from "@/lib/email/agent-log";
-import { resolveSenderForTransaction } from "@/lib/email";
+import { isSuppressed, resolveSenderForTransaction } from "@/lib/email";
+import type { Prisma } from "@prisma/client";
+import { z } from "zod";
 import { resolveEmailSignature } from "@/lib/email/signature";
 import { sanitizeChaseBodyHtml } from "@/lib/email/sanitize-signature";
 import { shouldAddSignOff } from "@/lib/email/sign-off";
@@ -189,7 +191,7 @@ export type NeighbourChaseContext = {
   neighbourAddress: string | null;
   stepName: string | null;
   lastChasedAt: Date | null;
-  ccCandidates: { name: string; email: string }[];
+  ccCandidates: ChainCopy[];
 };
 
 export type NeighbourContextResult =
@@ -208,7 +210,7 @@ export async function getNeighbourChaseContext(
   const resolved = await resolveNeighbourChaseTarget(transactionId, direction);
   if (!resolved.ok) return { ok: false, reason: resolved.reason };
   const { target } = resolved;
-  const ccCandidates = await resolveCcClients(transactionId, direction);
+  const ccCandidates = await resolveCcClients(transactionId, direction, target.neighbourAgentEmail);
   return {
     ok: true,
     context: {
@@ -270,22 +272,63 @@ async function agencyBrand(transactionId: string): Promise<string> {
   return tx?.agency?.name ?? "Sales Progressor";
 }
 
-// Our own clients on this file who have a stake in this far-side chase — the
-// seller(s) (onward) or buyer(s) (related). Offered as an optional CC so the
-// agent can keep their own clients in the loop. Returns ALL principal contacts
-// on that side that have an email (e.g. joint sellers or a buyer couple), so the
-// agent can copy everyone in one go — never a helper.
-async function resolveCcClients(
-  transactionId: string,
-  direction: NeighbourChaseDirection,
-): Promise<{ name: string; email: string }[]> {
-  const roleType = direction === "onward" ? "vendor" : "purchaser";
-  const contacts = await prisma.contact.findMany({
-    where: { propertyTransactionId: transactionId, roleType, isPrincipal: { not: false }, email: { not: null } },
-    select: { name: true, email: true },
-    orderBy: { createdAt: "asc" },
+// Resolve a copy list only for an already-authorised sale. Use the same rule
+// for the drawer, both server sends and the connected-assistant review.
+export type ChainCopy = { id: string; name: string; email: string };
+export type ChainRecipients = {
+  reviewedTo: string | null;
+  reviewedCopies?: ChainCopy[];
+  includeCc?: boolean;
+};
+const normalAddress = (email?: string | null) => email?.trim().toLowerCase() ?? "";
+const validAddress = z.string().max(254).email();
+
+export async function chainCopyPlan(db: Prisma.TransactionClient, transactionId: string,
+  direction: NeighbourChaseDirection, to: string | null) {
+  const tx = await db.propertyTransaction.findUniqueOrThrow({
+    where: { id: transactionId },
+    select: {
+      activeBuyerRoundId: true, clientEmailsPaused: true, purchaserEmailsPaused: true, vendorEmailsPaused: true,
+      activeBuyerRound: { select: { status: true, transactionId: true } },
+      buyerRounds: { take: 1, select: { id: true } },
+      contacts: { where: { roleType: { in: ["vendor", "purchaser"] } },
+        select: { id: true, name: true, roleType: true, isPrincipal: true, buyerRoundId: true,
+          email: true, emailsPausedAt: true, unsubscribedAt: true, emailBouncedAt: true },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
+    },
   });
-  return contacts.flatMap((c) => (c.email ? [{ name: c.name, email: c.email }] : []));
+  const agent = normalAddress(to);
+  const agentIsClient = !!agent && tx.contacts.some(c => normalAddress(c.email) === agent);
+  const seller = direction === "onward";
+  const buyerActive = tx.activeBuyerRoundId
+    ? tx.activeBuyerRound?.transactionId === transactionId && tx.activeBuyerRound?.status === "active"
+    : !tx.buyerRounds.length;
+  const clients = tx.contacts.filter(c => c.roleType === "vendor" || (buyerActive && c.buyerRoundId === tx.activeBuyerRoundId));
+  const paused = tx.clientEmailsPaused || (seller ? tx.vendorEmailsPaused : tx.purchaserEmailsPaused);
+  const cc = paused || agentIsClient ? [] : clients.filter(c => c.roleType === (seller ? "vendor" : "purchaser") &&
+    c.isPrincipal && !c.emailsPausedAt && !c.unsubscribedAt && !c.emailBouncedAt &&
+    validAddress.safeParse(normalAddress(c.email)).success &&
+    clients.every(other => other.id === c.id || normalAddress(other.email) !== normalAddress(c.email)))
+    .map(c => ({id: c.id, name: c.name, email: normalAddress(c.email)}));
+  return { cc, agentIsClient, round: tx.activeBuyerRoundId };
+}
+
+async function resolveCcClients(transactionId: string, direction: NeighbourChaseDirection, to: string | null) {
+  return (await chainCopyPlan(prisma, transactionId, direction, to)).cc;
+}
+
+// The client supplies the displayed selection only as a comparison. Never
+// send to an address taken from this request or silently extend the audience.
+async function verifiedCopies(input: ChainRecipients, transactionId: string,
+  direction: NeighbourChaseDirection, agent: string) {
+  if (!validAddress.safeParse(agent.trim()).success || normalAddress(input.reviewedTo) !== normalAddress(agent)) return null;
+  const { cc, agentIsClient } = await chainCopyPlan(prisma, transactionId, direction, agent);
+  if (agentIsClient) return null;
+  if (!input.includeCc) return [];
+  const seen = input.reviewedCopies;
+  if (!cc.length || !Array.isArray(seen) || seen.length !== cc.length ||
+      !cc.every((c,i) => c.id === seen[i]?.id && c.name === seen[i].name && c.email === seen[i].email)) return null;
+  return cc;
 }
 
 export type NeighbourDraft = {
@@ -297,7 +340,7 @@ export type NeighbourDraft = {
   lastChasedAt: Date | null;
   // The clients we could CC (seller(s)/buyer(s) on this file) that have an email.
   // The drawer shows a default-off "CC {names}" toggle when the list is non-empty.
-  ccCandidates: { name: string; email: string }[];
+  ccCandidates: ChainCopy[];
 };
 
 export type DraftNeighbourResult =
@@ -320,7 +363,7 @@ export async function draftNeighbourChase(
   if (!resolved.ok) return { ok: false, reason: resolved.reason };
   const { target } = resolved;
 
-  const ccCandidates = await resolveCcClients(transactionId, direction);
+  const ccCandidates = await resolveCcClients(transactionId, direction, target.neighbourAgentEmail);
   const displayAgency = await agencyBrand(transactionId);
 
   const toneKey = TONE_KEY_MAP[tone] ?? "professional";
@@ -381,15 +424,15 @@ export function wrapEmailHtml(bodyHtml: string, signatureHtml: string): string {
 }
 
 export type SendNeighbourResult =
-  | { ok: true; toEmail: string }
-  | { ok: false; reason: NeighbourChaseReason | "empty_body" | "recently_chased"; lastChasedAt?: Date | null };
+  | { ok: true; toEmail: string; copied?: string[] }
+  | { ok: false; reason: NeighbourChaseReason | "recipient_changed" | "not_sent" | "unconfirmed" | "empty_body" | "recently_chased"; lastChasedAt?: Date | null };
 
 // Send the (agent-edited) chase to the neighbour stub agent. Branded from the
 // sending agent with their signature (resolveSenderForTransaction +
 // resolveEmailSignature — same as any chase). Logged via AgentEmailLog (kind
 // chain_neighbour_chase, meta.chainLinkId) and stamps lastAgentChasedAt for the
 // hint + dedup. A resend inside RESEND_WINDOW_MS needs force = true.
-export async function sendNeighbourChase(input: {
+export async function sendNeighbourChase(input: ChainRecipients & {
   transactionId: string;
   direction: NeighbourChaseDirection;
   subject: string;
@@ -397,9 +440,6 @@ export async function sendNeighbourChase(input: {
   bodyText: string;
   user: ChaseSender;
   force?: boolean;
-  // Opt-in: also CC our own client (seller/buyer). Resolved server-side, never
-  // trusted from the client, so the agent can't CC an arbitrary address.
-  includeCc?: boolean;
 }): Promise<SendNeighbourResult> {
   const bodyText = input.bodyText.trim();
   if (!bodyText) return { ok: false, reason: "empty_body" };
@@ -407,8 +447,6 @@ export async function sendNeighbourChase(input: {
   const resolved = await resolveNeighbourChaseTarget(input.transactionId, input.direction);
   if (!resolved.ok) return { ok: false, reason: resolved.reason };
   const { target } = resolved;
-
-  const ccClients = input.includeCc ? await resolveCcClients(input.transactionId, input.direction) : [];
 
   // Dedup guard: block a repeat within the window unless explicitly forced.
   if (
@@ -457,7 +495,9 @@ export async function sendNeighbourChase(input: {
   const html = wrapEmailHtml(renderedBody + signOffHtml, sig.html);
   const subject = input.subject.trim() || `Quick update on ${target.neighbourAddress ?? "the chain"}?`;
 
-  await sendAgentEmail({
+  const ccClients = await verifiedCopies(input, input.transactionId, input.direction, target.neighbourAgentEmail);
+  if (!ccClients) return { ok: false, reason: "recipient_changed" };
+  const outcome = await sendAgentEmail({
     to: target.neighbourAgentEmail,
     subject,
     text: bodyText + signOffText + sig.text,
@@ -470,7 +510,9 @@ export async function sendNeighbourChase(input: {
     agencyId: tx?.agencyId ?? null,
     transactionId: input.transactionId,
     meta: { chainLinkId: target.chainLinkId, direction: input.direction, ccCount: ccClients.length || undefined },
-  });
+  }).catch(() => null);
+  if (isSuppressed(outcome) || outcome === undefined) return { ok: false, reason: "not_sent" };
+  if (!outcome) return { ok: false, reason: "unconfirmed" };
 
   await prisma.chainLink
     .update({ where: { id: target.chainLinkId }, data: { lastAgentChasedAt: new Date() } })
@@ -479,12 +521,9 @@ export async function sendNeighbourChase(input: {
   return { ok: true, toEmail: target.neighbourAgentEmail };
 }
 
-// "Open in my email" handoff: the agent will send from their own mail client, so
-// we DON'T send — we just record it as chased (AgentEmailLog + stamp
-// lastAgentChasedAt) and hand the recipient/subject/body back for the mailto. Same
-// dedup guard as the real send. Mirrors the ChaseDrawer "Open in my email" path,
-// which logs on faith and opens the agent's inbox.
-export async function logNeighbourChaseHandoff(input: {
+// Opening an email draft is not proof that it was sent. Resolve the
+// reviewed recipients again and leave the explicit manual chase action alone.
+export async function logNeighbourChaseHandoff(input: ChainRecipients & {
   transactionId: string;
   direction: NeighbourChaseDirection;
   subject: string;
@@ -507,34 +546,9 @@ export async function logNeighbourChaseHandoff(input: {
     return { ok: false, reason: "recently_chased", lastChasedAt: target.lastChasedAt };
   }
 
-  const tx = await prisma.propertyTransaction.findUnique({
-    where: { id: input.transactionId },
-    select: { agencyId: true },
-  });
-  const subject = input.subject.trim() || `Quick update on ${target.neighbourAddress ?? "the chain"}?`;
-
-  // Log it as chased (handed to the agent's own email), without app-sending.
-  await prisma.agentEmailLog
-    .create({
-      data: {
-        toEmail: target.neighbourAgentEmail,
-        userId: input.user.id,
-        agencyId: tx?.agencyId ?? null,
-        transactionId: input.transactionId,
-        kind: "chain_neighbour_chase",
-        subject,
-        text: bodyText,
-        html: null,
-        meta: { chainLinkId: target.chainLinkId, direction: input.direction, viaOwnEmail: true },
-      },
-    })
-    .catch(() => {}); // logging is best-effort; the stamp below is what gates dedup
-
-  await prisma.chainLink
-    .update({ where: { id: target.chainLinkId }, data: { lastAgentChasedAt: new Date() } })
-    .catch(() => {});
-
-  return { ok: true, toEmail: target.neighbourAgentEmail };
+  const ccClients = await verifiedCopies(input, input.transactionId, input.direction, target.neighbourAgentEmail);
+  if (!ccClients) return { ok: false, reason: "recipient_changed" };
+  return { ok: true, toEmail: target.neighbourAgentEmail, copied: ccClients.map(c => c.email) };
 }
 
 // ─── Exchange-push link chase (critique #285) ─────────────────────────────────
@@ -636,7 +650,7 @@ export type LinkChaseContext = {
   recipientAddress: string | null;
   isClaimed: boolean;
   lastChasedAt: Date | null;
-  ccCandidates: { name: string; email: string }[];
+  ccCandidates: ChainCopy[];
 };
 
 export type LinkContextResult =
@@ -652,7 +666,7 @@ export async function getLinkChaseContext(
   const resolved = await resolveLinkChaseTarget(fileTransactionId, chainLinkId);
   if (!resolved.ok) return { ok: false, reason: resolved.reason };
   const { target } = resolved;
-  const ccCandidates = await resolveCcClients(fileTransactionId, target.direction);
+  const ccCandidates = await resolveCcClients(fileTransactionId, target.direction, target.recipientEmail);
   return {
     ok: true,
     context: {
@@ -672,7 +686,7 @@ export type LinkDraft = {
   recipientName: string | null;
   recipientEmail: string | null;
   lastChasedAt: Date | null;
-  ccCandidates: { name: string; email: string }[];
+  ccCandidates: ChainCopy[];
 };
 
 export type DraftLinkResult =
@@ -692,7 +706,7 @@ export async function draftLinkChase(
   if (!resolved.ok) return { ok: false, reason: resolved.reason };
   const { target } = resolved;
 
-  const ccCandidates = await resolveCcClients(fileTransactionId, target.direction);
+  const ccCandidates = await resolveCcClients(fileTransactionId, target.direction, target.recipientEmail);
   const displayAgency = await agencyBrand(fileTransactionId);
 
   const toneKey = TONE_KEY_MAP[tone] ?? "professional";
@@ -737,14 +751,14 @@ export async function draftLinkChase(
 }
 
 export type SendLinkResult =
-  | { ok: true; toEmail: string }
-  | { ok: false; reason: LinkChaseReason | "empty_body" | "recently_chased"; lastChasedAt?: Date | null };
+  | { ok: true; toEmail: string; copied?: string[] }
+  | { ok: false; reason: LinkChaseReason | "recipient_changed" | "not_sent" | "unconfirmed" | "empty_body" | "recently_chased"; lastChasedAt?: Date | null };
 
 // Send the (agent-edited) exchange-readiness chase to the link's agent. Branded
 // from the sending agent with their signature (same plumbing as any chase).
 // Logged via AgentEmailLog (kind chain_neighbour_chase, meta.exchangePush) and
 // stamps lastAgentChasedAt. A resend inside RESEND_WINDOW_MS needs force = true.
-export async function sendLinkChase(input: {
+export async function sendLinkChase(input: ChainRecipients & {
   fileTransactionId: string;
   chainLinkId: string;
   subject: string;
@@ -752,7 +766,6 @@ export async function sendLinkChase(input: {
   bodyText: string;
   user: ChaseSender;
   force?: boolean;
-  includeCc?: boolean;
 }): Promise<SendLinkResult> {
   const bodyText = input.bodyText.trim();
   if (!bodyText) return { ok: false, reason: "empty_body" };
@@ -761,8 +774,6 @@ export async function sendLinkChase(input: {
   if (!resolved.ok) return { ok: false, reason: resolved.reason };
   const { target } = resolved;
   if (!target.recipientEmail) return { ok: false, reason: "no_email" };
-
-  const ccClients = input.includeCc ? await resolveCcClients(input.fileTransactionId, target.direction) : [];
 
   if (
     !input.force &&
@@ -807,7 +818,9 @@ export async function sendLinkChase(input: {
   const html = wrapEmailHtml(renderedBody + signOffHtml, sig.html);
   const subject = input.subject.trim() || exchangeSubject(target.ourAddress, target.recipientAddress);
 
-  await sendAgentEmail({
+  const ccClients = await verifiedCopies(input, input.fileTransactionId, target.direction, target.recipientEmail);
+  if (!ccClients) return { ok: false, reason: "recipient_changed" };
+  const outcome = await sendAgentEmail({
     to: target.recipientEmail,
     subject,
     text: bodyText + signOffText + sig.text,
@@ -820,7 +833,9 @@ export async function sendLinkChase(input: {
     agencyId: tx?.agencyId ?? null,
     transactionId: input.fileTransactionId,
     meta: { chainLinkId: target.chainLinkId, exchangePush: true, claimed: target.isClaimed, ccCount: ccClients.length || undefined },
-  });
+  }).catch(() => null);
+  if (isSuppressed(outcome) || outcome === undefined) return { ok: false, reason: "not_sent" };
+  if (!outcome) return { ok: false, reason: "unconfirmed" };
 
   await prisma.chainLink
     .update({ where: { id: target.chainLinkId }, data: { lastAgentChasedAt: new Date() } })
@@ -829,9 +844,8 @@ export async function sendLinkChase(input: {
   return { ok: true, toEmail: target.recipientEmail };
 }
 
-// "Open in my email" handoff for the link chase — record it as chased (logged,
-// not app-sent) and hand the recipient/subject/body back for the mailto.
-export async function logLinkChaseHandoff(input: {
+// Open a draft for these recipients without logging a send or moving the chase time.
+export async function logLinkChaseHandoff(input: ChainRecipients & {
   fileTransactionId: string;
   chainLinkId: string;
   subject: string;
@@ -855,31 +869,7 @@ export async function logLinkChaseHandoff(input: {
     return { ok: false, reason: "recently_chased", lastChasedAt: target.lastChasedAt };
   }
 
-  const tx = await prisma.propertyTransaction.findUnique({
-    where: { id: input.fileTransactionId },
-    select: { agencyId: true },
-  });
-  const subject = input.subject.trim() || exchangeSubject(target.ourAddress, target.recipientAddress);
-
-  await prisma.agentEmailLog
-    .create({
-      data: {
-        toEmail: target.recipientEmail,
-        userId: input.user.id,
-        agencyId: tx?.agencyId ?? null,
-        transactionId: input.fileTransactionId,
-        kind: "chain_neighbour_chase",
-        subject,
-        text: bodyText,
-        html: null,
-        meta: { chainLinkId: target.chainLinkId, exchangePush: true, claimed: target.isClaimed, viaOwnEmail: true },
-      },
-    })
-    .catch(() => {});
-
-  await prisma.chainLink
-    .update({ where: { id: target.chainLinkId }, data: { lastAgentChasedAt: new Date() } })
-    .catch(() => {});
-
-  return { ok: true, toEmail: target.recipientEmail };
+  const ccClients = await verifiedCopies(input, input.fileTransactionId, target.direction, target.recipientEmail);
+  if (!ccClients) return { ok: false, reason: "recipient_changed" };
+  return { ok: true, toEmail: target.recipientEmail, copied: ccClients.map(c => c.email) };
 }

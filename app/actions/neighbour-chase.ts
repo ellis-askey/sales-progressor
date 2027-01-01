@@ -8,6 +8,7 @@
 
 import { requireSession } from "@/lib/session";
 import { getAccessScope, scopeOwnershipWhere } from "@/lib/security/access-scope";
+import { canAgentAccessFile } from "@/lib/security/agent-file-access";
 import { prisma } from "@/lib/prisma";
 import { extractFirstName } from "@/lib/contacts/displayName";
 import {
@@ -21,6 +22,7 @@ import {
   sendLinkChase,
   logLinkChaseHandoff,
   type NeighbourChaseDirection,
+  type ChainRecipients,
   type DraftNeighbourResult,
   type SendNeighbourResult,
   type SetNeighbourAgentResult,
@@ -36,9 +38,9 @@ async function requireTxInScope(transactionId: string) {
   const scope = getAccessScope(session);
   const tx = await prisma.propertyTransaction.findFirst({
     where: scopeOwnershipWhere(scope, transactionId),
-    select: { id: true },
+    select: { id: true, agentUserId: true, assignedUserId: true },
   });
-  if (!tx) throw new Error("Transaction not found");
+  if (!tx || !await canAgentAccessFile(session, tx)) throw new Error("Transaction not found");
   return { session };
 }
 
@@ -78,15 +80,13 @@ export async function draftNeighbourChaseAction(input: {
   return draftNeighbourChase(input.transactionId, input.direction, input.tone, senderFirstName, input.stepName);
 }
 
-export async function sendNeighbourChaseAction(input: {
+export async function sendNeighbourChaseAction(input: ChainRecipients & {
   transactionId: string;
   direction: NeighbourChaseDirection;
   subject: string;
   bodyHtml: string;
   bodyText: string;
   force?: boolean;
-  // Opt-in CC of our own client (seller/buyer). Resolved server-side.
-  includeCc?: boolean;
 }): Promise<SendNeighbourResult> {
   const { session } = await requireTxInScope(input.transactionId);
   return sendNeighbourChase({
@@ -96,7 +96,7 @@ export async function sendNeighbourChaseAction(input: {
     bodyHtml: input.bodyHtml,
     bodyText: input.bodyText,
     force: input.force,
-    includeCc: input.includeCc,
+    reviewedTo: input.reviewedTo, reviewedCopies: input.reviewedCopies, includeCc: input.includeCc,
     user: {
       id: session.user.id,
       name: session.user.name,
@@ -130,14 +130,13 @@ export async function draftLinkChaseAction(input: {
   return draftLinkChase(input.fileTransactionId, input.chainLinkId, input.tone, senderFirstName);
 }
 
-export async function sendLinkChaseAction(input: {
+export async function sendLinkChaseAction(input: ChainRecipients & {
   fileTransactionId: string;
   chainLinkId: string;
   subject: string;
   bodyHtml: string;
   bodyText: string;
   force?: boolean;
-  includeCc?: boolean;
 }): Promise<SendLinkResult> {
   const { session } = await requireTxInScope(input.fileTransactionId);
   return sendLinkChase({
@@ -147,7 +146,7 @@ export async function sendLinkChaseAction(input: {
     bodyHtml: input.bodyHtml,
     bodyText: input.bodyText,
     force: input.force,
-    includeCc: input.includeCc,
+    reviewedTo: input.reviewedTo, reviewedCopies: input.reviewedCopies, includeCc: input.includeCc,
     user: {
       id: session.user.id,
       name: session.user.name,
@@ -158,7 +157,7 @@ export async function sendLinkChaseAction(input: {
   });
 }
 
-export async function openLinkChaseInEmailAction(input: {
+export async function openLinkChaseInEmailAction(input: ChainRecipients & {
   fileTransactionId: string;
   chainLinkId: string;
   subject: string;
@@ -172,6 +171,7 @@ export async function openLinkChaseInEmailAction(input: {
     subject: input.subject,
     bodyText: input.bodyText,
     force: input.force,
+    reviewedTo: input.reviewedTo, reviewedCopies: input.reviewedCopies, includeCc: input.includeCc,
     user: {
       id: session.user.id,
       name: session.user.name,
@@ -182,9 +182,8 @@ export async function openLinkChaseInEmailAction(input: {
   });
 }
 
-// "Open in my email" — record the chase (logged, not app-sent) and hand back the
-// recipient so the drawer can open the agent's own mail client via mailto.
-export async function openNeighbourChaseInEmailAction(input: {
+// Check the recipients again before handing an unsent draft to the email app.
+export async function openNeighbourChaseInEmailAction(input: ChainRecipients & {
   transactionId: string;
   direction: NeighbourChaseDirection;
   subject: string;
@@ -198,6 +197,7 @@ export async function openNeighbourChaseInEmailAction(input: {
     subject: input.subject,
     bodyText: input.bodyText,
     force: input.force,
+    reviewedTo: input.reviewedTo, reviewedCopies: input.reviewedCopies, includeCc: input.includeCc,
     user: {
       id: session.user.id,
       name: session.user.name,

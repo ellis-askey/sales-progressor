@@ -17,12 +17,11 @@ import { shouldAddSignOff } from "@/lib/email/sign-off";
 import { chainContext, chainRequest, message, type AgentTarget, type ChainMail } from "@/lib/mcp/actions/chain-agent-mail";
 import { hashPayload, recordPersistentAudit } from "@/lib/mcp/actions/persistence";
 import { fileReply, FileRefusal } from "@/lib/mcp/actions/reviewed-file";
-import { liveContacts } from "@/lib/mcp/repo/current-buyer";
 import { canAskAboutExchange } from "./exchange-push";
 import { isMcpDeliveryLive } from "./mcp-controls";
 import { summaryStreet } from "./mcp-file-summary";
 import { currentSale, liveWriter, reviewedState, reviewSaleChange, type SaleClient, type SaleDb, type SaleReview } from "./mcp-reviewed-sale";
-import { escapeHtml, exchangeSubject, RESEND_WINDOW_MS, runChaseModel, wrapEmailHtml } from "./neighbour-chase";
+import { chainCopyPlan, escapeHtml, exchangeSubject, RESEND_WINDOW_MS, runChaseModel, wrapEmailHtml } from "./neighbour-chase";
 import { getOnwardTrackerView } from "./onward";
 
 const unavailable = () => new FileRefusal("Check the sale, chain, agent and latest progress in TSP. Prepare this email again.");
@@ -37,7 +36,7 @@ async function targetFor(db: SaleDb, ctx: SaleClient, ref: string, target: Agent
       !canSeeChains(who.role, who.email, await agencyUserHasSelfManagedFiles(who.role, who.id, who.agencyId)) ||
       (ctx.scope.kind !== "agency" && sale.serviceType !== "outsourced")) throw unavailable();
   const source = await db.propertyTransaction.findFirstOrThrow({ where: { id: ref, activeBuyerRoundId: sale.activeBuyerRoundId },
-    select: { clientEmailsPaused: true, vendorEmailsPaused: true, purchaserEmailsPaused: true,
+    select: {
       agency: { select: { name: true, logoPath: true, logoTileColor: true, logoScale: true, logoAlign: true } },
       chainLink: { select: { chainId: true, transactionId: true, id: true, position: true, branchKey: true } },
     } });
@@ -84,16 +83,8 @@ async function targetFor(db: SaleDb, ctx: SaleClient, ref: string, target: Agent
   const subject = exchange ? exchangeSubject(sale.propertyAddress, property) : "Quick update on " + (property || "your side of the chain") + "?";
   if (!publicText(subject)) throw unavailable();
 
-  const clients = await db.contact.findMany({ where: { propertyTransactionId: ref,
-    roleType: { in: ["vendor", "purchaser"] }, ...liveContacts(sale.activeBuyerRoundId) },
-    select: { id: true, name: true, roleType: true, isPrincipal: true, email: true, buyerRoundId: true,
-      emailsPausedAt: true, unsubscribedAt: true, emailBouncedAt: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
-  const paused = source.clientEmailsPaused || (seller ? source.vendorEmailsPaused : source.purchaserEmailsPaused);
-  const cc = paused ? [] : clients.filter(c => c.roleType === (seller ? "vendor" : "purchaser") && c.isPrincipal &&
-    !c.emailsPausedAt && !c.unsubscribedAt && !c.emailBouncedAt && email.safeParse(address(c.email)).success &&
-    clients.every(other => c.id === other.id || address(c.email) !== address(other.email)) && address(c.email) !== to)
-    .map(c => ({ id: c.id, name: c.name, email: address(c.email) }));
-  if (cc.some(c => !publicText(c.name)) || (to && clients.some(c => address(c.email) === to))) throw unavailable();
+  const { cc, agentIsClient, round } = await chainCopyPlan(db, ref, direction, to);
+  if (round !== sale.activeBuyerRoundId || agentIsClient || cc.some(c => !publicText(c.name))) throw unavailable();
   const recent = !!link.lastAgentChasedAt && Date.now() - link.lastAgentChasedAt.getTime() < RESEND_WINDOW_MS;
   const live = await isMcpDeliveryLive();
   const version = hashPayload({ sale, user: who.id, target, own, link, cc, steps, recent, live });

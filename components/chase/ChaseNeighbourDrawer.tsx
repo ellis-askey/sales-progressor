@@ -42,7 +42,7 @@ import {
   openLinkChaseInEmailAction,
 } from "@/app/actions/neighbour-chase";
 import { markChainLinkChasedAction } from "@/app/actions/chains";
-import type { NeighbourChaseDirection } from "@/lib/services/neighbour-chase";
+import type { ChainCopy, NeighbourChaseDirection } from "@/lib/services/neighbour-chase";
 
 type Tone = "Friendly" | "Professional" | "Polite Yet Firm" | "Chase Up" | "Urgent" | "Final Reminder";
 const TONES: Tone[] = ["Friendly", "Professional", "Polite Yet Firm", "Chase Up", "Urgent", "Final Reminder"];
@@ -106,6 +106,12 @@ type Props = {
 function reasonMessage(reason: string, direction: NeighbourChaseDirection, linkMode = false): string {
   const where = direction === "onward" ? "above" : "below";
   switch (reason) {
+    case "recipient_changed":
+      return "The recipients have changed. Reopen the chase and check who will get it.";
+    case "not_sent":
+      return "TSP did not send the email. Check the address and email settings. No chase was recorded.";
+    case "unconfirmed":
+      return "We could not confirm the send. Check your email before trying again.";
     case "no_chain":
       return "This sale isn't in a chain yet, so there's no one to chase.";
     case "no_neighbour":
@@ -169,7 +175,7 @@ export function ChaseNeighbourDrawer({ transactionId, direction, neighbourName, 
   const [address, setAddress] = useState<string | null>(neighbourAddress ?? null);
   const [stepName, setStepName] = useState<string | null>(targetStepName ?? null);
   const [lastChasedAt, setLastChasedAt] = useState<Date | string | null>(null);
-  const [ccCandidates, setCcCandidates] = useState<{ name: string; email: string }[]>([]);
+  const [ccCandidates, setCcCandidates] = useState<ChainCopy[]>([]);
 
   // Compose.
   const [tone, setTone] = useState<Tone>("Professional");
@@ -220,6 +226,7 @@ export function ChaseNeighbourDrawer({ transactionId, direction, neighbourName, 
       setAddress(c.recipientAddress ?? neighbourAddress ?? null);
       setLastChasedAt(c.lastChasedAt);
       setCcCandidates(c.ccCandidates);
+      setCcOn(false);
       setSubject(`Ready to exchange on ${c.recipientAddress ?? neighbourAddress ?? "your sale"}?`);
       // A stub link with no saved email can't be chased from here — add it on the
       // Chain tab first. Claimed links always carry the agent's login email.
@@ -237,6 +244,7 @@ export function ChaseNeighbourDrawer({ transactionId, direction, neighbourName, 
     setStepName(c.stepName);
     setLastChasedAt(c.lastChasedAt);
     setCcCandidates(c.ccCandidates);
+      setCcOn(false);
     setSubject(`Quick update on ${c.neighbourAddress ?? neighbourAddress ?? "your side of the chain"}?`);
   }, [transactionId, dir, targetStepName, neighbourAddress, linkMode, chainLinkId, previewContext]);
 
@@ -255,6 +263,7 @@ export function ChaseNeighbourDrawer({ transactionId, direction, neighbourName, 
       setEmail(res.draft.recipientEmail);
       setLastChasedAt(res.draft.lastChasedAt);
       setCcCandidates(res.draft.ccCandidates);
+      setCcOn(false);
       setConfirmResend(false);
       return;
     }
@@ -269,6 +278,7 @@ export function ChaseNeighbourDrawer({ transactionId, direction, neighbourName, 
     setStepName(res.draft.stepName);
     setLastChasedAt(res.draft.lastChasedAt);
     setCcCandidates(res.draft.ccCandidates);
+      setCcOn(false);
     setConfirmResend(false);
   }, [transactionId, dir, targetStepName, toast, linkMode, chainLinkId]);
 
@@ -294,8 +304,8 @@ export function ChaseNeighbourDrawer({ transactionId, direction, neighbourName, 
     if (isHtmlEmpty(bodyHtml)) return;
     setSending(true);
     const res = (linkMode && chainLinkId)
-      ? await sendLinkChaseAction({ fileTransactionId: transactionId, chainLinkId, subject, bodyHtml, bodyText: htmlToText(bodyHtml), force, includeCc: ccOn }).catch(() => null)
-      : await sendNeighbourChaseAction({ transactionId, direction: dir, subject, bodyHtml, bodyText: htmlToText(bodyHtml), force, includeCc: ccOn }).catch(() => null);
+      ? await sendLinkChaseAction({ fileTransactionId: transactionId, chainLinkId, subject, bodyHtml, bodyText: htmlToText(bodyHtml), force, includeCc: ccOn, reviewedTo: email, reviewedCopies: ccCandidates }).catch(() => null)
+      : await sendNeighbourChaseAction({ transactionId, direction: dir, subject, bodyHtml, bodyText: htmlToText(bodyHtml), force, includeCc: ccOn, reviewedTo: email, reviewedCopies: ccCandidates }).catch(() => null);
     setSending(false);
     if (!res || !res.ok) {
       if (res && !res.ok && res.reason === "recently_chased" && !force) {
@@ -303,7 +313,7 @@ export function ChaseNeighbourDrawer({ transactionId, direction, neighbourName, 
         setConfirmResend(true);
         return;
       }
-      toast.error(res && !res.ok ? reasonMessage(res.reason, dir) : "Couldn't send the chase, try again.");
+      toast.error(res && !res.ok ? reasonMessage(res.reason, dir) : "Check your email before trying again. The send is unconfirmed.");
       return;
     }
     toast.success(name ? `Chase sent to ${name}` : "Chase sent");
@@ -311,13 +321,13 @@ export function ChaseNeighbourDrawer({ transactionId, direction, neighbourName, 
     onClose();
   }
 
-  // Second path: log it (not app-sent) and open the agent's own mail client.
+  // An email draft has no confirmed send. Only a separate manual action records a chase.
   async function handleOpenInMyEmail(force: boolean) {
     if (isHtmlEmpty(bodyHtml) || !email) return;
     setSending(true);
     const res = (linkMode && chainLinkId)
-      ? await openLinkChaseInEmailAction({ fileTransactionId: transactionId, chainLinkId, subject, bodyText: htmlToText(bodyHtml), force }).catch(() => null)
-      : await openNeighbourChaseInEmailAction({ transactionId, direction: dir, subject, bodyText: htmlToText(bodyHtml), force }).catch(() => null);
+      ? await openLinkChaseInEmailAction({ fileTransactionId: transactionId, chainLinkId, subject, bodyText: htmlToText(bodyHtml), force, includeCc: ccOn, reviewedTo: email, reviewedCopies: ccCandidates }).catch(() => null)
+      : await openNeighbourChaseInEmailAction({ transactionId, direction: dir, subject, bodyText: htmlToText(bodyHtml), force, includeCc: ccOn, reviewedTo: email, reviewedCopies: ccCandidates }).catch(() => null);
     setSending(false);
     if (!res || !res.ok) {
       if (res && !res.ok && res.reason === "recently_chased" && !force) {
@@ -329,13 +339,12 @@ export function ChaseNeighbourDrawer({ transactionId, direction, neighbourName, 
       return;
     }
     const params = new URLSearchParams();
-    if (ccOn && ccCandidates.length) params.set("cc", ccCandidates.map((c) => c.email).join(","));
+    if (res.copied?.length) params.set("cc", res.copied.join(","));
     params.set("subject", subject);
     params.set("body", htmlToText(bodyHtml));
     const query = params.toString().replace(/\+/g, "%20");
-    window.location.href = `mailto:${email}?${query}`;
+    window.location.href = `mailto:${res.toEmail}?${query}`;
     toast.success("Opened in your email");
-    onSent?.();
     onClose();
   }
 

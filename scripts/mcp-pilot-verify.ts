@@ -2395,20 +2395,81 @@ async function main() {
           // Exercise the disabled bucket as well as the reserved-recipient skip. No provider.
           if (!process.argv.includes("--reserved-recipient")) await prisma.chainLink.updateMany({
             where:{chainId:link.chainId,id:{in:[above.id,below.id]}}, data:{stubAgentEmail:"agent@chain.example.org"}});
+          const sg = (await import("@sendgrid/mail")).default;
+          assert.equal(process.env.DEV_EMAIL_REDIRECT,"sink@example.invalid");
+          assert(!process.env.SENDGRID_API_KEY && !process.env.VERCEL_ENV);
+          const seen: string[] = [];
+          let fail = false;
+          globalThis.fetch = async () => {throw Error("Network disabled in local chain tests");};
+          Object.defineProperty(sg, "send", {configurable:true,value:async (out:{to:string})=>{
+            assert.equal(out.to,"sink@example.invalid");
+            if (fail) throw new Error("Simulated provider failure");
+            seen.push(out.to);
+            return [{statusCode:202},{}];
+          }});
+          const reserved = process.argv.includes("--reserved-recipient");
           const user = await prisma.user.findUniqueOrThrow({where:{id}});
-          const content = {user, subject:"Test chain progress",bodyHtml:"",bodyText:"Please confirm progress.",includeCc:true};
-          const cc = async () => {
+          const agentAddress = reserved ? "agent@fic.example" : "agent@chain.example.org";
+          const content = {user,subject:"Test chain progress",bodyHtml:"",bodyText:"Please confirm progress.",
+            reviewedTo:agentAddress};
+          const neighbour = {transactionId:saleRef,direction:"related" as const,...content};
+          const exchange = {fileTransactionId:saleRef,chainLinkId:above.id,...content};
+          const clients = async () => {
             const ctx = await native.getNeighbourChaseContext(saleRef,"related");
-            return ctx.ok && ctx.context.ccCandidates;
+            assert(ctx.ok);
+            return ctx.context.ccCandidates;
           };
-          const people = await cc();
+          const people = await clients();
+          const seller = await native.getLinkChaseContext(saleRef,above.id);
+          assert(seller.ok);
+          const owners = seller.context.ccCandidates;
+          check("The two TSP lists show the current buyer or current seller, never the previous buyer",
+            people.length===1 && people[0].id===buyer.id && owners.length===1 && owners[0].id!==buyer.id &&
+            !JSON.stringify([people,owners]).includes("previous@fic.example"));
+          const askBuyer = {...neighbour,includeCc:true,reviewedCopies:people};
+          const askVendor = {...exchange,includeCc:true,reviewedCopies:owners};
           await prisma.contact.update({where:{id:buyer.id},data:{emailsPausedAt:new Date()}});
-          const paused = await cc();
-          const a = await native.sendNeighbourChase({transactionId:saleRef,direction:"related",...content});
-          const b = await native.sendLinkChase({fileTransactionId:saleRef,chainLinkId:above.id,...content});
-          console.log("Native CC comparison, prior and paused",!!people && people.some(p=>p.email==="previous@fic.example"),
-            !!paused && paused.some(p=>p.email==="buyer-x1@fic.example"));
-          console.log("Native disabled bucket, successes, timestamps, log count",a.ok,b.ok,!!await stamp(below.id),!!await stamp(above.id),await logs());
+          check("Pause after preview removes the buyer and stops a stale send and handoff",
+            !(await clients()).length && !(await native.sendNeighbourChase(askBuyer)).ok &&
+            !(await native.logNeighbourChaseHandoff(askBuyer)).ok);
+          await prisma.contact.update({where:{id:buyer.id},data:{emailsPausedAt:null,emailBouncedAt:new Date()}});
+          check("A bounced address is excluded from the copy list",!(await clients()).length);
+          await prisma.contact.update({where:{id:buyer.id},data:{emailBouncedAt:null,unsubscribedAt:new Date()}});
+          check("The client's opt-out is respected",!(await clients()).length);
+          await prisma.contact.update({where:{id:buyer.id},data:{unsubscribedAt:null}});
+          const extra = await prisma.contact.create({data:{propertyTransactionId:saleRef,buyerRoundId:FIC.roundX1,
+            roleType:"purchaser",name:"Additional current buyer",email:"second@fic.example"}});
+          check("A new joint buyer needs a new review. No silent additions or substituted addresses",
+            (await clients()).length===2 && !(await native.sendNeighbourChase(askBuyer)).ok &&
+            !(await native.logLinkChaseHandoff({...askVendor,reviewedTo:"changed@fic.example"})).ok);
+          await prisma.contact.update({where:{id:extra.id},data:{isPrincipal:false}});
+          const openedBuyer = await native.logNeighbourChaseHandoff(askBuyer);
+          const openedSeller = await native.logLinkChaseHandoff(askVendor);
+          check("Opening drafts returns the exact reviewed clients and changes no chase history",
+            openedBuyer.ok && openedBuyer.copied?.join()===people[0].email &&
+            openedSeller.ok && openedSeller.copied?.join()===owners[0].email &&
+            !await stamp(below.id) && !await stamp(above.id) && await logs()===0);
+          const a = await native.sendNeighbourChase(askBuyer);
+          const b = await native.sendLinkChase(askVendor);
+          check((reserved?"Reserved":"Suppressed")+" addresses produce no successful send, log, stamp or provider request",
+            !a.ok && a.reason==="not_sent" && !b.ok && b.reason==="not_sent" &&
+            !await stamp(below.id) && !await stamp(above.id) && await logs()===0 && !seen.length);
+          if (!reserved) {
+            await prisma.emailBucketToggle.update({where:{bucket:"free_agency"},data:{enabled:true}});
+            fail = true;
+            const failed = await native.sendNeighbourChase(askBuyer);
+            check("An uncertain provider outcome never counts as a chase",!failed.ok && failed.reason==="unconfirmed" &&
+              !await stamp(below.id) && !await stamp(above.id) && await logs()===0);
+            fail = false;
+            check("Both accepted handoffs create one chase record and set only the matching time",
+              (await native.sendNeighbourChase(askBuyer)).ok && !!await stamp(below.id) && !await stamp(above.id) &&
+              await logs()===1 && (await native.sendLinkChase(askVendor)).ok && !!await stamp(above.id) &&
+              seen.length===2 && await logs()===2);
+            check("An immediate repeat without fresh confirmation is refused",
+              !(await native.sendNeighbourChase(askBuyer)).ok && !(await native.sendLinkChase(askVendor)).ok &&
+              seen.length===2 && await logs()===2);
+          }
+          console.log("NATIVE CHAIN EMAIL CHECKS PASSED",passed);
           return;
         }
         const invoke = async (name:string, args:Record<string,unknown>, token=first.access_token) => {
