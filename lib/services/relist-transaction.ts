@@ -67,7 +67,10 @@ export async function relistTransactionImpl(
   },
   session: RelistSessionLike,
   review?: {
-    authorize: (db: Prisma.TransactionClient) => Promise<void>;
+    authorize: (db: Prisma.TransactionClient) => Promise<void | {
+      transfer: Awaited<ReturnType<typeof import("@/lib/sale-intake/transfers").prepareTransfer>>;
+      approvalRef: string;
+    }>;
     holdNotifications: boolean;
   },
 ): Promise<{ newRoundId: string; newContactId: string; newRoundNumber: number; receiptFailed?: boolean }> {
@@ -238,7 +241,8 @@ export async function relistTransactionImpl(
       brokerFirmId: input.newBrokerFirmId,
       brokerContactId: input.newBrokerContactId,
     });
-    if (review) await review.authorize(ptx);
+    const approved = await review?.authorize(ptx);
+    if (approved && transfer) throw new Error("Choose one draft.");
     // Lock before taking the final private snapshot. A later failure rolls
     // back both the archive and the live reset with the rest of the relist.
     await archivePurchaserNotes(ptx, scope, tx.id, outgoingRound.id);
@@ -319,11 +323,12 @@ export async function relistTransactionImpl(
     }
 
     // STEP 7 — create the new purchaser Contact, stamped to the new round.
+    const draftTransfer = approved?.transfer ?? transfer;
     const newContact = await ptx.contact.create({
       data: {
         propertyTransactionId: tx.id,
         name: input.newBuyer.name,
-        ...(transfer?.companyName ? {isBusiness:true,companyName:transfer.companyName}:{}),
+        ...(draftTransfer?.companyName ? {isBusiness:true,companyName:draftTransfer.companyName}:{}),
         email: input.newBuyer.email ?? null,
         phone: input.newBuyer.phone ?? null,
         roleType: "purchaser",
@@ -332,7 +337,7 @@ export async function relistTransactionImpl(
       },
     });
 
-    if (transfer) await transfer.commit(ptx,newRound.id);
+    if (draftTransfer) await draftTransfer.commit(ptx, newRound.id);
 
     // STEP 8 — initialize the new round's PMs. Inline createMany scoped to
     // the new round (initializeMilestoneCompletions can't be used here: its
@@ -861,6 +866,20 @@ export async function relistTransactionImpl(
       },
     });
 
+    // The browser has its own post-commit receipt flow. A reviewed transfer
+    // records the selected steps in this transaction, before a later buyer
+    // can take over. Any failed receipt rolls back the approval and draft too.
+    if (approved) {
+      for (const code of approved.transfer.receiptCodes) {
+        const def = await ptx.milestoneDefinition.findUnique({ where: { code }, select: { id: true } });
+        if (!def) throw new Error("Missing receipt step");
+        await completeMilestone({
+          transactionId: tx.id, milestoneDefinitionId: def.id,
+          confirmer: { kind: "user", id: session.userId, name: session.userName || "" },
+          skipSystemSideEffects: true, decisionApprovalRef: approved.approvalRef,
+        }, ptx);
+      }
+    }
     return {
       newRoundId: newRound.id,
       newContactId: newContact.id,

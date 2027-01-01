@@ -946,6 +946,13 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       AND source='jan04-replacement-fees' AND ((guide='help.w026' AND version=6) OR (guide='help.w029' AND version=9))`)).rows.length === 2 &&
       (await count()) === original + ids.length + 246 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
 
+    const replacementDraftProposal = migration("20270101114500_help_replacement_draft");
+    await admin.query(replacementDraftProposal);
+    await admin.query(replacementDraftProposal);
+    check("Help: consuming a matching draft and moving joint buyers and file documents is a separate decision from sharing contents", (await admin.query(`SELECT guide FROM "HelpRevision" WHERE decision='draft' AND actor IS NULL
+      AND source='jan04-replacement-draft' AND ((guide='help.w018' AND version=9) OR (guide='help.w019' AND version=12) OR (guide='help.w029' AND version=10))`)).rows.length === 3 &&
+      (await count()) === original + ids.length + 249 && (await admin.query('SELECT 1 FROM "HelpRelease"')).rowCount === 0);
+
     const { guides, validCopy } = await import("../lib/command/help/registry");
     const proposals = await admin.query(`SELECT * FROM (
       SELECT DISTINCT ON (guide) guide, copy, source FROM "HelpRevision" ORDER BY guide,version DESC
@@ -962,6 +969,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
       /document/i.test(connection.copy.finish) && /separate approval/i.test(connection.copy.finish));
 
     await admin.query("ROLLBACK TO SAVEPOINT seeded");
+    newGuides.push("help.w018", "help.w019", "help.w029");
     newGuides.push("help.w026", "help.w029");
     newGuides.push("help.w018", "help.w114");
     newGuides.push("help.w018", "help.w022", "help.w025", "help.w114");
@@ -1149,6 +1157,7 @@ async function verifyPilotDrafts(admin: import("pg").Client, check: (label: stri
     await admin.query(propertyInformationDraft);
     await admin.query(earlierDraftsProposal);
     await admin.query(replacementFeeProposal);
+    await admin.query(replacementDraftProposal);
     check("Help: edited or released assistant guidance is protected", (await count()) === protectedCount);
     check("Help: no changes to edited, released, rejected, stale or superseded guides",
       JSON.stringify(before) === JSON.stringify(await history()));

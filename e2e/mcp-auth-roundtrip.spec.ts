@@ -828,6 +828,51 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
       .toMatchObject({executed:true,pushDelivery:"none"});
     expect((await assignmentChoices()).owner.name).toBe("Tara Twofactor");
     console.log("Team invitations matched TSP. File transfer privately showed the colleague and changed only the owner.");
+    // Use the same SDK connection, including Personal settings, for the
+    // reviewed draft and its separate buyer-change approval.
+    type DraftRevision = { draftRef: string; revision: number };
+    const draftStep = async (change: object) => {
+      const proposed = js<{approvalRef:string;approvalUrl:string}>(await account.callTool({
+        name:"preview_change_sale_draft", arguments:{change},
+      }));
+      expect(proposed.approvalRef).toBeTruthy();
+      await page.goto(proposed.approvalUrl);
+      await page.getByRole("button",{name:"Approve",exact:true}).click();
+      await expect(page.getByRole("heading",{name:"Action approved"})).toBeVisible();
+      const saved=js<{executed:boolean;draft:DraftRevision}>(await account.callTool({
+        name:"change_sale_draft",arguments:{change,approvalRef:proposed.approvalRef},
+      }));
+      expect(saved.executed).toBe(true);
+      return saved.draft;
+    };
+    const property = await draftStep({operation:"start",street:"5 Maple Close",town:"Alderford",pricePounds:"312500",
+      tenure:"Leasehold",funding:"Mortgage"});
+    const lead = await draftStep({operation:"person",...property,person:{side:"buyer",position:1,name:"Incoming Example"}});
+    const fromDraft = await draftStep({operation:"person",...lead,person:{side:"buyer",position:2,name:"Joint Example"}});
+    // Use a separate withdrawn property for a real, independent buyer approval.
+    const replacement = { fromDraft, saleRef: env.replacementRef, buyer: { name: "Incoming Example" },
+      purchaseType: "mortgage", pricePounds: 312500 };
+    const replacementReview = js<{ approvalRef: string; approvalUrl: string }>(await account.callTool({
+      name: "preview_replace_buyer", arguments: replacement,
+    }));
+    expect(replacementReview.approvalRef).toBeTruthy();
+    const replace = async () => js<{ executed: boolean; round: number; notificationsHeld: boolean }>(await account.callTool({
+      name: "replace_buyer", arguments: { ...replacement, approvalRef: replacementReview.approvalRef },
+    }));
+    expect((await replace()).executed).toBe(false);
+    await page.goto(replacementReview.approvalUrl);
+    await expect(page.getByText("Incoming Example", { exact: true })).toBeVisible();
+    await expect(page.getByText("Joint Example", { exact: true })).toBeVisible();
+    await expect(page.getByText(/uses up your saved draft/)).toBeVisible();
+    await expect(page.getByText("Former Example", { exact: true })).toBeVisible();
+    await expect(page.getByText("Earned · £167.25 plus VAT · stays on their record",{exact:true})).toBeVisible();
+    await page.getByRole("button", { name: "Approve", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Action approved" })).toBeVisible({ timeout: 30000 });
+    expect(await replace()).toMatchObject({ executed: true, round: 2, notificationsHeld: true, draftTransferred: true, jointBuyers: 1 });
+    expect((await replace()).executed).toBe(false);
+    const remaining=js<{drafts:DraftRevision[]}>(await account.callTool({name:"get_sale_drafts",arguments:{}}));
+    expect(remaining.drafts.some(d=>d.draftRef===fromDraft.draftRef)).toBe(false);
+    console.log("Signed-in replacement used the reviewed joint draft once.");
   } finally { await account.close(); }
   await page.emulateMedia({ colorScheme: "light" });
   const tok = await consent("sales:read sales:write");
@@ -1004,27 +1049,9 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     expect(js<{ state: string }>(await client.callTool({ name: "get_sale_details",
       arguments: { saleRef: env.saleRef, view: "fileSummary" } })).state).toBe("missing");
     console.log("Signed-in rejection kept File Summary empty. Refresh refused.");
-    // Use a separate withdrawn property for a real, independent buyer approval.
-    const replacement = { saleRef: env.replacementRef, buyer: { name: "Incoming Example" },
-      purchaseType: "mortgage", pricePounds: 312500 };
-    const review = js<{ approvalRef: string; approvalUrl: string }>(await client.callTool({
-      name: "preview_replace_buyer", arguments: replacement,
-    }));
-    expect(review.approvalRef).toBeTruthy();
-    const replace = async () => js<{ executed: boolean; round: number; notificationsHeld: boolean }>(await client.callTool({
-      name: "replace_buyer", arguments: { ...replacement, approvalRef: review.approvalRef },
-    }));
-    expect((await replace()).executed).toBe(false);
-    await page.goto(review.approvalUrl);
-    await expect(page.getByText("Incoming Example", { exact: true })).toBeVisible();
-    await expect(page.getByText("Former Example", { exact: true })).toBeVisible();
-    await expect(page.getByText("Earned · £167.25 plus VAT · stays on their record",{exact:true})).toBeVisible();
-    await page.getByRole("button", { name: "Approve", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "Action approved" })).toBeVisible({ timeout: 30000 });
-    expect(await replace()).toMatchObject({ executed: true, round: 2, notificationsHeld: true });
-    expect((await replace()).executed).toBe(false);
     const fresh = txt(await client.callTool({ name: "get_sale_contacts", arguments: { saleRef: env.replacementRef } }));
     expect(fresh).toContain("Incoming Example");
+    expect(fresh).toContain("Joint Example");
     expect(fresh).not.toContain("Former Example");
     const history = js<{ rounds: { roundRef: string }[] }>(await client.callTool({
       name: "get_buyer_history", arguments: { saleRef: env.replacementRef },

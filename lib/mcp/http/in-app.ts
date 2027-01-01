@@ -92,7 +92,7 @@ export async function handleMcpRequest(
   registerSaleImportTools(server, fileContext);
   registerCareTools(server, fileContext);
   registerStickyTools(server, fileContext);
-  registerReplacementTools(server, fileContext);
+  registerReplacementTools(server, { ...fileContext, permissions: authInfo.scopes });
   registerHistoryTools(server, fileContext);
   registerGuidanceTools(server, fileContext);
   registerPendingMailTools(server, fileContext);

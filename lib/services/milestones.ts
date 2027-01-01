@@ -2072,7 +2072,10 @@ export async function completeMilestone(
     firstHelperError ??= err;
   }
 
-  touchLastActivity(input.transactionId, txForHelpers).catch(() => {});
+  // An MCP receipt may be the final statement of a reviewed transaction.
+  // Finish the timestamp write before that transaction closes.
+  if (input.skipSystemSideEffects && txForHelpers) await touchLastActivity(input.transactionId, txForHelpers);
+  else touchLastActivity(input.transactionId, txForHelpers).catch(() => {});
 
   // Payments: stamp exchangedAt + (for non-trial files) billedAtExchange + priceAtExchange.
   // Runs inside the same tx as the completion write so the stamp is atomic with the

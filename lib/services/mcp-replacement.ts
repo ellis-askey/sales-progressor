@@ -5,6 +5,7 @@ import { FileRefusal } from "@/lib/mcp/actions/reviewed-file";
 import { safeActivityInput } from "@/lib/mcp/secure-copy";
 import { consumeApprovalOnTx, hashPayload } from "@/lib/mcp/actions/persistence";
 import { scopeOwnershipWhere } from "@/lib/security/access-scope";
+import { WRITE } from "@/lib/mcp/oauth/permissions";
 import { titleCase } from "@/lib/utils";
 import { cleanPhone, formatUKPhone } from "@/lib/utils/address";
 import { isMcpDeliveryLive } from "@/lib/services/mcp-controls";
@@ -51,14 +52,14 @@ function prepareInput(r: Request) {
 const pounds = (value: number | null) => value == null ? "Unset"
   : (value / 100).toLocaleString("en-GB", { style: "currency", currency: "GBP" });
 
-async function plan(db: Tx, ctx: Context, request: Request) {
+async function plan(db: Tx, ctx: Context, request: Request, executing = false) {
   const input = prepareInput(request);
   const file = await db.propertyTransaction.findFirst({
     where: {AND:[scopeOwnershipWhere(ctx.scope, request.saleRef),{isDemo:false}]},
     select: {
       id: true, status: true, agentUserId: true, assignedUserId: true, agencyId: true, progressionBusinessId: true,
       propertyAddress: true, purchasePrice: true, tenure: true, purchaseType: true, exchangedAt: true,
-      activeBuyerRoundId: true, serviceType: true, chainLinkId: true, updatedAt: true,
+      activeBuyerRoundId: true, serviceType: true, chainLinkId: true, updatedAt: true, photoStoragePath: true,
     },
   });
   if (!file || !file.activeBuyerRoundId || !file.purchaseType || !file.tenure) refuse();
@@ -126,6 +127,33 @@ async function plan(db: Tx, ctx: Context, request: Request) {
       ? [related.stubPropertyAddress, related.stubAgencyName, related.stubAgentName, related.stubAgentEmail, related.stubAgentPhone].filter(Boolean).join(", ")
       : related.kind === "none" ? "None" : "Unknown, follow up in TSP" },
   ];
+  const draft = request.fromDraft && await (async (ref: NonNullable<Request["fromDraft"]>) => {
+    if (!file.agencyId || !ctx.permissions.includes(WRITE)) refuse();
+    try {
+      const { account } = await import("./mcp-account");
+      const { locateReplacementDraft } = await import("./mcp-sale-drafts");
+      const { me } = await account(db, { identity: ctx.identity, grantId: ctx.actor.grantId,
+        permissions: ctx.permissions }, "change_sale_draft", executing);
+      if (executing) {
+        await db.$queryRaw`SELECT id FROM "SaleIntake" WHERE id=${ref.draftRef} AND "authorId"=${me.id}
+          AND "agencyId"=${file.agencyId} AND revision=${ref.revision} AND "saleId" IS NULL FOR UPDATE`;
+      }
+      return await locateReplacementDraft(db, me, ref, { ...file, agencyId: file.agencyId }, input.newBuyer);
+    } catch {
+      refuse("Check Personal settings access, the current New sale draft, property, first buyer, contacts and attachments in TSP. Keep a draft with a conflicting photo or a pending removal in TSP.");
+    }
+  })(request.fromDraft);
+  if (draft) {
+    const { row, companyName, others, documents, memo, picture, receiptCodes } = draft.transfer;
+    rows.push({ label: "New sale draft", value: "Use and remove revision " + row.revision });
+    if (companyName) rows.push({ label: "Buying company", value: companyName });
+    for (const p of others) rows.push({ label: "Joint buyer", value:
+      [p.name, p.companyName, p.email, p.phone].filter(Boolean).join(", ") });
+    for (const f of documents) rows.push({ label: f === memo ? "Memorandum" : "Document", value: f.name });
+    if (picture) rows.push({ label: "Property photo", value: picture.name });
+    if (memo) rows.push({ label: "Mark memorandum received", value:
+      receiptCodes.map(c => c === "VM2" ? "Seller" : "Buyer").join(" and ") || "Neither side" });
+  }
   // Same buyer attribution as applyRelistReferralRules. The director-only
   // amount must never widen who is allowed to make a buyer change.
   const director = ctx.scope.kind==="agency" && ctx.identity.role==="director" && ctx.identity.agencyId===file.agencyId;
@@ -146,6 +174,7 @@ async function plan(db: Tx, ctx: Context, request: Request) {
     rows.push({label:"Previous buyer’s solicitor referral",value:"Removed when the buyer changes"});
   if (rows.some(r=>!safeActivityInput(r.value) || /[<>\r\n]/.test(r.value))) refuse("Check the people and property in TSP.");
   const consequence = "Restart the sale with this buyer. Archive the previous buyer and their introduction notes. " +
+    (draft ? "This uses up your saved draft. Only the listed buyers, attachments and receipts transfer. Documents stay on the property file in TSP. Other draft details and unsent invitations are discarded. " : "") +
     "Reset buyer details, milestones and reminders. The new buyer starts without referrals. Seller referrals stay in place. The seller can see the restart. " +
     (link ? "Update the chain and detach the previous buyer’s related sale where applicable. " : "") +
     (holdNotifications ? "External notifications for this change are held."
@@ -155,12 +184,13 @@ async function plan(db: Tx, ctx: Context, request: Request) {
   const binding = {
     action: "replace_buyer", saleId: file.id, agencyId: file.agencyId ?? file.progressionBusinessId ?? ctx.actor.agency,
     payloadHash: hashPayload({ request, input, rows, consequence }),
-    stateVersion: hashPayload({ file, round, people, milestones, link, chain, solicitor, broker, holdNotifications, director, referrals }),
+    stateVersion: hashPayload({ file, round, people, milestones, link, chain, solicitor, broker, holdNotifications, director, referrals,
+      draft: draft && { row: draft.transfer.row, link: draft.link } }),
   };
   const display={kind:"generic" as const,propertyAddress:file.propertyAddress,rows,body:consequence,bodyLabel:"What will change",
     heading:"Replace the buyer on "+file.propertyAddress+"?",
     replacementReview:{request,snapshot:hashPayload(binding)}};
-  return { binding,input,holdNotifications,display };
+  return { binding,input,holdNotifications,display,transfer:draft?.transfer };
 }
 
 export async function reviewReplacement(ctx: Context, request: Request) {
@@ -178,14 +208,18 @@ export async function replaceBuyer(ctx: Context, request: Request, ref: string) 
       await db.$queryRaw`SELECT id FROM "PropertyTransaction" WHERE id = ${request.saleRef} FOR UPDATE`;
       await eligible(ctx, request.saleRef);
       await db.$queryRaw`SELECT id FROM "Referral" WHERE "transactionId"=${request.saleRef} ORDER BY id FOR UPDATE`;
-      const fresh = await plan(db, ctx, request);
+      const fresh = await plan(db, ctx, request, true);
       if (hashPayload(fresh.binding) !== hashPayload(before.binding)) refuse("The file changed. Start a fresh review.");
       const consumed = await consumeApprovalOnTx(db, {
         actorUserId: ctx.actor.userId, executingGrantId: ctx.actor.grantId, ref, expected: fresh.binding,
         idempotencyKey: "replacement:" + ref,
       }, async () => true);
       if ("replay" in consumed) refuse("This approval has already been used.");
+      if (fresh.transfer) return { transfer: fresh.transfer, approvalRef: ref };
     },
   });
-  return { round: result.newRoundNumber, buyerRef: result.newContactId, notificationsHeld: before.holdNotifications };
+  return { round: result.newRoundNumber, buyerRef: result.newContactId, notificationsHeld: before.holdNotifications,
+    ...(before.transfer && { draftTransferred: true, jointBuyers: before.transfer.others.length,
+      documents: before.transfer.documents.length, photoAdded: !!before.transfer.picture,
+      memorandumReceived: before.transfer.receiptCodes.map(code => code === "VM2" ? "seller" : "buyer") }) };
 }

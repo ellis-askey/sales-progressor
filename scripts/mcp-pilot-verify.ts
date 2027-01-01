@@ -380,6 +380,180 @@ async function main() {
       check("The queue drain leaves one unsent email on hold with a correspondence record", drained.sent === 0 &&
         drained.skipped === 1 && row.sentAt === null && row.errorAt === null && !!row.outboundMessageId);
       const other = await login();
+      if (process.argv.includes("--replacement-draft")) {
+        const {loadApproval}=await import("@/lib/mcp/http/confirm-page");
+        const {canReviewApproval}=await import("@/lib/mcp/http/review-access");
+        const member=await prisma.user.create({data:{agencyId:FIC.agencyA,name:"Draft colleague",role:"negotiator",mcpEnabled:true,
+          email:"joint-colleague@fic.example",canViewAllFiles:true}});
+        const personal=(uid:string,sv:number)=>login(uid,sv,"sales:read sales:write personal:settings",["personal:settings"]);
+        const access=(await personal(id,user.sessionVersion)).access_token;
+        const colleague=(await personal(member.id,member.sessionVersion)).access_token;
+        const api=async(name:string,args:object,token=access)=>{
+          const res=await (await rpc("tools/call",{name,arguments:args},token)).json();
+          return JSON.parse(res.result?.content?.[1]?.text??"{}");
+        };
+        const saleRef=FIC.saleA2;
+        const old=await prisma.buyerRound.create({data:{transactionId:saleRef,roundNumber:1}});
+        const file=await prisma.propertyTransaction.update({where:{id:saleRef},data:{status:"withdrawn",activeBuyerRoundId:old.id,
+          agentUserId:member.id,tenure:"freehold",purchaseType:"mortgage"}});
+        await prisma.contact.create({data:{propertyTransactionId:saleRef,buyerRoundId:old.id,roleType:"purchaser",name:"Earlier Sample"}});
+        await prisma.contact.create({data:{propertyTransactionId:saleRef,roleType:"vendor",name:"Seller Sample",email:"seller@fic.example"}});
+        const draftRef=randomUUID();
+        const origin="https://objects.example.invalid";
+        const dir="intake/"+id+"/"+draftRef;
+        const object=(name:string,type="application/pdf")=>({name,type,size:69,path:dir+"/"+randomUUID()+"."+type.split("/")[1]});
+        const memo=object("Buyer memo.pdf"), paper=object("Example policy.pdf"), picture=object("Property.png","image/png");
+        const data={street:file.propertyAddress,tenure:"Freehold",price:"200000",buyer:"Example Ltd",buyerCompany:true,
+          buyerRep:"Incoming Example",buyerPhone:"07700 900123",buyerEmail:"incoming@fic.example",buyer2:"Joint Sample",
+          buyer2Email:"joint@fic.example",buyer3:"Another Example",seller:"Draft seller",note:"Private draft content",
+          memo,papers:[paper],picture,buyerReceived:true,sellerReceived:true};
+        const payload={d:data,fund:"Cash",out:false,mail:{copies:{sample:"Confidential invitation"}}};
+        const where={id:draftRef};
+        const workspace="agency:"+FIC.agencyA;
+        await prisma.saleIntake.create({data:{...where,authorId:id,agencyId:FIC.agencyA,workspace,payload}});
+        const fromDraft={draftRef,revision:1};
+        const buyer={name:"Incoming Example",email:"incoming@fic.example",phone:"+44 7700 900123"};
+        const request={saleRef,purchaseType:"cash_buyer",pricePounds:200000,buyer,fromDraft};
+        const preview=(extra:object={},token?:string)=>api("preview_replace_buyer",{...request,...extra},token);
+        const execute=(approvalRef:string,extra:object={},token?:string)=>api("replace_buyer",{...request,...extra,approvalRef},token);
+        const transport=globalThis.fetch;
+        let reads=0, listings=0, missing=false;
+        const knownObjects=new Set([memo.path,paper.path,picture.path]);
+        process.env.NEXT_PUBLIC_SUPABASE_URL=origin;
+        process.env.SUPABASE_SERVICE_ROLE_KEY=randomUUID();
+        globalThis.fetch=async(input,init)=>{
+          const url=new URL(input instanceof Request?input.url:String(input));
+          if(url.origin!==origin || !url.pathname.endsWith("/object/list/transaction-documents")) {
+            reads++; throw new Error("Only storage metadata can be checked");
+          }
+          listings++;
+          const {prefix,search}=JSON.parse(String(init?.body));
+          assert(knownObjects.has(prefix+"/"+search));
+          return Response.json(missing && paper.path.endsWith(search)?[]:[{name:search}]);
+        };
+        try {
+          check("Only an authorised draft owner can propose a transfer, with the correct revision, sale and workspace",
+            !(await preview({},first.access_token)).approvalRef && !(await preview({},colleague)).approvalRef &&
+            !(await preview({fromDraft:{draftRef,revision:2}})).approvalRef &&
+            !(await preview({saleRef:FIC.saleB1})).approvalRef &&
+            !(await preview({fromDraft:{...fromDraft,path:memo.path}})).approvalRef && !listings);
+          const flag=process.env.ADD_SALE_GLASS;
+          process.env.ADD_SALE_GLASS="false";
+          check("A disabled New sale cannot transfer a draft",!(await preview()).approvalRef && !listings);
+          if(flag===undefined) delete process.env.ADD_SALE_GLASS; else process.env.ADD_SALE_GLASS=flag;
+          await prisma.saleIntake.update({where,data:{workspace:"business:wrong"}});
+          check("Another workspace cannot transfer the same author’s draft",!(await preview()).approvalRef && !listings);
+          await prisma.saleIntake.update({where,data:{workspace}});
+          const update=async(d:object)=>prisma.saleIntake.update({where,data:{payload:{...payload,d:{...data,...d}}}});
+          for(const [label,change] of Object.entries({
+            property:{street:"2 Unrelated Street"}, duplicate:{buyer2Phone:"07700900123"},seller:{buyer2Email:"SELLER@fic.example"},
+            unsafe:{buyer2:"<injected>"},conflict:{undoPaper:paper},path:{papers:[{...paper,path:"intake/other/"+paper.name}]},
+            repeated:{papers:[memo]}, wrongPhoto:{picture:memo},
+          })) {
+            await update(change);
+            check("No draft transfer for "+label,!(await preview()).approvalRef);
+          }
+          await update({});
+          check("A different first buyer, email or phone cannot acquire the joint buyers or documents",
+            !(await preview({buyer:{...buyer,name:"Different"}})).approvalRef &&
+            !(await preview({buyer:{...buyer,phone:"07700900121"}})).approvalRef &&
+            !(await preview({buyer:{...buyer,email:"alt@fic.example"}})).approvalRef);
+          const pending=await preview();
+          const stored=await loadApproval(prisma,pending.approvalRef);
+          const shown=JSON.stringify([pending,stored?.display]);
+          check("Named people, files, photo and receipt sides appear. Private text, storage, invitations and tokens stay private",
+            !!stored && await canReviewApproval(stored,id) && !await canReviewApproval(stored,member.id) &&
+            ["Buyer memo.pdf","Example policy.pdf","Property.png","Seller and Buyer","Joint Sample","Another Example","Example Ltd"]
+              .every(s=>shown.includes(s)) && !/intake\/|Private draft|Confidential invitation|Draft seller|portalToken|storagePath/.test(shown));
+          assert(stored);
+          missing=true;
+          check("A missing paper invalidates the approval page",!await canReviewApproval(stored,id));
+          missing=false;
+          assert(await simulateReview(pending.approvalRef));
+          await update({buyer2:"Changed after review"});
+          check("Even a same-revision edit after approval leaves both sale and draft untouched",
+            !(await execute(pending.approvalRef)).executed && !!await prisma.saleIntake.findUnique({where}) &&
+            (await prisma.propertyTransaction.findUniqueOrThrow({where:{id:saleRef}})).activeBuyerRoundId===old.id);
+          const next=await preview();
+          assert(await simulateReview(next.approvalRef));
+          check("Approval cannot be applied without the draft or with a different connection",
+            !(await execute(next.approvalRef,{fromDraft:undefined})).executed &&
+            !(await execute(next.approvalRef,{},first.access_token)).executed);
+          missing=true;
+          check("Missing after signature keeps the draft",!(await execute(next.approvalRef)).executed && !!await prisma.saleIntake.findUnique({where}));
+          missing=false;
+          // The small pilot seed omits the receipt definitions. Exercise a
+          // late rollback, then install the two steps from prisma/seed.ts.
+          check("A missing receipt step rolls back the draft, new buyers, documents and approval",
+            !(await execute(next.approvalRef)).executed && !!await prisma.saleIntake.findUnique({where}) &&
+            (await prisma.buyerRound.count({where:{transactionId:saleRef}}))===1 &&
+            !(await prisma.transactionDocument.count({where:{transactionId:saleRef}})));
+          for (const row of [
+            {code:"VM2",side:"vendor",weight:4,name:"Seller has received the memorandum of sale",
+              summaryTemplate:"{agent} confirmed {vendors} received the memorandum of sale"},
+            {code:"PM2",side:"purchaser",weight:3,name:"Buyer has received the memorandum of sale",
+              summaryTemplate:"{agent} confirmed {purchasers} received the memorandum of sale"},
+          ] as const) await prisma.milestoneDefinition.upsert({where:{code:row.code},update:{},create:{...row,orderIndex:2}});
+          const result=await execute(next.approvalRef);
+          check("One approved draft, two joint buyers, two documents, a photo and both receipts",
+            result.executed && result.draftTransferred && result.jointBuyers===2 && result.documents===2 &&
+            result.photoAdded && result.memorandumReceived.join(",")==="seller,buyer" && result.notificationsHeld);
+          const live=await prisma.propertyTransaction.findUniqueOrThrow({where:{id:saleRef}});
+          const people=await prisma.contact.findMany({where:{propertyTransactionId:saleRef,buyerRoundId:live.activeBuyerRoundId}});
+          const docs=await prisma.transactionDocument.findMany({where:{transactionId:saleRef}});
+          const steps=await prisma.milestoneCompletion.findMany({where:{transactionId:saleRef,state:"complete"},
+            include:{milestoneDefinition:true}});
+          check("Correct buyer round, company representative and unique portal access. Sellers remain unchanged",
+            live.activeBuyerRoundId!==old.id && people.length===3 && people.some(p=>p.name==="Incoming Example" && p.isBusiness && p.companyName==="Example Ltd") &&
+            people.some(p=>p.name==="Changed after review") && people.every(p=>p.portalToken) &&
+            new Set(people.map(p=>p.portalToken)).size===3 && !(await prisma.contact.count({where:{propertyTransactionId:saleRef,name:"Draft seller"}})));
+          check("File documents are attributed to the author and remain private. No object downloads or uploads",
+            docs.length===2 && docs.every(d=>!d.buyerRoundId && !d.contactId && !d.sharedWithOtherSide && d.uploadedById===id) &&
+            docs.some(d=>d.source==="mos" && d.storagePath===memo.path) && docs.some(d=>d.source==="agent" && d.storagePath===paper.path) &&
+            live.photoStoragePath===picture.path && listings>0 && !reads);
+          check("Receipt steps belong only to the right side and round",
+            steps.some(c=>c.milestoneDefinition.code==="VM2" && !c.buyerRoundId) &&
+            steps.some(c=>c.milestoneDefinition.code==="PM2" && c.buyerRoundId===live.activeBuyerRoundId));
+          check("Draft consumption is final and never sends a second copy",
+            !await prisma.saleIntake.findUnique({where}) && !(await execute(next.approvalRef)).executed &&
+            (await prisma.buyerRound.count({where:{transactionId:saleRef}}))===2);
+          const company=await prisma.progressionBusiness.create({data:{name:"Sample progression office",isTsp:false,mcpEnabled:true}});
+          const staff=await prisma.user.create({data:{role:"sales_progressor",email:"joint-progressor@fic.example",
+            progressionBusinessId:company.id,progressionBusinessRole:"progressor",mcpEnabled:true,name:"Example staff"}});
+          const link=await prisma.progressionBusinessClient.create({data:{agencyId:FIC.agencyA,progressionBusinessId:company.id}});
+          const writer=(await personal(staff.id,staff.sessionVersion)).access_token;
+          await prisma.propertyTransaction.update({where:{id:saleRef},data:{status:"on_hold",serviceType:"outsourced",
+            progressionBusinessId:company.id,assignedUserId:staff.id}});
+          const joint=randomUUID(), path="intake/"+staff.id+"/"+joint+"/"+randomUUID()+".pdf";
+          knownObjects.add(path);
+          await prisma.saleIntake.create({data:{id:joint,authorId:staff.id,agencyId:FIC.agencyA,workspace:"business:"+company.id,
+            payload:{fund:"Mortgage",out:false,d:{buyer:"Next Example",buyer2:"Additional Sample",street:file.propertyAddress,
+              tenure:"Freehold",memo:{...memo,path},sellerReceived:false,buyerReceived:true}}}});
+          const follow={buyer:{name:"Next Example"},fromDraft:{draftRef:joint,revision:1},purchaseType:"mortgage"};
+          const offer=await preview(follow,writer);
+          const decision=await loadApproval(prisma,offer.approvalRef);
+          assert(decision && await canReviewApproval(decision,staff.id));
+          check("A progressor can propose a transfer for an active client. Only buyer receipt is selected",
+            offer.rows.some((r:{label:string;value:string})=>r.label==="Mark memorandum received" && r.value==="Buyer") &&
+            !(await preview(follow)).approvalRef);
+          await prisma.progressionBusinessClient.update({where:{id:link.id},data:{removedAt:new Date()}});
+          check("Losing the client blocks draft transfer even with an assigned file",
+            !await canReviewApproval(decision,staff.id) && !(await preview(follow,writer)).approvalRef);
+          await prisma.progressionBusinessClient.update({where:{id:link.id},data:{removedAt:null}});
+          const current=await preview(follow,writer);
+          assert(await activatePersistentApproval((sql,p)=>prisma.$queryRawUnsafe(sql,...p),current.approvalRef,staff.id));
+          const applied=await execute(current.approvalRef,follow,writer);
+          const third=await prisma.propertyTransaction.findUniqueOrThrow({where:{id:saleRef}});
+          const receipts=await prisma.milestoneCompletion.findMany({where:{transactionId:saleRef,state:"complete",
+            milestoneDefinition:{code:{in:["VM2","PM2"]}}}});
+          check("Only the current buyer received the new memo. Seller receipt reset, historical receipt and photo kept",
+            applied.executed && applied.round===3 && applied.memorandumReceived.join(",")==="buyer" && applied.notificationsHeld &&
+            receipts.length===2 && receipts.some(c=>c.buyerRoundId===live.activeBuyerRoundId) &&
+            receipts.some(c=>c.buyerRoundId===third.activeBuyerRoundId) && third.photoStoragePath===picture.path && !reads);
+          console.log("REPLACEMENT DRAFT CHECKS PASSED",passed);
+          return;
+        } finally { globalThis.fetch=transport; }
+      }
       if (process.argv.includes("--replacement-fees")) {
         const {loadApproval}=await import("@/lib/mcp/http/confirm-page");
         const {canReviewApproval}=await import("@/lib/mcp/http/review-access");

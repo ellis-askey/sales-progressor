@@ -93,7 +93,7 @@ export async function canReviewApproval(a: ApprovalRecord, uid: string): Promise
       const { replacementInput }=await import("../replacement-tools-canonical");
       const { reviewReplacement }=await import("@/lib/services/mcp-replacement");
       const { canAgentAccessFile }=await import("@/lib/security/agent-file-access");
-      const fresh=await reviewReplacement({mcp,scope,identity,actor:{...actor,grantId:a.grant_id},baseUrl:"",
+      const fresh=await reviewReplacement({mcp,scope,identity,actor:{...actor,grantId:a.grant_id},baseUrl:"",permissions:grant.scopes,
         canOpen:file=>canAgentAccessFile({user:identity},file)},replacementInput.parse(selection.request));
       return isDeepStrictEqual(fresh.display,a.display);
     }

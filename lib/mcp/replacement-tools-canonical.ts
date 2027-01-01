@@ -5,7 +5,8 @@ import { z } from "zod";
 import { FileRefusal, fileReply, type FileContext } from "./actions/reviewed-file";
 import { createPersistentApproval, PersistApprovalError, recordPersistentAudit } from "./actions/persistence";
 
-export type ReplacementContext = FileContext & { identity: McpIdentityRow };
+import { draftRef } from "./actions/sale-draft-requests";
+export type ReplacementContext = FileContext & { identity: McpIdentityRow; permissions: string[] };
 const ref = z.string().trim().min(1).max(128);
 const name = z.string().trim().min(1).max(200);
 const email = z.string().trim().email().max(254);
@@ -13,6 +14,10 @@ const phone = z.string().trim().min(1).max(60);
 const professional = z.object({ firmId: ref, handlerId: ref }).strict();
 const shape = {
   saleRef: ref,
+  fromDraft: z.object({
+    draftRef: draftRef.refine(id => !id.startsWith("legacy-")),
+    revision: z.number().int().positive().max(2147483646),
+  }).strict().optional().describe("Only to transfer your matching New sale draft. Use get_sale_drafts with Personal settings. This consumes the draft. Never pass uploads or file paths."),
   buyer: z.object({ name, email: email.optional(), phone: phone.optional() }).strict(),
   purchaseType: z.enum(["mortgage", "cash_buyer", "cash_from_proceeds"]),
   pricePounds: z.number().positive().max(21474836.47).optional().describe("Pounds, at most two decimal places. Omit to keep the current price."),
@@ -64,7 +69,7 @@ export function registerReplacementTools(server: McpServer, ctx: ReplacementCont
   }
   server.registerTool("preview_replace_buyer", {
     description: "Prepare one replacement on an existing withdrawn or on-hold sale before exchange. Use only on an explicit request. " +
-      "Confirm the new buyer, payment method, price, professionals, referral effects and any related sale. Earned or received buyer broker fees stay with the former buyer. Only agency directors see amounts. Never infer consent from a previous approval. For joint buyers or a draft transfer, continue in TSP.",
+      "Confirm the new buyer, payment method, price, professionals, referral effects and any related sale. Earned or received buyer broker fees stay with the former buyer. Only agency directors see amounts. Never infer consent from a previous approval. With fromDraft, match the first buyer exactly and review joint buyers, file attachments and memorandum receipts. Other draft settings do not transfer.",
     inputSchema: shape,
   }, async request => run(request));
   server.registerTool("replace_buyer", {

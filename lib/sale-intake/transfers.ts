@@ -30,10 +30,12 @@ export async function prepareTransfer(
   file: { id: string; agencyId: string; propertyAddress: string },
   authorId: string,
   buyer: { name: string; email?: string | null; phone?: string | null },
+  review?: { db: Prisma.TransactionClient; workspace: string },
 ) {
   if (!ref?.id || !Number.isInteger(ref.revision)) throw new IntakeError("Reopen the draft.");
-  const claim = { id: ref.id, revision: ref.revision, authorId, agencyId: file.agencyId, saleId: null };
-  const row = await prisma.saleIntake.findFirst({ where: claim });
+  const claim = { id: ref.id, revision: ref.revision, authorId, agencyId: file.agencyId, saleId: null,
+    ...(review ? { workspace: review.workspace } : {}) };
+  const row = await (review?.db ?? prisma).saleIntake.findFirst({ where: claim });
   if (!row) throw new IntakeError("This draft has changed. Reopen it before continuing.");
   const state = submission.parse(row.payload);
   const { d } = state;
@@ -57,6 +59,7 @@ export async function prepareTransfer(
   );
   return {
     row,
+    first, others, documents, memo: d.memo, picture: d.picture,
     companyName: first?.companyName,
     receiptCodes: d.memo ? receiptCodes : [],
     async commit(db: Prisma.TransactionClient, buyerRoundId: string) {

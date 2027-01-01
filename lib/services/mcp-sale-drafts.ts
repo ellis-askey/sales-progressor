@@ -44,7 +44,7 @@ const select = { id: true, revision: true, updatedAt: true, payload: true, agenc
   agency: { select: { name: true } } } as const;
 type Row = Prisma.SaleIntakeGetPayload<{ select: typeof select }>;
 
-function record(row: Row) {
+function record(row: Pick<Row, "id" | "payload">) {
   const payload = row.payload;
   if (!object(payload) || !object(payload.d)) throw new Error();
   const d: Data = payload.d;
@@ -71,6 +71,35 @@ export function draftSummary(row: Row, detail: boolean) {
         phone, email, company: d[k + "Company"] === true || (d[k + "Company"] == null && looksLikeBusiness(name)),
         representative }];
     }) };
+}
+
+// Use exactly the New sale workspace, including live client links. Only
+// the server may choose joint buyers and storage objects from a revision.
+export async function locateReplacementDraft(
+  db: Tx, me: Author, ref: { draftRef: string; revision: number },
+  file: { id: string; agencyId: string; propertyAddress: string; photoStoragePath: string | null },
+  buyer: { name: string; email: string | null; phone: string | null },
+) {
+  const { authorId, workspace: space, agencies, links } = await workspace(db, me);
+  if (ref.draftRef.startsWith("legacy-") || !agencies.includes(file.agencyId)) throw new Error();
+  const { prepareTransfer } = await import("@/lib/sale-intake/transfers");
+  const transfer = await prepareTransfer({ id: ref.draftRef, revision: ref.revision }, file, authorId, buyer,
+    { db, workspace: space });
+  const { first, documents, picture, others, row } = transfer;
+  const { payload, d } = record(row);
+  // No silent disposal of a removed attachment or replacement of a photo.
+  if (d.undoPaper || d.file || payload.legacyMemo || (picture && file.photoStoragePath)) throw new Error();
+  const files = [...documents, ...(picture ? [picture] : [])];
+  if (new Set(files.map(f => f.path)).size !== files.length ||
+      files.some(f => !f.path.endsWith("." + (f.type === "application/pdf" ? "pdf" : f.type.slice(6))) ||
+        !f.name.trim() || /[\\/]/.test(f.name))) throw new Error();
+  if (!first || !value(d.buyer).trim() || first.name.toLowerCase() !== buyer.name.toLowerCase() ||
+      (first.email || "").toLowerCase() !== (buyer.email || "").toLowerCase() ||
+      phoneToCanonicalDigits(first.phone) !== phoneToCanonicalDigits(buyer.phone)) throw new Error();
+  const sellers = await db.contact.findMany({ where: { propertyTransactionId: file.id, roleType: "vendor" },
+    select: { name: true, phone: true, email: true } });
+  if ([first, ...others].some(p => findContactConflict(p, sellers))) throw new Error();
+  return { transfer, link: links?.find(l => l.agencyId === file.agencyId) };
 }
 
 export async function locateDraftMemo(db: Tx, me: Author, ref: { draftRef: string; revision: number }) {
