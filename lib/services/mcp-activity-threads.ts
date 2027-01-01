@@ -5,6 +5,7 @@ import { activityChange, reactions, type ActivityChange } from "@/lib/mcp/action
 import { hashPayload } from "@/lib/mcp/actions/approval";
 import { FileRefusal } from "@/lib/mcp/actions/reviewed-file";
 import { liveContacts } from "@/lib/mcp/repo/current-buyer";
+import { activityAlertOptions, planActivityAlerts } from "./mcp-activity-alerts";
 import { progressionBusinessesEnabled } from "@/lib/progression/flags";
 import { scopeOwnershipWhere } from "@/lib/security/access-scope";
 import {
@@ -109,20 +110,22 @@ async function target(db: SaleDb, c: Context, ref: string) {
     const root = { activityRef: "milestone:" + m.id, version: hashPayload(m), type: "milestone", method: null,
       at: m.completedAt.toISOString(), content: m.milestoneDefinition.name + " confirmed",
       businessOnly: false, visibleToClient: false, editable: false, reactions: reactionSummary(m.reactions, c.who.id) };
-    return { root, selected, entry: selected ? describe(selected, c) : root, anchor: { parentMilestoneId: m.id } };
+    return { root, selected, entry: selected ? describe(selected, c) : root, authorId: null, anchor: { parentMilestoneId: m.id } };
   }
   if (!selected) throw unavailable();
   const parent = selected.parentNoteId ? await getMessage(selected.parentNoteId) : selected;
   if (!parent || parent.parentNoteId || parent.parentMilestoneId || selected.businessOnly !== parent.businessOnly) throw unavailable();
-  return { root: describe(parent, c), selected, entry: describe(selected, c), anchor: { parentNoteId: parent.id } };
+  return { root: describe(parent, c), selected, entry: describe(selected, c), authorId: parent.createdById,
+    anchor: { parentNoteId: parent.id } };
 }
 
-export async function readActivityThread(ctx: SaleClient, saleRef: string, activityRef?: string, offset = 0) {
+export async function readActivityThread(ctx: SaleClient, saleRef: string, activityRef?: string, offset = 0, alertOptions = false) {
   try {
     return await prisma.$transaction(async db => {
       const c = await context(db, ctx, saleRef);
       if (!activityRef) return noteOptions(db, c);
-      const { entry, root, anchor } = await target(db, c, activityRef);
+      const { entry, root, anchor, authorId } = await target(db, c, activityRef);
+      if (alertOptions) return activityAlertOptions(db, c, { authorId, businessOnly: root.businessOnly });
       const rows = await db.outboundMessage.findMany({
         where: { ...c.messages, parentNoteId: null, parentMilestoneId: null, ...anchor, type: "internal_note",
           businessOnly: root.businessOnly, visibleToClient: false },
@@ -175,7 +178,7 @@ async function prepare(db: SaleDb, ctx: SaleClient, request: ActivityChange): Pr
       } };
   }
 
-  const { entry, root, selected, anchor } = await target(db, c, a.activityRef);
+  const { entry, root, selected, anchor, authorId } = await target(db, c, a.activityRef);
   if (entry.version !== a.version || entry.activityRef !== a.activityRef) throw unavailable();
   const state = { sale, userId, entry, root };
   audience(root.businessOnly);
@@ -183,11 +186,19 @@ async function prepare(db: SaleDb, ctx: SaleClient, request: ActivityChange): Pr
   if (entry.activityRef !== root.activityRef) rows.push({ label: "Thread", value: root.content });
   rows.push({ label: "Current entry", value: entry.content });
   if (a.type === "reply") {
-    rows.push({ label: "Effect", value: "Internal reply on the original thread. No client access or alerts." });
-    return { ...base, heading: "Reply in Activity", bodyLabel: "Reply", body: a.content, state,
+    const alerts = await planActivityAlerts(db, c, { authorId, businessOnly: root.businessOnly }, a);
+    const count = alerts.state.recipients.length;
+    rows.push({ label: "Effect", value: count ? "Internal reply on the original thread. No client access." :
+      "Internal reply on the original thread. No client access or alerts." }, ...alerts.rows);
+    return { ...base, heading: "Reply in Activity", bodyLabel: "Reply", body: a.content,
+      state: { ...state, alerts: alerts.state },
       save: async () => {
         const added = await addNoteReply({ transactionId, userId, scope, userRole: who.role, ...anchor, content: a.content }, db);
-        return result(refFor(added.reply.id));
+        const activityRef = refFor(added.reply.id);
+        if (!count) return result(activityRef);
+        await alerts.record();
+        return { note: "Reply saved and bell alerts recorded. Check device alert status separately. No email sent.",
+          result: { activityRef, change: a.type, bellAlerts: count }, afterCommit: alerts.afterCommit };
       } };
   }
   if (a.type === "reaction") {

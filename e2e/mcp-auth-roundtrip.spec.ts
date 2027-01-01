@@ -622,12 +622,34 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     await expect(page.getByRole("heading", { name: "Action approved" })).toBeVisible();
     const newEntry = await addEntry();
     expect(newEntry.executed).toBe(true);
-    const thread = js<{ entry: { content: string; mine: boolean; visibleToClient: boolean } }>(await client.callTool({
+    const thread = js<{ entry: { content: string; mine: boolean; visibleToClient: boolean; version: string } }>(await client.callTool({
       name: "get_sale_activity", arguments: { saleRef: env.saleRef, view: "thread", activityRef: newEntry.activityRef },
     }));
     expect(thread.entry).toMatchObject({ content: addActivity.change.content, mine: true, visibleToClient: false });
     expect((await addEntry()).duplicate).toBe(true);
     console.log("Signed-in approval created one internal file Activity entry.");
+    const recipients = js<{ mentionable: { personRef: string; name: string }[] }>(await client.callTool({
+      name: "get_sale_activity", arguments: { saleRef: env.saleRef, view: "replyOptions", activityRef: newEntry.activityRef },
+    }));
+    const colleague = recipients.mentionable[0];
+    expect(colleague).toBeTruthy();
+    const alertRequest = { saleRef: env.saleRef, change: { type: "reply", activityRef: newEntry.activityRef,
+      version: thread.entry.version, content: "@" + colleague.name + ", could you check the time?", mentionRefs: [colleague.personRef] } };
+    const alertPreview = js<{ approvalUrl: string; approvalRef: string }>(await client.callTool({
+      name: "preview_manage_sale_activity", arguments: alertRequest,
+    }));
+    expect(new URL(alertPreview.approvalUrl).origin).toBe(BASE);
+    await page.goto(alertPreview.approvalUrl);
+    await expect(page.getByText(alertRequest.change.content, { exact: true })).toBeVisible();
+    await expect(page.getByText("Mention", { exact: true })).toBeVisible();
+    await expect(page.getByText(/Device alerts are held/)).toBeVisible();
+    await page.getByRole("button", { name: "Approve", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Action approved" })).toBeVisible();
+    const alertReply = async () => js<{ executed: boolean; bellAlerts?: number; deviceAlerts?: string; duplicate?: boolean }>(
+      await client.callTool({ name: "manage_sale_activity", arguments: { ...alertRequest, approvalRef: alertPreview.approvalRef } }));
+    expect(await alertReply()).toMatchObject({ executed: true, bellAlerts: 1, deviceAlerts: "held" });
+    expect((await alertReply()).duplicate).toBe(true);
+    console.log("Signed-in reply approved one named colleague. Device alert held and replay stopped.");
     // Use a separate withdrawn property for a real, independent buyer approval.
     const replacement = { saleRef: env.replacementRef, buyer: { name: "Incoming Example" },
       purchaseType: "mortgage", pricePounds: 312500 };

@@ -56,7 +56,7 @@ export interface SaleReader {
   getExchangeFees?(ref: string, offset: number): Promise<unknown | null>;
   getExchangePlan?(ref: string): Promise<unknown | null>;
   getActivity(ref: string, limit: number, cursor?: string | null): Promise<unknown | null>;
-  getActivityThread?(ref: string, activityRef?: string, offset?: number): Promise<unknown | null>;
+  getActivityThread?(ref: string, activityRef?: string, offset?: number, alertOptions?: boolean): Promise<unknown | null>;
   getTasks(ref: string): Promise<unknown | null>;
   getHandovers?(ref: string): Promise<{ handovers: unknown[] } | null>;
   getChain(ref: string): Promise<unknown | null>;
@@ -237,12 +237,12 @@ export class CanonicalSaleReader implements SaleReader {
       actor: { userId: this.actor, scopeKind: this.scope.kind, agency: this.scope.agencyIds[0] } }, ref, offset);
   }
   getActivity(ref: string, limit: number, cursor?: string | null) { return canonicalActivity(this.db, this.scope, ref, limit, cursor); }
-  async getActivityThread(ref: string, activityRef?: string, offset?: number) {
+  async getActivityThread(ref: string, activityRef?: string, offset?: number, alertOptions?: boolean) {
     if (!this.actor) return null;
     const { readActivityThread } = await import("@/lib/services/mcp-activity-threads");
     return readActivityThread({mcp: this.db, scope: this.scope, actor: {
       userId: this.actor, scopeKind: this.scope.kind, agency: this.scope.kind === "agency" ? this.scope.agencyIds[0] : "(TSP internal)",
-    }}, ref, activityRef, offset);
+    }}, ref, activityRef, offset, alertOptions);
   }
   getTasks(ref: string) { return canonicalTasks(this.db, this.scope, ref, this.actor); }
   async getHandovers(ref: string) {

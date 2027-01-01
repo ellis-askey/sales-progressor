@@ -10,20 +10,10 @@ import { useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { ActorAvatar, type ActorRole } from "@/components/ui/Avatar";
 import { ScrollFade } from "@/components/ui/ScrollFade";
+import { escapeMentionName as esc } from "@/lib/services/activity-mentions";
+export { extractMentions } from "@/lib/services/activity-mentions";
 
 export type MentionPerson = { id: string; name: string; image?: string | null; role?: ActorRole };
-
-// Escape a name for use inside a RegExp.
-const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-/** User ids whose "@Full Name" appears as a token in the text. */
-export function extractMentions(text: string, people: MentionPerson[]): string[] {
-  const ids = new Set<string>();
-  for (const p of people) {
-    if (new RegExp(`(^|\\s)@${esc(p.name)}(?=$|[\\s.,!?;:])`).test(text)) ids.add(p.id);
-  }
-  return [...ids];
-}
 
 /** Render body text with "@Full Name" of known people highlighted (coral, medium). */
 export function MentionText({ text, people }: { text: string; people: MentionPerson[] }) {

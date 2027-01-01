@@ -29,7 +29,8 @@ export type SaleReview = {
   activityChange?: import("@/lib/mcp/actions/activity-entry").ActivityChange;
   exchangePlan?: import("@/lib/mcp/actions/exchange-plan").ExchangePlanAction;
   chaseReview?: import("./mcp-chase-steps").ChaseReview;
-  save: (approvalRef: string, auditCorrelationId: string) => Promise<{ note: string; result: Record<string, unknown> }>;
+  save: (approvalRef: string, auditCorrelationId: string) => Promise<{ note: string; result: Record<string, unknown>;
+    afterCommit?: () => Promise<Record<string, unknown>> }>;
 };
 
 // For app services that need data unavailable to the restricted role. The
@@ -118,7 +119,13 @@ export async function reviewSaleChange<T extends { saleRef: string }>(
     }, { isolationLevel: "Serializable", timeout: 15_000 });
     await audit("completed").catch(() => {});
     if ("replay" in result) return fileReply("That approval has already been used. Check the saved result.", { duplicate: true });
-    return fileReply(result.result.note, { ...result.result.result, executed: true });
+    // One best-effort follow-up on a fresh committed write only. A failure
+    // cannot uncommit the approved change, and replay never re-dispatches it.
+    let followUp: Record<string, unknown> = {};
+    if (result.result.afterCommit) {
+      try { followUp = await result.result.afterCommit(); } catch { followUp = { followUp: "unconfirmed" }; }
+    }
+    return fileReply(result.result.note, { ...result.result.result, ...followUp, executed: true });
   } catch (e) {
     const denied = e instanceof PersistApprovalError || e instanceof FileRefusal;
     await audit(denied ? "denied" : "failed").catch(() => {});

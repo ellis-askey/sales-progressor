@@ -61,7 +61,7 @@ export function registerCanonicalWriteTools(server: McpServer, scope: AccessScop
   server.registerTool(
     "preview_manage_sale_activity",
     {
-      description: "Review one change to file Activity in TSP. Use get_sale_activity view noteOptions for a new note or a manual log with named participants. For a reply, edit, removal or reaction use activityRef and version from view thread. Choose selected true to react, false to undo. Removal permanently deletes your own internal note or reply with no replies. No client sharing, email, alert or chase.",
+      description: "Review one change to file Activity in TSP. Use get_sale_activity view noteOptions for a new note or a manual log with named participants. For a reply, edit, removal or reaction use activityRef and version from view thread. Choose selected true to react, false to undo. Removal permanently deletes your own internal note or reply with no replies. For an explicitly requested reply alert, use view replyOptions. Pass the original author's personRef in notifyAuthorRef or include each @Full Name and its personRef in mentionRefs. Never include the same person twice. No client sharing, email or chase.",
       inputSchema: activityChange.shape,
     },
     async request => {

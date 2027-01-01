@@ -530,6 +530,63 @@ async function main() {
           !(await propose({ ...privateKey, type: "reply", content: "Another team" })).approvalRef &&
           !(await propose({ ...reaction, ...privateKey })).approvalRef &&
           (await thread(privateRef, progressor.token)).replies.length === 1);
+        const replyOptions = (activityRef: string, person: Person = director) =>
+          invoke("get_sale_activity", { view: "replyOptions", activityRef }, person.token);
+        const alerts = (userId: string) => prisma.notification.findMany({
+          where: { userId, transactionId: saleRef, type: { in: ["note_reply", "note_mention"] } },
+        });
+        const colleague = await prisma.user.create({ data: { name: "Jay (East)", role: "director", agencyId: FIC.agencyA,
+          email: "activity-colleague@example.invalid", mcpEnabled: true } });
+        const unknown = await prisma.user.create({ data: { name: "No team access", role: "negotiator", agencyId: FIC.agencyA,
+          email: "activity-other@example.invalid", canViewAllFiles: false, mcpEnabled: true } });
+        const choices = await replyOptions(ref);
+        type Option = { personRef: string; name: string };
+        const option = choices.mentionable.find((p: Option) => p.name === colleague.name);
+        check("The composer offers the file team only. A colleague with no file access, the current author and private details are absent",
+          option && !choices.author && !JSON.stringify(choices).includes(unknown.name) &&
+          !JSON.stringify(choices).includes(colleague.id) && !JSON.stringify(choices).includes(colleague.email) &&
+          !choices.mentionable.some((p: Option) => p.name === owner.name) && !(await alerts(id)).length);
+        const mention = { ...await target(ref), type: "reply", content: "@Jay (East), check the collection time.",
+          mentionRefs: [option.personRef] };
+        check("An alert needs the exact tagged name and current person reference, with no guessed or duplicate recipients",
+          !(await propose({ ...mention, mentionRefs: undefined })).approvalRef &&
+          !(await propose({ ...mention, content: "email@example.invalid" })).approvalRef &&
+          !(await propose({ ...mention, mentionRefs: [option.personRef, option.personRef] })).approvalRef &&
+          !(await propose({ ...mention, mentionRefs: [unknown.id] })).approvalRef &&
+          !(await propose({ ...mention, notifyAuthorRef: option.personRef })).approvalRef);
+        const author = await replyOptions(response, progressor);
+        const originalAuthor = { ...await target(response, progressor), type: "reply", content: "The office will check.",
+          notifyAuthorRef: author.author.personRef };
+        const ping = await review(originalAuthor, progressor);
+        check("Replying to a reply offers the original author. Approval discloses a bell alert, held device alert and no email",
+          ping.display.includes(author.author.name) && ping.display.includes("Device alerts are held") &&
+          ping.display.includes("No email") && (await alerts(id)).length === 0 && await ping.approve());
+        const notified = await write(originalAuthor, ping.ref, progressor.token);
+        const bell = JSON.stringify(await call("get_notifications", {}, readonly.access_token));
+        check("One reply and one original-author alert commit together. A replay cannot send it twice",
+          notified.executed && notified.bellAlerts === 1 && notified.deviceAlerts === "held" &&
+          (await write(originalAuthor, ping.ref, progressor.token)).duplicate &&
+          (await alerts(id)).length === 1 && (await alerts(id))[0].type === "note_reply" &&
+          !JSON.stringify(await alerts(id)).includes(edit.content) && bell.includes(owner.name) &&
+          !(await alerts(owner.id)).length);
+        const alertReview = await review(mention);
+        assert(await alertReview.approve());
+        await prisma.user.update({ where: { id: colleague.id }, data: { deactivatedAt: new Date() } });
+        check("Loss of access after approval blocks both the mention and the reply",
+          !await canReviewApproval(alertReview.record, id) && !(await write(mention, alertReview.ref)).executed &&
+          !(await alerts(colleague.id)).length &&
+          !(await prisma.outboundMessage.count({ where: { transactionId: saleRef, content: mention.content } })));
+        await prisma.user.update({ where: { id: colleague.id }, data: { deactivatedAt: null } });
+        const posted = await perform(mention);
+        check("An explicit mention records the exact visible words, one alert, no copied note body and no additional email",
+          (await rowFor(posted)).content === mention.content && (await alerts(colleague.id)).length === 1 &&
+          (await alerts(colleague.id))[0].type === "note_mention" &&
+          !JSON.stringify(await alerts(colleague.id)).includes(mention.content) && await prisma.outboundEmailQueue.count() === 1);
+        const privateOptions = await replyOptions(privateRef, progressor);
+        check("A private discussion cannot target an agency colleague, even with a valid public mention reference",
+          !privateOptions.author && !privateOptions.mentionable.some((p: Option) => p.name === colleague.name) &&
+          !(await propose({ ...mention, ...privateKey }, progressor)).approvalRef &&
+          !(await propose({ ...originalAuthor, ...privateKey }, progressor)).approvalRef);
         const withdrawn = await review({ ...privateKey, type: "reply", content: "After loss of access" }, progressor);
         assert(await withdrawn.approve());
         await prisma.propertyTransaction.update({ where: { id: saleRef },

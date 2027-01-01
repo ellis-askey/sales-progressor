@@ -15,8 +15,8 @@ export async function createNotification(args: {
   type: string;
   transactionId?: string | null;
   payload: Prisma.InputJsonValue;
-}): Promise<void> {
-  await prisma.notification.create({
+}, db: Prisma.TransactionClient = prisma): Promise<void> {
+  await db.notification.create({
     data: {
       userId: args.userId,
       type: args.type,
@@ -157,7 +157,7 @@ export async function notifyNoteReply(args: {
   replierName: string;
   notePreview: string;
   propertyAddress: string;
-}): Promise<void> {
+}, db: Prisma.TransactionClient = prisma): Promise<void> {
   await createNotification({
     userId: args.userId,
     type: "note_reply",
@@ -170,7 +170,7 @@ export async function notifyNoteReply(args: {
       title: "New reply on your note",
       body: `${args.replierName} replied to your note on ${args.propertyAddress}`,
     },
-  });
+  }, db);
 }
 
 /** Someone @mentioned this user in a note or comment on the file. */
@@ -180,7 +180,7 @@ export async function notifyNoteMention(args: {
   mentionerName: string;
   notePreview: string;
   propertyAddress: string;
-}): Promise<void> {
+}, db: Prisma.TransactionClient = prisma): Promise<void> {
   await createNotification({
     userId: args.userId,
     type: "note_mention",
@@ -192,7 +192,7 @@ export async function notifyNoteMention(args: {
       title: "You were mentioned",
       body: `${args.mentionerName} mentioned you on ${args.propertyAddress}`,
     },
-  });
+  }, db);
 }
 
 /** Event A: an agency-side user confirmed a milestone on an outsourced file. */
