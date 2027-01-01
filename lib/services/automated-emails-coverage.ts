@@ -59,6 +59,11 @@ export async function getAutomationCoverage(input: EmailScopeInput, visible?: Re
   let optedOut = 0;
   let paused = 0;
   for (const t of txs) {
+    // Match the connector's queue filter for a relist. A purchaser without
+    // the current round cannot supply a working address for that buyer.
+    const clients = visible ? t.contacts.filter(c =>
+      c.roleType !== "purchaser" || c.buyerRoundId === t.activeBuyerRoundId,
+    ) : t.contacts;
     // Most-global pause wins, matching the preview service's pause precedence.
     if (globalOff || t.agency?.chaseEmailsEnabled === false || t.clientEmailsPaused) {
       paused++;
@@ -66,10 +71,10 @@ export async function getAutomationCoverage(input: EmailScopeInput, visible?: Re
     }
     // needInfo only when a whole SIDE has no emailable contact (per-side,
     // round-scoped) — a couple with one address between them is reachable.
-    if (sidesWithNoEmail(t.contacts, t.activeBuyerRoundId).length > 0) { needInfo++; continue; }
+    if (sidesWithNoEmail(clients, t.activeBuyerRoundId).length > 0) { needInfo++; continue; }
     // optedOut: the side HAS an address but every addressed contact has
     // unsubscribed — a consent opt-out, not a setup gap. Distinct from a bounce.
-    if (sidesOptedOut(t.contacts, t.activeBuyerRoundId).length > 0) { optedOut++; continue; }
+    if (sidesOptedOut(clients, t.activeBuyerRoundId).length > 0) { optedOut++; continue; }
     covered++;
   }
 
@@ -98,8 +103,8 @@ export type FileAutomationRow = {
 // relation, and pre-launch volumes are small. `search` narrows by address.
 // Per-file issues use the ONE shared problem predicate + window (truth pass
 // 2026-10-21) so this view can never disagree with the banner or Problems tab.
-export async function getAutomationFiles(input: EmailScopeInput, search?: string, periodDays = 30): Promise<FileAutomationRow[]> {
-  const { txIds, txAddressById, queueScope, solicitorScope } = await resolveEmailScope(input);
+export async function getAutomationFiles(input: EmailScopeInput, search?: string, periodDays = 30, visible?: ResolvedEmailScope): Promise<FileAutomationRow[]> {
+  const { txIds, txAddressById, queueScope, solicitorScope } = visible ?? await resolveEmailScope(input);
   if (txIds.length === 0) return [];
   const globalOff = chaseGloballyPaused();
   const now = new Date();
@@ -155,6 +160,11 @@ export async function getAutomationFiles(input: EmailScopeInput, search?: string
   const needle = search?.trim().toLowerCase();
   const rows: FileAutomationRow[] = [];
   for (const t of txs) {
+    // Match the connector's queue filter for a relist. A purchaser without
+    // the current round cannot supply a working address for that buyer.
+    const clients = visible ? t.contacts.filter(c =>
+      c.roleType !== "purchaser" || c.buyerRoundId === t.activeBuyerRoundId,
+    ) : t.contacts;
     const address = txAddressById.get(t.id) ?? "(unknown file)";
     if (needle && !address.toLowerCase().includes(needle)) continue;
 
@@ -163,7 +173,7 @@ export async function getAutomationFiles(input: EmailScopeInput, search?: string
     if (globalOff) { status = "paused"; pauseReason = "global"; }
     else if (t.agency?.chaseEmailsEnabled === false) { status = "paused"; pauseReason = "agency"; }
     else if (t.clientEmailsPaused) { status = "paused"; pauseReason = "file"; }
-    else if (sidesWithNoEmail(t.contacts, t.activeBuyerRoundId).length > 0) { status = "needInfo"; }
+    else if (sidesWithNoEmail(clients, t.activeBuyerRoundId).length > 0) { status = "needInfo"; }
     else { status = "covered"; }
 
     const pending = pendingByFile.get(t.id);
@@ -172,7 +182,7 @@ export async function getAutomationFiles(input: EmailScopeInput, search?: string
       address,
       status,
       pauseReason,
-      ...(input.accessScope ? { clientOptOut: status === "covered" && sidesOptedOut(t.contacts, t.activeBuyerRoundId).length > 0 } : {}),
+      ...(input.accessScope ? { clientOptOut: status === "covered" && sidesOptedOut(clients, t.activeBuyerRoundId).length > 0 } : {}),
       pendingCount: pending?.count ?? 0,
       nextSendAt: pending?.next ?? null,
       issuesCount: issuesByFile.get(t.id) ?? 0,
@@ -189,6 +199,9 @@ export async function getAutomationFiles(input: EmailScopeInput, search?: string
     b.pendingCount - a.pendingCount ||
     a.address.localeCompare(b.address),
   );
+
+  // A restricted text report must never sign or return property images.
+  if (visible) return rows;
 
   // Property photos — one query + batch-sign, so each file row shows its property.
   const photoByTx = await signPhotosByTx(rows.map((r) => r.txId));

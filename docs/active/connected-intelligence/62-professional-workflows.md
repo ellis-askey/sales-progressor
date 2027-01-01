@@ -4,12 +4,12 @@ Live review for 4 January 2027 • opened 30 December 2026 • **release on hold
 
 Use the [pilot evidence](61-january-pilot.md) for the earlier local run. Every row is open until the outcome and relevant refusals have been checked on the intended revision. A named tool is a starting point for testing. Several rows share tools.
 
-**71%** of the 100 chat workflows have a direct operation for the main step. That is 71 of 113 active workflows (62.8%) when including the 13 signed-in or device steps. The other 29 chat workflows have partial coverage. Both hosted columns are still empty. These counts measure which actions are available locally. The amount of work varies between workflows. A release still needs separate testing and approval.
+**72%** of the 100 chat workflows have a direct operation for the main step. That is 72 of 113 active workflows (63.7%) when including the 13 signed-in or device steps. The other 28 chat workflows have partial coverage. Both hosted columns are still empty. These counts measure which actions are available locally. The amount of work varies between workflows. A release still needs separate testing and approval.
 
 | Current assessment | Guides |
 | --- | ---: |
-| D · Direct operation available for the principal step, variants need verification | 71 |
-| P · Partial support or adjacent evidence only | 29 |
+| D · Direct operation available for the principal step, variants need verification | 72 |
+| P · Partial support or adjacent evidence only | 28 |
 | G · No matching implementation identified | 0 |
 | T · Current signed-in TSP, identity provider or device step | 13 |
 | X · Retired professional workflow, separate from coverage | 1 |
@@ -19,6 +19,15 @@ The table records some local evidence on 114 of 114 rows, including failed compa
 **Zero unmatched guides does not mean full coverage.** For example, an assistant can request a memorandum from a draft. Upload, extraction and submission still happen in TSP. See the [implementation review](#implementation-review) for other open actions and API methods.
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
+
+### Auto emails by file and delivery
+
+- [x] [Analytics](https://github.com/ellis-askey/sales-progressor/commit/936452d5) matched GitHub. W068 and W073. Use `get_email_activity` with files, an optional saleRef or address search and the problems window. Read the file status, opt-out, next queued time, queue size and issues separately. The opt-out check flags a whole side without a subscribed email and stays unknown on paused files and files missing an address. Check the individual recipient before sending. The [Files service](../../../lib/services/automated-emails-coverage.ts) uses permitted active files only. No photos are signed. The page cannot establish that an individual message will go out.
+- [x] Ask for insights with 7, 30 or 90 days. [Chase performance and delivery](../../../lib/services/automated-emails-analytics.ts) keep the same periods and current-buyer rules as TSP, with the connector’s stricter limits. The number of client chase emails sent and the delivery figures follow the chosen period. Client chase outcomes cover all dates for the current sale. A bundle counts once in the health figures. Unknown receipt stays unknown. Counts use the same volume limits as TSP.
+- [x] For a missed chase, check the individual sale in `get_automation_state`, the Files view, history and problems. A file-wide pause stops an active chase even when the queue shows a planned time. Unlinked and former buyers cannot supply a missing current address. Staff mail and suppressed messages cannot establish a client send. The platform job log stays restricted. Use signed-in TSP for [CSV](../../../app/api/agent/automated-emails/export/route.ts).
+- [x] [Pilot](../../../scripts/mcp-pilot-verify.ts) passed 155 checks with `--auto-overview`. Compared three periods, one unresolved and one completed step, grouped messages, missing receipts, a bounce, an active queue during a pause, consent, previous buyers, an assigned negotiator and loss of file access. Both signed-in Chromium scenarios passed. The file count matched the signed-in CSV. On the first run the development server listed 276 of 331 API routes and returned 404 for invoices. Regenerated the route types and checked both invoice permissions again. Stripe.js was unavailable locally. The 924 tests in 109 suites, 46 HTTP, 448 general pilot, 282 canonical, 192 acceptance and TypeScript checks passed. No external delivery.
+- [x] **Help impact** W068 start, W073 finish. [Private proposal](../../../prisma/migrations/20270101173000_help_mcp_insights/migration.sql) separates pausing, queue status, delivery events and periods. No publication, sending change or new access. Checked W070 retry, W114 consent, authenticated pages, registry and migration.
+- [ ] Recheck missing updates for other schedules, the deployed exports, high-volume caps and two hosted assistants after independent review.
 
 ### Reporting periods and team figures
 
@@ -1484,13 +1493,13 @@ Record a test reference in the relevant column only after checking the business 
 | help.w065 | Find a task or understand an alert | P | `get_sale_tasks` `amend_task` `reschedule_task` `snooze_task` `get_personal_settings` | Shared queue and reminder history | [Unlinked task search](#personal-to-dos) · [Task requests](#task-requests-and-reminders-to-colleagues) | — | — |
 | help.w066 | Follow updates across files | D | `get_recent_updates` `get_sale_activity` | Check role filters, stage labels and recent history on each client | [Updates](#updates-across-files) | — | — |
 | help.w067 | Send, schedule or continue email | D | `prepare_email` `preview_email` `send_email` `get_pending_emails` `preview_manage_pending_email` `manage_pending_email` | Attachments, provider routes and role variations | [Composer](#composed-email-verification) · [Client reminders](#linked-move-reminders) · [Survey access](#survey-access) · [Group email](#group-chain-messages) | — | — |
-| help.w068 | Find an automated email | D | `get_automation_state` `get_pending_emails` `get_email_activity` `preview_manage_pending_email` `manage_pending_email` | Check forecast filters, digest edits, other notification types and export | [History, problems and search](#auto-emails-history-and-problems) · [Individual messages](#individual-auto-email-previews-and-edits) · [Estimates](#forecasts-and-combined-reminders) · [Review tray](#review-before-send) | — | — |
+| help.w068 | Find an automated email | D | `get_automation_state` `get_pending_emails` `get_email_activity` `preview_manage_pending_email` `manage_pending_email` | Check forecast filters, digest edits, other notification types and export | [History, problems and search](#auto-emails-history-and-problems) · [Individual messages](#individual-auto-email-previews-and-edits) · [Estimates](#forecasts-and-combined-reminders) · [Review tray](#review-before-send) · [Insights](#auto-emails-by-file-and-delivery) | — | — |
 | mail.pending.move | Move a pending email | D | `get_pending_emails` `preview_manage_pending_email` `manage_pending_email` | Check calendar rollover. Due, held and sending messages cannot be moved through the assistant | [Send now](#send-now) · [Pilot](../../../scripts/mcp-pilot-verify.ts) | — | — |
 | help.w113 | Stop a pending email | D | `get_pending_emails` `preview_manage_pending_email` `manage_pending_email` | Check cancellation before and during handoff. Check own scheduled messages separately from automatic and parked mail | [Send now](#send-now) · [Pilot](../../../scripts/mcp-pilot-verify.ts) · [Review tray](#review-before-send) | — | — |
 | help.w070 | Send now or diagnose failure | D | `get_pending_emails` `get_email_activity` `preview_manage_pending_email` `manage_pending_email` | Check grouped updates, other mail types and provider details | [Problems and withheld emails](#auto-emails-history-and-problems) · [Retry](#failed-client-email-retry) · [Send now](#send-now) · [Reminder](#immediate-chase-reminder) · [Review tray](#review-before-send) | — | — |
 | help.w071 | Pause the right automation | D | `manage_chase` `change_status` `get_automation_state` `preview_amend_sale_details` `amend_sale_details` | Compare audience, contact, step and file-level switches on staging | [Client settings](#client-settings-verification) and [File, seller and individual contact pause and resume](../../../scripts/mcp-canonical-verify.ts) | — | — |
 | help.w072 | File an incoming message | D | `search_inbound_correspondence` `get_correspondence` `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` | Connected mailbox search, provider originals and attachments | [Needs filing](#needs-filing-verification) · [Check now](#checking-a-connected-inbox) | — | — |
-| help.w073 | Understand background activity | P | `get_automation_state` `get_email_activity` | Check schedule and actual file outcome separately. Keep the job ledger restricted | [Coverage and schedule](#automatic-email-activity-and-coverage) | — | — |
+| help.w073 | Understand background activity | D | `get_automation_state` `get_email_activity` | Chase pause, file outcome and health. Check other scheduled events separately. Keep the job ledger restricted | [Coverage and schedule](#automatic-email-activity-and-coverage) · [File activity](#auto-emails-by-file-and-delivery) | — | — |
 | help.w074 | Find a solicitor or broker | D | `find_solicitor` `find_broker` | Verify directory results under both scopes | [Director and negotiator, demo people and firms excluded](#sale-outcome-checks) | — | — |
 | help.w075 | Maintain a preferred partner | D | `get_business_settings` `preview_change_business_settings` `change_business_settings` `find_solicitor` | Verify shared contact, file visibility, fee agreements and partner profiles in each client | [Director checks](#preferred-partners) | — | — |
 | help.w076 | Understand performance and time periods | D | `get_reporting` `get_business_settings` `preview_change_business_settings` `change_business_settings` | Check remaining panels, fee audience and integrated charts | [Performance periods and fee comparison](#completion-diary-and-performance) · [Forecast](#monthly-fee-target) · [Analytics](#reporting-periods-and-team-figures) | — | — |
@@ -1550,8 +1559,8 @@ The guide list covers professional goals. This second view counts code reference
 | Status | Action names | API methods |
 | --- | ---: | ---: |
 | R | 298 | 72 |
-| G | 8 | 33 |
-| H | 66 | 41 |
+| G | 8 | 32 |
+| H | 66 | 42 |
 | X | 21 | 29 |
 
 - **R** has a related MCP operation to investigate. It can be a subset. For example, a chain can be created through MCP. Starting a chain and connecting its first neighbour atomically from the Hub needs a separate check.
@@ -1849,7 +1858,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | `PATCH /api/agent/agency-logo` | R | `get_business_settings` `preview_change_business_settings` `change_business_settings` |
 | `POST /api/agent/agency-logo` | G | — |
 | `GET /api/agent/analytics-export` | H | — |
-| `GET /api/agent/automated-emails/export` | G | — |
+| `GET /api/agent/automated-emails/export` | H | — |
 | `DELETE /api/agent/business/invoice-logo` | G | — |
 | `POST /api/agent/business/invoice-logo` | G | — |
 | `GET /api/agent/business/invoices/[id]/pdf` | H | — |
@@ -2120,6 +2129,7 @@ After branch review and staging approval, use two separate disposable sales and 
 | “What would a buyer chase for this step say?” | Compare the subject, example recipient and wording with Chasing. Try a seller, custom agency wording, a different business and a step turned off. Verify no link, sale details, task or message. | — | — |
 | “Try another look on client emails. Send an example to me before saving.” | Check both the managed client and independent agency, the business default, a changed account email, an old logo and a stale approval. A held test sends and saves nothing. Separately confirm a save and compare the exact settings in Email Studio. | — | — |
 | “Why is my January exchange missing from January submissions?” | Start a file in December and exchange in January. Compare Analytics, the team period, speed and director export. Repeat with narrower file access and one missing fee. | — | — |
+| “There is a chase in the queue. Why has the buyer not received it?” | Confirm the file pause, current buyer, opt-outs and individual history. Separate all-date outcomes from recent email events. Reassign the file and repeat. | — | — |
 | “Why hasn’t this chase gone out? What else needs attention across my files?” | Compare a paused sale with a missing address, queued notice, forecast and actual receipt. Never infer a platform job outcome from a schedule. | — | — |
 | “Is this month’s agency total final? Did that credit come off?” | Check the live UK month, credit and issued items with a director. Retry without Business administration, as a negotiator and as a progression owner. Keep payment details inside TSP. | — | — |
 | “Why is there still a fee after reversing exchange? Can I reply to TSP?” | Match Steps. Check the amount, reason, question and proposed reply. Refuse a different question, removed access or duplicate response. The charge can only be decided by TSP. | — | — |

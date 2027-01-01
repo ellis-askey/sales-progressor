@@ -5723,6 +5723,20 @@ async function main() {
             response.activeFiles === 1 && response.recordedSentToday === expected.banner.sentToday &&
             response.configuredChases === undefined && response.periodDays === periodDays &&
             !JSON.stringify(response).includes(latest.id) && !/99887766|Internal job details|Read no raw|hidden@|suppressed:/.test(JSON.stringify(response)));
+          const details=await read({view:"files",search:"ACTIVITY",periodDays});
+          const insights=await read({view:"insights",periodDays});
+          const {getChasePerformance,getEmailHealth}=await import("@/lib/services/automated-emails-analytics");
+          const {getAutomationFiles}=await import("@/lib/services/automated-emails-coverage");
+          const [actual]=await getAutomationFiles(scope,"ACTIVITY",periodDays);
+          assert.deepEqual(insights.chases,await getChasePerformance({...scope,periodDays}));
+          assert.deepEqual(insights.delivery,await getEmailHealth({...scope,periodDays}));
+          const listed=details.items[0];
+          check("Each permitted file, digest and unknown delivery agrees with the signed-in data for "+periodDays+" days",
+            details.total===1 && listed.saleRef===saleRef && listed.coverage===actual.status && listed.queued===1 &&
+            listed.nextQueuedAt===actual.nextSendAt?.toISOString() && listed.problems===actual.issuesCount &&
+            insights.delivery.totalSent===response.recordedSent && insights.delivery.unknown===response.recordedSent &&
+            insights.chases.chasesSentPeriod===(periodDays===7?1:2) && insights.chases.responseRatePct===null &&
+            !/photo|payload|hidden@|internal job|99887766|sentAt|deliveryAddress|recipientEmail/i.test(JSON.stringify([details,insights])));
           assert.deepEqual(response.perDay, expected.perDay);
           assert.deepEqual(response.coverage, await getAutomationCoverage(scope));
         }
@@ -5732,6 +5746,10 @@ async function main() {
           const app = await getAutomationCoverage(scope);
           const seen = await read();
           assert.deepEqual(seen.coverage, app);
+          const [row]=(await read({view:"files"})).items;
+          check("Per-sale coverage separates a pause, missing details and a client opt-out for " + bucket,
+            row.coverage===(bucket==="optedOut"?"covered":bucket) && row.clientOptOut===(bucket==="paused"||bucket==="needInfo"?null:bucket==="optedOut") &&
+            (bucket==="paused"?!!row.pauseReason:!row.pauseReason));
           check("Coverage matches TSP for " + bucket, app.total === 1 && app[bucket] === 1 &&
             app.covered + app.needInfo + app.optedOut + app.paused === 1);
         };
@@ -5744,10 +5762,21 @@ async function main() {
           await coverage("covered");
           await prisma.contact.update({ where: { id: recipient.id }, data: { email: null } });
           await coverage("needInfo");
+          const unattached=await prisma.contact.create({data:{propertyTransactionId:saleRef,roleType:"purchaser",
+            name:"Unlinked example", email:"legacy@example.invalid"}});
+          check("A contact without the active buyer round cannot supply a missing address for the current buyer",
+            (await read()).coverage.needInfo===1 && (await read({view:"files"})).items[0].coverage==="needInfo");
+          await prisma.contact.update({where:{id:unattached.id},data:{email:null}});
           await prisma.contact.update({ where: { id: recipient.id }, data: { email: recipient.email, unsubscribedAt: at } });
           await coverage("optedOut");
           await prisma.propertyTransaction.update({ where: { id: saleRef }, data: { clientEmailsPaused: true } });
           await coverage("paused");
+          const paused=JSON.parse((await call("get_automation_state",{saleRef},readonly.access_token))[1].text);
+          const whenPaused=(await read({view:"files"})).items[0];
+          const logged=await read({view:"insights",periodDays:7});
+          check("A queued message does not override a file pause or confirm delivery",
+            !paused.effective.chasingActive && !!paused.effective.pausedReason && whenPaused.pauseReason==="file" &&
+            whenPaused.clientOptOut===null && whenPaused.queued===1 && logged.delivery.delivered===0 && logged.delivery.unknown===2);
           await prisma.propertyTransaction.update({ where: { id: saleRef }, data: { clientEmailsPaused: false } });
           await prisma.contact.create({ data: { propertyTransactionId: saleRef, buyerRoundId: round.id,
             name: "Another buyer", roleType: "purchaser", email: "second@fic.example" } });
@@ -5762,6 +5791,36 @@ async function main() {
         await record("CLIENT_CHASE", at, null, previous.id);
         await record("CLIENT_CHASE", null, null, previous.id);
         const current = await read();
+        const insights=await read({view:"insights"});
+        check("Earlier recipients and foreign files cannot change chase or health figures",
+          insights.delivery.totalSent===3 && insights.chases.chasesSentPeriod===2 &&
+          (await read({view:"files"})).items[0].queued===1 &&
+          !(await read({view:"insights",saleRef:FIC.saleB1})).available &&
+          !(await read({view:"files",saleRef:FIC.saleB1})).available);
+        check("A conflicting filter is refused instead of returning all activity",
+          !(await read({view:"insights",search:"x"})).available &&
+          !(await read({view:"files",recipientRoles:["vendor"]})).available &&
+          (await read({view:"files",search:"No such address"})).total===0);
+        await prisma.clientChaseState.createMany({data:[
+          {transactionId:saleRef,contactId:previous.id,milestoneCode:"old",buyerRoundId:former.id,chaseCount:1,status:"escalated",statusReason:"chase_count"},
+          {transactionId:saleRef,contactId:previous.id,milestoneCode:"legacy",buyerRoundId:null,chaseCount:2,lastEngagedAt:at},
+          {transactionId:saleRef,contactId:recipient.id,milestoneCode:"open",buyerRoundId:round.id,chaseCount:1},
+          {transactionId:saleRef,contactId:recipient.id,milestoneCode:"closed",buyerRoundId:round.id,chaseCount:3,lastEngagedAt:at,
+            status:"cancelled",statusReason:"milestone_completed",lastChasedAt:new Date(at.getTime()-60*86400000)},
+        ]});
+        const seven=(await read({view:"insights",periodDays:7})).chases;
+        const ninety=(await read({view:"insights",periodDays:90})).chases;
+        check("The same current buyer outcomes span all dates, including a completed step older than a week",
+          seven.totalChased===2 && seven.responseRatePct===50 && seven.resolutionRatePct===50 && seven.avgChasesToResolve===3 &&
+          seven.stillChasing===1 && seven.escalated===0 && ninety.totalChased===2 &&
+          seven.chasesSentPeriod===1 && ninety.chasesSentPeriod===2);
+        const sent=await prisma.outboundEmailQueue.findFirstOrThrow({where:{recipientContactId:recipient.id,emailType:"CLIENT_CHASE",
+          sentAt:at,errorMessage:null}});
+        await prisma.outboundEmailQueue.update({where:{id:sent.id},data:{bouncedAt:at,deliveredAt:at}});
+        const health=(await read({view:"insights",periodDays:7})).delivery;
+        check("A bounce overrides a receipt and a two-step digest counts once",
+          health.totalSent===2 && health.unknown===1 && health.delivered===0 && health.bounced===1 &&
+          health.deliveryRatePct===0 && health.bounceRatePct===50);
         check("Former buyer and foreign sale do not inflate the figures",
           current.recordedSent === 3 && current.queued === 1 && !(await read({ saleRef: FIC.saleB1 })).available);
         check("Inapplicable filters are refused instead of widening the result",
@@ -5781,9 +5840,14 @@ async function main() {
         const token = (await login(negotiator.id, negotiator.sessionVersion, "sales:read")).access_token;
         check("A negotiator with no matching history cannot open Auto emails", !(await read({ saleRef: undefined }, token)).available);
         await prisma.propertyTransaction.update({ where: { id: saleRef }, data: { assignedUserId: negotiator.id } });
+        check("An assigned colleague sees their own file and delivery measures, without the director filter",
+          (await read({view:"files"},token)).total===1 && (await read({view:"insights"},token)).delivery.totalSent===3 &&
+          !(await read({view:"files",mineOnly:true},token)).available);
         check("Assignment enables the same figures without director filters",
           (await read({}, token)).recordedSent === 3 && !(await read({ mineOnly: true }, token)).available);
         await prisma.propertyTransaction.update({ where: { id: saleRef }, data: { assignedUserId: null } });
+        check("Reassignment also removes file coverage and health on the same grant",
+          !(await read({view:"files"},token)).available && !(await read({view:"insights"},token)).available);
         check("Reassignment removes the same token's access", !(await read({}, token)).available);
         console.log("AUTOMATION OVERVIEW CHECKS PASSED", passed);
         return;

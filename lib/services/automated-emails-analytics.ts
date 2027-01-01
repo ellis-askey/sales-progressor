@@ -6,7 +6,7 @@
 // null — shown as "n/a" — rather than invented when there's nothing to divide.
 
 import { prisma } from "@/lib/prisma";
-import { resolveEmailScope, type EmailScopeInput } from "@/lib/services/automated-emails-scope";
+import { resolveEmailScope, type EmailScopeInput, type ResolvedEmailScope } from "@/lib/services/automated-emails-scope";
 
 const DAY = 86_400_000;
 
@@ -40,8 +40,8 @@ function pct(part: number, whole: number): number | null {
   return Math.round((part / whole) * 1000) / 10;
 }
 
-export async function getChasePerformance(input: EmailScopeInput & { periodDays: number }): Promise<ChasePerformance> {
-  const { txIds, queueScope } = await resolveEmailScope(input);
+export async function getChasePerformance(input: EmailScopeInput & { periodDays: number }, visible?: ResolvedEmailScope): Promise<ChasePerformance> {
+  const { txIds, queueScope } = visible ?? await resolveEmailScope(input);
   const empty: ChasePerformance = {
     periodDays: input.periodDays,
     totalChased: 0, engaged: 0, stillChasing: 0, resolved: 0, escalated: 0, closedOther: 0,
@@ -54,7 +54,9 @@ export async function getChasePerformance(input: EmailScopeInput & { periodDays:
   const [states, chasesSentPeriod] = await Promise.all([
     prisma.clientChaseState.findMany({
       where: { transactionId: { in: txIds }, chaseCount: { gt: 0 } },
-      select: { status: true, statusReason: true, chaseCount: true, lastEngagedAt: true, transactionId: true, buyerRoundId: true },
+      select: { status: true, statusReason: true, chaseCount: true, lastEngagedAt: true, transactionId: true, buyerRoundId: true,
+        ...(visible ? { contact: { select: { propertyTransactionId: true, roleType: true, buyerRoundId: true } } } : {}),
+      },
     }),
     prisma.outboundEmailQueue.count({ where: { ...queueScope, emailType: "CLIENT_CHASE", sentAt: { gte: periodStart } } }),
   ]);
@@ -67,7 +69,15 @@ export async function getChasePerformance(input: EmailScopeInput & { periodDays:
   });
   const activeRoundByTx = new Map(perfRounds.map((t) => [t.id, t.activeBuyerRoundId]));
   const scopedStates = states.filter(
-    (s) => s.buyerRoundId == null || s.buyerRoundId === activeRoundByTx.get(s.transactionId),
+    s => {
+      const active = activeRoundByTx.get(s.transactionId);
+      if (s.buyerRoundId != null && s.buyerRoundId !== active) return false;
+      // Legacy chase rows may lack their own round. Also check the person
+      // when answering a connector request, even for a file-wide count.
+      if (!visible) return true;
+      return s.contact?.propertyTransactionId === s.transactionId &&
+        (s.contact.roleType === "vendor" || (s.contact.roleType === "purchaser" && s.contact.buyerRoundId === active));
+    },
   );
 
   let engaged = 0, stillChasing = 0, resolved = 0, escalated = 0, closedOther = 0;
@@ -125,8 +135,8 @@ export type EmailHealth = {
   bounceRatePct: number | null;    // (bounced + blocked) / totalSent
 };
 
-export async function getEmailHealth(input: EmailScopeInput & { periodDays: number }): Promise<EmailHealth> {
-  const { txIds, queueScope } = await resolveEmailScope(input);
+export async function getEmailHealth(input: EmailScopeInput & { periodDays: number }, visible?: ResolvedEmailScope): Promise<EmailHealth> {
+  const { txIds, queueScope } = visible ?? await resolveEmailScope(input);
   const empty: EmailHealth = {
     periodDays: input.periodDays, totalSent: 0, delivered: 0, deferred: 0, bounced: 0, blocked: 0, unknown: 0,
     deliveryRatePct: null, bounceRatePct: null,

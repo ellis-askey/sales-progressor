@@ -273,6 +273,21 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     expect(listed.tools.some(t => /whatsapp/i.test(t.name))).toBe(false);
     expect(listed.tools.some(tool => tool.name === "get_import_steps")).toBe(withImport);
     expect(listed.tools.some(tool => tool.name === "preview_email")).toBe(false);
+    if (process.env.MCP_CHECK_INSIGHTS==="1") {
+      const fetchView=async(view:string)=>js<{available:boolean;delivery?:{totalSent:number};items?:unknown[];total?:number}>(
+        await reader.callTool({name:"get_email_activity",arguments:{view,periodDays:30}}));
+      const files=await fetchView("files");
+      const insights=await fetchView("insights");
+      expect(files.available && insights.available).toBe(true);
+      expect(JSON.stringify(files)).not.toMatch(/photoUrl|signedUrl|recipientEmail|bucketPath/i);
+      expect(typeof insights.delivery?.totalSent).toBe("number");
+      const res=await page.request.get(BASE+"/api/agent/automated-emails/export?tab=files",{timeout:180000});
+      expect(res.status()).toBe(200);
+      const rows=(await res.text()).trim().split(/\r?\n/);
+      expect(rows[0]).toBe('"File","Coverage","Queued","Next send","Issues"');
+      expect(rows.length-1).toBe(files.total);
+      console.log("Auto emails compared current active file counts with the signed-in export. No signed image or message content.");
+    }
     if (process.env.MCP_CHECK_ANALYTICS==="1") {
       const report=js<{available:boolean;openInTsp:string;current:{submitted:number;exchanged:number;completed:number}}>(
         await reader.callTool({name:"get_reporting",arguments:{view:"analytics",period:"all"}}));
