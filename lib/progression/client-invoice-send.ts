@@ -24,8 +24,42 @@ function money(pence: number): string {
 
 export { periodKeyFor };
 
+type InvoiceDb = import("@prisma/client").Prisma.TransactionClient;
+type InvoiceGuard = (db: InvoiceDb, document: {
+  input: BusinessInvoicePdfInput; logoPath: string | null; recipient: string; from: string; replyTo: string;
+}) => Promise<boolean>;
+
+export async function clientInvoiceSender(db: InvoiceDb, businessId: string, input: Pick<BusinessInvoicePdfInput,"issuerName">) {
+  // Sender: the business's own verified identity, platform fallback when not.
+  const biz = await db.progressionBusiness.findUnique({
+    where: { id: businessId },
+    select: { name: true, senderEmail: true, senderDomain: true, senderVerified: true, isTsp: true, contactWhatsapp: true },
+  });
+  const identity = clientFacingIdentity(biz);
+  const from = buildFrom(input.issuerName, identity.senderEmail);
+  const replyTo = identity.senderEmail;
+  return { from, replyTo };
+}
+
+export function clientInvoiceMessage(input: BusinessInvoicePdfInput) {
+  const total = input.totalPence;
+
+  const subject = `Invoice ${input.invoiceLabel} from ${input.issuerName} — ${money(total)}`;
+  const dueLine = input.dueLabel ? ` It's due by ${input.dueLabel}.` : "";
+  const text = `Hi,\n\nPlease find attached invoice ${input.invoiceLabel} from ${input.issuerName} for the sales we progressed in ${input.periodLabel} — ${money(total)} in total.${dueLine}\n\nThe full breakdown is in the attached PDF.\n\nThanks,\n${input.issuerName}`;
+  const html = `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;color:#0F1B2D;line-height:1.55;">
+    <p style="margin:0 0 12px;">Hi,</p>
+    <p style="margin:0 0 12px;">Please find attached <strong>invoice ${input.invoiceLabel}</strong> from ${input.issuerName} for the sales we progressed in <strong>${input.periodLabel}</strong>.</p>
+    <p style="margin:0 0 12px;">Total due: <strong>${money(total)}</strong>.${dueLine}</p>
+    <p style="margin:0 0 12px;">The full breakdown is in the attached PDF.</p>
+    <p style="margin:16px 0 0;">Thanks,<br/>${input.issuerName}</p>
+  </div>`;
+  return { subject, text, html };
+}
+
 export async function sendClientInvoice(businessId: string, agencyId: string, actorUserId: string, now: Date = new Date(),
   expected?: "unissued" | { key:string; recipient:string|null; amount:number; count:number },
+  guard?: InvoiceGuard,
 ): Promise<SendClientInvoiceResult> {
   // Serverless instances and scheduled runs must coordinate on the same period.
   // A transaction-scoped lock is also safe on transaction poolers. Never queue
@@ -35,12 +69,13 @@ export async function sendClientInvoice(businessId: string, agencyId: string, ac
     const [lock] = await tx.$queryRaw<{ acquired:boolean }[]>
       `SELECT pg_try_advisory_xact_lock(hashtextextended(${scope}::text, 0)) AS acquired`;
     if (!lock.acquired) return {ok:false as const, reason:"in_progress" as const};
-    return issue(tx,businessId, agencyId, actorUserId, now, expected);
+    return issue(tx,businessId, agencyId, actorUserId, now, expected, guard);
   },{timeout:60000});
 }
 
 async function issue(db:import("@prisma/client").Prisma.TransactionClient,businessId:string, agencyId:string, actorUserId:string, now:Date,
   expected?: "unissued" | { key:string; recipient:string|null; amount:number; count:number },
+  guard?: InvoiceGuard,
 ):Promise<SendClientInvoiceResult> {
   const built = await buildBusinessClientInvoice(businessId, agencyId, now, db);
   if (!built.ok) return built.reason === "terms_unknown" || built.reason === "needs_price" || built.reason === "needs_completion_date"
@@ -63,14 +98,7 @@ async function issue(db:import("@prisma/client").Prisma.TransactionClient,busine
   });
   if (!director?.email) return { ok: false, reason: "no_recipient" };
 
-  // Sender: the business's own verified identity, platform fallback when not.
-  const biz = await db.progressionBusiness.findUnique({
-    where: { id: businessId },
-    select: { name: true, senderEmail: true, senderDomain: true, senderVerified: true, isTsp: true, contactWhatsapp: true },
-  });
-  const identity = clientFacingIdentity(biz);
-  const from = buildFrom(input.issuerName, identity.senderEmail);
-  const replyTo = identity.senderEmail;
+  const { from, replyTo } = await clientInvoiceSender(db, businessId, input);
 
   // Load the logo bytes for the PDF (best-effort — drops to no-logo header).
   if (built.logoPath) {
@@ -89,17 +117,11 @@ async function issue(db:import("@prisma/client").Prisma.TransactionClient,busine
   )))) return {ok:false,reason:"changed"};
   const pdf = await renderBusinessInvoicePdf(input);
   const total = input.totalPence;
-
-  const subject = `Invoice ${input.invoiceLabel} from ${input.issuerName} — ${money(total)}`;
-  const dueLine = input.dueLabel ? ` It's due by ${input.dueLabel}.` : "";
-  const text = `Hi,\n\nPlease find attached invoice ${input.invoiceLabel} from ${input.issuerName} for the sales we progressed in ${input.periodLabel} — ${money(total)} in total.${dueLine}\n\nThe full breakdown is in the attached PDF.\n\nThanks,\n${input.issuerName}`;
-  const html = `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;color:#0F1B2D;line-height:1.55;">
-    <p style="margin:0 0 12px;">Hi,</p>
-    <p style="margin:0 0 12px;">Please find attached <strong>invoice ${input.invoiceLabel}</strong> from ${input.issuerName} for the sales we progressed in <strong>${input.periodLabel}</strong>.</p>
-    <p style="margin:0 0 12px;">Total due: <strong>${money(total)}</strong>.${dueLine}</p>
-    <p style="margin:0 0 12px;">The full breakdown is in the attached PDF.</p>
-    <p style="margin:16px 0 0;">Thanks,<br/>${input.issuerName}</p>
-  </div>`;
+  const { subject, text, html } = clientInvoiceMessage(input);
+  // For a reviewed send, verify the exact document and the current authority
+  // under the existing billing-period lock, immediately before handoff.
+  if (guard && !await guard(db, { input, logoPath: built.logoPath, recipient: director.email, from, replyTo }))
+    return { ok: false, reason: "changed" };
 
   let sent = false;
   try {

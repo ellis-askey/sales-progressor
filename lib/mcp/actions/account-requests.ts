@@ -164,6 +164,12 @@ const partner = z.object({
 }).strict();
 export type PartnerChange = z.infer<typeof partner>;
 
+export const sendClientBill = z.object({
+  operation: z.literal("sendClientInvoice"),
+  clientAgencyId: id.describe("Active client agency from section clients."),
+  delivery: z.enum(["issue","resend"]).describe("Use the exact offer from section invoices with clientRef. A resend requires its own explicit request."),
+  version: id.describe("The current invoice.version from that check."),
+}).strict();
 export const invoicePayment = z.object({
   operation: z.literal("invoicePayment"),
   invoiceRef: id.describe("An invoice from your business ledger. Check client, number, period and total."),
@@ -179,7 +185,7 @@ export const invoiceOption = z.object({
     z.object({ field: z.literal("brandColor"), value: z.string().length(7).regex(/^#[a-fA-F0-9]{6}$/) }).strict(),
   ]).describe("Exactly one owner setting. Automatic invoices and reminders enable recurring email to eligible clients."),
 }).strict();
-export const invoiceAction = z.discriminatedUnion("operation", [invoicePayment, invoiceOption]);
+export const invoiceAction = z.discriminatedUnion("operation", [invoicePayment, invoiceOption, sendClientBill]);
 export const connectionResponse = z.object({
   operation: z.literal("connectionResponse"), requestRef: id, decision: z.enum(["accept", "decline"]),
 }).strict();
@@ -215,7 +221,7 @@ export type WordingChange = z.infer<typeof automatedWording>;
 export const businessChange = z.discriminatedUnion("operation", [
   automatedWording,
   clientSignature,
-  connectionResponse, invoicePayment, invoiceOption,
+  connectionResponse, invoicePayment, invoiceOption, sendClientBill,
   partner,
   ...clientActions,
   welcomeCall, saveTemplate, removeTemplate, templateVisibility,
@@ -291,6 +297,7 @@ export type AccountPlan = {
   bodyLabel?: string;
   apply: (ref: string) => Promise<{
     signatureTest?: { version: string; live: boolean };
+    invoiceIssue?: { businessId: string; live: boolean };
     templateRef?: string;
     report?: {
       id: string; live: boolean; category: "bug" | "suggestion"; field1: string; field2: string | null;

@@ -12,6 +12,7 @@ import { businessPlan, businessSnapshot } from "./mcp-business-settings";
 import { readClientAgencies, readBusinessSender, readOutgoing, readIntroductions, finishIntroduction, finishClient } from "./mcp-client-agencies";
 import { readPartners } from "./mcp-partners";
 import { invoiceLedger, invoiceSettings } from "./mcp-client-invoices";
+import { checkClientBill, finishInvoiceIssue } from "./mcp-invoice-issue";
 import { agencyBilling } from "./mcp-agency-billing";
 import { readUnfiledMail, unfiledMailPlan } from "./mcp-unfiled-mail";
 import { requestPlan, readRequests } from "./mcp-task-requests";
@@ -128,7 +129,7 @@ export async function readAccount(subject: Subject, tool: "get_sale_drafts" | "g
   if (options.section !== "automatedWording" && options.wording) throw new Error();
   if (options.section !== "emailTemplates" && (options.templateRef || options.saleRef || values)) throw new Error();
   if (options.section !== "partners" && (options.solicitorRef || options.brokerRef)) throw new Error();
-  if (options.section !== "clients" && options.section !== "sender" && options.section !== "clientSignature" && options.clientRef) throw new Error();
+  if (options.section !== "clients" && options.section !== "sender" && options.section !== "clientSignature" && options.section !== "invoices" && options.clientRef) throw new Error();
   if ((options.draftRef || options.earlier!==undefined) && tool !== "get_sale_drafts") throw new Error();
   if (options.taskRef && options.section !== "personalTasks" && options.section !== "taskRequests") throw new Error();
   if (tool !== "get_sale_drafts" && options.section !== "personalTasks" && options.section !== "taskRequests" && options.section !== "emailTemplates" && options.section !== "clients" && options.section !== "partners" &&
@@ -207,7 +208,8 @@ export async function readAccount(subject: Subject, tool: "get_sale_drafts" | "g
       return invoiceSettings(db, me);
     }
     if (section === "invoices") {
-      if (tool !== "get_business_settings") throw new Error();
+      if (tool !== "get_business_settings" || conversationRef || (options.clientRef && options.offset !== undefined)) throw new Error();
+      if (options.clientRef) return checkClientBill(db, me, options.clientRef);
       return invoiceLedger(db, me, options.offset);
     }
     if (section === "connections") {
@@ -421,7 +423,7 @@ export async function reviewAccountChange(subject: Subject, request: AccountChan
         : await businessPlan(db, me, request.change);
     const display = {
       heading: plan.heading, kind: "account" as const, propertyAddress: org.name, rows: plan.rows,
-      ...(request.action === "change_business_settings" && (request.change.operation === "invoicePayment" || request.change.operation === "invoiceOption")
+      ...(request.action === "change_business_settings" && (request.change.operation === "invoicePayment" || request.change.operation === "invoiceOption" || request.change.operation === "sendClientInvoice")
         ? { invoiceReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
       ...(request.action === "change_business_settings" && request.change.operation === "connectionResponse"
         ? { connectionReview: { change: request.change, snapshot: hashPayload(plan.state) } } : {}),
@@ -484,6 +486,19 @@ export async function reviewAccountChange(subject: Subject, request: AccountChan
     } catch {
       return {executed:true as const,lookup:"unconfirmed" as const};
     }
+  }
+  if (request.action === "change_business_settings" && request.change.operation === "sendClientInvoice" && result.saved.invoiceIssue) {
+    const invoiceDelivery = await finishInvoiceIssue(request.change, subject.identity.id, result.saved.invoiceIssue, async db => {
+      if (!await isMcpEnabledForUser(subject.identity.id)) throw new Error();
+      return (await account(db, subject, request.action, true)).me;
+    }).catch(() => "unconfirmed" as const);
+    if (invoiceDelivery === "provider_accepted") {
+      try {
+        revalidatePath("/agent/settings/invoices");
+        revalidatePath("/agent/clients/" + request.change.clientAgencyId);
+      } catch { /* Standalone connector outside Next. */ }
+    }
+    return { executed: true as const, invoiceDelivery };
   }
   const { paths, conversationRef, messageId, templateRef, draft, personalTask } = result.saved;
   for (const [path, type] of paths ?? []) {

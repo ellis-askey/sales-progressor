@@ -152,11 +152,17 @@ async function main() {
         const office = await app.progressionBusiness.create({
           data: { name: "Example Progression", isTsp: false, mcpEnabled: true },
         });
-        if (process.env.MCP_COMPARE_IMPORT_PRICE==="1" || process.env.MCP_CHECK_CLIENT_IMPORT==="1") {
+        if (process.env.MCP_COMPARE_IMPORT_PRICE==="1" || process.env.MCP_CHECK_CLIENT_IMPORT==="1" || process.env.MCP_CHECK_INVOICE_ISSUE==="1") {
           if (!(await app.progressionBusiness.count({where:{isTsp:true}})))
             await app.progressionBusiness.create({data:{name:"Synthetic internal progression",isTsp:true}});
           await app.progressionBusinessClient.create({ data:{agencyId:FIC.agencyA,progressionBusinessId:office.id,
             feeModel:{type:"flat",pence:29500}} });
+        }
+        if (process.env.MCP_CHECK_INVOICE_ISSUE==="1") {
+          await app.user.update({where:{id:pilot.id},data:{createdAt:new Date("2011-01-01")}});
+          await app.propertyTransaction.create({data:{agencyId:FIC.agencyA,progressionBusinessId:office.id,
+            status:"active",isDemo:false,serviceType:"outsourced",progressedBy:"progressor",propertyAddress:"28 Invoice Terrace",
+            clientFeeTerms:{type:"flat",pence:30000},exchangedAt:new Date()}});
         }
         const owner = await app.user.create({ data: { email: ownerEmail, name: "Pilot Owner", role: "sales_progressor",
           progressionBusinessId: office.id, progressionBusinessRole: "owner", mcpEnabled: true,

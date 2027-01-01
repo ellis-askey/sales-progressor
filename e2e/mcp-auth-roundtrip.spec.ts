@@ -1417,6 +1417,32 @@ test("owner ledger keeps cancelled invoices for history and restricts payment ch
       await expect(row.getByText(paid ? "Paid" : "Awaiting payment", { exact: true })).toBeVisible();
     }
     console.log("Owner granted Business administration. Separate payment and correction approvals matched TSP.");
+    if (process.env.MCP_CHECK_INVOICE_ISSUE==="1") {
+      const clientAgencyId = "fic-agency-a";
+      const bill = js<{invoice:{delivery:string;totalPence:number;version:string}}>(await account.callTool({
+        name:"get_business_settings", arguments:{section:"invoices",clientRef:clientAgencyId},
+      })).invoice;
+      expect(bill).toMatchObject({delivery:"issue",totalPence:30000});
+      const change = {operation:"sendClientInvoice",clientAgencyId,delivery:bill.delivery,version:bill.version};
+      const proposal = js<{approvalUrl:string;approvalRef:string;details?:unknown}>(await account.callTool({
+        name:"preview_change_business_settings",arguments:{change},
+      }));
+      expect(proposal.details).toBeUndefined();
+      const send = async () => js<{executed?:boolean;invoiceDelivery?:string}>(await account.callTool({
+        name:"change_business_settings",arguments:{change,approvalRef:proposal.approvalRef},
+      }));
+      expect((await send()).executed).not.toBe(true);
+      await page.goto(proposal.approvalUrl);
+      for (const label of ["Issue and email this invoice","TOTP Pilot","£300.00","Testing only","One invoice PDF","Invoice email"]) {
+        await expect(page.getByText(label,{exact:false}).first()).toBeVisible();
+      }
+      await page.getByRole("button",{name:"Approve",exact:true}).click();
+      await expect(page.getByRole("heading",{name:"Action approved"})).toBeVisible();
+      expect(await send()).toMatchObject({executed:true,invoiceDelivery:"held"});
+      expect((await send()).executed).not.toBe(true);
+      expect((await readLedger()).invoices).toHaveLength(list.invoices.length);
+      console.log("Owner reviewed director, frozen fee, PDF and message. Email held once. Ledger unchanged.");
+    }
     if (process.env.MCP_CHECK_CLIENT_IMPORT==="1") {
       const type={clientAgencyId:"fic-agency-a",tenure:"freehold",purchaseType:"cash_buyer"};
       const checkWindow=async()=>js<{startsOnFirstImport:boolean;closesAt:string|null}>(await account.callTool({

@@ -10,6 +10,7 @@ import { clientPlan } from "./mcp-client-agencies";
 import { partnerPlan } from "./mcp-partners";
 import { connectionPlan } from "./mcp-agency-requests";
 import { invoicePaymentPlan, invoiceOptionPlan } from "./mcp-client-invoices";
+import { invoiceIssuePlan } from "./mcp-invoice-issue";
 import { wordingPlan } from "./mcp-automated-wording";
 
 type Operator = Membership & { id: string; firmName: string | null };
@@ -94,6 +95,7 @@ export async function businessPlan(db: Prisma.TransactionClient, user: Operator,
   const agencyId = user.agencyId;
   const businessId = user.progressionBusinessId;
   if (change.operation === "invoicePayment") return invoicePaymentPlan(db, user, change);
+  if (change.operation === "sendClientInvoice") return invoiceIssuePlan(db, user, change);
   if (change.operation === "invoiceOption") return invoiceOptionPlan(db, user, change);
   if (change.operation === "connectionResponse") return connectionPlan(db, user, change);
   if (change.operation === "partner") return partnerPlan(db, user, change);

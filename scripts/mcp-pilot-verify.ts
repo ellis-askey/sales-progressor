@@ -4528,7 +4528,7 @@ async function main() {
           delete process.env.SUPABASE_SERVICE_ROLE_KEY;
         }
       }
-      if (process.argv.includes("--invoice-settings")) {
+      if (process.argv.includes("--invoice-settings") || process.argv.includes("--invoice-issue")) {
         const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
         const { loadApproval } = await import("@/lib/mcp/http/confirm-page");
         const company = (name: string) => prisma.progressionBusiness.create({ data: {
@@ -4587,6 +4587,131 @@ async function main() {
           showBank: true, paymentTermsDays: 20, addressLines: [privateWords], custom: { keep: true }, brandColor: "#582B19" };
         await prisma.progressionBusiness.update({ where: { id: business.id },
           data: { invoiceDesign: design, vatNumber: privateWords } });
+        if (process.argv.includes("--invoice-issue")) {
+          const { buildBusinessClientInvoice, periodKeyFor } = await import("@/lib/progression/business-client-invoice");
+          const clientAgencyId = FIC.agencyA;
+          const progressionBusinessId = business.id;
+          const client = { agencyId:clientAgencyId, progressionBusinessId };
+          const link = await prisma.progressionBusinessClient.create({data:client});
+          const first = await prisma.user.update({where:{id},data:{createdAt:new Date("2012-01-01")}});
+          const bill = async (token = read, clientRef = clientAgencyId) =>
+            (await invoke("get_business_settings", { section:"invoices",clientRef }, token)).invoice;
+          const attempt = (invoice: {delivery:string; version:string}) => ({operation:"sendClientInvoice",
+            delivery:invoice.delivery, version:invoice.version, clientAgencyId});
+          const counter = () => prisma.clientInvoice.count({where:client});
+          check("A client requires a live link, enabled progression business, owner and current opt-in",
+            (await bill()).state === "fee_not_set" && !await bill(foreign) && !await bill(agencyToken) &&
+            !await bill(memberToken) && !await bill(noOptIn) && !await bill(stale.access_token) &&
+            !await bill(read,FIC.agencyB) &&
+            !(await invoke("get_business_settings",{section:"invoices",clientRef:clientAgencyId,offset:1})).invoice);
+          await prisma.progressionBusinessClient.update({where:{id:link.id},data:{feeModel:{type:"flat",pence:99999}}});
+          check("No sales means no invoice", (await bill()).state === "empty" && !(await bill()).version);
+          const now = new Date();
+          const sale = await prisma.propertyTransaction.create({data:{...client,status:"active",isDemo:false,
+            propertyAddress:"24 Example Terrace",serviceType:"outsourced",exchangedAt:now}});
+          const where = { id:sale.id };
+          check("A new default price cannot replace missing original terms", (await bill()).state === "terms_unknown");
+          await prisma.propertyTransaction.update({where,data:{clientFeeTerms:{type:"percent",bps:500},purchasePrice:null,priceAtExchange:null}});
+          check("A percentage needs a sale price", (await bill()).state === "needs_price");
+          await prisma.propertyTransaction.update({where,data:{clientFeeTerms:{type:"flat",pence:0}}});
+          check("An agreed zero fee is distinct from no sales", (await bill()).totalPence === 0 && (await bill()).count === 1);
+          const terms = {type:"flat",pence:30000};
+          await prisma.propertyTransaction.update({where,data:{clientFeeTerms:terms,status:"completed",completionDate:null}});
+          await prisma.progressionBusiness.update({where:{id:business.id},
+            data:{vatRegisteredAt:now,vatRateBps:2000,billAtCompletion:true}});
+          check("A completed sale with no completion date blocks that billing method", (await bill()).state === "needs_completion_date");
+          await prisma.propertyTransaction.update({where,data:{completionDate:now}});
+          const invoice = await bill();
+          const issue = attempt(invoice);
+          const privateDetails = (value:unknown) => [privateWords, first.email, sale.propertyAddress, "logoPath", "accountNumber",
+            "vatNumber", "snapshot", "bankName"].some(word=>JSON.stringify(value).includes(word));
+          check("Read-only owners see one sale at the captured rate with VAT. No private data or authority to send",
+            invoice.delivery==="issue" && invoice.state==="ready" && invoice.totalPence===36000 && invoice.count===1 &&
+            !privateDetails(invoice) && !(await change(issue,undefined,read)).approvalRef &&
+            !(await change(issue,undefined,foreign)).approvalRef && !(await change(issue,undefined,memberToken)).approvalRef &&
+            !(await change(issue,undefined,agencyToken)).approvalRef && !(await change(issue,undefined,noOptIn)).approvalRef);
+          check("No substituted client, recipient, private detail, amount, operation or invented document version",
+            !(await change({...issue,clientAgencyId:FIC.agencyB})).approvalRef &&
+            !(await change({...issue,to:first.email})).approvalRef && !(await change({...issue,amount:1})).approvalRef &&
+            !(await change({...issue,bankName:"Example"})).approvalRef && !(await change({...issue,delivery:"resend"})).approvalRef &&
+            !(await change({...issue,version:"other"})).approvalRef);
+          const pending = await change(issue);
+          assert(pending.approvalRef);
+          const signed = await loadApproval(prisma,pending.approvalRef);
+          assert(signed);
+          const detail = JSON.stringify(signed.display);
+          check("Only the named owner's TSP review shows the director and exact email. No bank, tax or PDF data",
+            !pending.details && !privateDetails(pending) && detail.includes(first.email) && detail.includes("£360.00") &&
+            detail.includes("One invoice PDF") && detail.includes("Please find attached") && !detail.includes(privateWords) &&
+            await canReviewApproval(signed,owner.id) && !await canReviewApproval(signed,first.id) &&
+            !(await change(issue,pending.approvalRef)).executed);
+          await approve(pending.approvalRef);
+          await prisma.propertyTransaction.update({where,data:{propertyAddress:"25 Different Address"}});
+          check("A different line closes approval even for the same recipient, amount and count",
+            (await bill()).totalPence===invoice.totalPence && (await bill()).version!==invoice.version &&
+            !await canReviewApproval(signed,owner.id) && !(await change(issue,pending.approvalRef)).executed);
+          const fresh = async () => {
+            const payload = attempt(await bill());
+            const preview = await review(payload);
+            return {payload,ref:preview.approvalRef};
+          };
+          const execute = (test:{payload:object;ref:string},token=t) => change(test.payload,test.ref,token);
+          const privateChange = await fresh();
+          await prisma.progressionBusiness.update({where:{id:business.id},data:{invoiceDesign:{...design,bankName:"Different bank"}}});
+          check("Hidden payment instructions bind the approval without entering chat",!(await execute(privateChange)).executed);
+          const changed = await fresh();
+          await prisma.user.update({where:{id},data:{email:"changed-director@fic.example"}});
+          check("A changed director address closes approval", !(await execute(changed)).executed);
+          await prisma.user.update({where:{id},data:{email:first.email,deactivatedAt:now}});
+          check("An inactive first director cannot be skipped to choose someone else", (await bill()).state==="check_director");
+          await prisma.user.update({where:{id},data:{deactivatedAt:null}});
+          await prisma.user.update({where:{id:FIC.user2fa},data:{createdAt:first.createdAt}});
+          check("Tied earliest directors require review in TSP", (await bill()).state==="check_director");
+          await prisma.user.update({where:{id:FIC.user2fa},data:{createdAt:new Date("2013-01-01")}});
+          const suspended = await fresh();
+          const toggle = (enabled:boolean) => prisma.emailBucketToggle.upsert({where:{bucket:"external_progression"},
+            create:{bucket:"external_progression",enabled},update:{enabled}});
+          await toggle(false);
+          check("Suppressed client invoicing blocks the offer and an approved email",
+            !(await bill()).version && !(await execute(suspended)).executed);
+          await toggle(true);
+          const removed = await fresh();
+          await prisma.progressionBusinessClient.update({where:{id:link.id},data:{removedAt:now}});
+          check("Removed clients cannot be read or billed",!await bill() && !(await execute(removed)).executed);
+          await prisma.progressionBusinessClient.update({where:{id:link.id},data:{removedAt:null}});
+          const ok = await fresh();
+          check("A second grant cannot spend the first approval",!(await execute(ok,second)).executed);
+          const race = await Promise.all([execute(ok),execute(ok)]);
+          check("Exactly one held handoff with no email or ledger row",race.filter(x=>x.invoiceDelivery==="held").length===1 &&
+            !(await execute(ok)).executed && await counter()===0 &&
+            !await prisma.agentEmailLog.count({where:{userId:owner.id}}));
+          const beforeIssue = await fresh();
+          const built = await buildBusinessClientInvoice(progressionBusinessId,clientAgencyId,new Date());
+          assert(built.ok);
+          const input = built.input;
+          const row = await prisma.clientInvoice.create({data:{...client,number:input.invoiceLabel,periodKey:periodKeyFor(new Date()),
+            status:"sent",recipientEmail:first.email,lineCount:input.lines.length,subtotalPence:input.subtotalPence,
+            totalPence:input.totalPence,vatPence:input.vatPence,snapshot:JSON.parse(JSON.stringify({input,logoPath:built.logoPath}))}});
+          await prisma.propertyTransaction.update({where,data:{clientFeeTerms:{type:"flat",pence:25000}}});
+          const copy = await bill();
+          check("Concurrent issue blocks the old send. A copy uses the issued snapshot and separate approval",
+            !(await execute(beforeIssue)).executed && copy.totalPence===36000 && copy.delivery==="resend" &&
+            !privateDetails(copy) && !(await change({...attempt(copy),delivery:"issue"})).approvalRef);
+          const resend = await fresh();
+          check("Held resend leaves the original row alone",(await execute(resend)).invoiceDelivery==="held" &&
+            await counter()===1 && (await prisma.clientInvoice.findUniqueOrThrow({where:{id:row.id}})).updatedAt.getTime()===row.updatedAt.getTime());
+          const paid = await fresh();
+          await prisma.clientInvoice.update({where:{id:row.id},data:{status:"paid",paidAt:now}});
+          check("Payment before execution stops the copy",(await bill()).state==="paid" && !(await bill()).version &&
+            !(await execute(paid)).executed);
+          await prisma.clientInvoice.update({where:{id:row.id},data:{status:"sent",recipientEmail:"old@fic.example",paidAt:null}});
+          check("Never forward an issued invoice to a changed recipient",(await bill()).state==="check_ledger" && !(await bill()).version);
+          await prisma.clientInvoice.update({where:{id:row.id},data:{status:"void",recipientEmail:first.email}});
+          check("A cancelled invoice stays history only",(await bill()).state==="void" && !(await bill()).version &&
+            !(await change(attempt(copy))).approvalRef && await counter()===1);
+          console.log("INVOICE ISSUE CHECKS PASSED",passed);
+          return;
+        }
         const original = await options();
         check("Only a freshly connected owner with Business administration sees layout options",
           original.brandColor === design.brandColor && original.template === "classic" && original.logoEnabled &&
