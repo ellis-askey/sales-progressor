@@ -23,11 +23,6 @@ import {
   updateAgencyWeeklyUpdateAction,
   setAllWeeklyUpdatesAction,
 } from "@/app/actions/agency-weekly-update";
-import {
-  updateAgencyWhatsAppStreamAction,
-  setAllWhatsAppStreamAction,
-  type WhatsAppStream,
-} from "@/app/actions/agency-whatsapp";
 
 export type ControlsRow = {
   id: string;
@@ -36,19 +31,15 @@ export type ControlsRow = {
   enquiryReplyChaseEnabled: boolean;
   enquiryRaiseChaseEnabled: boolean;
   weeklyClientUpdatesEnabled: boolean;
-  whatsAppCaptureEnabled: boolean;
-  whatsAppTasksEnabled: boolean;
 };
 
 type ColumnKey = keyof Omit<ControlsRow, "id" | "name">;
 
-const COLUMNS: { key: ColumnKey; label: string; group: "chase" | "weekly" | "whatsapp"; help: string }[] = [
+const COLUMNS: { key: ColumnKey; label: string; group: "chase" | "weekly"; help: string }[] = [
   { key: "solicitorChaseEnabled", label: "Solicitor confirmations", group: "chase", help: "Chases solicitors to confirm a step is done." },
   { key: "enquiryReplyChaseEnabled", label: "Enquiries chase", group: "chase", help: "Chases whoever holds the enquiries (solicitors)." },
   { key: "enquiryRaiseChaseEnabled", label: "Enquiries raise", group: "chase", help: "Chases to get enquiries raised. Reaches buyers directly, not just solicitors." },
   { key: "weeklyClientUpdatesEnabled", label: "Weekly update", group: "weekly", help: "The Saturday 09:00 quick check-in email to clients whose file has had no email in the last 7 days. Only active files; only buyer/seller contacts with an email who haven't unsubscribed. Sends are recorded in the Messages tab and on each file's activity." },
-  { key: "whatsAppCaptureEnabled", label: "WA capture", group: "whatsapp", help: "Save the agency's property-group WhatsApp messages onto the file. A kill switch: capture only starts once an agent links their WhatsApp." },
-  { key: "whatsAppTasksEnabled", label: "WA to-dos", group: "whatsapp", help: "Turn dated promises made over WhatsApp into to-dos on the file. Off by default." },
 ];
 
 function Toggle({ on, disabled, onClick }: { on: boolean; disabled: boolean; onClick: () => void }) {
@@ -98,9 +89,7 @@ export function AgencyControlsMatrix({
       const res =
         col.group === "chase"
           ? await updateAgencyChaseStreamAction({ agencyId, stream: key as ChaseStream, value: next })
-          : col.group === "whatsapp"
-            ? await updateAgencyWhatsAppStreamAction({ agencyId, stream: key as WhatsAppStream, value: next })
-            : await updateAgencyWeeklyUpdateAction({ agencyId, value: next });
+          : await updateAgencyWeeklyUpdateAction({ agencyId, value: next });
       if (!res.ok) {
         setError(res.error);
         setRows((prev) => prev.map((r) => (r.id === agencyId ? { ...r, [key]: !next } : r)));
@@ -122,9 +111,7 @@ export function AgencyControlsMatrix({
       const res =
         col.group === "chase"
           ? await setAllAgencyChaseStreamAction({ stream: key as ChaseStream, value })
-          : col.group === "whatsapp"
-            ? await setAllWhatsAppStreamAction({ stream: key as WhatsAppStream, value })
-            : await setAllWeeklyUpdatesAction({ value });
+          : await setAllWeeklyUpdatesAction({ value });
       if (!res.ok) {
         setError(res.error);
         setRows(prev);

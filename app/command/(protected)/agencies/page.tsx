@@ -156,8 +156,6 @@ export default async function AgenciesPage({
         enquiryReplyChaseEnabled: true,
         enquiryRaiseChaseEnabled: true,
         weeklyClientUpdatesEnabled: true,
-        whatsAppCaptureEnabled: true,
-        whatsAppTasksEnabled: true,
       },
     }),
     getAgencySetupReadiness(),
@@ -221,8 +219,6 @@ export default async function AgenciesPage({
     "enquiryReplyChaseEnabled",
     "enquiryRaiseChaseEnabled",
     "weeklyClientUpdatesEnabled",
-    "whatsAppCaptureEnabled",
-    "whatsAppTasksEnabled",
   ] as const;
 
   const rosterRows = feeAgencies
@@ -277,8 +273,6 @@ export default async function AgenciesPage({
     enquiryReplyChaseEnabled: a.enquiryReplyChaseEnabled,
     enquiryRaiseChaseEnabled: a.enquiryRaiseChaseEnabled,
     weeklyClientUpdatesEnabled: a.weeklyClientUpdatesEnabled,
-    whatsAppCaptureEnabled: a.whatsAppCaptureEnabled,
-    whatsAppTasksEnabled: a.whatsAppTasksEnabled,
   }));
 
   // URL building — every link preserves the current tab, filters and scope.

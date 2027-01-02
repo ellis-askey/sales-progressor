@@ -54,6 +54,8 @@ const fields = {
 } satisfies Record<string, Array<keyof PropertyTransaction>>;
 
 const rounds = {
+  Appointment: "buyer-specific appointment binding, retained for history",
+  IntroductionSideState: "side and buyer round, with separate replacement notes",
   BuyerRoundIntroArchive: "private outgoing notes only",
   PriceHistory: "history", Contact: "active contact filter", PortalMessage: "active conversation",
   Conversation: "conversation history", Referral: "applyRelistReferralRules",

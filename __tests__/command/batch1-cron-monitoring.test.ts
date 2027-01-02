@@ -27,7 +27,6 @@ import {
   collectCronExceptions,
   collectSentryExceptions,
   collectEmailExceptions,
-  collectWhatsAppExceptions,
   sortExceptions,
 } from "@/lib/command/exceptions";
 
@@ -257,13 +256,6 @@ describe("exceptions feed — grouping, stable ids, honest source health", () =>
     expect(some.exceptions[0].id).toBe("email:send-failures-24h");
     expect(some.exceptions[0].count).toBe(3);
     expect(collectEmailExceptions({ total: 0, items: [] }, now).exceptions).toHaveLength(0);
-  });
-
-  it("a silent WhatsApp watchdog reports stale, not healthy", () => {
-    const { health } = collectWhatsAppExceptions([], { lastRunAt: null, stateKnown: false }, now);
-    expect(health.state).toBe("stale");
-    const fresh = collectWhatsAppExceptions([], { lastRunAt: new Date(now.getTime() - 60 * 60 * 1000), stateKnown: true }, now);
-    expect(fresh.health.state).toBe("healthy");
   });
 
   it("sorts critical > error > warning, newest first within severity", () => {

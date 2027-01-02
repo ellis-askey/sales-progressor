@@ -336,8 +336,6 @@ export default withAuth(
         if (pathname.startsWith("/api/webhooks/")) return true;
         // Cookie-consent audit write — can be set before sign-in, on public pages.
         if (pathname === "/api/consent") return true;
-        // WhatsApp bridge ingest — bearer-secret auth inside the handler.
-        if (pathname.startsWith("/api/integrations/whatsapp/")) return true;
         if (pathname.startsWith("/api/claim")) return true;
         if (pathname === "/api/healthz") return true;
         return !!token;

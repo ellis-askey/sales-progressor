@@ -36,7 +36,7 @@ export type ExceptionStatus = "open" | "recovered";
 export type OperationalException = {
   /** Stable identity — same underlying problem always maps to the same id. */
   id: string;
-  source: "cron" | "sentry" | "email" | "whatsapp" | "uptime";
+  source: "cron" | "sentry" | "email" | "uptime";
   severity: ExceptionSeverity;
   title: string;
   detail?: string;
@@ -443,49 +443,5 @@ export function collectOutreachMailboxExceptions(
   return {
     exceptions,
     health: { source: "Outreach mailbox", state: h.state, detail: h.detail, checkedAt: h.checkedAt },
-  };
-}
-
-// ---------------------------------------------------------------------------
-// WhatsApp (watchdog-stamped states; freshness = the watchdog's own last run)
-// ---------------------------------------------------------------------------
-
-export function collectWhatsAppExceptions(
-  errorNumbers: Array<{ phoneNumberId: string; displayPhone: string | null; lastError: string | null; updatedAt: Date }>,
-  watchdog: { lastRunAt: Date | null; stateKnown: boolean },
-  now: Date,
-): { exceptions: OperationalException[]; health: SourceHealth } {
-  const exceptions: OperationalException[] = errorNumbers.map((n) => ({
-    id: `whatsapp:${n.phoneNumberId}`,
-    source: "whatsapp",
-    severity: "error",
-    title: `WhatsApp number ${n.displayPhone ?? n.phoneNumberId} needs attention`,
-    detail: n.lastError ?? undefined,
-    affected: "WhatsApp capture/send",
-    firstSeen: null,
-    lastSeen: n.updatedAt,
-    count: 1,
-    status: "open",
-    refs: [{ label: "Operations → Messaging → WhatsApp", href: "/command/operations?tab=messaging&view=whatsapp" }],
-  }));
-
-  // Stale watchdog = we genuinely don't know; say so instead of green.
-  const watchdogStale =
-    !watchdog.stateKnown ||
-    watchdog.lastRunAt === null ||
-    now.getTime() - watchdog.lastRunAt.getTime() > 26 * 60 * 60 * 1000; // 2 runs/day + grace
-
-  return {
-    exceptions,
-    health: {
-      source: "WhatsApp",
-      state: watchdogStale ? "stale" : exceptions.length > 0 ? "failed" : "healthy",
-      detail: watchdogStale
-        ? "The WhatsApp watchdog hasn't reported recently — current state unknown."
-        : exceptions.length > 0
-          ? `${exceptions.length} number${exceptions.length > 1 ? "s" : ""} flagged by the watchdog`
-          : "Watchdog ran recently and raised nothing",
-      checkedAt: watchdog.lastRunAt,
-    },
   };
 }

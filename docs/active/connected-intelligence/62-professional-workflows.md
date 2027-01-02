@@ -4,21 +4,21 @@ Live review for 4 January 2027 • opened 30 December 2026 • **release on hold
 
 Use the [pilot evidence](61-january-pilot.md) for the earlier local run. Every row is open until the outcome and relevant refusals have been checked on the intended revision. A named tool is a starting point for testing. Several rows share tools.
 
-**91%** of the 100 chat workflows have a direct operation for the main step. That is 91 of 113 active workflows (80.5%) when including the 13 signed-in or device steps. The other 9 chat workflows have partial coverage. Both hosted columns are still empty. These counts measure which actions are available locally. The amount of work varies between workflows. A release still needs separate testing and approval.
+**88%** of the 104 chat workflows have a direct operation for the main step. That is 91 of 118 active workflows (77.1%) including the 14 signed-in or device steps. Nine have partial coverage and four pilot appointment workflows have no direct MCP equivalent. Neither hosted client is certified on this revision.
 
 | Current assessment | Guides |
 | --- | ---: |
 | D · Direct operation available for the principal step, variants need verification | 91 |
 | P · Partial support or adjacent evidence only | 9 |
-| G · No matching implementation identified | 0 |
-| T · Current signed-in TSP, identity provider or device step | 13 |
+| G · No matching implementation identified | 4 |
+| T · Current signed-in TSP, identity provider or device step | 14 |
 | X · Retired professional workflow, separate from coverage | 1 |
 
-Five [additional appointment guides](#open-decisions-and-remaining-work) on staging are outside the original 100. Comparing stable guide IDs at `57cfde22` and [staging `522da54c`](https://github.com/ellis-askey/sales-progressor/blob/522da54c/lib/command/help/registry.ts) gives 119 distinct guides, including the retired workflow. Of those guides, 91 of 118 (77.1%) now have their main action in the local connector. This comparison includes signed-in steps and the five [pilot appointment guides](https://github.com/ellis-askey/sales-progressor/blob/522da54c/lib/services/appointments/README.md).
+The integrated registry includes five pilot appointment guides from staging 522da54c. Calendar authorisation remains a signed-in step. Booking, invitations, settings and availability need separate MCP coverage. See the [pilot boundaries](../../../lib/services/appointments/README.md).
 
-The table records some local evidence on 114 of 114 rows, including failed comparisons. Verified in hosted Claude on 0 rows and in ChatGPT on 0 rows. A link can describe only one step and does not certify the guide.
+The table records some local evidence on 114 of 119 rows, including failed comparisons. Verified in hosted Claude on 0 rows and in ChatGPT on 0 rows. A link can describe only one step and does not certify the guide.
 
-**Zero unmatched guides does not mean full coverage.** For example, an assistant can request a memorandum from a draft. Upload, extraction and submission still happen in TSP. See the [implementation review](#implementation-review) for other open actions and API methods.
+**Coverage is measured by the main step.** For example, an assistant can request a memorandum from a draft. Upload, extraction and submission still happen in TSP. See the [implementation review](#implementation-review) for other open actions and API methods.
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
 
@@ -66,7 +66,8 @@ Three separate read-only reviewers verified GitHub revision eae66790. They revie
 - [x] Merged production buyer protections into a separate checkout at 4c2e82a8. Removed a duplicate selection of the current buyer round during staging reconciliation. Preserved the appointment worker, buyer-specific note checks, preview sender action and both Help catalogues. The sign-in and catalogue follow-up review cleared the three targeted issues at 9e8ef63f.
 - [x] Fourteen suites passed 156 checks. Two additional deployment checks require verification only for the reviewed shared target and refuse drift before any command. The rehearsal on disposable PostgreSQL applied 3 appointment and 178 MCP migrations. Repeating the role install and replaying 170 private Help changes left four restrictive checks, no archive visibility, 644 private drafts and no publications. Prisma reported no model differences.
 - [x] The existing staging URL returned both OAuth discovery documents and refused an unauthenticated initialize request. Read-only comparison of 3,135 columns across 250 tables found one missing chain column. The activity privacy policy is also required. Keep unrelated staging objects and the existing migration history intact.
-- [ ] Integrate the retired channel, review the final GitHub revision and verify staging changes before moving the alias. Exercise both hosted assistants on synthetic accounts. No production release. Agency changes on existing sales-only connections remain a separate decision.
+- [x] 80a005d8 passed the project type check and the combined Help gate. Reconciled the four retirement commits through 6725e9b1. Six suites passed 102 checks after updating the workflow inventory and buyer-round model register. Removed W035 from the staging preview and retained the withdrawal proposal. Removed only the two retired jobs. The existing 6am schedule stays intact.
+- [ ] Review the final GitHub revision and verify staging changes before moving the alias. Exercise both hosted assistants on synthetic accounts. No production release. Agency changes on existing sales-only connections remain a separate decision.
 
 ### Automatic chain update recipients
 
@@ -1004,9 +1005,9 @@ The following rows stay in TSP. Local evidence here is limited to the assistant�
 - [x] The retirement branch can show [two internal controls](../../../components/todos/PossiblePromisesPile.tsx) when an older suggested task exists, `promotePossiblePromiseAction` and `dismissPossiblePromiseAction`. They can only act on existing records. Picking a date can promote an existing suggestion. There is no new message scan on that branch. Both are excluded from the professional connector. The file task policy excludes suggestions. Personal to-dos also exclude suggestions. A separately approved Client Care callback after a phone call is a different workflow.
 - [x] Checked Vercel metadata for `salesprogressor` on 31 December. The app and portal alias the production deployment matching master `e01a155e`. The staging preview is `aa72433f`. Both revisions contain the old service, Connections card and schedules. Vercel listed 53 schedules with the scheduler enabled, including `/api/cron/whatsapp-promises` every 30 minutes from 07:00 through 19:30 UTC, Monday to Saturday, and `/api/cron/whatsapp-cloud-health` daily at 07:00 and 15:00 UTC. No jobs triggered, no credentials, conversations or live records inspected. The listing cannot prove a run processed a message or created a task.
 - [x] The production environment name list did not contain the opt-in to process linked agency chats. No values were requested. The code defaults to skipping these messages even if the old agency switch is on. The [synthetic test](../../../__tests__/services/whatsapp-promises.test.ts) created zero tasks in that case. All 11 cases passed on unchanged production source. A separate internal-number path existed. Nothing here establishes any actual usage.
-- [ ] **Release hold.** Reconcile the 21 December work on local `chore/whatsapp-retire-cleanup` separately. It removes schedules (`ac2bbeb1`), capture screens (`069bcd0c`), services and remaining controls (`0425c8de`) and old lookups (`6725e9b1`). Require review and release approval. Recheck the built routes, Help, integrations and scheduler after deployment. Never restore retired files from this earlier MCP base.
+- [x] Integrated the 21 December work on local `chore/whatsapp-retire-cleanup` separately. It removes schedules (`ac2bbeb1`), capture screens (`069bcd0c`), services and remaining controls (`0425c8de`) and old lookups (`6725e9b1`). Require review and release approval. Recheck the built routes, Help, integrations and scheduler after deployment. Never restore retired files from this earlier MCP base.
 - [x] The retirement diff from `e3de0e8b` to `6725e9b1` touches 100 paths, including 74 deletions. Seven have also changed on staging. Review the agency and business Connections pages, the main sale page, development settings tabs, LogUpdateModal, middleware and `vercel.json`. Preserve later appointment work. A line comparison found two adjacent changes. On both Connections pages the appointment section follows the cards row. Retire only the chat card and its old checks, keeping appointments. Five other files had no touching changes against the base. The inbox service on this MCP candidate is identical to `e3de0e8b` and must stay deleted on the retirement tree. No merge attempted.
-- [ ] Check the later Help registry during integration. The retirement branch predates it. Six deleted paths affect three guides. Retire all four obsolete W035 source links with that guide. W034 still has the file Messages page and eligibility check. Remove only its dependency on the old agency reading room at `app/agent/messages/page.tsx`. W087 still has Sending addresses. Remove its dependency on `lib/integrations/whatsapp/connect-access.ts`. Review both guides with eligible and ineligible accounts on the combined build. Refreshing the file list alone cannot verify their content.
+- [x] Reconciled the later Help registry during integration. The retirement branch predates it. Six deleted paths affect three guides. Retire all four obsolete W035 source links with that guide. W034 still has the file Messages page and eligibility check. Remove only its dependency on the old agency reading room at `app/agent/messages/page.tsx`. W087 still has Sending addresses. Remove its dependency on `lib/integrations/whatsapp/connect-access.ts`. Review both guides with eligible and ineligible accounts on the combined build. Refreshing the file list alone cannot verify their content.
 - [x] The [authenticated local file pilot](../../../scripts/mcp-pilot-verify.ts) passed 122 checks and compared eight access cases. The retired tool was absent from both catalogues. Direct requests using an old chat reference were refused with read-only and write access. No document downloaded during those comparisons.
 - [x] The full local pilot passed 438 checks with 40 sales reads and 120 tools for sales writes, then 134 with all optional permissions. Covered documents, previous buyers, task permissions and role loss. General and file searches excluded the retired article and the old connection instructions. The revised article was available to eligible readers, including the progression company. All 433 focused tests and the Help and milestone gates passed.
 - [x] All 142 local acceptance checks passed, including the revised connection instructions, field limits, private draft replay, existing manual edits and buyer replacement. The isolated MCP server passed all 46 end-to-end checks. Five controller checks covered late startup and shutdown on Windows. One earlier run timed out starting the disposable database. The empty server was stopped separately. After a connection timeout during test sale setup the Windows fixture pool was limited to five connections. The Linux and macOS configuration checks confirmed that those defaults did not change.
@@ -1902,6 +1903,11 @@ Record a test reference in the relevant column only after checking the business 
 
 | Guide | Professional goal | State | Related MCP operations | Outstanding work or case to verify | Local | Claude | ChatGPT |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| appointments.policy | Set booking policy | G | — | Preserve pilot access, host and business rules | — | — | — |
+| appointments.availability | Manage availability | G | — | Check working hours and conflicts | — | — | — |
+| appointments.connections | Connect calendar or video provider | T | — | Provider consent and credentials remain in TSP | — | — | — |
+| appointments.direct | Book or change an appointment | G | — | Check the current buyer, scope, outcome and scheduling conflicts | — | — | — |
+| appointments.invitations | Invite a client to book | G | — | Check both sides separately and prevent duplicate delivery | — | — | — |
 | help.w001 | Choose the right account | T | `get_connection_info` | Register an agency or business | [Directions only](#account-and-device-destinations) | — | — |
 | help.w002 | Get back in | T | `get_connection_info` | Sign in with password or identity provider | [Directions only](#account-and-device-destinations) | — | — |
 | help.w003 | Recover a password | T | `get_connection_info` | Recover credentials | [Directions only](#account-and-device-destinations) | — | — |
@@ -2036,16 +2042,16 @@ The guide list covers professional goals. This second view counts code reference
 | Status | Action names | API methods |
 | --- | ---: | ---: |
 | R | 312 | 89 |
-| G | 4 | 13 |
-| H | 55 | 44 |
-| X | 21 | 29 |
+| G | 12 | 13 |
+| H | 57 | 45 |
+| X | 16 | 26 |
 
 - **R** has a related MCP operation to investigate. It can be a subset. For example, a chain can be created through MCP. Starting a chain and connecting its first neighbour atomically from the Hub needs a separate check.
 - **G** needs investigation or implementation. No close operation has been mapped for this step. Include conditional actions, historical controls and preparatory reads in that investigation. Do not create capabilities for disabled features.
 - **H** currently uses the signed-in app, a device, a provider or a privileged approval. Keep credentials and payment details in TSP. Changing file visibility requires signed-in review each time. Check each allowed journey into the app and back. File contents require a specific approval for each document.
 - **X** includes retired paths. Otherwise it is an implementation detail, timer, background job, other identity or administration. Check the effect in the initiating professional workflow. Do not make a consumer token or worker job callable by an assistant.
 
-The [drift test](../../../__tests__/mcp/professional-workflows.test.ts) checks 66 page files and two layouts including account and business route groups. Following imports identified 392 names across 93 modules. Of the original 389 named references, 388 remain. The separate survey save is now part of milestone confirmation. This total also includes `startHubChain` from a dynamic import and three Help page actions. The roster and agency namespace imports led to existing names. Type-only references were excluded. The API scan expands 97 literal paths or prefixes into 147 route files and 175 methods, including sibling routes reached through a shared prefix.
+The [drift test](../../../__tests__/mcp/professional-workflows.test.ts) checks 68 page files and two layouts. Following imports identified 397 names across 93 modules. The API scan expands 94 literal paths or prefixes into 145 route files and 173 methods, including sibling routes reached through a shared prefix.
 
 These are source matches. Dynamic code, service calls directly from pages, conditional rendering and entry points outside these roots still need manual reconciliation. A reference can exist in a comment or a parked page. Check eligible and refused users, saved state and side effects before accepting any match. Do not expose this inventory as an API.
 
@@ -2053,6 +2059,8 @@ The unmatched page review found redirects into billing, profile, business, chasi
 
 <details><summary>Page and layout roots</summary>
 
+- `app/(account)/agent/account/appointments/page.tsx`
+- `app/(account)/agent/account/availability/page.tsx`
 - `app/(account)/agent/account/billing/page.tsx`
 - `app/(account)/agent/account/chasing/page.tsx`
 - `app/(account)/agent/account/client-portal/page.tsx`
@@ -2066,6 +2074,8 @@ The unmatched page review found redirects into billing, profile, business, chasi
 - `app/(account)/agent/account/security/page.tsx`
 - `app/(account)/agent/account/team/page.tsx`
 - `app/(account)/agent/account/welcome-call/page.tsx`
+- `app/(business-settings)/agent/settings/appointments/page.tsx`
+- `app/(business-settings)/agent/settings/availability/page.tsx`
 - `app/(business-settings)/agent/settings/billing/page.tsx`
 - `app/(business-settings)/agent/settings/business/page.tsx`
 - `app/(business-settings)/agent/settings/chases/page.tsx`
@@ -2094,7 +2104,6 @@ The unmatched page review found redirects into billing, profile, business, chasi
 - `app/agent/help/page.tsx`
 - `app/agent/hub/page.tsx`
 - `app/agent/layout.tsx`
-- `app/agent/messages/page.tsx`
 - `app/agent/partners/[kind]/[id]/page.tsx`
 - `app/agent/partners/page.tsx`
 - `app/agent/progressor-network/page.tsx`
@@ -2116,7 +2125,6 @@ The unmatched page review found redirects into billing, profile, business, chasi
 - `app/agent/transactions/[id]/reminders/page.tsx`
 - `app/agent/transactions/[id]/setup/page.tsx`
 - `app/agent/transactions/[id]/todos/page.tsx`
-- `app/agent/transactions/[id]/whatsapp/page.tsx`
 - `app/agent/transactions/migrate/page.tsx`
 - `app/agent/transactions/new/page.tsx`
 - `app/agent/whats-new/page.tsx`
@@ -2133,6 +2141,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [agency-sales-invoice](../../../app/actions/agency-sales-invoice.ts) | `checkAgencyInvoice` `sendAgencySalesInvoice` | — | — | `change_business_settings` `get_business_settings` `preview_change_business_settings` |
 | [agent-demo](../../../app/actions/agent-demo.ts) | — | — | `getBusinessAgentDemoUrl` | — |
 | [agent-preferences](../../../app/actions/agent-preferences.ts) | `markAgentBellReadAction` `markWhatsNewSeenAction` `updateAgentNotificationPrefAction` `updateAgentPushPrefAction` `updateRetentionEmailOptOutAction` | — | `sendTestPushAction` `updateAgentMobileTheme` `updateAgentNightMode` `updateAgentTheme` `updateAppColour` `updateBrandColor` `updateFileViewMode` `updateGlassPicksAction` `updateGlassStylesAction` `updateThemeMode` | `change_personal_settings` `get_notifications` `preview_change_personal_settings` |
+| [appointments](../../../app/actions/appointments.ts) | — | `appointmentLink` `bookDuringIntroduction` `changeDiaryAppointment` `changeSaleAppointment` `inviteBoth` `openAppointment` `outcomeTarget` `setPersonalReminder` | `connectAppointmentAccount` `saveConnections` | — |
 | [archived-round](../../../app/actions/archived-round.ts) | — | — | `getArchivedDocumentUrl` | — |
 | [auto-chase-preview](../../../app/actions/auto-chase-preview.ts) | `getAutoChasePreview` | — | — | `get_email_activity` |
 | [automated-emails](../../../app/actions/automated-emails.ts) | `cancelPendingEmail` `getMessageForPreview` `movePendingEmail` `sendPendingEmailNow` | — | — | `get_email_activity` `get_pending_emails` `manage_pending_email` `preview_manage_pending_email` |
@@ -2150,7 +2159,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [chase-voice](../../../app/actions/chase-voice.ts) | `resetVoiceProfileAction` | — | — | `change_personal_settings` `get_personal_settings` `preview_change_personal_settings` |
 | [checkpoints](../../../app/actions/checkpoints.ts) | `archiveCheckpointAction` `confirmCheckpointAction` `createCheckpointAction` `nudgeCheckpointAction` | — | — | `manage_checkpoint` |
 | [client-care](../../../app/actions/client-care.ts) | `changeCare` `promiseCallback` `readHubCareSide` `updateCareContacts` | — | — | `get_client_care` `preview_manage_client_care` `manage_client_care` `manage_contact` |
-| [comms](../../../app/actions/comms.ts) | `deleteCommAction` `editCommAction` `getNoteContextAction` `logCommAction` `reactToCommAction` `reactToMilestoneAction` `replyToNoteAction` | — | `logPortalLinkCopiedAction` | `get_sale_activity` `preview_manage_sale_activity` `manage_sale_activity` | `importWhatsAppChatAction` `undoWhatsAppImportAction` |
+| [comms](../../../app/actions/comms.ts) | `deleteCommAction` `editCommAction` `getNoteContextAction` `logCommAction` `reactToCommAction` `reactToMilestoneAction` `replyToNoteAction` | — | `logPortalLinkCopiedAction` | `get_sale_activity` `preview_manage_sale_activity` `manage_sale_activity` |
 | [completions](../../../app/actions/completions.ts) | `completeFileAction` `setKeysReleasedAction` | — | — | `confirm_completion` `record_handover` |
 | [compose](../../../app/actions/compose.ts) | `getComposeContextAction` `searchComposeSales` `sendComposedEmail` `cancelScheduledComposeEmailAction` `findContinuableThreadAction` `listScheduledComposeEmailsAction` | — | — | `prepare_email` `search_sales` `send_email` `get_pending_emails` `preview_manage_pending_email` `manage_pending_email` |
 | [confirm-review-queue](../../../app/actions/confirm-review-queue.ts) | `cancelPendingConfirmEmails` `getPendingConfirmQueueForFile` `sendPendingConfirmEmailsNow` `updateDigestForRecipient` | — | — | `get_pending_emails` `manage_pending_email` `preview_manage_pending_email` |
@@ -2220,7 +2229,6 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | [welcome-call-script](../../../app/actions/welcome-call-script.ts) | `getAgencyWelcomeCallScriptAction` `getWelcomeCallScriptAction` `updateAgencyWelcomeCallScript` `updatePersonalWelcomeCallScript` | — | — | `get_personal_settings` `change_personal_settings` `get_business_settings` `change_business_settings` |
 | [welcome-examples](../../../app/actions/welcome-examples.ts) | — | — | `welcomeFixture` `welcomePreview` `welcomeTest` | — |
 | [welcome-journey](../../../app/actions/welcome-journey.ts) | — | — | `checkpointWelcome` `loadWelcome` `welcomeAddresses` | — |
-| [whatsapp-cloud](../../../app/actions/whatsapp-cloud.ts) | — | — | — | — | `listThreadMessagesAction` `markThreadReadAction` `sendWaMessageAction` |
 
 </details>
 
@@ -2266,10 +2274,6 @@ The unmatched page review found redirects into billing, profile, business, chasi
 - `/api/agent/verified-emails/domain`
 - `/api/agent/verified-emails/inbox`
 - `/api/agent/verified-emails/inbox/confirm`
-- `/api/agent/whatsapp/auto-tasks`
-- `/api/agent/whatsapp/disconnect`
-- `/api/agent/whatsapp/pair`
-- `/api/agent/whatsapp/status`
 - `/api/ai/chase-followup`
 - `/api/ai/draft-update`
 - `/api/ai/generate-chase`
@@ -2300,6 +2304,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 - `/api/file-time/end`
 - `/api/file-time/heartbeat`
 - `/api/file-time/start`
+- `/api/integrations/appointments/callback/`
 - `/api/integrations/imap/connect`
 - `/api/integrations/imap/disconnect`
 - `/api/integrations/imap/send`
@@ -2407,10 +2412,6 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | `POST /api/agent/verified-emails/inbox` | H | — |
 | `POST /api/agent/verified-emails/inbox/confirm` | H | — |
 | `GET /api/agent/verified-emails/inbox/verify-link` | H | — |
-| `POST /api/agent/whatsapp/auto-tasks` | X | — |
-| `POST /api/agent/whatsapp/disconnect` | X | — |
-| `POST /api/agent/whatsapp/pair` | X | — |
-| `GET /api/agent/whatsapp/status` | X | — |
 | `POST /api/ai/chase-followup` | G | — |
 | `POST /api/ai/draft-update` | G | — |
 | `POST /api/ai/generate-chase` | G | — |
@@ -2458,6 +2459,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | `POST /api/file-time/end` | X | — |
 | `POST /api/file-time/heartbeat` | X | — |
 | `POST /api/file-time/start` | X | — |
+| `GET /api/integrations/appointments/callback/[provider]` | H | — |
 | `POST /api/integrations/imap/connect` | H | — |
 | `POST /api/integrations/imap/disconnect` | R | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` |
 | `POST /api/integrations/imap/send` | R | `get_personal_settings` `preview_change_personal_settings` `change_personal_settings` |
@@ -2478,6 +2480,7 @@ The unmatched page review found redirects into billing, profile, business, chasi
 | `POST /api/portal/[token]/time/start` | X | — |
 | `POST /api/portal/[token]/upload-avatar` | X | — |
 | `POST /api/portal/[token]/welcome-seen` | X | — |
+| `POST /api/portal/appointments/worker` | X | — |
 | `GET /api/portal/calendar-export/[token]` | X | — |
 | `POST /api/portal/documents` | X | — |
 | `POST /api/portal/documents/upload-url` | X | — |

@@ -73,8 +73,6 @@ export const CRON_INFO: Record<string, CronInfo> = {
 
   // Integrations
   "outlook-sync":        { label: "Outlook sync",           group: "Integrations", desc: "Hourly on workdays: pulls in connected Outlook mailboxes so email replies attach to the right file." },
-  "whatsapp-promises":   { label: "WhatsApp promises",      group: "Integrations", desc: "Every half hour on workdays: fires reminders for promises spotted in captured WhatsApp messages." },
-  "whatsapp-cloud-health": { label: "WhatsApp watchdog",    group: "Integrations", desc: "Twice daily: checks the WhatsApp bridge and business numbers for silence, expiring tokens or failed sends, and emails an alert." },
 
   // Growth & prospects
   "prospect-import-drain": { label: "Prospect import drain", group: "Growth & prospects", desc: "Every 10 minutes: works through the queue of prospect research imports." },

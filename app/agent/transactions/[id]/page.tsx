@@ -30,7 +30,7 @@ export const maxDuration = 60;
 // Legacy deep-links used ?tab=<key>. Tabs are now route segments, so bounce
 // those to the segment; ?tab=overview (or none) stays here.
 const TAB_SEGMENTS = new Set([
-  "setup", "milestones", "chain", "reminders", "chase", "todos", "documents", "activity", "whatsapp",
+  "setup", "milestones", "chain", "reminders", "chase", "todos", "documents", "activity",
 ]);
 
 export default async function AgentTransactionOverviewPage({

@@ -66,7 +66,7 @@ test("authenticated Monitoring renders the exceptions feed with honest states", 
 
   // Source-health strip: every source present; Sentry honestly "not configured"
   // (the harness blanks external keys), never green-by-silence.
-  for (const source of ["Scheduled jobs", "Sentry", "Client email", "WhatsApp", "Outreach mailbox"]) {
+  for (const source of ["Scheduled jobs", "Sentry", "Client email", "Outreach mailbox"]) {
     await expect(page.getByText(source, { exact: false }).first()).toBeVisible();
   }
   await expect(page.getByText(/sentry.*not configured/i).first()).toBeVisible();

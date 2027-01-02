@@ -16,7 +16,6 @@ import { resolveBusinessMember } from "@/lib/services/progression-clients";
 import { AccountPageHeader } from "@/components/account/chrome/AccountPageHeader";
 import { AccountConnectionsCard } from "@/components/account/AccountConnectionsCard";
 import { ImapConnectionCard } from "@/components/account/ImapConnectionCard";
-import { WhatsAppConnectionCard } from "@/components/account/WhatsAppConnectionCard";
 import { ConnectionsMatrix } from "@/components/account/ConnectionsMatrix";
 import { ConnectionsCardsRow } from "@/components/account/ConnectionsCardsRow";
 import { AppointmentConnectionsSection } from "@/components/appointments/ConnectionsSection";
@@ -88,7 +87,6 @@ export default async function BusinessConnectionsPage() {
             </Suspense>
           }
           email={<ImapConnectionCard />}
-          whatsapp={<WhatsAppConnectionCard />}
         />
         <AppointmentConnectionsSection session={session} />
       </div>

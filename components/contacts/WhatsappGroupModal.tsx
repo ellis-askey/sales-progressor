@@ -277,7 +277,7 @@ export function WhatsappGroupModal({
 
             <Step n={3} title="Paste the group's invite link" last>
               <p style={{ margin: "0 0 8px", fontSize: 12.5, color: "var(--agent-text-muted)", lineHeight: 1.5 }}>
-                In WhatsApp: tap the group name, choose <strong style={{ color: "var(--agent-text-secondary)" }}>Invite to group via link</strong>, then Copy link. Paste it here so this sale knows which chat is which.
+                In WhatsApp: tap the group name, choose <strong style={{ color: "var(--agent-text-secondary)" }}>Invite to group via link</strong>, then Copy link. Paste it here and you can send each client their invite.
               </p>
               <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
                 <input value={linkInput} onChange={(e) => setLinkInput(e.target.value)} placeholder="https://chat.whatsapp.com/…" className="agent-input" style={{ flex: 1, height: 40, fontSize: 13 }} />

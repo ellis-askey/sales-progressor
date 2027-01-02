@@ -21,7 +21,6 @@ const NAV = "components/command/workspace-nav.ts";
 const NEXT_CONFIG = "next.config.ts";
 const FILES = "components/command/operations/tabs/FilesTab.tsx";
 const MESSAGES = "components/command/operations/messaging/MessagesView.tsx";
-const WHATSAPP = "components/command/operations/messaging/WhatsAppView.tsx";
 const AGENTS = "components/command/operations/email/AgentEmailsView.tsx";
 const SENDERS = "components/command/operations/email/SendersView.tsx";
 const PROPOSALS = "components/command/operations/requests/ProposalsView.tsx";
@@ -46,7 +45,6 @@ describe("Operations — redirect map (real OPERATIONS_REDIRECTS)", () => {
   const EXPECTED: Record<string, string> = {
     "/command/files": "/command/operations?tab=files",
     "/command/outbound": "/command/operations?tab=messaging&view=messages",
-    "/command/whatsapp": "/command/operations?tab=messaging&view=whatsapp",
     "/command/email-senders": "/command/operations?tab=email&view=senders",
     "/command/agent-emails": "/command/operations?tab=email&view=agents",
     "/command/email-threading": "/command/operations?tab=email&view=threading",
@@ -114,14 +112,6 @@ describe("Operations — preserved functionality + repoints", () => {
     expect(src).toContain('p.set("tab", "messaging")');
     expect(src).toContain("commandDb.outboundMessage.findMany");
     expect(src).not.toContain('"/command/outbound?'); // no stray legacy links
-  });
-
-  it("WhatsApp keeps every integration component + repoints only the files link", () => {
-    const src = read(WHATSAPP);
-    for (const comp of ["<WhatsAppAssign", "<WhatsAppAssignedList", "<WhatsAppRepairButton", "<WhatsAppCloudCard", "<WhatsAppConvertHistory"]) {
-      expect(src).toContain(comp);
-    }
-    expect(src).toContain("/command/operations?tab=files&tx=${chat.transactionId}");
   });
 
   it("Agent emails uses ?kind= (not the workspace ?tab=) for its kind selector", () => {
