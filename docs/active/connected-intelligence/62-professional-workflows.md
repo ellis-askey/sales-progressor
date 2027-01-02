@@ -55,6 +55,12 @@ Three separate read-only reviewers verified GitHub revision eae66790. They revie
 - [x] Eight focused suites passed 102 checks with synthetic data including corrected addresses, returning buyers, all three address lists, pauses, changed attachments, withdrawn sales, different send dates, session expiry and the provider error classification. W018, W048, W067 and W070 have private proposals.
 - [ ] Verify the final branch with the real database role, concurrent sends and a test provider. Inspect held legacy mail before enabling delivery. Verify the merged former-buyer protections, full build and hosted journeys.
 
+### Release checkpoint at a2444fec
+
+- [x] Independent targeted recheck at a2444fec cleared the four scheduled mail findings. The branch passed type checks, 102 focused tests and the 114-guide Help gate. Three follow-up private proposals (W114 finish, W018 answer and W048 finish) fit the 900-character limit and match their evidence. Nothing published.
+- [x] Local production privacy rehearsal against e01a155e only. Reconciled four conflicting paths in a separate Git index, checked syntax across 17 files and ran the two relevant suites on the changed files (23 passed). The rehearsal remains separate from this branch.
+- [ ] Shared staging 522da54c still needs integration. The latest rehearsal identified 14 conflicting paths including vercel.json. Preserve the appointments worker and review branch deployment exclusion. Reconcile Help guide numbers and keep all stable IDs. Verify protected schema checks and outstanding migrations before any database change. Insufficient free space for a full build on this machine.
+
 ### Automatic chain update recipients
 
 - [x] [Task status](https://github.com/ellis-askey/sales-progressor/commit/d3936021) matched GitHub. W048. The [shared service](../../../lib/services/chain-neighbour-updates.ts) checks the progression company’s setting on its files. An agency’s switch controls its own files. The same rule applies at queue time and before sending. The existing ten-minute batch, daily expiry and excluded exchange and completion steps stay in place.
