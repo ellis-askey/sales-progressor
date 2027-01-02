@@ -23,7 +23,7 @@ export async function GET(req: NextRequest) {
   const session = await getServerSession(authOptions);
   if (!session?.user?.id) {
     const login = new URL("/login", req.url);
-    login.searchParams.set("callbackUrl", req.url);
+    login.searchParams.set("callbackUrl", "/confirm-action?" + new URLSearchParams({ ref }));
     return NextResponse.redirect(login, { status: 302 });
   }
   if (!(await canReviewApproval(a, session.user.id))) return html(invalidLinkPage(), 404);

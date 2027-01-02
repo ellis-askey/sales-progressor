@@ -84,7 +84,7 @@ async function mcpClient(accessToken: string): Promise<Client> {
   return c;
 }
 
-async function signInForConsent(page: Page, email: string, fixtureSession = false) {
+async function signInForConsent(page: Page, email: string, fixtureSession = false, startAtReview = false) {
   // DCR (public endpoint).
   const registration = await page.request.post(`${BASE}/api/mcp/oauth/register`, {
     timeout: 180000, data: { redirect_uris: [REDIRECT], client_name: "roundtrip" },
@@ -107,8 +107,12 @@ async function signInForConsent(page: Page, email: string, fixtureSession = fals
     const session=await (await page.request.get(BASE+"/api/auth/session",{timeout:180000})).json();
     expect(session.user?.email===email).toBe(true);
   } else {
-    // ── GENUINE login via the real /login UI (password then TOTP) ──
-    await page.goto(`${BASE}/login`);
+    if (!startAtReview) await login(page, BASE + "/login");
+  }
+
+  async function login(page: Page, destination: string) {
+    await page.goto(destination);
+    await page.waitForURL(url => url.pathname === "/login");
     await page.fill('input[name="email"]', email);
     await page.fill('input[name="password"]', env.password);
     await page.getByRole("button", { name: /^Sign in$/ }).click();
@@ -119,7 +123,7 @@ async function signInForConsent(page: Page, email: string, fixtureSession = fals
     await expect(digits.first()).toBeEditable();
     const otp = generateTotp(env.totpSecret);
     for (let i = 0; i < 6; i++) await digits.nth(i).fill(otp[i]);
-    // On success the form does window.location.assign("/") — wait until we leave /login.
+    // After successful sign-in TSP must return to the original review without a second link.
     await page.waitForURL((u) => !u.toString().includes("/login"), { timeout: 180000 });
   }
 
@@ -129,7 +133,11 @@ async function signInForConsent(page: Page, email: string, fixtureSession = fals
     const authUrl = new URL(BASE + "/api/mcp/oauth/authorize");
     authUrl.search = new URLSearchParams({ response_type: "code", client_id: reg.client_id, redirect_uri: REDIRECT,
       code_challenge: challenge, code_challenge_method: "S256", scope, resource: RES, state: "st-123" }).toString();
-    await page.goto(authUrl.toString());
+    if (startAtReview) {
+      startAtReview = false;
+      await login(page, authUrl.toString());
+      expect(page.url()).toBe(authUrl.toString());
+    } else await page.goto(authUrl.toString());
     const heading = scope.includes("sales:write") ? "Allow access to read and change sales?" : "Allow read-only access to sales?";
     await expect(page.getByRole("heading", { name: heading })).toBeVisible();
     const boxes = page.getByRole("checkbox");
@@ -393,9 +401,9 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     if (url.origin !== BASE && url.origin !== new URL(REDIRECT).origin) return route.abort();
     return route.continue();
   });
-  const consent = await signInForConsent(page, env.email);
+  const consent = await signInForConsent(page, env.email, false, !env.compareNotice);
 
-  console.log("Authenticated with password and second factor");
+  if (env.compareNotice) console.log("Authenticated with password and second factor");
   if (env.compareNotice) {
     const post=(id:string,status="WITHDRAW")=>page.request.post(BASE + "/api/chains/notifications/" + encodeURIComponent(id) + "/respond",
       { headers:{ Origin: BASE }, data:{status} });
@@ -1613,6 +1621,9 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     const anon = await context.browser()!.newContext();
     const anonResp = await anon.request.get(prev.approvalUrl, { maxRedirects: 0, timeout: 180000 }).catch(() => null);
     expect([302, 307]).toContain(anonResp?.status()); // bounced to /login (no session)
+    const redirected = new URL(anonResp!.headers().location, BASE);
+    expect(redirected.pathname).toBe("/login");
+    expect(redirected.searchParams.get("callbackUrl")).toBe(prev.approvalUrl.slice(BASE.length));
     await anon.close();
 
     // ── Human approval on the REAL session-gated confirm page ──

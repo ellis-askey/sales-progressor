@@ -3,6 +3,7 @@ import { getSession } from "@/lib/session";
 import { redirect } from "next/navigation";
 import { WarmLoginForm } from "@/components/login/WarmLoginForm";
 import { appleEnabled } from "@/lib/auth/apple";
+import { reviewDestination } from "@/lib/mcp/oauth/review-destination";
 
 export const metadata: Metadata = {
   title: "Sign in",
@@ -11,13 +12,16 @@ export const metadata: Metadata = {
   robots: { index: true, follow: true },
 };
 
-export default async function LoginPage() {
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ callbackUrl?: string | string[] }> }) {
+  const review = reviewDestination((await searchParams).callbackUrl);
   const session = await getSession();
   if (session?.user) {
     if (session.user.needsSignupCompletion) redirect("/signup/complete");
     if (session.user.role === "superadmin") redirect("/command/overview");
-    redirect("/agent/hub");
+    redirect(review ?? "/agent/hub");
   }
 
-  return <WarmLoginForm apple={appleEnabled}/>;
+  // Re-enter this server route so signup and role redirects run first for both methods.
+  const resume = review ? `/login?callbackUrl=${encodeURIComponent(review)}` as const : undefined;
+  return <WarmLoginForm apple={appleEnabled} resume={resume} />;
 }

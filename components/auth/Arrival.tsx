@@ -7,7 +7,7 @@ import { primary } from "./AuthFrame";
 import styles from "./Arrival.module.css";
 
 export type ArrivalState = "created" | "signed" | "pending" | "failed";
-type Destination = "/" | "/signup/pending" | "/agent/hub" | "/command/overview";
+type Destination = "/" | "/signup/pending" | "/agent/hub" | "/command/overview" | `/login?callbackUrl=${string}`;
 
 export function Arrival({
   state,

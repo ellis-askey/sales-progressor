@@ -37,6 +37,11 @@ Three separate read-only reviewers verified GitHub revision eae66790. They revie
 - [x] Rehearsed the consolidated install twice on a disposable database. Verified the restricted chain view, four restrictive policies, inaccessible archive and no model differences. Three private Help drafts (W082, W098, W114) replayed without duplicates or publication. All schedules unchanged. Disabled automatic deployments for the review branches.
 - [ ] Shared staging remains on hold pending resolution of the review findings, integration and database verification. Moving an existing connection between agencies is still an open review item. Live Claude and ChatGPT testing and owner Help review remain outstanding.
 
+### Returning to an MCP review after sign-in
+
+- [x] Signed-out approval and connection links return to the TSP review page via the usual account checks. Signing in does not approve anything. Local tests covered permitted paths, unrelated and ambiguous links, normal sign-in, signup completion and privileged accounts (21 passed). W114 finish has a private proposal. W001, W002 and W004 sign-in instructions are unchanged.
+- [ ] Run the updated browser test on a machine with space for the build. Exercise password, second factor and provider sign-in, decline and approve, and repeat on the reviewed staging build in Claude and ChatGPT.
+
 ### Automatic chain update recipients
 
 - [x] [Task status](https://github.com/ellis-askey/sales-progressor/commit/d3936021) matched GitHub. W048. The [shared service](../../../lib/services/chain-neighbour-updates.ts) checks the progression company’s setting on its files. An agency’s switch controls its own files. The same rule applies at queue time and before sending. The existing ten-minute batch, daily expiry and excluded exchange and completion steps stay in place.

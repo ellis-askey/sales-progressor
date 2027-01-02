@@ -15,7 +15,7 @@ import "@/components/arc/cookie-consent/scope.css";
 
 const CORAL = "#FF6B4A";
 
-export function WarmLoginForm({ apple, preview }: { apple?: boolean; preview?: string }) {
+export function WarmLoginForm({ apple, preview, resume }: { apple?: boolean; preview?: string; resume?: `/login?callbackUrl=${string}` }) {
   const [success, setSuccess] = useState(preview === "Success");
   useEffect(() => {
     if (preview !== "Full journey") return;
@@ -190,7 +190,7 @@ export function WarmLoginForm({ apple, preview }: { apple?: boolean; preview?: s
   return (
     <AuthFrame
       journey
-      arrival={success && <Arrival embedded state="signed" preview={preview} />}
+      arrival={success && <Arrival embedded state="signed" preview={preview} destination={resume} />}
       title={
         stage === "totp" ? (useBackupCode ? "Use a backup code" : "Verify your sign-in") : "Welcome back."
       }
@@ -205,6 +205,7 @@ export function WarmLoginForm({ apple, preview }: { apple?: boolean; preview?: s
         {stage === "password" && (
           <>
             <Providers
+              resume={resume}
               apple={apple}
               preview={!!preview}
               disabled={loading || success}

@@ -41,7 +41,7 @@ export async function GET(req: NextRequest) {
   const user = await account();
   if (user === null) {
     const login = new URL("/login", base);
-    login.searchParams.set("callbackUrl", req.url);
+    login.searchParams.set("callbackUrl", "/api/mcp/oauth/authorize" + new URL(req.url).search);
     return NextResponse.redirect(login, { status: 302, headers: noStore });
   }
   if (!user) return denied();

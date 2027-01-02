@@ -25,6 +25,7 @@ export function Providers({
   onFailure,
   register,
   progressor,
+  resume,
 }: {
   apple?: boolean;
   preview?: boolean;
@@ -34,6 +35,7 @@ export function Providers({
   onFailure: () => void;
   register?: boolean;
   progressor?: boolean;
+  resume?: `/login?callbackUrl=${string}`;
 }) {
   const [last, setLast] = useState(preview ? "azure-ad" : "");
   const [busy, setBusy] = useState("");
@@ -75,7 +77,7 @@ export function Providers({
       }
       document.cookie =
         "tsp-signup-choice=" + (progressor ? "progressor" : "agency") + "; Path=/; SameSite=Lax; Max-Age=900";
-      await signIn(id, { callbackUrl: "/?arrival=provider" });
+      await signIn(id, { callbackUrl: resume ?? "/?arrival=provider" });
     } catch {
       onFailure();
     } finally {
