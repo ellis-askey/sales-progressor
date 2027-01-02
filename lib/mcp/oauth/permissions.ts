@@ -11,7 +11,7 @@ export const accountActions: Readonly<Record<string, string>> = {
   read_support_attachment: SUPPORT,
 };
 export const accountReads: Readonly<Record<string, string>> = {
-  get_sale_drafts: PERSONAL, get_personal_settings: PERSONAL, get_business_settings: BUSINESS, get_support: SUPPORT,
+  get_sale_drafts: PERSONAL, get_personal_settings: PERSONAL, get_billing: BUSINESS, get_business_settings: BUSINESS, get_support: SUPPORT,
 };
 export function accountPermission(name: string): string | undefined {
   if (Object.hasOwn(accountReads, name)) return accountReads[name];

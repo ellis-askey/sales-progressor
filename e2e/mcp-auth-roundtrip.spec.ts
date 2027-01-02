@@ -416,7 +416,7 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
   const reader = await mcpClient(read.access_token);
   try {
     const listed = await reader.listTools(undefined, { timeout: 240000 });
-    expect(listed.tools).toHaveLength(withImport ? 41 : 40);
+    expect(listed.tools).toHaveLength(withImport ? 40 : 39);
     expect(listed.tools.some(t => /whatsapp/i.test(t.name))).toBe(false);
     expect(listed.tools.some(tool => tool.name === "get_import_steps")).toBe(withImport);
     expect(listed.tools.some(tool => tool.name === "preview_email")).toBe(false);
@@ -503,7 +503,7 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
     expect(JSON.stringify(menu)).not.toContain("Inaccessible sale alert fixture");
     console.log("TSP bell and Updates omitted a hidden file alert. Chat kept the badge. Opening the bell cleared it.");
   } finally { await reader.close(); }
-  console.log("Read-only client listed", withImport ? 41 : 40, "tools");
+  console.log("Read-only client listed", withImport ? 40 : 39, "tools");
   const options = " personal:settings business:admin support:messages";
   await page.setViewportSize({ width: 360, height: 780 });
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
@@ -1570,8 +1570,8 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
   // ── Bearer MCP call via the SDK (genuine resource request) ──
   const client = await mcpClient(tok.access_token);
   try {
-    expect((await client.listTools()).tools).toHaveLength(withImport ? 131 : 128);
-    console.log("Write client listed", withImport ? 131 : 128, "tools");
+    expect((await client.listTools()).tools).toHaveLength(withImport ? 130 : 127);
+    console.log("Write client listed", withImport ? 130 : 127, "tools");
     type FilePage = { sales: Array<{ saleRef: string; address: string; status: string }>; nextCursor: string | null };
     const sales = js<FilePage>(await client.callTool({ name: "list_sales", arguments: {} }));
     const baseline = sales.sales.find(file => file.saleRef === env.saleRef);

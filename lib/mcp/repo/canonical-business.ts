@@ -334,7 +334,7 @@ export function registerCanonicalBusinessTools(server: McpServer, scope: AccessS
     {
       title: "Agency invoice records or a progression owner’s platform bill",
       description:
-        "Read recorded invoices as an agency director, newest first. Pass nextOffset as offset for older records. Outstanding totals cover issued invoices on this page. Only inInvoiceHistory records appear in TSP’s Invoice history. For the live UK month and pending credits use get_business_settings with agencyBilling. A progression owner sees their own plan. Offer openInTsp to the user. Keep PDFs, terms acceptance and payments in TSP.",
+        "Requires Business administration. Read recorded invoices as an agency director, newest first. Pass nextOffset as offset for older records. Outstanding totals cover issued invoices on this page. Only inInvoiceHistory records appear in TSP’s Invoice history. For the live UK month and pending credits use get_business_settings with agencyBilling. A progression owner sees their own plan. Offer openInTsp to the user. Keep PDFs, terms acceptance and payments in TSP.",
       inputSchema: { limit: z.number().int().min(1).max(200).optional().describe("Months per page (default 24, cap 200)"),
         offset: z.number().int().min(0).max(2147483647).optional().describe("For agency records only. Use the last nextOffset.") },
     },

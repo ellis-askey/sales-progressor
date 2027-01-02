@@ -296,7 +296,7 @@ async function main() {
       const readSample = (tool: Tool, fields: Record<string, unknown>) =>
         tool.name === "get_work_queue" ? { saleRef: FIC.saleX1, lens: "todos", section: "open" }
           : Object.fromEntries(Object.entries(fields).filter(([key]) => Object.hasOwn(tool.inputSchema.properties ?? {}, key)));
-      check("Distinct catalogue entries with JSON object inputs", listing.status === 200 && catalog.length === 128 &&
+      check("Distinct catalogue entries with JSON object inputs", listing.status === 200 && catalog.length === 127 &&
         new Set(catalog.map(t => t.name)).size === catalog.length && catalog.every(t => !!t.description && t.inputSchema.type === "object"));
       const retiredChat = "get_sale_whatsapp";
       check("No chat integration in the read or write catalogue or assistant instructions",
@@ -311,7 +311,7 @@ async function main() {
 
       const classified = [...readTools, ...approvalTools, ...actionTools];
       assert.deepEqual(catalog.map(t => t.name).sort(), classified.sort());
-      check("40 reads, 36 approval previews and 52 actions with conservative defaults", readTools.size === 40 &&
+      check("39 reads, 36 approval previews and 52 actions with conservative defaults", readTools.size === 39 &&
         approvalTools.size === 36 && actionTools.size === 52 && catalog.every(t =>
           t.annotations?.readOnlyHint === readTools.has(t.name) && typeof t.annotations.destructiveHint === "boolean" &&
           typeof t.annotations.openWorldHint === "boolean") && !toolHints("unknown").readOnlyHint && toolHints("unknown").destructiveHint);
@@ -7701,7 +7701,15 @@ async function main() {
           const r = await (await rpc("tools/call", { name: "get_business_settings", arguments: { section: "agencyBilling" } }, token)).json();
           return JSON.parse(r.result?.content?.[1]?.text ?? "{}").agencyBilling;
         };
-        const ledger = async (token = readonly.access_token) => JSON.parse((await call("get_billing", {}, token))[1].text);
+        const ledger = async (token = director) => JSON.parse((await call("get_billing", {}, token))[1].text);
+        const blockedLedger = async (token:string) => {
+          const listed = await (await rpc("tools/list",{},token)).json();
+          const denied = await (await rpc("tools/call",{name:"get_billing",arguments:{}},token)).json();
+          return Array.isArray(listed.result?.tools) && !listed.result.tools.some((t:Tool)=>t.name==="get_billing") &&
+            /disabled|not found/i.test(JSON.stringify(denied)) && !denied.result?.content?.[1];
+        };
+        check("Director needs Business administration to list or directly open the ledger",
+          await blockedLedger(readonly.access_token) && await blockedLedger(first.access_token));
         const now = new Date();
         const firstOfMay = new Date("2024-04-30T23:00:00Z");
         check("All 48 UK months use the same month key as the start of the billing period",
@@ -7724,7 +7732,7 @@ async function main() {
         await charge(b, 87654, "paid", firstOfMay);
         const recorded = await ledger();
         check("A recorded bill alone does not enable an empty current preview", (await read()).current.previewAvailable===false);
-        const records = async (offset:number) => JSON.parse((await call("get_billing", {limit:2,offset},readonly.access_token))[1].text);
+        const records = async (offset:number) => JSON.parse((await call("get_billing", {limit:2,offset},director))[1].text);
         const pageOne = await records(0), pageTwo = await records(pageOne.nextOffset), last = await records(pageTwo.nextOffset);
         const paged = [...pageOne.invoices,...pageTwo.invoices,...last.invoices];
         check("Recorded agency bills page in order without adding lookahead to outstanding totals",
@@ -7844,7 +7852,9 @@ async function main() {
         const colleague = await prisma.user.create({ data: { name: "Plan member", role: "sales_progressor", mcpEnabled: true,
           email: "member-plan@example.invalid", progressionBusinessRole: "progressor", progressionBusinessId: otherTeam.id } });
         const memberToken = (await login(colleague.id, colleague.sessionVersion, "sales:read")).access_token;
-        const ownership = (await login(manager.id, manager.sessionVersion, "sales:read")).access_token;
+        const ownerSales = (await login(manager.id, manager.sessionVersion, "sales:read")).access_token;
+        const ownership = (await login(manager.id, manager.sessionVersion, extra, ["business:admin"])).access_token;
+        check("Owner with only sales access cannot read a platform bill", await blockedLedger(ownerSales));
         await prisma.user.create({ data: { name: "Old plan member", role: "sales_progressor", deactivatedAt: now,
           email: "old-plan@example.invalid", progressionBusinessRole: "progressor", progressionBusinessId: otherTeam.id } });
         const pipelineItem = async (isMigrated: boolean, charged: boolean, ref: string) =>
@@ -7864,7 +7874,7 @@ async function main() {
           const costs = await ledger(ownership);
           const {openInTsp, ...plan} = costs;
           check("Platform plan opens separate owner settings. Restricted accounts get no link",
-            openInTsp===origin+"/agent/settings/billing" && !(await ledger(memberToken)).openInTsp);
+            openInTsp===origin+"/agent/settings/billing" && await blockedLedger(memberToken));
           check("Owners see the UK plan calculation for their own team without hidden lines or pending imports",
             costs.business && costs.estimated && costs.month === billingMonthKey(compare.monthStart) &&
             costs.subscription.activeMembers === 2 && costs.subscription.extraSeats === 1 &&
@@ -7874,7 +7884,7 @@ async function main() {
             !/Hidden line|example.invalid|Plan member|stripe|card|private|pendingCredit/i.test(JSON.stringify(plan)));
           process.env.PROGRESSION_BILLING_COLLECT = "true";
           check("Collection does not turn a month estimate into the next payment. Members cannot open billing",
-            (await ledger(ownership)).note.includes("partial first month") && (await ledger(memberToken)).restricted === true);
+            (await ledger(ownership)).note.includes("partial first month") && await blockedLedger(memberToken));
           process.env.PROGRESSION_BUSINESSES_ENABLED = "false";
           check("The Billing page and calculation require the same product switch",
             (await ledger(ownership)).restricted === true);
@@ -7891,7 +7901,7 @@ async function main() {
           else process.env.PROGRESSION_BUSINESSES_ENABLED = prevBusiness;
         }
         await prisma.user.update({ where: { id }, data: { role: "negotiator" } });
-        const denied = await rpc("tools/call", { name: "get_billing", arguments: {} }, readonly.access_token);
+        const denied = await rpc("tools/call", { name: "get_billing", arguments: {} }, director);
         check("Losing the director role closes both paths", !await read() && (denied.status === 401 ||
           (denied.status === 200 && JSON.parse((await denied.json()).result?.content?.[1]?.text ?? "{}").restricted === true)));
         console.log("AGENCY BILLING CHECKS PASSED", passed);
@@ -13856,7 +13866,7 @@ async function main() {
           failures.push(tool.name);
         }
       }
-      check(failures.length ? "Failed reads " + failures.join(", ") : "All 40 read calls returned scoped responses", failures.length === 0);
+      check(failures.length ? "Failed reads " + failures.join(", ") : "All 39 sales read calls returned scoped responses", failures.length === 0);
       const result = async (token: string) => JSON.parse((await call("change_status", args, token))[1].text);
       check("A proposed approval cannot execute", (await result(first.access_token)).executed === false);
       assert(await simulateReview(approval.approvalRef));
@@ -13992,10 +14002,10 @@ async function main() {
         data: { accountBinding: JSON.stringify(["agency", FIC.agencyA, "director", 10]) } });
       check("Sharing a draft memorandum requires renewed personal consent",
         (await rpc("tools/list", {}, beforeMemo.access_token)).status === 401);
-      check("All three explicit opt-ins expose exactly sixteen additional tools",
+      check("All three explicit opt-ins expose exactly seventeen additional tools",
         optionalCatalogue.length === 144 && extraNames.every(n => optionalCatalogue.includes(n)));
       check("Unticked options and original connections stay sales-only", defaults.scope === "sales:read sales:write" &&
-        (await available(defaults.access_token)).length === 128 && (await available(first.access_token)).length === 128);
+        (await available(defaults.access_token)).length === 127 && (await available(first.access_token)).length === 127);
       for (const name of extraNames) check("Old write grant refuses " + name, await blocked(first.access_token, name));
       const grants = new Map<string, string>();
       for (const option of OPTIONAL_SCOPES) {
@@ -14003,8 +14013,8 @@ async function main() {
         const names = await available(single.access_token);
         grants.set(option, single.access_token);
         const eligible = extraNames.filter(n => (accountReads[n] ?? accountActions[n.replace(/^preview_/, "")]) === option);
-        check("Independent grant " + option, eligible.length === (option === "personal:settings" ? 8 : option === "support:messages" ? 5 : 3) &&
-          names.length === 128 + eligible.length && eligible.every(n => names.includes(n)));
+        check("Independent grant " + option, eligible.length === (option === "personal:settings" ? 8 : option === "support:messages" ? 5 : 4) &&
+          names.length === 127 + eligible.length && eligible.every(n => names.includes(n)));
         for (const name of extraNames.filter(n => !names.includes(n))) assert(await blocked(single.access_token, name));
         await assert.rejects(() => flow.exchangeToken(prisma, { grant_type: "refresh_token", refresh_token: single.refresh_token!,
           client_id: clientId, scope: extraScope }), { code: "invalid_scope" });

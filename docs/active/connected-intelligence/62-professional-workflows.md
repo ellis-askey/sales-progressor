@@ -31,6 +31,12 @@ Three separate read-only reviewers verified GitHub revision eae66790. They revie
 - [ ] Verify both connectors on the reviewed staging build using synthetic agency and progression accounts. Check a hidden match does not reveal an ID, price, buyer or seller and cannot be overridden.
 - [ ] Review sign-in handoff, unlinked task alerts, billing access, workspace moves, stale recipients, combined updates, held mail, duplicate sends, shared chain visibility and installation order. Preserve the production buyer protections and the retired messaging channel. Verify all combined Help guides and the staging database separately.
 
+### Release review follow-up • permissions and database installation
+
+- [x] The founder confirmed that sales access includes all the user's To-Do alerts, including titles of reminders without a sale. Existing file visibility checks still apply. Business invoice totals, lists and details require Business administration and the appropriate TSP role. Checked locally with the billing suite (149 checks) and pilot suite (449 checks). TypeScript passed.
+- [x] Rehearsed the consolidated install twice on a disposable database. Verified the restricted chain view, four restrictive policies, inaccessible archive and no model differences. Three private Help drafts (W082, W098, W114) replayed without duplicates or publication. All schedules unchanged. Disabled automatic deployments for the review branches.
+- [ ] Shared staging remains on hold pending resolution of the review findings, integration and database verification. Moving an existing connection between agencies is still an open review item. Live Claude and ChatGPT testing and owner Help review remain outstanding.
+
 ### Automatic chain update recipients
 
 - [x] [Task status](https://github.com/ellis-askey/sales-progressor/commit/d3936021) matched GitHub. W048. The [shared service](../../../lib/services/chain-neighbour-updates.ts) checks the progression company’s setting on its files. An agency’s switch controls its own files. The same rule applies at queue time and before sending. The existing ten-minute batch, daily expiry and excluded exchange and completion steps stay in place.

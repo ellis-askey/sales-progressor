@@ -136,7 +136,7 @@ export function connectionReviewPage(data: ConnectionReview, submit?: { grantId:
     <h1>${heading}</h1>
     <p class="id">Signed in as ${esc(data.name)}</p>
     <div class="kv"><div><span class="k">Connecting to</span><span class="v"><bdi>${esc(data.destination)}</bdi></span></div></div>
-    <p class="sub">The assistant can read sales you can access, including contact details and correspondence.</p>
+    <p class="sub">The assistant can read sales you can access, including contact details and correspondence. It can read your TSP bell alerts, including the titles of to-dos without a sale and the names of colleagues involved.</p>
     ${data.write ? '<p class="sub">It can also add notes and change file tasks directly. Actions such as sending an email need your separate approval.</p>'
       : '<p class="sub">It cannot change a sale, request approval or send messages.</p>'}
     <div class="consent">Check the destination. Access continues until it expires or you disconnect. Keep passwords and payment details in TSP.</div>
