@@ -134,7 +134,10 @@ describe("Money — preserved functionality + repointed links", () => {
   });
 
   it("the provider/quote write actions keep their logic; revalidatePath repointed to canonical", () => {
-    for (const f of ["app/actions/quote-requests.ts", "app/actions/provider-firms.ts", "app/actions/provider-service-types.ts", "app/actions/survey-booking.ts"]) {
+    // The survey action lists options. Milestone confirmation now owns the write.
+    expect(read("app/actions/survey-booking.ts")).toContain("getSurveyBookingOptionsForTx");
+    expect(read("app/actions/milestones.ts")).toContain('if (input.surveyBooking) revalidatePath("/command/money")');
+    for (const f of ["app/actions/quote-requests.ts", "app/actions/provider-firms.ts", "app/actions/provider-service-types.ts", "app/actions/milestones.ts"]) {
       const src = read(f);
       expect(src).not.toContain('revalidatePath("/command/providers/quotes")');
       expect(src).not.toContain('revalidatePath("/command/providers")');

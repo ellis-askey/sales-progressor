@@ -49,6 +49,11 @@ test("Canonical records have real exports, rule links and safe composition adapt
       expect(existsSync(consumer)).toBe(true);
       // Clients pages compose the renderer through the production workspace.
       let renderer = readFileSync(renderedIn, "utf8");
+      if (id === "account-sending-address") {
+        expect(renderer).toContain("<SendingAddressesSection");
+        expect(consumer).toBe("components/verified-emails/SendingAddressesSection.tsx");
+        renderer = readFileSync(consumer, "utf8");
+      }
       if (renderedIn.startsWith("app/agent/clients/") && !renderer.includes("<" + entry.exportName)) {
         const workspace = renderedIn.includes("[agencyId]") ? "FutureAgency" : "FutureClients";
         expect(renderer).toContain("<" + workspace);

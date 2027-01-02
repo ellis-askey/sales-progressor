@@ -19,7 +19,10 @@ describe("Help review isolation", () => {
     if (enabled) {
       expect(query.text).toContain("later.version > r.version");
       expect(query.text).toContain("r.actor IS NULL");
-      expect(Object.keys(JSON.parse(String(query.values[0])))).toHaveLength(113);
+      const preview = Object.keys(JSON.parse(String(query.values[0])));
+      expect(preview).toHaveLength(112);
+      expect(preview).not.toContain("help.w035");
+      expect(preview).toEqual(expect.arrayContaining(["help.w034", "help.w087"]));
     }
   });
 });

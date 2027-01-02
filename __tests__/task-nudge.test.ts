@@ -17,6 +17,7 @@ const owner={id:"jo",name:"Jo",role:"negotiator",agencyId:"a"};
 const task={id:"t",status:"open",createdBy:{id:"sender",name:"Alex"},assignedTo:owner,transactionId:"file"};
 const events:unknown[]=[];
 const db={
+  $executeRaw:jest.fn(async()=>1),
   $queryRaw:jest.fn(async()=>events),
   manualTask:{findFirst:jest.fn(async()=>task)},
   propertyTransaction:{findMany:jest.fn(async()=>[{id:"file",agencyId:"a"}])},
@@ -31,11 +32,18 @@ beforeEach(()=>{
 test("a retry reads the persisted nudge and does not issue another alert",async()=>{
   expect((await nudgeTaskAction("t","jo")).status).toBe("sent");
   expect((await nudgeTaskAction("t","jo")).status).toBe("recent");
+  expect(db.$executeRaw).toHaveBeenCalledTimes(1);
   expect(db.manualTask.findFirst).toHaveBeenCalledWith(expect.objectContaining({where:expect.objectContaining({createdById:"sender",status:"open"})}));
   expect(db.notification.create).toHaveBeenCalledTimes(1);
   expect(db.notification.create).toHaveBeenCalledWith({data:expect.objectContaining({
     type:"task_nudge",userId:"jo",payload:{taskId:"t",actorId:"sender"}})});
   expect(revalidatePath).toHaveBeenCalledTimes(1);
+});
+test("losing the task claim cannot issue a nudge",async()=>{
+  db.$executeRaw.mockResolvedValueOnce(0);
+  expect((await nudgeTaskAction("t","jo")).status).toBe("changed");
+  expect(db.notification.create).not.toHaveBeenCalled();
+  expect(revalidatePath).not.toHaveBeenCalled();
 });
 test("old recipients and lost file access cannot trigger a nudge",async()=>{
   expect((await nudgeTaskAction("t","sam")).status).toBe("changed");
