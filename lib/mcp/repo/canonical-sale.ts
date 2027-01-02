@@ -29,6 +29,7 @@ import { scopeTransactionWhere } from "@/lib/security/access-scope";
 import { createPersistentApproval, hashPayload, recordPersistentAudit } from "@/lib/mcp/actions/persistence";
 import { progressionBusinessesEnabled } from "@/lib/progression/flags";
 import { IntakeError, mapSale, submission } from "@/lib/sale-intake/input";
+import { saleAddressKey } from "@/lib/utils/address";
 
 type ToolOutput = { content: Array<{ type: "text"; text: string }> };
 function out(note: string, payload?: unknown): ToolOutput {
@@ -36,8 +37,7 @@ function out(note: string, payload?: unknown): ToolOutput {
     ? { content: [{ type: "text", text: note }] }
     : { content: [{ type: "text", text: note }, { type: "text", text: JSON.stringify(payload, null, 2) }] };
 }
-const CREATE_STATE = "create-sale-v2";
-const dnorm = (a: string) => a.toLowerCase().replace(/\s+/g, " ").trim();
+const CREATE_STATE = "create-sale-v3";
 
 const tenureEnum = z.enum(["freehold", "leasehold"]);
 const purchaseTypeEnum = z.enum(["mortgage", "cash_buyer", "cash_from_proceeds"]);
@@ -86,7 +86,7 @@ export function registerCanonicalSaleTools(server: McpServer, scope: AccessScope
   async function duplicateScan(effAgencyId: string, normAddress: string): Promise<{ duplicateId: string | null } | null> {
     const rows = await mcp.withScope(scope, (tx) => tx.propertyTransaction.findMany({ where: { AND: [scopeTransactionWhere(scope), { agencyId: effAgencyId }, { status: { in: ["active", "on_hold", "withdrawn"] } }] }, select: { id: true, propertyAddress: true } })).catch(() => null);
     if (!rows) return null;
-    const hit = rows.find((r) => dnorm(r.propertyAddress) === normAddress);
+    const hit = rows.find((r) => saleAddressKey(r.propertyAddress) === normAddress);
     return { duplicateId: hit?.id ?? null };
   }
 
@@ -174,11 +174,12 @@ export function registerCanonicalSaleTools(server: McpServer, scope: AccessScope
       const effAgencyId = eff.agencyId;
       const clientErr = await outsourcedClientCheck(effAgencyId);
       if (clientErr) return out(`${clientErr} No approval issued.`);
-      const normAddress = dnorm(String(a.propertyAddress));
+      const normAddress = saleAddressKey(String(a.propertyAddress));
       const forceCreate = !!a.confirmDuplicate;
       const scan = await duplicateScan(effAgencyId, normAddress);
       if (!scan) return out("Couldn't check for existing sales. Please try again. No approval issued.");
       const { duplicateId } = scan;
+      if (forceCreate && !duplicateId) return out("Check the address again without confirming a duplicate. No approval issued.");
       if (duplicateId && !forceCreate) {
         return out(`A file already exists at this address (${a.propertyAddress}). This would be a DUPLICATE. Decide: to add the new buyer onto that existing file, use the app; to create a SEPARATE new sale anyway, call preview_create_sale again with confirmDuplicate:true. No approval issued.`, { duplicate: true, duplicateId });
       }
@@ -254,7 +255,7 @@ export function registerCanonicalSaleTools(server: McpServer, scope: AccessScope
       const clientErr = await outsourcedClientCheck(effAgencyId);
       if (clientErr) return out(`Not created: ${clientErr} Your approval is unused.`, { created: false });
       const approvalRef = String(a.approvalRef);
-      const normAddress = dnorm(String(a.propertyAddress));
+      const normAddress = saleAddressKey(String(a.propertyAddress));
       const forceCreate = !!a.confirmDuplicate;
       const corr = `create_sale:${approvalRef}`;
       await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId: effAgencyId, tool: "create_sale", action: "create", outcome: "attempted" }).catch(() => {});
@@ -264,6 +265,7 @@ export function registerCanonicalSaleTools(server: McpServer, scope: AccessScope
         const scan = await duplicateScan(effAgencyId, normAddress);
         if (!scan) return out("Couldn't check for existing sales. Please try again.", { created: false });
         const { duplicateId } = scan;
+        if (forceCreate && !duplicateId) return out("Not created. Review the address again in TSP.", { created: false });
         const input = buildInput(a as Record<string, unknown>, forceCreate, effAgencyId);
         if (typeof input === "string") return out(input, { created: false });
         const deliveryLive = await liveIntro();
@@ -277,7 +279,7 @@ export function registerCanonicalSaleTools(server: McpServer, scope: AccessScope
           identity: { id: identity.id, name: identity.name, role: identity.role, agencyId: identity.agencyId, progressionBusinessId: identity.progressionBusinessId, progressionBusinessRole: identity.progressionBusinessRole ?? null, canViewAllFiles: identity.canViewAllFiles },
           input,
           approval: { ref: approvalRef, expected: binding, idempotencyKey: `createsale:${approvalRef}` },
-          normalisedAddress: normAddress,
+          duplicateId, scope,
           deliveryLive,
         });
         await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId: effAgencyId, tool: "create_sale", action: "create", saleId: res.kind === "created" || res.kind === "created_setup_incomplete" ? res.id : null, outcome: res.kind === "created" ? "completed" : res.kind === "created_setup_incomplete" ? "pending" : "failed", resultSummary: res.kind }).catch(() => {});
@@ -291,15 +293,15 @@ export function registerCanonicalSaleTools(server: McpServer, scope: AccessScope
           case "created_setup_incomplete":
             return out(`The sale WAS created${mode === "outsourced" ? " and the £5 per-sale charge recorded" : ""}, but its setup (milestones/reminders) was interrupted and is INCOMPLETE. This needs manual recovery in the app (open the file and confirm its tenure/purchase type to backfill setup); it will NOT recover automatically. Do not treat this as a clean success.`, { created: true, saleRef: res.id, setupComplete: false, recovery: "manual", service: mode });
           case "duplicate":
-            return out(`Not created: a file already exists at this address. ${forceCreate ? "The duplicate changed since you previewed; re-preview to bind the current one." : "Re-preview with confirmDuplicate:true to create anyway, or add the buyer to the existing file in the app."}`, { created: false, ...res.payload });
+            return out("Not created. Check the property and contact details in TSP before trying again.", { created: false });
           case "already_executed":
-            return out(`This create was already carried out earlier (the sale exists); nothing created again${mode === "outsourced" ? " and no second £5 charge" : ""}.`, { created: true, saleRef: res.id, duplicate: true });
+            return out(`This create was already carried out earlier (the sale exists); nothing created again${mode === "outsourced" ? " and no second £5 charge" : ""}.`, { created: true, duplicate: true });
           case "refused":
             return out(`Not created: ${res.error}. If a duplicate appeared since you previewed, preview again.`, { created: false });
         }
       } catch (err) {
         await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId: effAgencyId, tool: "create_sale", action: "create", outcome: "failed", resultSummary: (err as Error).message }).catch(() => {});
-        return out(`Not created: ${(err as Error).message}`, { created: false });
+        return out("Not created. Review the sale in TSP before trying again.", { created: false });
       }
     },
   );

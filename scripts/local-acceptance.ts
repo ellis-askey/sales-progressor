@@ -2034,6 +2034,52 @@ async function main(): Promise<void> {
       const dupPv = await previewCreate(argsA);
       check("preview_create_sale: an existing address is surfaced as a DUPLICATE (not silently created), no approval", /DUPLICATE/i.test(txt(dupPv)) && payloadOf(dupPv).duplicate === true);
 
+      // Cross-owner conflict. A generic agency-wide result must never disclose a private file.
+      {
+        const restricted = await app.user.create({ data: { name: "Limited colleague", email: "limited-create@fic.example",
+          agencyId: FIC.agencyA, role: "negotiator", canViewAllFiles: false, mcpEnabled: true } });
+        const limited = new Map<string, H>();
+        registerCanonicalSaleTools({ registerTool: (n: string, _c: unknown, h: H) => limited.set(n, h) } as never,
+          { kind: "agency", agencyIds: [FIC.agencyA], mcpFile: { id: restricted.id, owners: [] } },
+          { userId: restricted.id, agency: FIC.agencyA, scopeKind: "agency" } as never, mcpDb, "https://local.example");
+        const hidden = await app.propertyTransaction.create({ data: {
+          propertyAddress: "32 New Road, Alderford, AB1 2CD", agencyId: FIC.agencyA, agentUserId: FIC.userADirector,
+          status: "active", purchasePrice: 54321000, serviceType: "self_managed", isDemo: false,
+        } });
+        const details = { propertyAddress: "32 New Road, AB12CD", tenure: "freehold", purchaseType: "mortgage", vendorName: "Test Seller" };
+        const revealed = payloadOf(await previewCreate(details));
+        check("create_sale: visible duplicate matches TSP even with different post town and postcode spacing",
+          revealed.duplicateId === hidden.id && !revealed.approvalRef);
+        const attempt = await limited.get("preview_create_sale")!(details);
+        const ref = String(payloadOf(attempt).approvalRef ?? "");
+        check("create_sale: limited preview never identifies another colleague's file", !!ref && !txt(attempt).includes(hidden.id));
+        const override = await limited.get("preview_create_sale")!({ ...details, confirmDuplicate: true });
+        check("create_sale: confirming a duplicate requires a visible match", !payloadOf(override).approvalRef && !txt(override).includes(hidden.id));
+        await admin.query(`UPDATE "McpApproval" SET status='approved', confirmed_at=now(), confirmed_by_user_id=$1 WHERE id=$2 AND status='proposed'`, [restricted.id, ref]);
+        const conflict = await limited.get("create_sale")!({ ...details, approvalRef: ref });
+        check("create_sale: agency conflict is neutral and leaves the approval unused",
+          JSON.stringify(payloadOf(conflict)) === '{"created":false}' && ![hidden.id, "54321000", "Alderford"].some(s => txt(conflict).includes(s)) &&
+          (await apprStatus(ref)) === "approved" && (await fileCount(details.propertyAddress)) === 0);
+        const deliberate = { ...details, propertyAddress: "32 New Road, AB1 2CD", confirmDuplicate: true };
+        const yes = String(payloadOf(await previewCreate(deliberate)).approvalRef ?? "");
+        await approve(yes);
+        const second = await createSale({ ...deliberate, approvalRef: yes });
+        check("create_sale: one explicitly reviewed visible match permits a separate file",
+          payloadOf(second).created === true && (await apprStatus(yes)) === "executed" && (await fileCount(deliberate.propertyAddress)) === 1);
+        const repeat = await createSale({ ...deliberate, approvalRef: yes });
+        check("create_sale: replay cannot guess an existing sale reference from an address",
+          !payloadOf(repeat).saleRef && (await fileCount(deliberate.propertyAddress)) === 1);
+        await app.propertyTransaction.update({ where: { id: String(payloadOf(second).saleRef) }, data: { status: "completed" } });
+        const forced = { ...details, confirmDuplicate: true };
+        const agreed = String(payloadOf(await previewCreate(forced)).approvalRef ?? "");
+        await approve(agreed);
+        await app.propertyTransaction.create({ data: { agencyId: FIC.agencyA, propertyAddress: "32 New Road, AB1 2CD",
+          agentUserId: FIC.userADirector, status: "active", serviceType: "self_managed", isDemo: false } });
+        const stale = await createSale({ ...forced, approvalRef: agreed });
+        check("create_sale: a second match invalidates a deliberate duplicate even under the address lock",
+          payloadOf(stale).created === false && (await apprStatus(agreed)) === "approved" && (await fileCount(details.propertyAddress)) === 0);
+      }
+
       // ── OUTSOURCED / external-business create (£5-at-add + intro email under the held seam) ──
       // A progression-business OWNER creates a file FOR a client agency. The £5 per-sale charge is a DB
       // record co-committed with the file (no Stripe here); the white-labelled intro email is HELD on

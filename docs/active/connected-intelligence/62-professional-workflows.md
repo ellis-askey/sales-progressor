@@ -22,6 +22,15 @@ The table records some local evidence on 114 of 114 rows, including failed compa
 
 Guide counts cannot establish a percentage of professional functionality. Use the stable IDs in the [Help registry](../../../lib/command/help/registry.ts) to find each guide’s evidence files, access rules and path. W042 and W069 have multiple entries. The app has work outside the catalogue. T includes steps that may later support assisted handoff. Credentials and payment details stay in TSP. File contents require specific approval per document.
 
+### 2 January independent review and sale creation
+
+Three separate read-only reviewers verified GitHub revision eae66790. They reviewed selected changes and tests against 25cea00e and recommended isolated integration only. Shared staging and production remain on hold. Hosted trials are still required.
+
+- [x] W016 and W017. [Sale creation](../../../lib/mcp/repo/canonical-sale.ts) uses the normal address key. A restricted match no longer returns the agency's duplicate or contact details. A deliberate duplicate requires a visible sale at preview and the same single match under the address lock. Replays never guess a sale reference from an address. Reopen any older unexecuted creation review.
+- [x] [Local acceptance](../../../scripts/local-acceptance.ts) passed 243 checks including two colleagues, postcode formatting, separate approval, replay, and a second match after review. Project type check passed. W016 and W017 retry drafts applied twice in a disposable database with two additions and zero publications. W008 first-sale directions unchanged.
+- [ ] Verify both connectors on the reviewed staging build using synthetic agency and progression accounts. Check a hidden match does not reveal an ID, price, buyer or seller and cannot be overridden.
+- [ ] Review sign-in handoff, unlinked task alerts, billing access, workspace moves, stale recipients, combined updates, held mail, duplicate sends, shared chain visibility and installation order. Preserve the production buyer protections and the retired messaging channel. Verify all combined Help guides and the staging database separately.
+
 ### Automatic chain update recipients
 
 - [x] [Task status](https://github.com/ellis-askey/sales-progressor/commit/d3936021) matched GitHub. W048. The [shared service](../../../lib/services/chain-neighbour-updates.ts) checks the progression company’s setting on its files. An agency’s switch controls its own files. The same rule applies at queue time and before sending. The existing ten-minute batch, daily expiry and excluded exchange and completion steps stay in place.

@@ -19,7 +19,9 @@
 //     created-but-setup-incomplete (needs manual recovery), never false success or false no-sale.
 
 import { prisma } from "@/lib/prisma";
-import type { PrismaClient, Prisma } from "@prisma/client";
+import type { Prisma } from "@prisma/client";
+import { scopeTransactionWhere, type AccessScope } from "@/lib/security/access-scope";
+import { saleAddressKey } from "@/lib/utils/address";
 import type { Session } from "next-auth";
 import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
 import { consumeApprovalOnTx, readPersistentApprovalStatus, type ApprovalBinding } from "@/lib/mcp/actions/persistence";
@@ -52,7 +54,8 @@ export interface CreateSaleExecParams {
   identity: SaleIdentity;
   input: CreateSaleInput; // forceCreate already set per the approval's bound duplicate decision
   approval: { ref: string; expected: ApprovalBinding; idempotencyKey: string };
-  normalisedAddress: string; // agency-scoped dedupe form, for the post-failure file lookup
+  duplicateId: string | null;
+  scope: AccessScope;
   // Delivery mode for the post-commit external send on an OUTSOURCED create (the white-labelled
   // intro email). Non-production is always intercept (held); live only on production. The file +
   // its £5-at-add stamp commit regardless; this governs the EMAIL, never the business operation.
@@ -62,20 +65,19 @@ export interface CreateSaleExecParams {
 export type CreateSaleExecResult =
   | { kind: "created"; id: string; setupComplete: true; mosAutoConfirmed: boolean; chainFailed: boolean; introHeld: boolean; introSent: false | null }
   | { kind: "created_setup_incomplete"; id: string; setupComplete: false; error: string } // file exists; needs MANUAL recovery
-  | { kind: "duplicate"; payload: Record<string, unknown> } // a live file at this address already exists; approval NOT consumed
-  | { kind: "already_executed"; id: string | null } // this approval already created the sale (idempotent)
+  | { kind: "duplicate" }
+  | { kind: "already_executed" }
   | { kind: "refused"; error: string };
 
-export async function executeCreateSaleWithApproval(params: CreateSaleExecParams, db: PrismaClient = prisma): Promise<CreateSaleExecResult> {
-  // 1. Pre-execute approval gate (before ANY insert): only an APPROVED, not-yet-executed approval may
-  //    proceed. An already-executed one means this approval already created its sale — report
-  //    idempotently (find the file by its bound address), never create a second.
+export async function executeCreateSaleWithApproval(params: CreateSaleExecParams): Promise<CreateSaleExecResult> {
+  // A replay cannot identify the original file by address. Another file at the
+  // same address may have been created by a different team since the first run.
   const status = await readPersistentApprovalStatus(params.mcp, params.actorUserId, params.approval.ref);
   if (status.action !== "create_sale" || status.saleId !== params.approval.expected.saleId) {
     return { kind: "refused", error: "This approval does not match the sale. Request a new preview." };
   }
   if (status.status === "executed") {
-    return { kind: "already_executed", id: await findByNorm(db, params.agencyId, params.normalisedAddress) };
+    return { kind: "already_executed" };
   }
   if (status.status !== "approved") {
     return { kind: "refused", error: status.status === "pending" ? "awaiting the user's approval" : status.status === "rejected" ? "the user rejected this" : status.status === "expired" ? "the approval expired; re-preview" : "unknown approval" };
@@ -85,9 +87,25 @@ export async function executeCreateSaleWithApproval(params: CreateSaleExecParams
   // The hook runs inside createTransaction's core $transaction (after the insert, before commit),
   // consuming the approval + idempotency key so they co-commit with the file. A replay (approval
   // already consumed) throws, rolling back the pathological second insert.
-  const coreTxHook = async (tx: Prisma.TransactionClient) => {
+  let insertedId: string | null = null;
+  const coreTxHook = async (tx: Prisma.TransactionClient, createdId: string) => {
+    if (params.input.forceCreate) {
+      // The normal intake lock is still held. A deliberate duplicate must
+      // match exactly the one visible sale reviewed, including on a race.
+      const key = saleAddressKey(params.input.propertyAddress);
+      const rows = await tx.propertyTransaction.findMany({
+        where: { agencyId: params.agencyId, id: { not: createdId }, status: { in: ["active", "on_hold", "withdrawn"] } },
+        select: { id: true, propertyAddress: true },
+      });
+      const matches = rows.filter(row => saleAddressKey(row.propertyAddress) === key);
+      if (!params.duplicateId || matches.length !== 1 || matches[0].id !== params.duplicateId ||
+          !await tx.propertyTransaction.findFirst({
+            where: { AND: [scopeTransactionWhere(params.scope), { id: params.duplicateId }] }, select: { id: true },
+          })) throw new Error("The address needs a fresh review.");
+    }
     const res = await consumeApprovalOnTx(tx, { ref: params.approval.ref, expected: params.approval.expected, idempotencyKey: params.approval.idempotencyKey, actorUserId: params.actorUserId, executingGrantId: params.grantId }, async () => undefined);
     if ("replay" in res) throw new Error("approval already consumed (concurrent create); refused");
+    insertedId = createdId;
   };
 
   // The MCP path governs the post-commit external sends itself (suppressPostCommitSends), so the
@@ -128,25 +146,17 @@ export async function executeCreateSaleWithApproval(params: CreateSaleExecParams
       }
       return { kind: "created", id, setupComplete: true, mosAutoConfirmed: !!(result as { mosAutoConfirmed?: boolean }).mosAutoConfirmed, chainFailed: !!(result as { chainFailed?: boolean }).chainFailed, introHeld: isOutsourced && !params.deliveryLive, introSent };
     }
-    // A { duplicate } / { contact } return: the insert never happened (dedupeGuard / conflict), the
-    // hook never ran, the approval is still unused — surface the duplicate for a fresh decision.
-    return { kind: "duplicate", payload: result as Record<string, unknown> };
+    // TSP's agency-wide conflict response may include a restricted file,
+    // former clients or a contact. Never forward that payload to chat.
+    return { kind: "duplicate" };
   } catch (err) {
     // Did the core commit (approval consumed via the hook)? If so, a file exists but the post-core seed
     // failed — report created-but-incomplete (MANUAL recovery), never success, never no-sale.
     const after = await readPersistentApprovalStatus(params.mcp, params.actorUserId, params.approval.ref);
     if (after.status === "executed") {
-      const id = await findByNorm(db, params.agencyId, params.normalisedAddress);
-      return { kind: "created_setup_incomplete", id: id ?? "(file created; id unresolved)", setupComplete: false, error: (err as Error).message };
+      if (!insertedId) return { kind: "already_executed" };
+      return { kind: "created_setup_incomplete", id: insertedId, setupComplete: false, error: "Check setup in TSP." };
     }
-    return { kind: "refused", error: (err as Error).message };
+    return { kind: "refused", error: "Check the sale details and review the request in TSP." };
   }
-}
-
-// Find the (most recent) live file at the agency-scoped normalised address — used only on the
-// idempotent / partial-setup paths to resolve the created file's id.
-async function findByNorm(db: PrismaClient, agencyId: string, normalisedAddress: string): Promise<string | null> {
-  const rows = await db.propertyTransaction.findMany({ where: { agencyId, status: { in: ["active", "on_hold", "withdrawn"] } }, select: { id: true, propertyAddress: true, createdAt: true }, orderBy: { createdAt: "desc" } });
-  const hit = rows.find((r) => r.propertyAddress.toLowerCase().replace(/\s+/g, " ").trim() === normalisedAddress);
-  return hit?.id ?? null;
 }
