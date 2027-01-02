@@ -1,4 +1,5 @@
 {
+  "git": { "deploymentEnabled": { "mcp/jan04-review-*": false } },
   "regions": [
     "dub1"
   ],

@@ -3,24 +3,17 @@
 -- GENERATED from lib/mcp/db/{mcp-persistence,canonical-rls}.ts by
 -- scripts/mcp-emit-migration.ts — do NOT hand-edit; regenerate from source.
 --
--- APPLY ORDER (staging first, then prod after sign-off — Law 3):
---   1. Deploy the branch so `prisma db push` (staging) / `prisma migrate deploy` (prod)
---      creates the ADDITIVE Prisma-modelled tables + columns:
---        - models McpOAuthClient, McpOAuthGrant
---        - SystemSetting.mcpEnabled (default false), SystemSetting.mcpDeliveryMode
---          (default 'intercept'), Agency.mcpEnabled (default false),
---          User.mcpEnabled (default false)
---      These are additive + default-deny, so MCP stays OFF and existing behaviour is
---      unchanged on deploy.
---   2. Provision the restricted role password OUT OF BAND (never in this file):
---        ALTER ROLE tsp_mcp PASSWORD '<MCP_DB_PASSWORD from the secret store>';
---   3. Run THIS file (idempotent) in the Supabase SQL editor against STAGING.
+-- Apply only after the reviewed schema migrations, first on staging.
+-- Never run db push on a shared database. Install the role, policies and
+-- protected views in a single transaction. Verify before enabling a tenant.
+-- Provision the role password separately through the secret store only.
 --
 -- SAFETY: enabling RLS is INERT for the app/pooled role because it is BYPASSRLS; the
 -- policies only ever gate tsp_mcp. The restricted role is NOBYPASSRLS NOINHERIT LOGIN.
 -- ============================================================================
 
--- Create the restricted role if absent (password set out-of-band in step 2 above).
+BEGIN;
+-- Create the restricted role if absent. Leave existing credentials unchanged.
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'tsp_mcp') THEN
@@ -206,12 +199,7 @@ REVOKE ALL ON "McpOAuthGrant" FROM tsp_mcp;
 -- ---------------------------------------------------------------------------
 -- (B) Restricted-role grants + RLS policies + write-guard trigger + chain view
 --     on the EXISTING canonical tables. Source: lib/mcp/db/canonical-rls.ts
---     NOTE: the dev harness also (re)creates tsp_app/tsp_mcp with dev passwords at
---     the top of CANONICAL_RLS_SQL; on staging/prod the role already exists (created
---     above) and tsp_app is the real app role — those dev CREATE ROLE lines are
---     idempotent (IF NOT EXISTS) and the dev-password ALTERs must be STRIPPED before
---     applying to staging (they are dev-only). Review the emitted SQL and remove any
---     `ALTER ROLE ... PASSWORD 'tsp_..._pw'` lines before running against staging.
+--     Development roles and credentials are excluded by the generator.
 -- ---------------------------------------------------------------------------
 GRANT SELECT, INSERT, UPDATE ON "PropertyTransaction" TO tsp_mcp;
 
@@ -953,4 +941,146 @@ USING (
 -- Full-table SELECT: this table holds ONLY an agency's own handler-override fields (no
 -- credentials); the RLS above already restricts it to the caller's own agency rows.
 GRANT SELECT ON "SolicitorContactAgencyOverride" TO tsp_mcp;
+-- The normal app continues to use its session and file page guard. These
+-- predicates only narrow the restricted MCP role. Also replayed after db push.
+-- Do not expose the firm's name or grant new access to User columns.
+CREATE OR REPLACE FUNCTION public.mcp_visible_owners() RETURNS text[]
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $scope$
+  SELECT CASE
+    WHEN u.role::text <> 'negotiator' THEN NULL::text[]
+    WHEN NOT u."canViewAllFiles" THEN ARRAY[]::text[]
+    WHEN NULLIF(u."firmName",'') IS NULL THEN NULL::text[]
+    ELSE ARRAY(SELECT colleague.id FROM public."User" colleague
+               WHERE colleague."agencyId" = u."agencyId" AND colleague."firmName" = u."firmName")
+  END
+  FROM public."User" u
+  WHERE current_setting('app.mcp', true) = '1' AND u.id = current_setting('app.user_id', true)
+    AND u."deactivatedAt" IS NULL
+$scope$;
+REVOKE ALL ON FUNCTION public.mcp_visible_owners() FROM PUBLIC;
 
+-- The parent policy and shared-chain anchor both need live User and firm
+-- checks. A direct User subquery in the policy would recurse through the
+-- sender policy. Never use an owner, firm or business supplied by a tool.
+CREATE OR REPLACE FUNCTION public.mcp_file_permitted(agency text, owner_id text, assigned_id text, business text)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $scope$
+  SELECT EXISTS (
+    SELECT 1 FROM public."User" u
+    WHERE current_setting('app.mcp', true) = '1'
+      AND u.id = NULLIF(current_setting('app.file_actor', true), '')
+      AND u."deactivatedAt" IS NULL AND NOT u."isDemo"
+      AND (NULLIF(current_setting('app.user_id', true), '') IS NULL OR u.id = current_setting('app.user_id', true))
+      AND CASE current_setting('app.scope_kind', true)
+        WHEN 'agency' THEN u."agencyId" = agency AND
+          (u.role::text = 'director' OR (u.role::text = 'negotiator' AND (
+            u.id = owner_id OR u.id = assigned_id OR (u."canViewAllFiles" AND
+              (NULLIF(u."firmName",'') IS NULL OR EXISTS (
+                SELECT 1 FROM public."User" colleague WHERE colleague.id = owner_id
+                  AND colleague."agencyId" = agency AND colleague."firmName" = u."firmName"
+              )))
+          )))
+        WHEN 'business' THEN u.role::text = 'sales_progressor' AND u."progressionBusinessId" = business
+          AND (u."progressionBusinessRole"::text = 'owner' OR u."canViewAllFiles")
+        WHEN 'assigned' THEN u.role::text = 'sales_progressor' AND u.id = assigned_id
+          AND (u."progressionBusinessId" = business OR
+            (u."progressionBusinessId" IS NULL AND (business IS NULL OR EXISTS (
+              SELECT 1 FROM public."ProgressionBusiness" b WHERE b.id = business AND b."isTsp"
+            ))))
+        ELSE false
+      END
+  )
+$scope$;
+REVOKE ALL ON FUNCTION public.mcp_file_permitted(text,text,text,text) FROM PUBLIC;
+
+DO $install$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'tsp_mcp') THEN
+    GRANT EXECUTE ON FUNCTION public.mcp_visible_owners() TO tsp_mcp;
+    GRANT EXECUTE ON FUNCTION public.mcp_file_permitted(text,text,text,text) TO tsp_mcp;
+    ALTER TABLE public."PropertyTransaction" ENABLE ROW LEVEL SECURITY;
+    DROP POLICY IF EXISTS mcp_live_file ON public."PropertyTransaction";
+    CREATE POLICY mcp_live_file ON public."PropertyTransaction" AS RESTRICTIVE FOR ALL TO tsp_mcp
+    USING (NOT "isDemo" AND status::text <> 'draft' AND
+      public.mcp_file_permitted("agencyId","agentUserId","assignedUserId","progressionBusinessId"));
+    ALTER TABLE public."Notification" ENABLE ROW LEVEL SECURITY;
+    DROP POLICY IF EXISTS mcp_live_notification ON public."Notification";
+    CREATE POLICY mcp_live_notification ON public."Notification" AS RESTRICTIVE FOR SELECT TO tsp_mcp
+    USING ("transactionId" IS NULL OR EXISTS (
+      SELECT 1 FROM public."PropertyTransaction" t WHERE t.id = "Notification"."transactionId"
+    ));
+
+    -- Owner-executed view. Only chains with a live file the actor can open
+    -- may expose the existing shared fields. Never use drafts as neighbours.
+    IF to_regclass('public.mcp_chain_shared') IS NOT NULL THEN
+      CREATE OR REPLACE VIEW public.mcp_chain_shared AS
+      SELECT t.id, t."propertyAddress", t.status, cl."chainId", cl.position
+      FROM public."PropertyTransaction" t
+      JOIN public."ChainLink" cl ON cl."transactionId" = t.id
+      WHERE current_setting('app.mcp', true) = '1' AND t.status::text <> 'draft' AND NOT t."isDemo"
+        AND EXISTS (
+          SELECT 1 FROM public."ChainLink" own_cl
+          JOIN public."PropertyTransaction" own_t ON own_t.id = own_cl."transactionId"
+          WHERE own_cl."chainId" = cl."chainId" AND NOT own_t."isDemo" AND own_t.status::text <> 'draft'
+            AND public.mcp_file_permitted(own_t."agencyId", own_t."agentUserId", own_t."assignedUserId", own_t."progressionBusinessId")
+            AND CASE current_setting('app.scope_kind', true)
+              WHEN 'agency' THEN own_t."agencyId" = ANY(string_to_array(current_setting('app.agency_ids', true), ','))
+              WHEN 'business' THEN own_t."progressionBusinessId" = current_setting('app.business_id', true)
+              WHEN 'assigned' THEN own_t."assignedUserId" = current_setting('app.user_id', true)
+              ELSE false
+            END
+        );
+    END IF;
+  END IF;
+END
+$install$;
+-- Continue using the same live membership function and the restrictive policy.
+-- The two uncorrelated tests are true only for organisation-wide access:
+-- an agency user who can open a sale with no owner or assignee can open
+-- every live sale in that agency. Business-wide access is independent of
+-- owner and assignee. Everyone else still needs the row-specific decision.
+-- Each test is local to this SQL statement, never cached across requests.
+DO $scope$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'tsp_mcp') THEN
+    ALTER POLICY mcp_live_file ON public."PropertyTransaction"
+    USING (NOT "isDemo" AND status::text <> 'draft' AND
+      CASE
+        WHEN "agencyId" = (SELECT CASE
+          WHEN current_setting('app.scope_kind', true) = 'agency'
+            AND public.mcp_file_permitted(current_setting('app.agency_ids', true), NULL, NULL, NULL)
+          THEN current_setting('app.agency_ids', true) END) THEN true
+        WHEN "progressionBusinessId" = (SELECT CASE
+          WHEN current_setting('app.scope_kind', true) = 'business'
+            AND public.mcp_file_permitted(NULL, NULL, NULL, current_setting('app.business_id', true))
+          THEN current_setting('app.business_id', true) END) THEN true
+        ELSE public.mcp_file_permitted("agencyId","agentUserId","assignedUserId","progressionBusinessId")
+      END);
+  END IF;
+END
+$scope$;
+-- A visible parent sale does not make a private progression-team
+-- communication visible to the agency. Apply this even to projections
+-- (latest activity, email evidence and counts) that do not fetch the flag.
+-- The existing parent policy checks live membership and assignment.
+DO $audience$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'tsp_mcp') THEN
+    ALTER TABLE public."OutboundMessage" ENABLE ROW LEVEL SECURITY;
+    DROP POLICY IF EXISTS mcp_activity_audience ON public."OutboundMessage";
+    CREATE POLICY mcp_activity_audience ON public."OutboundMessage" AS RESTRICTIVE FOR SELECT TO tsp_mcp
+      USING (
+        current_setting('app.mcp', true) = '1'
+        AND CASE current_setting('app.scope_kind', true)
+          WHEN 'agency' THEN NOT "businessOnly"
+          WHEN 'business' THEN true
+          WHEN 'assigned' THEN true
+          ELSE false
+        END
+        AND method IS DISTINCT FROM 'whatsapp'
+        AND channel <> 'whatsapp'
+      );
+  END IF;
+END
+$audience$;
+
+COMMIT;

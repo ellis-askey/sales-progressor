@@ -19,24 +19,17 @@ const header = `-- =============================================================
 -- GENERATED from lib/mcp/db/{mcp-persistence,canonical-rls}.ts by
 -- scripts/mcp-emit-migration.ts — do NOT hand-edit; regenerate from source.
 --
--- APPLY ORDER (staging first, then prod after sign-off — Law 3):
---   1. Deploy the branch so \`prisma db push\` (staging) / \`prisma migrate deploy\` (prod)
---      creates the ADDITIVE Prisma-modelled tables + columns:
---        - models McpOAuthClient, McpOAuthGrant
---        - SystemSetting.mcpEnabled (default false), SystemSetting.mcpDeliveryMode
---          (default 'intercept'), Agency.mcpEnabled (default false),
---          User.mcpEnabled (default false)
---      These are additive + default-deny, so MCP stays OFF and existing behaviour is
---      unchanged on deploy.
---   2. Provision the restricted role password OUT OF BAND (never in this file):
---        ALTER ROLE tsp_mcp PASSWORD '<MCP_DB_PASSWORD from the secret store>';
---   3. Run THIS file (idempotent) in the Supabase SQL editor against STAGING.
+-- Apply only after the reviewed schema migrations, first on staging.
+-- Never run db push on a shared database. Install the role, policies and
+-- protected views in a single transaction. Verify before enabling a tenant.
+-- Provision the role password separately through the secret store only.
 --
 -- SAFETY: enabling RLS is INERT for the app/pooled role because it is BYPASSRLS; the
 -- policies only ever gate tsp_mcp. The restricted role is NOBYPASSRLS NOINHERIT LOGIN.
 -- ============================================================================
 
--- Create the restricted role if absent (password set out-of-band in step 2 above).
+BEGIN;
+-- Create the restricted role if absent. Leave existing credentials unchanged.
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'tsp_mcp') THEN
@@ -57,12 +50,7 @@ const mid = `
 -- ---------------------------------------------------------------------------
 -- (B) Restricted-role grants + RLS policies + write-guard trigger + chain view
 --     on the EXISTING canonical tables. Source: lib/mcp/db/canonical-rls.ts
---     NOTE: the dev harness also (re)creates tsp_app/tsp_mcp with dev passwords at
---     the top of CANONICAL_RLS_SQL; on staging/prod the role already exists (created
---     above) and tsp_app is the real app role — those dev CREATE ROLE lines are
---     idempotent (IF NOT EXISTS) and the dev-password ALTERs must be STRIPPED before
---     applying to staging (they are dev-only). Review the emitted SQL and remove any
---     \`ALTER ROLE ... PASSWORD 'tsp_..._pw'\` lines before running against staging.
+--     Development roles and credentials are excluded by the generator.
 -- ---------------------------------------------------------------------------
 `;
 
@@ -86,7 +74,12 @@ const persistenceStaging = MCP_PERSISTENCE_SQL.replace(
   "-- (dev app-role grant removed for staging: the postgres app role owns these tables)",
 );
 
-const out = header + persistenceStaging + mid + rlsStaging + "\n";
+const out = header + persistenceStaging + mid + rlsStaging + "\nCOMMIT;\n";
+for (const required of ["CREATE POLICY mcp_live_file", "CREATE POLICY mcp_live_notification",
+  "CREATE POLICY mcp_manualtask_audience", "CREATE POLICY mcp_activity_audience",
+  "public.mcp_file_permitted(own_t."]) {
+  if (!rlsStaging.includes(required)) throw new Error("Missing MCP privacy boundary: " + required);
+}
 // Safety assertions — refuse to write a migration that would create a dev role, reference
 // tsp_app as a ROLE (grant/alter), or leak a dev password. (Comment text may say "tsp_app".)
 for (const bad of ["CREATE ROLE tsp_app", "TO tsp_app", "ALTER ROLE tsp_app", "tsp_app_pw", "tsp_mcp_pw"]) {
