@@ -283,9 +283,10 @@ export default function RegisterForm({
   );
   const choice = progressorEnabled && (
     <p className="auth-alt">
-      {isProgressor ? "Setting up a progression business." : "Progressing sales independently?"}{" "}
+      {isProgressor ? "Registering as an estate agent?" : "Progressing sales independently?"}
+      <br />
       <button className="auth-link" type="button" disabled={locked} onClick={switchType}>
-        {isProgressor ? "Use an estate agency instead" : "Set up a progression business →"}
+        {isProgressor ? "Set up an estate agency →" : "Set up a progression business →"}
       </button>
     </p>
   );
@@ -505,7 +506,7 @@ export default function RegisterForm({
                     move(1);
                   }}
                 >
-                  ← Back
+                  Back
                 </button>
               )
             )}

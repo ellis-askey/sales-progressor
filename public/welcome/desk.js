@@ -19,6 +19,8 @@ const timecode=f=>{
    return Math.floor(t/60)+':'+String(t%60).padStart(2,'0')
 }
 const fontTime=f=>timecode(f)+'.'+String(Math.round(f%fps*1000/fps)).padStart(3,'0')
+// The same scene clock drives playback and every chapter jump.
+let film
 function sequence(){
  parts=[];chapters=[]
  const add=(s,zone,scene,title,meta={})=>{
@@ -32,24 +34,24 @@ function sequence(){
  add(4,'registration','created','Account created',{step:2,arrival:true})
  add(5.45,'registration','signed',null,{step:2,arrival:true,signed:true})
  add(7.4,'film','opening','Welcome')
- add(10,'film','film','Three sales')
- chapter(12.74,'A chase is due')
- chapter(16.02,'Writing to Alex')
- chapter(20.98,'Sending the email')
- chapter(22.85,'Buyer portal')
- chapter(26.07,'Confirmed')
- chapter(29.04,'Time passing')
- chapter(34.14,'Overdue')
- chapter(36.17,'Your call')
- add(39,'choice','choices','Your choices')
- add(41.8,'choice','reader','Email preview')
- add(45,'choice','return',null)
- add(46.5,'choice','saving','Saving choices')
- add(47.25,'choice','saved',null)
- add(47.85,'after','exchange','Choices saved')
- chapter(49.75,org?'Working together':'First exchange')
- chapter(53.28,org?'Every sale':'The seal')
- let at=56.3
+ const from=film.start,next=film.choice
+ add(from,'film','film','Three sales')
+ chapter(from+film.focus,'A chase is due')
+ chapter(from+film.write,'Writing to Alex')
+ chapter(from+film.portal,'Buyer portal')
+ chapter(from+film.confirmed,'Confirmed')
+ chapter(from+film.legal,'Time passing')
+ chapter(from+film.late-.32,'Overdue')
+ chapter(from+film.call,'Your call')
+ add(next,'choice','choices','Your choices')
+ add(next+2.8,'choice','reader','Email preview')
+ add(next+6,'choice','return',null)
+ add(next+7.5,'choice','saving','Saving choices')
+ add(next+8.25,'choice','saved',null)
+ add(next+8.85,'after','exchange','Choices saved')
+ chapter(next+10.75,org?'Working together':'First exchange')
+ chapter(next+14.28,org?'Every sale':'The seal')
+ let at=next+17.3
  const route=(scene,title,duration,id=scene)=>{
    add(at,'after',scene,title,{id});at+=duration
  }
@@ -96,6 +98,10 @@ const icon={
 const btn=(id,label,content=icon[id])=>'<button type="button" id="rv-'+id+'" aria-label="'+label+'" title="'+label+'">'+content+'</button>'
 const desk=document.createElement('div')
 desk.id='review-dock'
+if(query.has('still')){
+ desk.style.display='none'
+ document.getElementById('tools')?.style.setProperty('display','none','important')
+}
 desk.innerHTML='<div id="rv-controls" role="region" aria-label="Screenshot controls">'+
  '<div class="rv-head"><button type="button" id="rv-menu" aria-haspopup="dialog" aria-label="Chapters and review options"><span></span>'+icon.chevron+'</button>'+
  '<output id="rv-time" aria-live="off"></output><span id="rv-duration"></span></div>'+
@@ -203,7 +209,7 @@ function adjust(shot,x){
       body.style.transform='translateX('+(-10*leave)+'px)'
     }
  }
- $('#room').style.setProperty('--rv-daylight',String(progress((q-39)/.75)))
+ $('#room').style.setProperty('--rv-daylight',String(progress((q-film.choice)/.75)))
  const id=shot.scene
  if(shot.step){$('#join').style.opacity='1';if(shot.arrival)player.paintMark?.(q-4)}
  if(id==='signed'||id==='created'){
@@ -238,7 +244,7 @@ function syncMotion(shot,x,scan){
    else if(target.closest('.j-mark .tick'))base=-1120
    else if(target.closest('.j-echo .tick'))base=-1620
    else if(target.id==='tools'){
-     if(shot.scene==='film')base=-27840
+      if(shot.scene==='film')base=-film.end*1000
      else if(shot.scene!=='choices'&&shot.scene!=='return')base=2000
    }
    else if(target.closest('.glass-reader')&&shot.scene!=='reader')base=shot.scene==='choices'?0:1500
@@ -359,7 +365,8 @@ function change(action){
  }
  zoom=false;bindRange();draw(go,true);listChapters();remember()
 }
-function start(render){
+function start(render,timing){
+ film=timing
  paint=render
  player.repaint=redraw
  sequence();prepared=true

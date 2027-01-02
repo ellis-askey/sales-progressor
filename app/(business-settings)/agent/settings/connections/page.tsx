@@ -19,6 +19,7 @@ import { ImapConnectionCard } from "@/components/account/ImapConnectionCard";
 import { WhatsAppConnectionCard } from "@/components/account/WhatsAppConnectionCard";
 import { ConnectionsMatrix } from "@/components/account/ConnectionsMatrix";
 import { ConnectionsCardsRow } from "@/components/account/ConnectionsCardsRow";
+import { AppointmentConnectionsSection } from "@/components/appointments/ConnectionsSection";
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 
@@ -89,6 +90,7 @@ export default async function BusinessConnectionsPage() {
           email={<ImapConnectionCard />}
           whatsapp={<WhatsAppConnectionCard />}
         />
+        <AppointmentConnectionsSection session={session} />
       </div>
     </>
   );

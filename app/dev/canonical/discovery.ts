@@ -1,4 +1,5 @@
 // Active discovery only. Historical approvals remain in the Align records.
+import { appointmentEntries } from "./appointments/registry";
 export type CanonicalComponent = {
   source: string;
   exportName: string;
@@ -48,6 +49,7 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
       fixture: { source: "app/dev/canonical/McpConsentSpecimen.tsx", exportName: "McpConsentSpecimen" },
     },
   },
+  ...appointmentEntries,
   "collection-choice-menu": {"source":"components/ui/CollectionMenus.tsx","exportName":"CollectionChoiceMenu","variants":["Sort options","Collections"],"states":["closed","open","selected","disabled"],"ruleIds":["contract.components","contract.interaction"],"dependencies":["shared-popover"],"applicability":"future-glass","replacementGuidance":"Reuse the shared choice panel with the appropriate existing trigger.","gallery":false},
   "collection-menu-trigger": {"source": "components/ui/CollectionMenus.tsx", "exportName": "CollectionMenuTrigger", "variants": ["Sort", "Filter"], "states": ["closed", "open", "active", "selected count", "focus", "reduced motion"], "ruleIds": ["contract.components", "contract.interaction"], "dependencies": ["shared-action-buttons", "shared-count-badge"], "applicability": "future-glass", "replacementGuidance": "Use the shared ghost trigger through CollectionSortMenu or CollectionFilterMenu.", "gallery": false},
   "analytics-metrics": {"source": "components/analytics/FutureGlassAnalytics.tsx", "exportName": "AnalyticsMetrics", "variants": ["Future Glass Analytics"], "states": ["populated", "zero", "unavailable"], "ruleIds": ["contract.components", "contract.interaction"], "dependencies": ["shared-animated-number"], "applicability": "future-glass", "replacementGuidance": "Reuse AnalyticsMetrics in Future Glass Analytics.", "gallery": true},

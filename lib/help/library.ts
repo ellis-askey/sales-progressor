@@ -1,4 +1,7 @@
 import { readerSource } from "@/lib/help/reader-source";
+import { settingsAccess, settingsEnabled } from "@/lib/services/appointments/settings";
+import { contactCalls } from "@/lib/services/appointments/direct";
+import { connectedFlow } from "@/lib/services/appointments/test-boundary";
 import "server-only";
 import { prisma } from "@/lib/prisma";
 import { isMcpEnabledForUser } from "@/lib/services/mcp-controls";
@@ -43,7 +46,12 @@ export async function readLibraryForSession(path: string, session: Awaited<Retur
     prisma.pendingInboundEmail.findFirst({where:{userId:u.id,status:"open"},select:{id:true}}),
     rows.some(r=>r.guide==="help.w114") && scope.kind!=="all" && scope.kind!=="platform" ? isMcpEnabledForUser(u.id) : false,
   ]);
+  const calls=file && rows.some(r=>r.guide==="appointments.direct"||r.guide==="appointments.invitations")?
+    await contactCalls(prisma,session,file.id).catch(()=>[]):[];
   return forReader(rows,proof.fingerprints,{person,queue,mcp,news:news.visible,first:!!appearance?.enabled&&!client,
+    appointmentSettings:settingsEnabled() && !!settingsAccess(session),
+    directBooking:calls.length>0,appointmentConnections:connectedFlow()&&!!settingsAccess(session)?.personal,
+    invitations:connectedFlow()&&calls.some(c=>!c.call.manualLink),
     hasClients:clients,mailbox:!!mailbox,migration:canMigrateSale(session),
     messages:!!file&&canUseMessages(session)&&fileInMessagesPilot(file.id),file:file?.id,path});
 }

@@ -127,3 +127,5 @@ eb088665622329ee044876d0e4d5e1bf9f6850c3:lib/command/help/decisions.jsonl:generi
 
 # Verified the review-access.ts source checksum for team invitation approvals.
 08e42f34bbd18846f6e05bc434b0d65d12615ae5:lib/command/help/decisions.jsonl:generic-api-key:393
+# All six W114 Help review values were verified against the corresponding file SHA-256 checksums.
+ada00ea67d83f88ce395b9e5a072bd7df2ea3c81:lib/command/help/decisions.jsonl:generic-api-key:90

@@ -183,10 +183,10 @@ const existing = {
   fileVendorName: "Alex Taylor",
 };
 const paper = {
-  name: "Property particulars.pdf",
+  name: "Rose Lane memorandum.pdf",
   path: "/welcome/rose-lane.pdf",
   type: "application/pdf",
-  size: 45000,
+  size: 70164,
 };
 const demoLinks = [
   {
@@ -243,6 +243,9 @@ const sections = [
       ["verify", "Check against the memo", { modal: "verify", source: true }],
       ["read", "Unable to read memo", { home: "error" }],
       ["paper", "Supporting document", { paper: true, panel: "extra" }],
+      ...[["multi", "Multi-page PDF"], ["image", "Image attachment"], ["loading", "Opening attachment"],
+        ["error", "Preview unavailable · retry"], ["expanded", "Expanded document"]].map(([key, label]) =>
+          ["paper-" + key, label, { paper: key, panel: "extra" }]),
     ],
   ],
   [
@@ -262,6 +265,7 @@ const sections = [
     "Emails and invitations",
     [
       ["proof", "Portal invitation", { letter: { kind: "portal" } }],
+      ["proof-limited", "Invitation without branding permissions", { limited: true, letter: { kind: "portal" } }],
       ["address", "Change recipient", { letter: { kind: "portal", tab: "address" } }],
       ["once", "Edit this email", { letter: { kind: "portal", tab: "words" } }],
       ["template", "Edit shared template", { letter: { kind: "portal", tab: "words", shared: true } }],
@@ -326,16 +330,34 @@ export const saleOverlays = sections.flatMap(([section, items]) =>
   items.map(([id, name, params, type = "modal"]) => ({ section, id, name, params, type })),
 );
 
-function exampleConfig({ id, params: p }, dark, leave) {
+export function exampleConfig({ id, params: p }, dark, leave) {
   const rows = new Map();
   const cfg = fixture(p.mode || "standard", dark, leave, leave, rows);
   const memo = { ...paper, name: "Rose Lane.pdf" };
+  const attachment = p.paper === "image"
+    ? { name: "14 Rose Lane.jpg", path: "/welcome/rose-lane.jpg", size: 245560, type: "image/jpeg" }
+    : ["expanded", "multi"].includes(p.paper)
+      ? { ...paper, name: "Rose Lane pack.pdf", path: "/welcome/rose-lane-pack.pdf", size: 70887 }
+      : paper;
+  if (["loading", "error"].includes(p.paper)) {
+    const request = cfg.request;
+    let failed = false;
+    cfg.request = async (op, body) => {
+      if (op === "read" && p.paper === "loading") await new Promise(resolve => setTimeout(resolve, 6000));
+      if (op === "read" && p.paper === "error" && !failed) {
+        failed = true;
+        throw new Error("Sample attachment unavailable");
+      }
+      return request(op, body);
+    };
+  }
   const d = {
     ...form,
+    ...p.fields,
     ...(p.letter
       ? { buyerLaw: { name: "Maple Law", handler: "Robin Shaw", email: "legal@example.com", phone: "", matched: true } }
       : {}),
-    ...(p.paper || p.transfer ? { papers: [paper] } : {}),
+    ...(p.paper || p.transfer ? { papers: [attachment] } : {}),
     ...(p.source || p.transfer ? { file: memo.name, memo } : {}),
     ...(p.transfer ? { buyer2: "Jamie Taylor", buyer2Email: "jamie@example.com" } : {}),
     ...(p.modal === "verify" ? { checks: ["tenure"] } : {}),
@@ -350,10 +372,11 @@ function exampleConfig({ id, params: p }, dark, leave) {
     d,
     s: { ...d, tenure: "Freehold" },
     example: p,
-    review: !!(p.sheet || p.notification || p.letter || p.outcome || p.transfer),
-    fund: "Cash",
+    review: !!(p.review || p.sheet || p.notification || p.letter || p.outcome || p.transfer),
+    fund: p.fund ?? "Cash",
     out: p.mode === "out",
     studio: p.studio,
+    sections: p.sections,
     panel: p.panel,
   };
   if (p.limited) Object.assign(cfg, { isDirector: false, canDesign: false, profile: "negotiator" });

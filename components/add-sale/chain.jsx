@@ -111,7 +111,7 @@ function Editor({ action, commit, clear, finish, back, move, list }) {
     mine = item?.kind === "file",
     peers = branch(d, side),
     pos = peers.findIndex((n) => n.uid === item?.uid);
-  const [part, V] = useState(item ? (mine ? "file" : item.kind) : "file");
+  const [part, V] = useState(item ? (mine ? "file" : item.kind) : action.initialPart || "file");
   const [data, A] = useState(item || { ...empty }),
     [query, Q] = useState(""),
     [error, E] = useState(""),
@@ -203,7 +203,7 @@ function Editor({ action, commit, clear, finish, back, move, list }) {
             <strong>{locationText(item)}</strong>
             <small>{item.stage}</small>
             <small>
-              {item.agent} · {local ? agency.agency : "Our file"}
+              {item.agent}{local ? " @ " + agency.agency : " · Our file"}
             </small>
           </div>
         </div>
@@ -644,7 +644,7 @@ export function ChainStudio({ start, close }) {
     baton = useRef(null);
   const context=useFile();
   const specimen=context.config.canonical && context.book.loading?.example?.chain;
-  const [action, A] = useState(specimen?.edit ? {side:"down",item:d.links.find(n=>n.side==="down"),remove:specimen.remove} : start === "down" ? { side: "down" } : null),
+  const [action, A] = useState(specimen?.edit ? {side:"down",item:d.links.find(n=>n.side==="down"),remove:specimen.remove} : start === "down" ? { side: specimen?.side || "down", initialPart: specimen?.part } : null),
     [picked, S] = useState("home"),
     [mode, M] = useState(start === "map" ? "map" : "list"),
     [undo, U] = useState(null),
@@ -853,7 +853,7 @@ export function ChainStudio({ start, close }) {
           {links.length > 0 && !action && (
             <div className="quick-side">
               <button
-                className="round"
+                className="agent-icon-btn agent-icon-btn-md fgsh-tbx-refresh sale-icon"
                 aria-label="Add to chain"
                 aria-expanded={menu}
                 onClick={() => menuSet(!menu)}
@@ -884,7 +884,7 @@ export function ChainStudio({ start, close }) {
             </div>
           )}
           {action ? (
-            <button className="round quiet" aria-label="Cancel edit" onClick={leave}>
+            <button className="agent-icon-btn agent-icon-btn-md fgsh-tbx-refresh sale-icon" aria-label="Cancel edit" onClick={leave}>
               {ico(X, 20)}
             </button>
           ) : (

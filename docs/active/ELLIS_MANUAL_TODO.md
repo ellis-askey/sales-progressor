@@ -17,6 +17,12 @@ Last updated: 2026-12-31
 - [x] ~~Choose how to protect directory selections, completion emails and cancelled invoices.~~ Check new selections only, remove the billing promise and preserve void history.
 - [ ] Review legacy broker entries for missing demo labels before releasing the new directory checks. No older rows were reclassified.
 - [ ] After independent review and staging approval, test both connections against the [live workflow checklist](connected-intelligence/62-professional-workflows.md). Check the private Help proposals in Command before publication.
+## Appointments · before any supervised external checks
+
+- [ ] Approve dedicated test hosts, consent and a test-only redirect for each provider separately. Start with Outlook calendar access and Teams, then Google Calendar and Meet, then Zoom. Keep mailbox consent independent. No credentials in chat or in the repository.
+- [ ] Name approved test recipients, sender identities and test files for the agency and independent progression team. Agree which external messages, replies, bounces, calendar updates and cancellations can be exercised.
+- [ ] After supervised checks, review the migration, rollback evidence and Help drafts separately from the pilot decision. No shared database change, publication or rollout is authorised by the local exercise.
+Last updated: 2026-12-14
 
 ---
 

@@ -5414,25 +5414,28 @@
     linear-gradient(180deg, #27415b4d, transparent 27%, #17223316 41%, #121d30c4 95%),
     linear-gradient(70deg, #20304469, transparent 79%);
 }
-:where(.sale-intake) #tsp .finder-form {
-  position: relative;
-}
+.sale-intake .postcode-entry {display:grid;align-items:center}
+.sale-intake .postcode-entry .fieldbox {grid-area:1/1;min-width:0}
 :where(.sale-intake) #tsp .finder-form input {
   padding-right: 45px;
 }
-:where(.sale-intake) #tsp .wipe-search {
-  position: absolute;
-  right: 4px;
-  top: 3px;
-  width: 43px;
-  height: 43px;
+.sale-intake #tsp .postcode-entry .wipe-search {
+  width:32px;
+  height:32px;
+  grid-area:1/1;
+  justify-self:end;
+  position:relative;
+  z-index:4;
+  margin-right:9px;
+  padding:0;
+  background:color-mix(in srgb,currentColor 8%,transparent);
   display: grid;
   place-items: center;
   color: var(--second);
   border-radius: 50%;
 }
-:where(.sale-intake) .finder-space {
-  min-height: 100px;
+.sale-intake .finder-space {
+  margin-top:10px;
   display: grid;
   align-items: center;
 }
@@ -5963,15 +5966,20 @@
   margin-top: 4px;
   color: var(--fresh);
 }
-:where(.sale-intake) #tsp .finder-space {
-  min-height: clamp(150px, 33svh, 274px);
-  align-content: start;
-}
-:where(.sale-intake) #tsp .finder-space:has(.empty-lookup),
-:where(.sale-intake) #tsp .finder-space:has(.lookup-prompt),
-:where(.sale-intake) #tsp .finder-space:has(.finder) {
-  align-content: center;
-}
+.sale-intake .sheetbody:has(.finder-form) header {margin-bottom:20px}
+.sale-intake .sheetbody:has(.finder-form,.memo-recovery) h2[tabindex="-1"]:focus {outline:none}
+.sale-intake .finder-space .lookup-title {margin-top:8px}
+.sale-intake #tsp .postcode-entry .wipe-search::before {content:"";position:absolute;inset:-6px;width:auto;height:auto;transform:none}
+.sale-intake .finder-space .lookup-prompt {padding-inline:3px}
+.sale-intake .finder-space .empty-lookup {padding:10px 0}
+.sale-intake .address-alternative {margin-top:20px}
+.sale-intake .address-alternative > button,.sale-intake .memo-recovery > button {width:100%;gap:9px}
+.sale-intake .sheetbody:has(.memo-recovery) header {margin-bottom:6px}
+.sale-intake .memo-recovery > p {margin:0 0 21px;color:var(--second);font-size:15px;line-height:1.5;text-wrap:pretty}
+.sale-intake .memo-alternatives {display:flex;flex-wrap:wrap;gap:4px;margin-top:10px}
+.sale-intake .memo-alternatives button {flex:1 0 auto;gap:7px;min-height:44px;padding-inline:8px}
+.sale-intake .sheet[data-keyboard]:has(.finder-form){margin-block:0;top:var(--sale-keyboard-y);bottom:auto;max-height:var(--sale-available)}
+.sale-intake .sheet[data-keyboard] .sheetbody:has(.finder-form){max-height:var(--sale-available)}
 :where(.sale-intake) #tsp .plan-feature > div {
   padding: 2px 0;
 }
@@ -9462,7 +9470,7 @@
   letter-spacing: -0.022em;
 }
 :where(.sale-intake) .p41-headline small,
-:where(.sale-intake) .p41-headline span {
+:where(.sale-intake) .p41-headline > div > span {
   display: block;
   color: var(--second);
   font-size: 14px;
@@ -9977,5 +9985,89 @@
 .sale-intake .sale-property-scroll::-webkit-scrollbar { display:none }
 .sale-intake .sheet .sheetbody > button[form="sale-property-form"] {width:100%;flex:none;margin-top:10px}
 .sale-intake .sale-property-scroll .edit { margin-bottom:0 }
+.sale-intake .sale-property-scroll .sale-tenure {
+  width:100%;
+  background:var(--wash);
+  border-radius:999px;
+  box-shadow:inset 0 0 0 1px var(--wash);
+}
+.sale-intake .sale-property-scroll .sale-tenure [data-glass-highlight] {
+  background:var(--fill-slab);
+  box-shadow:0 1px 4px var(--wash),inset 0 0 0 1px var(--wash);
+}
+.sale-intake .sale-property-scroll .sale-tenure > button {flex:1;min-width:0}
+.sale-intake .sale-property-scroll .option-line {min-height:36px;align-items:center}
+.sale-intake .sale-property-scroll .option-line > span:last-child {align-self:center;margin:0}
+.sale-intake .sale-property-scroll .option-line button {min-height:0;padding:0}
+.sale-intake .sheet .sale-property-scroll {padding-bottom:4px}
 
 .sale-intake .sheet[data-keyboard]:has(.sale-property-scroll){margin-block:0;top:var(--sale-keyboard-y);bottom:auto}
+
+.sale-intake .sheet.wide:has(.sale-doc){width:min(94vw,780px);max-width:none}
+.sale-intake .sheet:has(.sale-doc) .sheetbody{display:flex;flex-direction:column;height:min(92dvh,960px);max-height:none;overflow:hidden;padding:18px}
+.sale-intake .sheet:has(.sale-doc) header{margin:0 0 0 4px}
+.sale-intake .sheet:has(.sale-doc) header h2{font-size:19px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;outline:none}
+.sale-intake .sheet:has(.sale-doc[data-expanded=true]){width:98vw}
+.sale-intake .sheet:has(.sale-doc[data-expanded=true]) .sheetbody{height:98dvh}
+@media(max-width:680px){
+ .sale-intake .sheet.wide:has(.sale-doc){width:100vw;margin:0}
+ .sale-intake .sheet:has(.sale-doc) .sheetbody{height:100dvh;border-radius:0;padding:max(12px,env(safe-area-inset-top)) 10px max(12px,env(safe-area-inset-bottom))}
+
+}
+
+.sale-intake .sheet:has(.p41-email) header h2:focus{outline:none}
+.sale-intake .p41-email{scrollbar-width:none;padding-block:10px 24px;mask-image:linear-gradient(transparent,#000 16px,#000 calc(100% - 22px),transparent)}
+.sale-intake .p41-headline>div:first-child{border-top:0}
+.sale-intake .p41-headline .p41-address{padding:9px 0 14px}
+.sale-intake .p41-headline .p41-address p,.sale-intake .studio-hint{font-size:13px;line-height:1.45;color:var(--second)}
+.sale-intake .p41-email .studio-hint{margin:10px 0 15px}
+.sale-intake .p41-email .p41-scope{margin:0 0 18px}
+.sale-intake .studio-strip{display:flex;align-items:center;gap:6px}
+.sale-intake .studio-strip .round{flex:none;width:32px;height:32px;margin:0}
+.sale-intake .studio-strip .p41-looks{min-width:0;scrollbar-width:none;scroll-padding:24px}
+.sale-intake .p41-letter-actions{position:relative;flex:none}
+@media(max-width:480px){
+ .sale-intake #tsp .p41-letter-actions button{min-width:0;padding-inline:10px;font-size:14px}
+ .sale-intake .p41-letter-actions{padding-inline:12px;gap:4px}
+ .sale-intake .studio-strip .round{display:none}
+}
+
+/* Shared shell icon controls, also used inside native top-layer dialogs. */
+.sale-intake .sale-icon.agent-icon-btn{
+ display:inline-grid;place-items:center;position:relative;isolation:isolate;flex:none;
+ width:36px;height:36px;min-width:0;min-height:0;padding:0;border-radius:50%;
+ color:var(--second);background:var(--wash);transition:color .18s,background .18s;
+}
+/* Glass uses the button bounds. Keep the larger hit area on a separate layer
+   so the agent icon's default centring transform cannot offset the bevel. */
+.sale-intake .sale-icon.agent-icon-btn::before{
+  inset:0;width:auto;height:auto;transform:none;transition:opacity .18s;
+}
+.sale-intake .sale-icon.agent-icon-btn::after{
+  content:"";position:absolute;inset:min(0px, 50% - 20px);border-radius:inherit;
+}
+.sale-intake .sale-icon.agent-icon-btn:is(:hover,:focus-visible,[aria-expanded=true]):enabled{color:var(--ink);background:transparent}
+.sale-intake .sale-icon.agent-icon-btn:is(:hover,:focus-visible,[aria-expanded=true]):enabled::before{opacity:1}
+.sale-intake .sale-icon:disabled{opacity:.38;cursor:default}
+.sale-intake .sale-icon svg{width:18px;height:18px}
+.sale-intake .sheet>.ui-pop,.sale-intake .ch-dialog>.ui-pop{
+ background:var(--agent-surface-elevated,#fff)!important;color:var(--ink);
+ padding:6px;border-radius:18px!important;max-width:calc(100vw - 24px);
+}
+.sale-intake dialog>.ui-pop .ui-pop-item{min-height:44px;border-radius:12px;line-height:1.3}
+.sale-intake dialog>.ui-pop .ui-pop-item small{display:block;font-size:12px;margin-top:2px;color:var(--second)}
+.sale-intake .sheet .p41-letter-actions .ui-pop-anchor button{gap:8px}
+.sale-intake .sheet .p41-letter-actions .ui-pop-anchor button[aria-expanded=true] svg:last-child{rotate:180deg}
+.sale-intake .sheet .p41-letter-actions .ui-pop-anchor button svg:last-child{transition:rotate .24s}
+@media(pointer:coarse){.sale-intake .sale-icon.agent-icon-btn{width:40px;height:40px}}
+@media(prefers-reduced-motion:reduce){.sale-intake .sale-icon.agent-icon-btn::before{transition:none}}
+
+.sale-intake .invite-subject{display:grid;gap:7px;font-size:15px;line-height:1.4}
+.sale-intake .invite-subject>span,.sale-intake .merge-tools>span{font-size:13px;color:var(--second)}
+.sale-intake .merge-tools{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin:10px 0 18px}
+.sale-intake .merge-tools button{min-height:34px;padding:4px 10px;background:var(--wash);border-radius:10px;font-size:13px;font-weight:500}
+.sale-intake .merge-tools button:is(:hover,:focus-visible){box-shadow:inset 0 0 0 1px var(--second)}
+.sale-intake .sale-saved{display:flex;align-items:center;gap:5px;margin-left:auto;font-size:13px;font-weight:500;color:var(--agent-success,var(--ink));animation:intake-p41-read .24s ease-out}
+.sale-intake .sheet:has(.sale-saved) header{gap:10px}
+.sale-intake .sheet:has(.sale-saved) header>div:first-child{min-width:0;flex:0 1 auto}
+@media(max-width:420px){.sale-intake .sale-saved{font-size:12px;white-space:nowrap}.sale-intake .sheet:has(.sale-saved) header h2{font-size:17px}}

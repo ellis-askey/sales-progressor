@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, type ReactNode } from "react";
 import { BrandMark } from "@/components/brand/BrandMark";
 import { PageTitle } from "@/components/ui/PageTitle";
 import { TrustStrip } from "@/components/ui/TrustStrip";
@@ -7,6 +7,7 @@ import { AuthViewport } from "./AuthViewport";
 import "@/components/arc/cookie-consent/scope.css";
 
 export const coral = "#FF6B4A";
+export const FullAuthPreview = createContext(false);
 export const primary = {
   "--foreground": coral,
   "--background": "#fff",
@@ -35,6 +36,7 @@ export function AuthFrame({
   trust?: boolean;
 }) {
   const panel = useRef<HTMLDivElement>(null);
+  const embedded = !useContext(FullAuthPreview) && preview;
   useEffect(() => {
     const box = panel.current;
     if (!box) return;
@@ -52,8 +54,8 @@ export function AuthFrame({
   }, []);
   return (
     <AuthViewport
-      preview={preview}
-      className={preview ? "auth-view auth-fixture" : "auth-view auth-live"}
+      preview={embedded}
+      className={embedded ? "auth-view auth-fixture" : "auth-view auth-live"}
       data-journey={journey || undefined}
       data-departing={!!arrival || undefined}
       onPointerDown={(event) => {
@@ -73,7 +75,7 @@ export function AuthFrame({
       }}
     >
       <div className="auth-center" inert={!!arrival}>
-        {(!preview || journey) && (
+        {(!embedded || journey) && (
           <div className="auth-brand">
             <BrandMark size={38} />
             <span>

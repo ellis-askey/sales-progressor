@@ -33,7 +33,7 @@ import { useState, useTransition, useCallback, useEffect, useRef } from "react";
 import { usePeopleOpenIntent } from "@/lib/transaction/people-open-intent";
 import { createPortal } from "react-dom";
 import { CONTACT_ROLES, titleCaseKeepAcronyms, normalizePhone } from "@/lib/utils";
-import { Popover, PopoverMenuItem } from "@/components/ui/Popover";
+import { Popover, PopoverMenuItem, Tooltip } from "@/components/ui/Popover";
 import { useAgentToast } from "@/components/agent/AgentToaster";
 import { createContactAction, updateContactAction, deleteContactAction, generatePortalTokenAction, reissuePortalTokenAction } from "@/app/actions/contacts";
 import { looksLikeBusiness } from "@/lib/contacts/business";
@@ -49,6 +49,8 @@ import { ComposeEmailButton } from "@/components/compose/ComposeEmailButton";
 import { ComposeEmailModal } from "@/components/compose/ComposeEmailModal";
 import { useRouter } from "next/navigation";
 import { IntroCallDrawer } from "@/components/transaction/IntroCallDrawer";
+import { AppointmentContactAction, AppointmentContactDate } from "@/components/appointments/Appointment";
+import { useDirectBooking } from "@/components/appointments/DirectBooking";
 import { getIntroCallDataAction, type IntroCallData } from "@/app/actions/intro-call";
 import { logPortalLinkCopiedAction } from "@/app/actions/comms";
 import { copyToClipboard } from "@/lib/utils/clipboard";
@@ -381,6 +383,7 @@ function RowKebab({
   onIntroCall,
   introDone = false,
   contactName,
+  glassActions = false,
 }: {
   onEdit: () => void;
   onDelete: () => void;
@@ -389,13 +392,19 @@ function RowKebab({
   // or keep editing the captured answers) instead of hiding.
   introDone?: boolean;
   contactName: string;
+  glassActions?: boolean;
 }) {
   return (
     <div style={{ flexShrink: 0 }}>
       <Popover
         preset="menu"
         placement="bottom-end"
-        trigger={
+        trigger={glassActions ? (open) => (
+          <Tooltip passive neutral content="More actions">
+            <CommsButton glass compact menuOpen={open} label={`Actions for ${contactName}`}
+              icon={<DotsThreeVertical size={18} weight="bold" />} />
+          </Tooltip>
+        ) : (
           <button
             type="button"
             aria-haspopup="menu"
@@ -416,7 +425,7 @@ function RowKebab({
           >
             <DotsThreeVertical size={16} weight="bold" />
           </button>
-        }
+        )}
       >
         {(close) => (
           <>
@@ -520,6 +529,212 @@ function AnimatedCount({ value }: { value: number }) {
   return <>{display}</>;
 }
 
+// The file and Canonical share the same roster row. The parent supplies every
+// destination and callback, including the secondary email link and portal actions.
+type RowDestination = string | (() => void) | undefined;
+type ContactRowProps = {
+  contact: Contact;
+  expanded: boolean;
+  onToggle: () => void;
+  lastViewed?: Date;
+  linkSent?: boolean;
+  lastContacted?: string;
+  autoCount?: number;
+  call: RowDestination;
+  whatsapp: RowDestination;
+  onEmail: () => void;
+  onEmailLink?: () => void;
+  extraAction?: React.ReactNode;
+  detail?: React.ReactNode;
+  portal: Omit<React.ComponentProps<typeof PortalStatusCard>, "state" | "lastViewed" | "hasEmail" | "canReissue">;
+} & Omit<React.ComponentProps<typeof RowKebab>, "contactName">;
+
+export function ContactRow({
+  contact, expanded, onToggle, lastViewed, linkSent = false, lastContacted, autoCount = 0,
+  call, whatsapp, onEmail, onEmailLink, extraAction, detail, portal, onIntroCall, introDone, onEdit, onDelete,
+  glassActions = false,
+}: ContactRowProps) {
+  const r = asRole(contact.roleType) ?? "other";
+  const portalState = resolvePortalState(contact, lastViewed, linkSent);
+  const optedOut = contact.unsubscribedAt != null;
+  const autoTone = autoEmailTone(autoCount);
+  // Portal status dot on the collapsed row (full portal card lives in
+  // the expanded panel).
+  const dotColor =
+    portalState === "active" ? "var(--agent-success)"
+    : portalState === "invited" ? "var(--agent-warning)"
+    : portalState === "ready_to_invite" || portalState === "link_ready" ? "var(--agent-text-muted)"
+    : "transparent";
+  const iconSize = glassActions ? 18 : 15;
+  const action = (label: string, icon: React.ReactNode, destination: RowDestination, help: string) => {
+    const button = (
+      <CommsButton compact glass={glassActions} label={label} icon={icon} disabled={!destination}
+        href={typeof destination === "string" ? destination : undefined}
+        onClick={typeof destination === "function" ? destination : undefined}
+        title={extraAction || glassActions ? "" : help} />
+    );
+    return extraAction || glassActions ? <Tooltip passive neutral content={help}>{button}</Tooltip> : button;
+  };
+
+  return (
+    <>
+      {/* Compact roster row — tap the identity area to expand.
+          Layout via .people-row (agent-system.css): one line on
+          desktop; on narrow cards the identity takes the full
+          first line and the chevron + buttons drop beneath. */}
+      <div className="people-row" style={{ padding: "10px 16px" }}>
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={expanded}
+          className="people-row-main"
+        >
+          <ContactAvatar contact={contact} size={40} art />
+
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <span style={{ display: "block", fontSize: 11, fontWeight: 600, color: roleTint(r), lineHeight: 1.3, letterSpacing: "0.01em" }}>
+              {roleLabel(r)}
+            </span>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", marginTop: 1 }}>
+              <span data-sensitive="true" style={{ fontSize: 14, fontWeight: 600, color: "var(--agent-text-primary)", lineHeight: 1.25 }}>{contact.isBusiness && contact.companyName ? contact.companyName : contact.name}</span>
+              {contact.isBusiness && (
+                <Pill glass tone="muted" size="sm" title="A company/business client. We address the named contact person.">
+                  Business
+                </Pill>
+              )}
+              {contact.isPrincipal === false && (
+                <Pill glass tone="muted" size="sm" title="A helper (not the actual client). We never name them in confirmations.">
+                  Helper
+                </Pill>
+              )}
+            </div>
+            {contact.isBusiness && contact.companyName && contact.name && contact.name !== contact.companyName && (
+              <div data-sensitive="true" style={{ fontSize: 11, color: "var(--agent-text-muted)", marginTop: 1 }}>Contact: {contact.name}</div>
+            )}
+            {(() => {
+              // Show ONE detail under the name — phone if we have
+              // it, else email — with a matching icon. The other
+              // detail (if any) shows in the expanded panel, so
+              // it's never printed twice.
+              const primary = contact.phone || contact.email;
+              if (!primary) {
+                return <div style={{ fontSize: 11, color: "var(--agent-text-muted)", marginTop: 1 }}>No contact details on file</div>;
+              }
+              const PrimaryIcon = contact.phone ? Phone : EnvelopeSimple;
+              return (
+                <div data-sensitive="true" style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 11, color: "var(--agent-text-muted)", overflow: "hidden", marginTop: 1 }}>
+                  <PrimaryIcon size={11} weight="regular" style={{ flexShrink: 0 }} />
+                  <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{primary}</span>
+                </div>
+              );
+            })()}
+            {detail}
+          </div>
+        </button>
+        {/* Portal dot + chevron, grouped so on narrow cards they
+            sit bottom-right while the comms buttons take the
+            bottom-left (critique #292). */}
+        <div className="people-row-meta">
+          {dotColor !== "transparent" && (
+            <span title={`Portal ${portalState.replace(/_/g, " ")}`} style={{ width: 7, height: 7, borderRadius: 999, background: dotColor, flexShrink: 0 }} />
+          )}
+          <button
+            type="button"
+            onClick={onToggle}
+            aria-expanded={expanded}
+            aria-label={expanded ? `Hide details for ${contact.name}` : `Show details for ${contact.name}`}
+            className="people-row-chevron"
+          >
+            <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden style={{ transform: expanded ? "rotate(180deg)" : "none", transition: "transform 160ms ease" }}>
+              <path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </button>
+        </div>
+        {/* Comms + kebab stay on the row (never hidden) */}
+        <div className="people-row-actions">
+          {/* On a new file (intro not yet done for this side) the Call
+              icon becomes the intro-call affordance; once the side is
+              introduced it reverts to a normal Call. Intro is per-side,
+              so doing it with one contact clears it for the whole side. */}
+          {onIntroCall && !introDone
+            ? <IntroCallButton onClick={onIntroCall} />
+            : action("Call", <Phone size={iconSize} weight="regular" />, call, contact.phone ? "Call" : "No phone number on file")}
+          {action("WhatsApp", <ChatCircleText size={iconSize} weight="regular" />, whatsapp, contact.phone ? "WhatsApp" : "No phone number on file")}
+          {action("Email", <EnvelopeSimple size={iconSize} weight="regular" />, contact.email ? onEmail : undefined,
+            !contact.email ? "No email on file" : optedOut ? "Client has opted out. Send manually with care." : "Email")}
+          {extraAction}
+          <RowKebab glassActions={glassActions} contactName={contact.name} onEdit={onEdit} onDelete={onDelete}
+            onIntroCall={onIntroCall} introDone={introDone} />
+        </div>
+      </div>
+
+      {/* Expanded detail — everything the old card showed */}
+      <div className={`agent-acc${expanded ? " open" : ""}`}>
+        <div className="agent-acc-in">
+        <div style={{ padding: "0 16px 14px 16px", display: "flex", flexDirection: "column", gap: 10 }}>
+          {(lastContacted || autoTone || optedOut) && (
+            <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+              <LastContactedPill lastContactedAt={lastContacted} />
+              {autoTone && (
+                <Pill
+                  glass size="sm"
+                  tone={autoCount >= AUTO_EMAIL_RED_AT ? "danger" : autoCount >= AUTO_EMAIL_AMBER_AT ? "warning" : "muted"}
+                  title={autoCount >= AUTO_EMAIL_RED_AT
+                    ? `${autoCount} automated chase email${autoCount === 1 ? "" : "s"} sent to this contact in the last 7 days. Likely over-chasing, consider pausing client emails`
+                    : autoCount >= AUTO_EMAIL_AMBER_AT
+                      ? `${autoCount} automated chase email${autoCount === 1 ? "" : "s"} sent to this contact in the last 7 days. Review the chase cadence`
+                      : `${autoCount} automated chase email${autoCount === 1 ? "" : "s"} sent to this contact in the last 7 days`}
+                >
+                  <Envelope size={11} weight="fill" />
+                  {`${autoCount} chase${autoCount === 1 ? "" : "s"} this week`}
+                </Pill>
+              )}
+              {optedOut && (
+                <Pill glass tone="muted" size="sm" title="This client has opted out of automated emails via the unsubscribe link.">
+                  Opted out
+                </Pill>
+              )}
+            </div>
+          )}
+          {/* Only the SECONDARY detail here — email, shown when a
+              phone is already under the name (so nothing repeats).
+              When email is the only detail it's under the name and
+              nothing shows here. Actions stay on the comms icons. */}
+          {contact.phone && contact.email && (
+            <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+              <EnvelopeSimple size={13} weight="regular" style={{ color: "var(--agent-text-muted)", flexShrink: 0 }} />
+              {/* The href is a plain mailto (no subject) so a long-press "Copy" on iOS
+                  copies just the address, not the encoded subject. A normal tap still
+                  opens the composer WITH the prefilled subject via onClick. */}
+              {onEmailLink ? (
+                <a data-sensitive="true" href={`mailto:${contact.email}`}
+                  onClick={(e) => { e.preventDefault(); onEmailLink(); }}
+                  className="agent-link agent-link-muted"
+                  style={{ fontSize: 12, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                >{contact.email}</a>
+              ) : (
+                <button type="button" data-sensitive="true" onClick={onEmail} className="agent-link agent-link-muted truncate text-xs">
+                  {contact.email}
+                </button>
+              )}
+            </div>
+          )}
+          {portalState !== "none" && (
+            <PortalStatusCard
+              state={portalState}
+              lastViewed={lastViewed}
+              hasEmail={!!contact.email}
+              canReissue={!!contact.portalToken}
+              {...portal}
+            />
+          )}
+        </div>
+        </div>
+      </div>
+    </>
+  );
+}
+
 export function ContactsSection({
   transactionId,
   contacts: contactsProp,
@@ -532,6 +747,7 @@ export function ContactsSection({
   embedded = false,
   isInternalStaff = false,
   allowIntroCall = isInternalStaff,
+  appointments = [],
   glass = false,
 }: {
   transactionId: string;
@@ -544,6 +760,7 @@ export function ContactsSection({
   // sale, since they progress it themselves. A progressor-managed file leaves
   // the call to the progressor, so the agent doesn't get it there.
   allowIntroCall?: boolean;
+  appointments?: import("@/lib/services/appointments/direct").DirectView[];
   // When true, render without the outer GlassCard shell (the PeoplePanel
   // wrapper provides the card + toggle). 2026-08-10.
   embedded?: boolean;
@@ -616,6 +833,7 @@ export function ContactsSection({
   // buyer -> buyer sections) but it stays one intro record for the file. We
   // preload the state so the menu item hides once the intro is done.
   const [introData, setIntroData] = useState<IntroCallData | null>(null);
+  const direct = useDirectBooking(false, () => void loadIntro());
   const [introSide, setIntroSide] = useState<"vendor" | "purchaser" | null>(null);
 
   const loadIntro = useCallback(async () => {
@@ -1110,23 +1328,11 @@ export function ContactsSection({
       {sortedContacts.length > 0 && (
         <div className="people-rows">
           {sortedContacts.map((contact) => {
-            const role = contact.roleType as ContactRole;
-            const r = asRole(role) ?? "other";
             const isEditing = editingId === contact.id;
             const isExiting = exitingId === contact.id;
-            const lastViewed = portalViewDates[contact.id];
-            const portalState = resolvePortalState(contact, lastViewed, !!linkSentByContactId[contact.id]);
-            const optedOut = contact.unsubscribedAt != null;
-            const autoCount = automatedEmailCounts[contact.id] ?? 0;
-            const autoTone = autoEmailTone(autoCount);
-            const expanded = expandedIds.has(contact.id);
-            // Portal status dot on the collapsed row (full portal card lives in
-            // the expanded panel).
-            const dotColor =
-              portalState === "active" ? "var(--agent-success)"
-              : portalState === "invited" ? "var(--agent-warning)"
-              : portalState === "ready_to_invite" || portalState === "link_ready" ? "var(--agent-text-muted)"
-              : "transparent";
+            const role = contact.roleType;
+            const canOpenIntro = allowIntroCall && (role === "vendor" || role === "purchaser");
+            const video = appointments.find(item => item.target.contactId === contact.id);
 
             return (
               <div
@@ -1134,174 +1340,37 @@ export function ContactsSection({
                 className="agent-hover-row people-item"
               >
                 {!isEditing && !isExiting && (
-                  <>
-                    {/* Compact roster row — tap the identity area to expand.
-                        Layout via .people-row (agent-system.css): one line on
-                        desktop; on narrow cards the identity takes the full
-                        first line and the chevron + buttons drop beneath. */}
-                    <div className="people-row" style={{ padding: "10px 16px" }}>
-                      <button
-                        type="button"
-                        onClick={() => toggleExpand(contact.id)}
-                        aria-expanded={expanded}
-                        className="people-row-main"
-                      >
-                        <ContactAvatar contact={contact} size={40} art />
-
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          <span style={{ display: "block", fontSize: 11, fontWeight: 600, color: roleTint(r), lineHeight: 1.3, letterSpacing: "0.01em" }}>
-                            {roleLabel(r)}
-                          </span>
-                          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", marginTop: 1 }}>
-                            <span data-sensitive="true" style={{ fontSize: 14, fontWeight: 600, color: "var(--agent-text-primary)", lineHeight: 1.25 }}>{contact.isBusiness && contact.companyName ? contact.companyName : contact.name}</span>
-                            {contact.isBusiness && (
-                              <Pill glass tone="muted" size="sm" title="A company/business client. We address the named contact person.">
-                                Business
-                              </Pill>
-                            )}
-                            {contact.isPrincipal === false && (
-                              <Pill glass tone="muted" size="sm" title="A helper (not the actual client). We never name them in confirmations.">
-                                Helper
-                              </Pill>
-                            )}
-                          </div>
-                          {contact.isBusiness && contact.companyName && contact.name && contact.name !== contact.companyName && (
-                            <div data-sensitive="true" style={{ fontSize: 11, color: "var(--agent-text-muted)", marginTop: 1 }}>Contact: {contact.name}</div>
-                          )}
-                          {(() => {
-                            // Show ONE detail under the name — phone if we have
-                            // it, else email — with a matching icon. The other
-                            // detail (if any) shows in the expanded panel, so
-                            // it's never printed twice.
-                            const primary = contact.phone || contact.email;
-                            if (!primary) {
-                              return <div style={{ fontSize: 11, color: "var(--agent-text-muted)", marginTop: 1 }}>No contact details on file</div>;
-                            }
-                            const PrimaryIcon = contact.phone ? Phone : EnvelopeSimple;
-                            return (
-                              <div data-sensitive="true" style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 11, color: "var(--agent-text-muted)", overflow: "hidden", marginTop: 1 }}>
-                                <PrimaryIcon size={11} weight="regular" style={{ flexShrink: 0 }} />
-                                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{primary}</span>
-                              </div>
-                            );
-                          })()}
-                        </div>
-                      </button>
-                      {/* Portal dot + chevron, grouped so on narrow cards they
-                          sit bottom-right while the comms buttons take the
-                          bottom-left (critique #292). */}
-                      <div className="people-row-meta">
-                        {dotColor !== "transparent" && (
-                          <span title={`Portal ${portalState.replace(/_/g, " ")}`} style={{ width: 7, height: 7, borderRadius: 999, background: dotColor, flexShrink: 0 }} />
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => toggleExpand(contact.id)}
-                          aria-expanded={expanded}
-                          aria-label={expanded ? `Hide details for ${contact.name}` : `Show details for ${contact.name}`}
-                          className="people-row-chevron"
-                        >
-                          <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden style={{ transform: expanded ? "rotate(180deg)" : "none", transition: "transform 160ms ease" }}>
-                            <path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-                          </svg>
-                        </button>
-                      </div>
-                      {/* Comms + kebab stay on the row (never hidden) */}
-                      <div className="people-row-actions">
-                        {/* On a new file (intro not yet done for this side) the Call
-                            icon becomes the intro-call affordance; once the side is
-                            introduced it reverts to a normal Call. Intro is per-side,
-                            so doing it with one contact clears it for the whole side. */}
-                        {allowIntroCall && (role === "vendor" || role === "purchaser") &&
-                         !(role === "vendor" ? introData?.introDoneVendor : introData?.introDonePurchaser) ? (
-                          <IntroCallButton onClick={() => void openIntro(role as "vendor" | "purchaser")} />
-                        ) : (
-                          <CommsButton compact href={contact.phone ? `tel:${contact.phone}` : undefined} label="Call" icon={<Phone size={15} weight="regular" />} disabled={!contact.phone} title={contact.phone ? "Call" : "No phone number on file"} />
-                        )}
-                        <CommsButton compact href={contact.phone ? whatsappHref(contact.phone) : undefined} label="WhatsApp" icon={<ChatCircleText size={15} weight="regular" />} disabled={!contact.phone} title={contact.phone ? "WhatsApp" : "No phone number on file"} />
-                        <CommsButton compact onClick={contact.email ? () => setComposeToIds([contact.id]) : undefined} label="Email" icon={<EnvelopeSimple size={15} weight="regular" />} disabled={!contact.email} title={contact.email ? (optedOut ? "Client has opted out. Send manually with care." : "Email") : "No email on file"} />
-                        <RowKebab
-                          contactName={contact.name}
-                          onEdit={() => startEdit(contact)}
-                          onDelete={() => requestDelete(contact)}
-                          onIntroCall={
-                            allowIntroCall && (role === "vendor" || role === "purchaser")
-                              ? () => void openIntro(role as "vendor" | "purchaser")
-                              : undefined
-                          }
-                          introDone={!!(role === "vendor" ? introData?.introDoneVendor : introData?.introDonePurchaser)}
-                        />
-                      </div>
-                    </div>
-
-                    {/* Expanded detail — everything the old card showed */}
-                    <div className={`agent-acc${expanded ? " open" : ""}`}>
-                      <div className="agent-acc-in">
-                      <div style={{ padding: "0 16px 14px 16px", display: "flex", flexDirection: "column", gap: 10 }}>
-                        {(lastContactedByContactId[contact.id] || autoTone || optedOut) && (
-                          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                            <LastContactedPill lastContactedAt={lastContactedByContactId[contact.id]} />
-                            {autoTone && (
-                              <Pill
-                                glass size="sm"
-                                tone={autoCount >= AUTO_EMAIL_RED_AT ? "danger" : autoCount >= AUTO_EMAIL_AMBER_AT ? "warning" : "muted"}
-                                title={autoCount >= AUTO_EMAIL_RED_AT
-                                  ? `${autoCount} automated chase email${autoCount === 1 ? "" : "s"} sent to this contact in the last 7 days. Likely over-chasing, consider pausing client emails`
-                                  : autoCount >= AUTO_EMAIL_AMBER_AT
-                                    ? `${autoCount} automated chase email${autoCount === 1 ? "" : "s"} sent to this contact in the last 7 days. Review the chase cadence`
-                                    : `${autoCount} automated chase email${autoCount === 1 ? "" : "s"} sent to this contact in the last 7 days`}
-                              >
-                                <Envelope size={11} weight="fill" />
-                                {`${autoCount} chase${autoCount === 1 ? "" : "s"} this week`}
-                              </Pill>
-                            )}
-                            {optedOut && (
-                              <Pill glass tone="muted" size="sm" title="This client has opted out of automated emails via the unsubscribe link.">
-                                Opted out
-                              </Pill>
-                            )}
-                          </div>
-                        )}
-                        {/* Only the SECONDARY detail here — email, shown when a
-                            phone is already under the name (so nothing repeats).
-                            When email is the only detail it's under the name and
-                            nothing shows here. Actions stay on the comms icons. */}
-                        {contact.phone && contact.email && (
-                          <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
-                            <EnvelopeSimple size={13} weight="regular" style={{ color: "var(--agent-text-muted)", flexShrink: 0 }} />
-                            {/* The href is a plain mailto (no subject) so a long-press "Copy" on iOS
-                                copies just the address, not the encoded subject. A normal tap still
-                                opens the composer WITH the prefilled subject via onClick. */}
-                            <a
-                              data-sensitive="true"
-                              href={`mailto:${contact.email}`}
-                              onClick={(e) => { e.preventDefault(); window.location.href = emailHref(contact.email!, contact.roleType, address); }}
-                              className="agent-link agent-link-muted"
-                              style={{ fontSize: 12, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
-                            >{contact.email}</a>
-                          </div>
-                        )}
-                        {portalState !== "none" && (
-                          <PortalStatusCard
-                            state={portalState}
-                            lastViewed={lastViewed}
-                            hasEmail={!!contact.email}
-                            onSendInvite={() => contact.portalToken && sendInvite(contact.portalToken, contact.id)}
-                            onSetupToken={() => setupPortalToken(contact.id)}
-                            onCopyLink={() => contact.portalToken && copyPortalLink(contact.portalToken, contact.id)}
-                            onReissue={() => reissuePortalLink(contact.id)}
-                            reissuing={reissuing === contact.id}
-                            canReissue={!!contact.portalToken}
-                            inviting={inviting === contact.id}
-                            inviteSent={inviteSent === contact.id}
-                            generatingToken={generatingToken === contact.id}
-                            copied={copied === contact.portalToken}
-                          />
-                        )}
-                      </div>
-                      </div>
-                    </div>
-                  </>
+                  <ContactRow
+                    contact={contact}
+                    glassActions={!!video}
+                    extraAction={video && <AppointmentContactAction call={video.call} onOpen={() => void direct.open(video.target, address)} />}
+                    detail={video && <AppointmentContactDate call={video.call} />}
+                    expanded={expandedIds.has(contact.id)}
+                    onToggle={() => toggleExpand(contact.id)}
+                    lastViewed={portalViewDates[contact.id]}
+                    linkSent={!!linkSentByContactId[contact.id]}
+                    lastContacted={lastContactedByContactId[contact.id]}
+                    autoCount={automatedEmailCounts[contact.id] ?? 0}
+                    call={contact.phone ? `tel:${contact.phone}` : undefined}
+                    whatsapp={contact.phone ? whatsappHref(contact.phone) : undefined}
+                    onEmail={() => setComposeToIds([contact.id])}
+                    onEmailLink={() => { window.location.href = emailHref(contact.email!, contact.roleType, address); }}
+                    onEdit={() => startEdit(contact)}
+                    onDelete={() => requestDelete(contact)}
+                    onIntroCall={canOpenIntro ? () => video ? void direct.open(video.target, address, "intro") : void openIntro(role) : undefined}
+                    introDone={!!(role === "vendor" ? introData?.introDoneVendor : introData?.introDonePurchaser)}
+                    portal={{
+                      onSendInvite: () => contact.portalToken && sendInvite(contact.portalToken, contact.id),
+                      onSetupToken: () => setupPortalToken(contact.id),
+                      onCopyLink: () => contact.portalToken && copyPortalLink(contact.portalToken, contact.id),
+                      onReissue: () => reissuePortalLink(contact.id),
+                      reissuing: reissuing === contact.id,
+                      inviting: inviting === contact.id,
+                      inviteSent: inviteSent === contact.id,
+                      generatingToken: generatingToken === contact.id,
+                      copied: copied === contact.portalToken,
+                    }}
+                  />
                 )}
 
                 {/* Edit form — slides in below */}
@@ -1424,6 +1493,7 @@ export function ContactsSection({
           intro; completing it marks only that side done. Opens whether or not
           the side is already done — once done it's "View intro" (read / edit the
           captured answers), the drawer footer shows the completed state. */}
+      {direct.drawer}
       {introSide && introData && (
         <IntroCallDrawer
           data={introData}

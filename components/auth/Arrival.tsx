@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Seal, Welcome, handoffKey } from "./WorkspaceArrival";
 import { Button } from "@/components/arc/button/button";
-import { primary } from "./AuthFrame";
+import { FullAuthPreview, primary } from "./AuthFrame";
 import styles from "./Arrival.module.css";
 
 export type ArrivalState = "created" | "signed" | "pending" | "failed";
@@ -27,6 +27,7 @@ export function Arrival({
   const [delayed, setDelayed] = useState<ArrivalState>();
   const [demoDone, setDemoDone] = useState(false);
   const current = demoDone ? "signed" : state;
+  const compact = !useContext(FullAuthPreview) && !!preview;
   const slow = preview === "Slow connection" || preview === "Slow workspace" || delayed === current;
   const verified = current === "signed" || current === "pending";
   const failed = current === "failed";
@@ -114,7 +115,7 @@ export function Arrival({
           : "Signing you in…";
 
   const content = (
-    <div ref={stage} className={styles.stage} data-preview={!!preview} data-state={current}>
+    <div ref={stage} className={styles.stage} data-preview={compact} data-state={current}>
       {!failed && <Seal />}
       <div className={styles.copy} role={failed ? "alert" : "status"} aria-atomic="true">
         {failed ? (
@@ -155,5 +156,5 @@ export function Arrival({
     </div>
   );
   if (embedded) return content;
-  return <section className={preview ? "auth-view auth-fixture" : "auth-view auth-live"}>{content}</section>;
+  return <section className={compact ? "auth-view auth-fixture" : "auth-view auth-live"}>{content}</section>;
 }

@@ -1,0 +1,524 @@
+.appointment-booking-layout {
+  container: booking-layout / inline-size;
+}
+.appointment-booking-layout > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+@container booking-layout (min-width: 760px) {
+  .appointment-booking-layout > div {
+    grid-template-columns: minmax(0, 0.84fr) minmax(0, 1.16fr);
+  }
+}
+.appointment-booking-layout > [data-private] {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 32rem;
+  margin-inline: auto;
+}
+@container booking-layout (width < 760px) {
+  .appointment-booking-layout > [data-recovery] > div:last-child {
+    grid-row: 1;
+  }
+}
+.appointment-booking,
+.appointment-portal {
+  --ink: var(--portal-textPrimary, #1a1d29);
+  --sub: var(--portal-textSecondary, #4a5162);
+  --brand: var(--portal-primary, var(--agent-coral, #ff6b4a));
+  --accentInk: color-mix(in srgb, var(--brand) 67%, var(--ink));
+  --tint: color-mix(in srgb, var(--brand) 9%, transparent);
+  --line: var(--portal-border, rgba(15, 23, 42, 0.1));
+  --wash: var(--portal-pageBg, #f8f9fb);
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+  & :is(.dateBadge, .dateBlock) {
+    display: grid;
+    place-items: center;
+    background: var(--tint);
+    color: var(--accentInk);
+    font-size: 21px;
+    font-weight: 600;
+    line-height: 1.1;
+    padding: 8px;
+    min-width: 50px;
+    border-radius: 14px;
+  }
+  & :is(.dateBadge, .dateBlock) small {
+    font-size: 13px;
+    font-weight: 600;
+    margin-bottom: 1px;
+  }
+  & .pbtn {
+    min-height: 44px;
+  }
+  & .textAction {
+    width: 100%;
+    color: var(--accentInk);
+    min-height: 42px;
+    margin-top: 6px;
+  }
+  & .textAction.danger {
+    color: var(--portal-danger, #b22e2e);
+  }
+  & button.callRow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    text-align: left;
+    width: 100%;
+    min-height: 44px;
+    cursor: pointer;
+    border-radius: 12px;
+    transition: background-color 160ms ease;
+  }
+  & button.callRow svg {
+    transition: transform 180ms ease;
+  }
+  & button.callRow:hover {
+    background: var(--tint);
+  }
+  & button.callRow:hover > svg {
+    transform: translateX(2px);
+  }
+  & :focus-visible {
+    outline: 2px solid var(--accentInk);
+    outline-offset: 3px;
+  }
+}
+.appointment-booking {
+  container-type: inline-size;
+  & .bookingHero {
+    overflow: hidden;
+  }
+  & .bookingHero section {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    align-items: flex-start;
+    background-size: cover;
+    background-position: center 54%;
+    color: white;
+    padding: 22px;
+    min-height: clamp(155px, 43cqi, 224px);
+    font-size: 14px;
+    text-shadow: 0 1px 6px #0006;
+  }
+  & .bookingHero small {
+    font-size: 14px;
+    font-weight: 550;
+  }
+  & h2,
+  & h1 {
+    font-weight: 600;
+    line-height: 1.18;
+    letter-spacing: -0.035em;
+    text-wrap: balance;
+    font-size: clamp(22px, 5.7cqi, 26px);
+  }
+  & h2 {
+    margin: 3px 0;
+    font-size: clamp(25px, 6.6cqi, 32px);
+  }
+  & .host,
+  & .meta span,
+  & .month,
+  & .times,
+  & .recap {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  & .host {
+    padding: 17px 20px;
+  }
+  & .host > div {
+    display: grid;
+    gap: 2px;
+  }
+  & .host b {
+    font-size: 16px;
+    letter-spacing: -0.025em;
+  }
+  & .host > div span,
+  & .times span,
+  & .fine,
+  & label span {
+    color: var(--sub);
+    font-size: 13px;
+  }
+  & .meta {
+    margin-left: auto;
+  }
+  & .meta span {
+    gap: 6px;
+  }
+  & .meta svg {
+    color: var(--accentInk);
+    font-size: 17px;
+  }
+  & .bookingStep {
+    padding: clamp(17px, 5cqi, 26px);
+  }
+  & p {
+    color: var(--sub);
+    margin-top: 8px;
+    text-wrap: pretty;
+  }
+  & .month,
+  & .times {
+    margin: 22px 0 11px;
+    gap: 7px;
+  }
+  & .month h3,
+  & .times b {
+    font-size: 16px;
+    margin-right: auto;
+    letter-spacing: -0.025em;
+    font-weight: 600;
+  }
+  & .month .agent-icon-btn {
+    width: 38px;
+    height: 38px;
+    color: var(--sub);
+  }
+  & .days,
+  & .slots {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: clamp(5px, 1.8cqi, 10px);
+  }
+  & .slots {
+    grid-template-columns: repeat(auto-fit, minmax(74px, 1fr));
+  }
+  & .dayLabel {
+    display: grid;
+    gap: 3px;
+    font-weight: 500;
+    line-height: 1.25;
+    font-size: 13px;
+  }
+  & .dayLabel b {
+    font-size: 20px;
+    letter-spacing: -0.03em;
+    font-weight: 600;
+  }
+  & button.slotOption {
+    width: 100%;
+    min-width: 0;
+    min-height: 46px;
+    padding: 0;
+    border-radius: 14px;
+    background: var(--wash);
+    color: var(--ink);
+    border: 1px solid var(--line);
+    font-size: 15px;
+    font-weight: 550;
+    box-shadow: none;
+    transition:
+      translate 170ms ease,
+      background-color 160ms ease,
+      color 160ms ease,
+      box-shadow 170ms ease;
+  }
+  & .days button.slotOption {
+    min-height: 69px;
+  }
+  & button.slotOption[aria-pressed="true"] {
+    color: var(--portal-btn-text, white);
+    background: var(--brand);
+    box-shadow: 0 3px 9px color-mix(in srgb, var(--brand) 20%, transparent);
+    border-color: transparent;
+  }
+  @media (hover: hover) {
+    & button.slotOption[aria-pressed="false"]:hover {
+      translate: 0 -2px;
+      box-shadow: 0 5px 12px color-mix(in srgb, var(--ink) 10%, transparent);
+      background: var(--tint);
+    }
+  }
+  & .pbtn {
+    margin-top: 22px;
+  }
+  & .pbtn-primary {
+    --portal-btn-shadow: none;
+  }
+  /* Portal actions follow the client surface even in a dark Canonical shell. */
+  & .textAction {
+    --fg-button-hover: var(--wash);
+    --fg-button-pressed: var(--tint);
+    --fg-button-ink: var(--accentInk);
+    --surface-muted: var(--wash);
+    --foreground: var(--accentInk);
+  }
+  & label {
+    display: block;
+    font-weight: 600;
+    margin-top: 16px;
+  }
+  & label span {
+    font-weight: 400;
+    float: right;
+  }
+  & .agent-textarea {
+    margin-top: 9px;
+    width: 100%;
+    background: var(--wash);
+    border-color: var(--line);
+    color: var(--ink);
+    font-size: 16px;
+    font-weight: 400;
+  }
+  & .recap {
+    margin: 18px 0 4px;
+    padding: 12px;
+    gap: 14px;
+    background: var(--wash);
+    border-radius: 16px;
+  }
+  & .recap b {
+    font-size: 16px;
+  }
+  & .bookingAlert {
+    font-size: 14px;
+    background: var(--wash);
+    border-inline-start: 3px solid var(--accentInk);
+    border-radius: 3px 10px 10px 3px;
+    padding: 10px 14px;
+    color: var(--ink);
+    margin-top: 18px;
+  }
+  @container (max-width:350px) {
+    & .host {
+      flex-wrap: wrap;
+      padding: 14px;
+    }
+    & .host .meta {
+      display: flex;
+      gap: 16px;
+      width: 100%;
+      border-top: 1px solid var(--line);
+      padding-top: 10px;
+    }
+    & .slots {
+      grid-template-columns: repeat(2, 1fr);
+    }
+  }
+}
+.appointment-booking.bookingResult {
+  & .bookingSummary {
+    display: flex;
+    align-items: center;
+    gap: clamp(10px, 4cqi, 18px);
+    margin-bottom: 18px;
+  }
+  & .bookingSummary:has(+ .pbtn),
+  & .bookingHelp {
+    margin-bottom: 0;
+  }
+  & .bookingHelp {
+    gap: 18px;
+  }
+  & .bookingHelp p {
+    margin-top: 6px;
+    max-width: 50ch;
+  }
+  & .bookingPaper {
+    --paper: color-mix(in srgb, var(--brand) 4%, white);
+    color: var(--accentInk);
+    width: clamp(54px, 14cqi, 72px);
+    flex: none;
+    filter: drop-shadow(0 3px 3px var(--line));
+  }
+  @container (max-width: 415px) {
+    & .bookingHelp {
+      gap: 10px;
+      flex-direction: column;
+      text-align: center;
+    }
+  }
+  & .hw-cal-month {
+    color: var(--accentInk);
+  }
+  [data-theme="dark"] & .hw-cal-month {
+    color: color-mix(in srgb, var(--brand) 40%, var(--cal-ink));
+  }
+  & .bookingDay {
+    margin-top: 6px;
+    font-weight: 600;
+  }
+  & .bookingTime {
+    color: var(--sub);
+  }
+  & p b {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  & .savedQuestion {
+    margin-top: 18px;
+    border-radius: 14px;
+    background: var(--wash);
+  }
+  & .questionTrigger {
+    --agent-hover-shade: var(--tint);
+    --agent-text-muted: var(--sub);
+    min-height: 48px;
+    gap: 10px;
+    padding: 10px 16px;
+    border: 0;
+    border-radius: inherit;
+    font-weight: 600;
+  }
+  & .questionTrigger:focus-visible {
+    box-shadow: none;
+  }
+  & .savedQuestion p {
+    margin: 0;
+    padding: 6px 16px 16px;
+    white-space: pre-wrap;
+  }
+  & .bookingChanges {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px 10px;
+    margin-top: 18px;
+  }
+  & .textAction {
+    min-height: 44px;
+    margin-top: 18px;
+  }
+  & .bookingChanges .textAction {
+    width: auto;
+    padding-inline: 10px;
+    margin: 0;
+  }
+  @container (max-width: 350px) {
+    & .bookingSummary h1 {
+      font-size: 20px;
+    }
+    & .bookingDay,
+    & .bookingTime {
+      font-size: 14px;
+    }
+    & .bookingChanges .textAction {
+      padding-inline: 6px;
+    }
+  }
+  @container (max-width: 285px) {
+    & .bookingSummary h1 {
+      font-size: 18px;
+    }
+    & .bookingDay,
+    & .bookingTime {
+      font-size: 13px;
+    }
+  }
+  @container (max-width: 245px) {
+    & .bookingSummary {
+      flex-direction: column;
+      text-align: center;
+    }
+  }
+}
+.appointment-portal {
+  & .callCard {
+    padding: 18px;
+  }
+  & .callRow,
+  & .cancelled {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    text-align: left;
+  }
+  & .callText {
+    flex: 1;
+    display: grid;
+    gap: 3px;
+  }
+  & .callText b {
+    font-size: 17px;
+    letter-spacing: -0.025em;
+  }
+  & .callText span,
+  & .manage p,
+  & .callCard p {
+    color: var(--sub);
+    font-size: 14px;
+  }
+  & .callRow > svg {
+    color: var(--sub);
+  }
+  & .callActions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 17px;
+  }
+  & .callActions .pbtn {
+    flex: 1 1 auto;
+    width: auto !important;
+  }
+  & .manage {
+    padding: 18px 22px max(22px, env(safe-area-inset-bottom));
+  }
+  & .manage h2 {
+    font-weight: 600;
+    font-size: 22px;
+    letter-spacing: -0.03em;
+    margin: 0 24px 4px 0;
+  }
+  & .when {
+    margin: 18px 0 10px;
+    border-radius: 14px;
+    background: var(--tint);
+    padding: 15px;
+  }
+  & .when p {
+    margin-top: 4px;
+  }
+  & .question {
+    margin: 16px 0;
+    font-size: 15px;
+    white-space: pre-wrap;
+  }
+  & .manage button {
+    margin-top: 10px;
+    min-height: 44px;
+  }
+  & .cancelled {
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.appointment-booking, .appointment-portal) * {
+    transition: none !important;
+    animation: none !important;
+    translate: none !important;
+  }
+}
+[data-portal-motion="reduced"] :is(.appointment-booking, .appointment-portal) * {
+  transition: none !important;
+  animation: none !important;
+  translate: none !important;
+}
+.appointment-booking .month .agent-icon-btn {
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+}
+.appointment-booking .month .agent-icon-btn:hover:enabled {
+  background: var(--portal-glass-soft, rgba(255, 255, 255, 0.65));
+  box-shadow:
+    inset 0 0 0 1px var(--line),
+    0 3px 10px var(--line);
+  backdrop-filter: blur(10px);
+}
+.appointment-booking .month .agent-icon-btn:active:enabled {
+  background: var(--tint);
+}

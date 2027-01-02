@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import { revealTheme } from "@/components/ui/theme-reveal";
-import { ArrowLeft, ArrowCounterClockwise, Moon, Sun, CaretDown } from "@phosphor-icons/react";
+import { ArrowLeft, ArrowCounterClockwise, Moon, Sun, CaretDown, ListChecks } from "@phosphor-icons/react";
 import { WelcomeReceipt, ContinueWelcome } from "@/components/welcome/WelcomeProvider";
 import { FirstSaleReview } from "@/components/welcome/FirstSaleReview";
 import WelcomeFrame, { type StageActions } from "@/components/welcome/WelcomeFrame";
@@ -36,10 +36,10 @@ const chapters = [
 ] as const;
 // Use the film's own frame review so these stops play both ways and survive refresh.
 const stops: Partial<Record<string, number>> = {
-  "agency-email": 1216,
-  "progression-email": 1216,
-  deadline: 1944,
-  end: 4040,
+  "agency-email": 1136,
+  "progression-email": 1136,
+  deadline: 1632,
+  end: 3707,
 };
 export function WelcomeGallery() {
   const [query, setQuery] = useState<URLSearchParams | null>(null);
@@ -133,6 +133,9 @@ export function WelcomeGallery() {
           <CaretDown size={14} />
         </label>
         <span>Sample data only</span>
+        <a href="/dev/canonical?view=first-run" aria-label="First sale states" title="First sale states">
+          <ListChecks size={19} />
+        </a>
         <button aria-label="Switch review theme" onClick={(event) =>
           revealTheme(event.currentTarget, () => flushSync(() => changeTheme(!dark)))}>
           {dark ? <Sun /> : <Moon />}

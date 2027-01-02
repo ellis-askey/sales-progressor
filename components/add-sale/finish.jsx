@@ -83,7 +83,7 @@ export function Library({ book: b }) {
         {ico(CaretRight, 18)}
       </button>
       {!single && !r.live && (
-        <button className="round quiet" aria-label={"Remove draft for " + title(r.d)} onClick={() => A(r)}>
+        <button className="agent-icon-btn agent-icon-btn-md fgsh-tbx-refresh sale-icon" aria-label={"Remove draft for " + title(r.d)} onClick={() => A(r)}>
           {ico(Trash, 17)}
         </button>
       )}
@@ -532,7 +532,9 @@ export function Finish() {
   useLayoutEffect(() => {
     if (!r || !editing) return;
     const t = setTimeout(() => {
-      if (r.viewport && Math.abs(r.viewport - innerWidth) > 200) {
+      if (example?.focus) {
+        document.getElementById(example.focus)?.scrollIntoView({block:"center",behavior:"instant"});
+      } else if (r.viewport && Math.abs(r.viewport - innerWidth) > 200) {
         const n = document.getElementById(r.d._edit ? "slot-" + r.d._edit : r.panel || "working");
         if (n && r.scroll) n.scrollIntoView({ block: "center" });
       } else document.getElementById("scroller").scrollTop = r.scroll || 0;
@@ -593,6 +595,11 @@ export function Finish() {
     if (sheet !== "lost") pop("");
   }
   const [feedback, say] = useState("");
+  useEffect(() => {
+    if (!example?.create) return;
+    const timer = setTimeout(() => begin(), 450);
+    return () => clearTimeout(timer);
+  }, []);
   function begin(duplicateId) {
     if (busy.current) return;
     if (base.config.gate?.()) return;
@@ -691,13 +698,13 @@ export function Finish() {
                 {notice}
               </div>
             )}
-            <button className="round" aria-label="Back to editing" onClick={back}>
+            <button className="agent-icon-btn agent-icon-btn-md fgsh-tbx-refresh sale-icon" aria-label="Back to editing" onClick={back}>
               {ico(CaretLeft, 20)}
             </button>
             <h1 tabIndex={-1}>
               {entry === "welcome" ? "Your first sale" : out ? "Review handover" : "Review sale"}
             </h1>
-            <button className="round" aria-label="Save and close draft" onClick={leave}>
+            <button className="agent-icon-btn agent-icon-btn-md fgsh-tbx-refresh sale-icon" aria-label="Save and close draft" onClick={leave}>
               {ico(FloppyDisk, 20)}
             </button>
           </header>

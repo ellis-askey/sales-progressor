@@ -5,6 +5,7 @@ import { AnalyticsMetricsSpecimen, AnalyticsComparisonSpecimen, AnalyticsActivit
 import { ChainStepsSpecimen, ChainChecklistSpecimen, ChainSummaryCardSpecimen, ChainPortfolioCardSpecimen, ChainSetupCardSpecimen, ChainFreeCardSpecimen, ChainCheckInsCardSpecimen, ChainPushCardSpecimen } from "./ChainsCardSpecimens";
 import { FilesPortfolioCardSpecimen, FilesTableCardSpecimen } from "./FilesCardSpecimens";
 import { clientExamples } from "./client-library";
+import { sections as appointmentSections } from "./appointments/examples";
 import { ContextualPillExample, ClientCardSpecimen, WorkspacePreview } from "./ClientCardSpecimen";
 import { AgencySpecimen } from "./AgencySpecimen";
 import { ClientTeamSpecimen } from "./ClientTeamSpecimen";
@@ -637,11 +638,15 @@ const acceptanceReports: Record<string, { title: string; path: string; read: () 
 };
 
 export default async function CanonicalPage({ searchParams }: {
-  searchParams: Promise<{ view?: string; discipline?: string; source?: string; report?: string; inspect?: string; theme?: string; accent?: string; width?: string; role?: string; immersive?: string }>;
+  searchParams: Promise<{ view?: string; discipline?: string; source?: string; report?: string; inspect?: string; theme?: string; accent?: string; width?: string; role?: string; immersive?: string; area?: string; example?: string; state?: string }>;
 }) {
   if (!(await isExperimentalAppearanceAuthorized())) notFound();
 
   const params = await searchParams;
+  if(params.view==="first-run"){
+    const {FirstRunGallery}=await import("./FirstRunGallery");
+    return <FirstRunGallery/>;
+  }
   if(params.view==="add-sale"){
     const {SaleGallery}=await import("./SaleGallery");
     return <SaleGallery/>;
@@ -669,7 +674,10 @@ export default async function CanonicalPage({ searchParams }: {
   const { appColour } = await resolveAgentSession();
   let content = <ComponentsView view={view} />;
 
-  if (view === "foundations") {
+  if (view === "appointments") {
+    const { AppointmentGallery } = await import("./appointments/AppointmentGallery");
+    content = <AppointmentGallery initialArea={params.area} initialExample={params.example} initialState={params.state} />;
+  } else if (view === "foundations") {
     content = <FoundationsView />;
   } else if (view === "overlays") {
     content = <OverlaysView />;
@@ -684,7 +692,11 @@ export default async function CanonicalPage({ searchParams }: {
       title: source.title,
       content: <Markdown remarkPlugins={[remarkGfm]}>{await source.read().catch(() => "The source is unavailable in this checkout.")}</Markdown>,
     } : undefined;
+    const { AppointmentInspection } = await import("./appointments/AppointmentGallery");
     const registrations: CanonicalRegistration[] = [
+      ...appointmentSections.flatMap(({ cards }) => cards.map(({ id, title }) => ({
+        id, title, example: <AppointmentInspection id={id} />, kind: "Complete card" as const,
+      }))),
       ...specimens.map(({ id, title, example }) => ({ id, title, example, kind: "Component" as const })),
       ...clientCards.map(entry=>({id:entry.id,title:entry.title,example:<ClientCardSpecimen entry={entry}/>,kind:"Complete card" as const})),
       ...remindersCards.map(({ id, title, Component }) => ({ id, title, example: <Component />, kind: "Complete card" as const })),

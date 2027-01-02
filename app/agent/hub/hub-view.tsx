@@ -39,6 +39,10 @@ import { AgentFlagButton } from "@/components/agent/AgentFlagButton";
 import { EmailSetupPrompt } from "@/components/agent/EmailSetupPrompt";
 import { HubWelcome } from "./HubWelcome";
 import { prisma as welcomeDb } from "@/lib/prisma";
+import { directDiary } from "@/lib/services/appointments/direct";
+import { work as appointmentWork } from "@/lib/services/appointments/work";
+import { AppointmentWork } from "@/components/appointments/AppointmentWork";
+import { todayInLondon as appointmentDay } from "@/lib/todo/recurrence";
 import { scopeTransactionWhere } from "@/lib/security/access-scope";
 import { HubEmptyState } from "@/components/agent/HubEmptyState";
 import { ProgressionOwnerEmptyState } from "@/components/agent/ProgressionOwnerEmptyState";
@@ -639,7 +643,7 @@ async function HubCareSlot() {
 
 async function OperationalWorkspaceSlot({ ctx }: { ctx: Ctx }) {
   const canSeeUnassigned = !(ctx.isExternalProgressor && !ctx.isBusinessOwner);
-  const [reminders, diary, unassigned, relists, bookings, enquiries, weather, weatherPostcode] = await Promise.all([
+  const [reminders, diary, unassigned, relists, bookings, enquiries, weather, weatherPostcode, calls] = await Promise.all([
     readHubCard(getHubAttentionItems(ctx.vis)),
     readHubCard(getHubDiary(ctx.vis)),
     canSeeUnassigned ? readHubCard(getHubUnassignedFiles(ctx.vis)) : Promise.resolve([]),
@@ -648,10 +652,12 @@ async function OperationalWorkspaceSlot({ ctx }: { ctx: Ctx }) {
     readHubCard(getStalledEnquiries(ctx.vis)),
     readHubCard(getHubWeatherState(ctx.session.user.id)), // personal (user-level) location; never throws
     readHubCard(resolveWeatherPostcode(ctx.session.user.id)), // the saved postcode, to prefill inline edit
+    readHubCard(directDiary(welcomeDb,ctx.session)),
   ]);
   const signedPhotos = await getSignedUrlMap([
     ...(reminders ?? []).map((item) => item.transaction.photoStoragePath),
     ...(diary ?? []).map((item) => item.photoStoragePath),
+    ...(calls ?? []).map((item) => item.photoStoragePath),
     ...[unassigned, relists, bookings, enquiries].flatMap((items) =>
       (items ?? []).map((item) => item.photoStoragePath)),
   ]);
@@ -667,14 +673,16 @@ async function OperationalWorkspaceSlot({ ctx }: { ctx: Ctx }) {
         surveys={toSurveyRows(bookings ?? [], signedPhotos)}
         enquiries={toEnquiryRows(enquiries ?? [], signedPhotos)}
         diary={toDiaryEvents(diary ?? [], signedPhotos)}
+        calls={(calls ?? []).map(({photoStoragePath,...c}) => ({ ...c, photoUrl: photoStoragePath ? signedPhotos.get(photoStoragePath) ?? null : null }))}
         reminderPayloads={toReminderChasePayloads(reminders ?? [])}
         enquiryPayloads={toEnquiryChasePayloads(enquiries ?? [])}
         canAssign={canSeeUnassigned}
-        error={{ attention: !reminders || !relists, unassigned: !unassigned, surveys: !bookings, enquiries: !enquiries, diary: !diary }}
+        error={{ attention: !reminders || !relists, unassigned: !unassigned, surveys: !bookings, enquiries: !enquiries, diary: !diary || !calls }}
         weather={weather ?? { status: "error" }}
         weatherPostcode={weatherPostcode}
         dateISO={new Date().toISOString()}
       />
+      <AppointmentWork entries={await readHubCard(appointmentWork(welcomeDb,ctx.session))??[]} today={appointmentDay(new Date())}/>
     </SectionReveal>
   );
 }

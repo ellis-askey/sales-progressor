@@ -61,6 +61,13 @@ Three separate read-only reviewers verified GitHub revision eae66790. They revie
 - [x] Local production privacy rehearsal against e01a155e only. Reconciled four conflicting paths in a separate Git index, checked syntax across 17 files and ran the two relevant suites on the changed files (23 passed). The rehearsal remains separate from this branch.
 - [ ] Shared staging 522da54c still needs integration. The latest rehearsal identified 14 conflicting paths including vercel.json. Preserve the appointments worker and review branch deployment exclusion. Reconcile Help guide numbers and keep all stable IDs. Verify protected schema checks and outstanding migrations before any database change. Insufficient free space for a full build on this machine.
 
+### 2 January staging integration
+
+- [x] Merged production buyer protections into a separate checkout at 4c2e82a8. Removed a duplicate selection of the current buyer round during staging reconciliation. Preserved the appointment worker, buyer-specific note checks, preview sender action and both Help catalogues. The sign-in and catalogue follow-up review cleared the three targeted issues at 9e8ef63f.
+- [x] Fourteen suites passed 156 checks. Two additional deployment checks require verification only for the reviewed shared target and refuse drift before any command. The rehearsal on disposable PostgreSQL applied 3 appointment and 178 MCP migrations. Repeating the role install and replaying 170 private Help changes left four restrictive checks, no archive visibility, 644 private drafts and no publications. Prisma reported no model differences.
+- [x] The existing staging URL returned both OAuth discovery documents and refused an unauthenticated initialize request. Read-only comparison of 3,135 columns across 250 tables found one missing chain column. The activity privacy policy is also required. Keep unrelated staging objects and the existing migration history intact.
+- [ ] Integrate the retired channel, review the final GitHub revision and verify staging changes before moving the alias. Exercise both hosted assistants on synthetic accounts. No production release. Agency changes on existing sales-only connections remain a separate decision.
+
 ### Automatic chain update recipients
 
 - [x] [Task status](https://github.com/ellis-askey/sales-progressor/commit/d3936021) matched GitHub. W048. The [shared service](../../../lib/services/chain-neighbour-updates.ts) checks the progression company’s setting on its files. An agency’s switch controls its own files. The same rule applies at queue time and before sending. The existing ten-minute batch, daily expiry and excluded exchange and completion steps stay in place.

@@ -22,6 +22,8 @@ type EnrichedDef = Omit<MilestoneDefinition, "weight"> & {
 type Props = {
   def: EnrichedDef;
   transactionId: string;
+  /** A non-scoring step is restored by its owner, outside milestone reversal. */
+  restoreAction?: React.ReactNode;
   // Buyer name(s) for the mortgage modal's subtitle. Only used by the mortgage
   // steps; harmless elsewhere.
   buyerNames?: string[];
@@ -29,7 +31,7 @@ type Props = {
   partyNames?: PartyNameContext;
 };
 
-export function NotRequiredRow({ def, transactionId, buyerNames = [], partyNames }: Props) {
+export function NotRequiredRow({ def, transactionId, buyerNames = [], partyNames, restoreAction }: Props) {
   const [loading, setLoading] = useState(false);
   const [showMortgageModal, setShowMortgageModal] = useState(false);
   const displayName = partyNames ? personaliseStepName(def.name, def.code, partyNames) : def.name;
@@ -100,14 +102,14 @@ export function NotRequiredRow({ def, transactionId, buyerNames = [], partyNames
             <p style={{ fontSize: 10, color: "var(--agent-text-muted)", marginTop: 2 }}>{formatDate((def.completion?.notRequiredAt ?? def.completion?.completedAt) as Date)}</p>
           )}
         </div>
-        <button
+        {restoreAction ?? <button
           onClick={handleReinstate}
           disabled={loading}
           className="agent-link flex-shrink-0"
           style={{ fontSize: 11 }}
         >
           {loading ? "…" : "Reinstate"}
-        </button>
+        </button>}
       </div>
 
       {showMortgageModal && (

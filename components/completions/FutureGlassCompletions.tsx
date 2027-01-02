@@ -97,7 +97,8 @@ const sales = (n: number) => n + (n === 1 ? " sale" : " sales");
 const monthTitle = new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
 const monthAbbr = new Intl.DateTimeFormat("en-GB", { month: "short", timeZone: "UTC" });
 
-export function CompletionScheduleBoard({ dates, calendar, today, selected, onSelect, undated, overdueOnly }: {
+export function CompletionScheduleBoard({ dates, calendar, today, selected, onSelect, undated, overdueOnly, appointments = false }: {
+  appointments?: boolean;
   dates: string[];
   calendar: ReadonlyMap<string, number>;
   today: string;
@@ -170,27 +171,27 @@ export function CompletionScheduleBoard({ dates, calendar, today, selected, onSe
     return <button type="button" key={key} className={month ? "fgc-month-day" : "fgc-tile"}
       style={{ animationDelay: (month ? 0 : i * motionTokens.stagger.item) + "s" }}
       data-when={diff < 0 ? "late" : diff === 0 ? "now" : "next"}
-      aria-label={date(key) + ", " + sales(n) + ", " + status}
+      aria-label={date(key) + ", " + (appointments ? n + (n === 1 ? " call" : " calls") : sales(n)) + ", " + status}
       aria-current={diff === 0 ? "date" : undefined} aria-pressed={active} onClick={() => choose(key)}>
       {month ? <>{dt.getUTCDate()}<strong>{n}</strong></> : <>
         <span>{weekday.format(dt)}</span>
         <time dateTime={key}>{dt.getUTCDate()} <span>{monthAbbr.format(dt)}{key.slice(0,4) !== today.slice(0,4) && " ’" + key.slice(2,4)}</span></time>
-        <span><AnimatedNumber value={n} /> {n === 1 ? "sale" : "sales"}</span>
+        <span><AnimatedNumber value={n} /> {appointments ? (n === 1 ? "call" : "calls") : (n === 1 ? "sale" : "sales")}</span>
         <strong>{status}</strong>
       </>}
     </button>;
   };
   const paged = dates.length > capacity;
   const toggleLabel = first ? "Show scheduled dates" : "Show full calendar";
-  return <div className="fgc-board fg-surface-inset" ref={board} role="group" aria-label="Completion planner">
+  return <div className="fgc-board fg-surface-inset" ref={board} role="group" aria-label={appointments ? "Appointment calendar" : "Completion planner"}>
     <div className="fgc-board-head">
       <strong aria-live="polite">{first ? monthTitle.format(first) : "Scheduled dates"}
         {!first && paged && <small>{start + 1}–{start + visible.length} of {dates.length}</small>}
       </strong>
       {(first || paged) && <>
-        <button type="button" className="agent-icon-btn agent-icon-btn-md" aria-label={first ? "Previous month" : "Earlier completion dates"}
+        <button type="button" className="agent-icon-btn agent-icon-btn-md" aria-label={first ? "Previous month" : appointments ? "Earlier appointments" : "Earlier completion dates"}
           disabled={!first && !start} onClick={() => browse(-1)}><CaretLeft size={16} /></button>
-        <button type="button" className="agent-icon-btn agent-icon-btn-md" aria-label={first ? "Next month" : "Later completion dates"}
+        <button type="button" className="agent-icon-btn agent-icon-btn-md" aria-label={first ? "Next month" : appointments ? "Later appointments" : "Later completion dates"}
           disabled={!first && start + capacity >= dates.length} onClick={() => browse(1)}><CaretRight size={16} /></button>
       </>}
       {!!dates.length && <button type="button" key="toggle" className="agent-icon-btn agent-icon-btn-md" title={toggleLabel} aria-label={toggleLabel}
@@ -202,7 +203,7 @@ export function CompletionScheduleBoard({ dates, calendar, today, selected, onSe
     <div className="fgc-board-stage" ref={stage}>
       {!first && <div className="fgc-tiles">
         {visible.map(dayButton)}
-        {!dates.length && <p>{undated ? "No completion dates set yet" : "No active sales"}</p>}
+        {!dates.length && <p>{appointments ? "No calls scheduled" : undated ? "No completion dates set yet" : "No active sales"}</p>}
       </div>}
       {first && <div className="fgc-month-grid" key={month}>
         {["Mo","Tu","We","Th","Fr","Sa","Su"].map(label => <small key={label}>{label}</small>)}

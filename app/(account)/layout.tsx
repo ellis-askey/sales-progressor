@@ -17,6 +17,7 @@ import { resolveAgentSession } from "@/lib/agent-session";
 import { getAgencyDirectorStatus } from "@/lib/agency/director-status";
 import { prisma } from "@/lib/prisma";
 import { AccountShell } from "@/components/account/chrome/AccountShell";
+import { settingsAccess, settingsEnabled } from "@/lib/services/appointments/settings";
 import { brandThemeCss } from "@/lib/agent/brand-theme";
 import { IconModeProvider } from "@/components/icons/shim-core";
 import { ICON_MIGRATION_ENABLED } from "@/components/icons/flag";
@@ -39,6 +40,7 @@ export default async function AccountLayout({ children }: { children: React.Reac
     select: { image: true, name: true },
   });
   const displayName = userRecord?.name ?? session.user.name ?? "You";
+  const access = settingsEnabled() ? settingsAccess(session) : null;
 
   return (
     <>
@@ -48,6 +50,7 @@ export default async function AccountLayout({ children }: { children: React.Reac
       <style dangerouslySetInnerHTML={{ __html: brandThemeCss(brandColor) }} />
       <IconModeProvider mode={ICON_MIGRATION_ENABLED ? "solar" : "current"}>
         <AccountShell
+          appointmentAccess={access && !access.business ? access : null}
           role={role}
           agencyHasDirector={agencyHasDirector}
           displayName={displayName}

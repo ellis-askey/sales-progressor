@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { randomBytes } from "node:crypto";
 import { welcomePreview, welcomeTest } from "@/app/actions/welcome-examples";
 import { getSession, requireSession } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
@@ -58,6 +59,7 @@ function signedIn(account: object) {
 beforeEach(() => {
   jest.resetAllMocks();
   process.env = { ...env, EMAIL_SANDBOX_MODE: "false", DEV_EMAIL_REDIRECT: "",
+    UNSUBSCRIBE_SECRET: randomBytes(32).toString("hex"),
     UPSTASH_REDIS_REST_URL: "mock", UPSTASH_REDIS_REST_TOKEN: "mock" };
   signedIn(user);
   (welcomeContext as jest.Mock).mockResolvedValue(ctx);

@@ -1,4 +1,5 @@
 "use client";
+import { DocumentViewer } from "@/components/ui/DocumentViewer";
 import "./intake.css";
 import { flushSync } from "react-dom";
 import { revealTheme } from "@/components/ui/theme-reveal";
@@ -12,6 +13,7 @@ import { LabelInput } from "@/components/ui/LabelInput";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { ContactAvatar } from "@/components/ui/Avatar";
 import Segmented from "@/components/arc/segmented-control/segmented-control";
+import { GlassTabs } from "@/components/futureglass/liquid-glass/glass-tabs";
 import {
   CaretDown,
   Moon,
@@ -39,7 +41,6 @@ import {
   Camera,
   FileMagnifyingGlass,
   ArrowsOutSimple,
-  ArrowsInSimple,
   Briefcase,
   Trash,
   ArrowUUpLeft,
@@ -231,9 +232,10 @@ function Row({ label, Icon, onClick, hint, selected }) {
     </button>
   );
 }
-function Modal({ title, children, close, wide = false, sub = null, locked = false }) {
+function Modal({ title, children, close, wide = false, sub = null, locked = false, portalRef, status }) {
   const heading = React.useId();
-  const dlg = useRef(null);
+  const ownDialog = useRef(null);
+  const dlg = portalRef || ownDialog;
   useLayoutEffect(() => {
     const n = dlg.current;
     const vv = window.visualViewport;
@@ -277,8 +279,9 @@ function Modal({ title, children, close, wide = false, sub = null, locked = fals
             </h2>
             {sub && <p>{sub}</p>}
           </div>
+          {status && <span className="sale-saved" role="status">{ico(Check,16)} {status}</span>}
           {!locked && (
-            <button type="button" className="round quiet" aria-label="Close" onClick={close}>
+            <button type="button" className="agent-icon-btn agent-icon-btn-md fgsh-tbx-refresh sale-icon" aria-label="Close" onClick={close}>
               {ico(X, 20)}
             </button>
           )}
@@ -331,48 +334,12 @@ function Print({ source, field, index = 0 }) {
     </div>
   );
 }
-function Reader({ source, keyAt, close }) {
-  const [index, I] = useState(source.refs?.[keyAt]?.p || 0),
-    [zoom, Z] = useState(false);
-  const view = useRef(null);
-  const pages = source.pages;
-  useLayoutEffect(() => {
-    const win = view.current,
-      line = win?.querySelector(".flagged");
-    if (!win) return;
-    win.scrollTop = line ? line.offsetTop - win.clientHeight * 0.4 : 0;
-    win.scrollLeft = line ? line.offsetLeft - win.clientWidth * 0.32 : 0;
-  }, [index, zoom]);
+function Reader({ source, keyAt, close, book, memo }) {
   return (
-    <Modal title="Memorandum of sale" close={close} wide>
-      <div ref={view} tabIndex={0} aria-label="Original document" className={"viewer" + (zoom ? " enlarge" : "")}>
-        <Print source={source} field={keyAt} index={index} />
-      </div>
-      <div className="original-actions">
-        {pages.length > 1 ? (
-          <div className="pager">
-            <button className="round" aria-label="Previous page" disabled={!index} onClick={() => I(index - 1)}>
-              {ico(CaretLeft, 17)}
-            </button>
-            <span>
-              {index + 1} of {pages.length}
-            </span>
-            <button
-              className="round"
-              aria-label="Next page"
-              disabled={index === pages.length - 1}
-              onClick={() => I(index + 1)}
-            >
-              {ico(CaretRight, 17)}
-            </button>
-          </div>
-        ) : (
-          <span>{source.file}</span>
-        )}
-        <button className="round" aria-label={zoom ? "Zoom out" : "Zoom in"} onClick={() => Z(!zoom)}>
-          {ico(zoom ? ArrowsInSimple : ArrowsOutSimple, 19)}
-        </button>
-      </div>
+    <Modal title={source.file || "Memorandum of sale"} close={close} wide>
+      <DocumentViewer file={source.memo || memo || {name:source.file}} read={book.read} pages={source.pages.length}
+        initial={source.refs?.[keyAt]?.p || 0}
+        renderPage={index => <Print source={source} field={keyAt} index={index} />} />
     </Modal>
   );
 }
@@ -418,8 +385,25 @@ function Compare({ s, d, k, view }) {
     </button>
   );
 }
+function displayPrice(value) {
+  const raw = String(value ?? "").trim().replace(/^(?:GBP|£)\s*/i, "");
+  if (!raw) return "";
+  const [whole, ...fraction] = raw.split(".");
+  return "£" + [whole.replace(/\B(?=(\d{3})+$)/g, ","), ...fraction].join(".");
+}
 function Input({ label, k, d, change, type = "text", focus, price = false }) {
   const f = useRef(null);
+  const caret = useRef(null);
+  useLayoutEffect(() => {
+    if (caret.current === null) return;
+    const input = f.current.querySelector("input");
+    let pos = input.value.length;
+    for (let remaining = caret.current; remaining > 0 && pos > 1;) {
+      if (input.value[--pos] !== ",") remaining--;
+    }
+    input.setSelectionRange(pos, pos);
+    caret.current = null;
+  });
   useLayoutEffect(() => {
     const node = f.current?.querySelector("input");
     if (node) node.enterKeyHint = price ? "done" : "next";
@@ -438,22 +422,48 @@ function Input({ label, k, d, change, type = "text", focus, price = false }) {
         name={k}
         inputMode={price ? "decimal" : void 0}
         label={label}
-        value={d[k] || ""}
+        value={price ? displayPrice(d[k]) : d[k] || ""}
         onChange={(e) => {
           let v = e.target.value;
+          if (price) {
+            const pos = e.target.selectionStart ?? v.length;
+            const raw = v.trim().replace(/^(?:GBP|\u00a3)\s*/i, "");
+            if (e.nativeEvent.inputType === "insertFromPaste" && raw.includes(",") && moneyVal(raw) === null) return;
+            const clean = raw.replaceAll(",", "");
+            if (!/^\d*(?:\.\d*)?$/.test(clean)) return;
+            caret.current = v.slice(pos).replaceAll(",", "").length;
+            change({ ...d, [k]: clean });
+            return;
+          }
           change({ ...d, [k]: k === "pc" ? v.toUpperCase().slice(0, 10) : v.slice(0, 130) });
         }}
       />
     </div>
   );
 }
-function Details({ d, setD, type, close, src, initial }) {
+function Details({ d, setD, type, close, src, initial, book }) {
+  const tenureGroup = useRef(null);
+  const revealOptions = useRef(false);
   const [v, S] = useState(d),
     [msg, M] = useState(""),
     [field, H] = useState(initial || type),
     [compare, C] = useState(false);
   const person = roleRows.includes(type),
     role = km(type);
+  useLayoutEffect(() => {
+    if (!revealOptions.current) return;
+    revealOptions.current = false;
+    const group = tenureGroup.current;
+    const scroller = group?.closest(".sale-property-scroll");
+    if (!scroller) return;
+    const hidden = group.getBoundingClientRect().bottom - scroller.getBoundingClientRect().bottom;
+    if (hidden > 0) {
+      scroller.scrollBy({
+        top: hidden + 18,
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+      });
+    }
+  }, [v.tenure, v.share]);
   const done = (e) => {
     e.preventDefault();
     const price = moneyVal(v.price);
@@ -507,7 +517,7 @@ function Details({ d, setD, type, close, src, initial }) {
       requestAnimationFrame(() => node.scrollIntoView({ block: "nearest" }));
     }
   }, [compare]);
-  if (compare) return <Reader source={src} keyAt={field} close={() => C(false)} />;
+  if (compare) return <Reader book={book} memo={d.memo} source={src} keyAt={field} close={() => C(false)} />;
   return (
     <Modal
       title={
@@ -530,7 +540,7 @@ function Details({ d, setD, type, close, src, initial }) {
               ["street", "Street address"],
               ["town", "Town or city"],
               ["pc", "Postcode"],
-              ["price", "Agreed price (£)"],
+              ["price", "Agreed price"],
             ]
         ).map(([key, l]) => (
           <Input
@@ -548,17 +558,25 @@ function Details({ d, setD, type, close, src, initial }) {
           />
         ))}
         {!person && (
-          <div className="choice-group" onFocus={() => H("tenure")}>
+          <div ref={tenureGroup} className="choice-group" onFocus={() => H("tenure")}>
             <label>Tenure</label>
-            <Segmented
-              fullWidth
-              label="Tenure"
+            <GlassTabs
+              futureGlass
+              className="sale-tenure"
+              size="lg"
+              aria-label="Tenure"
               value={v.tenure}
-              onValueChange={(x) => S({ ...v, tenure: x, share: x === "Leasehold" && v.share })}
+              onValueChange={(x) => {
+                revealOptions.current = true;
+                S({ ...v, tenure: x, share: x === "Leasehold" && v.share });
+              }}
               options={["Freehold", "Leasehold"].map((t) => ({ value: t, label: t }))}
             />
             {v.tenure === "Leasehold" && (
-              <Toggle title="Share of freehold" value={v.share} on={(share) => S({ ...v, share })} />
+              <Toggle title="Share of freehold" value={v.share} on={(share) => {
+                revealOptions.current = !share;
+                S({ ...v, share });
+              }} />
             )}
             {v.tenure === "Freehold" && (
               <Toggle title="Managed freehold" value={v.managed} on={(managed) => S({ ...v, managed })} />
@@ -715,6 +733,8 @@ function FieldBox({
   onFocus = null,
   auto = "off",
   decimal = false,
+  errorId,
+  maxLength = 138,
 }) {
   const fieldRef = useRef(null),
     err = React.useId();
@@ -727,14 +747,14 @@ function FieldBox({
         : /(Phone|Fee)$/.test(name) || fieldRef.current.closest(".verify-form")
           ? "done"
           : "next";
-    if (msg) {
+    if (msg || errorId) {
       input.setAttribute("aria-invalid", "true");
-      input.setAttribute("aria-describedby", err);
+      input.setAttribute("aria-describedby", errorId || err);
     } else {
       input.removeAttribute("aria-invalid");
       input.removeAttribute("aria-describedby");
     }
-  }, [msg, name]);
+  }, [msg, name, errorId]);
   return (
     <div className="fieldbox" ref={fieldRef} onFocus={onFocus}>
       <LabelInput
@@ -748,7 +768,7 @@ function FieldBox({
         value={value || ""}
         type={kind}
         inputMode={decimal ? "decimal" : kind === "tel" ? "tel" : kind === "email" ? "email" : void 0}
-        onChange={(e) => on(e.target.value.slice(0, 138))}
+        onChange={(e) => on(e.target.value.slice(0, maxLength))}
       />
       {msg && (
         <p className="bad" role="alert" id={err}>
@@ -822,6 +842,7 @@ function Research() {
   );
 }
 function Search({ close, open, type, canonical }) {
+  const errorId = React.useId();
   const [code, set] = useState(""),
     [lookup2, find] = useState(""),
     [failed, fail] = useState(false),
@@ -865,15 +886,17 @@ function Search({ close, open, type, canonical }) {
   return (
     <Modal title="Find the property" close={close}>
       <form
-        className="fields finder-form"
+        className="finder-form"
         onSubmit={(e) => {
           e.preventDefault();
           T(true);
           if (full) e.currentTarget.querySelector("input").blur();
         }}
       >
+        <div className="postcode-entry">
         <FieldBox
           label="Property postcode"
+          errorId={tried && !full ? errorId : undefined}
           name="pc"
           auto="postal-code"
           value={code}
@@ -881,11 +904,11 @@ function Search({ close, open, type, canonical }) {
             set(v.toUpperCase().slice(0, 10));
             T(false);
           }}
-          msg={tried && !full ? "Enter a full postcode, such as HA5 3QP." : ""}
         />
         {!!code && (
           <button
-            className="wipe-search"
+            className="agent-icon-btn agent-icon-btn-sm wipe-search"
+            onMouseDown={(e) => e.preventDefault()}
             type="button"
             aria-label="Clear postcode"
             onClick={(e) => {
@@ -897,8 +920,9 @@ function Search({ close, open, type, canonical }) {
             {ico(X, 16)}
           </button>
         )}
+        </div>
       </form>
-      <div className="finder-space">
+      <div className="finder-space" aria-live="polite">
         {full && !ready ? (
           <Discovery />
         ) : ready && !opts.length ? (
@@ -907,12 +931,12 @@ function Search({ close, open, type, canonical }) {
               <Facade pc={postcode} />
             </div>
             <strong>{postcode}</strong>
-            {failed ? <><p>Address lookup is unavailable. You can still enter the street below.</p><button className="textact" type="button" onClick={()=>retry(n=>n+1)}>Try again</button></> : <p>No addresses found. Enter the street and we’ll keep this postcode.</p>}
+            {failed ? <><p>Address lookup is unavailable. You can still enter the address manually.</p><button className="textact" type="button" onClick={()=>retry(n=>n+1)}>Try again</button></> : <p>No addresses found. Check the postcode or enter the address manually.</p>}
           </div>
         ) : ready ? (
           <div key={lookup2} className="search-hit">
             <div className="lookup-title">
-              <span>{postcode}</span>
+              <span>{opts.length === 1 ? "1 address" : `${opts.length} addresses`}</span>
             </div>
             <div className="findlist">
               {opts.map((t) => {
@@ -932,10 +956,16 @@ function Search({ close, open, type, canonical }) {
             </div>
           </div>
         ) : (
-          <div className="lookup-prompt">{ico(MapPin, 18)}Enter the full postcode to see addresses.</div>
+          <div id={errorId} className={tried ? "bad" : "lookup-prompt"} role={tried ? "alert" : undefined}>
+            {tried ? "Enter a full postcode, such as HA5 3QP." : "Enter the full postcode to see matching addresses."}
+          </div>
         )}
       </div>
-      <Row Icon={NotePencil} label="Enter address manually" onClick={() => type(postcode)} />
+      <div className="address-alternative">
+        <Button type="button" variant="secondary" size="lg" onClick={() => type(postcode)}>
+          {ico(NotePencil, 18)} Enter address manually
+        </Button>
+      </div>
     </Modal>
   );
 }
@@ -951,7 +981,8 @@ function LivePlan({ d, fund }) {
       "Onward purchase",
       ["Seller’s purchase · " + (onward.street || "Address to follow")],
     ]);
-  const [expanded, toggle] = useState(false);
+  const {config} = useFile();
+  const [expanded, toggle] = useState(!!(config.canonical && config.specimen?.plan));
   const steps = groups.reduce((n, row) => n + row[2].length, 0);
   const planRoot = useRef(null);
   const previous = useRef(null);
@@ -2981,7 +3012,7 @@ export default function Sale({ config }) {
       started.current = true;
       const fixture = config.canonical && config.specimen;
       if (fixture?.home) {
-        fail("We couldn’t find a property on this copy. Try the original PDF.");
+        fail("We couldn’t identify the property address. Try the original PDF or a clearer photo.");
         U(fixture.home);
         return;
       }
@@ -3106,7 +3137,7 @@ export default function Sale({ config }) {
               </>
             ) : (
               <>
-                <button className="round" aria-label="Back to start" onClick={() => guard(() => reset())}>
+                <button className="agent-icon-btn agent-icon-btn-md fgsh-tbx-refresh sale-icon" aria-label="Back to start" onClick={() => guard(() => reset())}>
                   {ico(CaretLeft, 21)}
                 </button>
                 <ReadyHead
@@ -3124,12 +3155,12 @@ export default function Sale({ config }) {
           </div>
           <div className="tools">
             {home && (
-              <button type="button" className="round" aria-label="Close Add Sale" onClick={config.leave}>
+              <button type="button" className="agent-icon-btn agent-icon-btn-md fgsh-tbx-refresh sale-icon" aria-label="Close Add Sale" onClick={config.leave}>
                 {ico(X)}
               </button>
             )}
             {hasFile && !work && (
-              <button className="round" aria-label="Save and close draft" onClick={() => guard(() => reset())}>
+              <button className="agent-icon-btn agent-icon-btn-md fgsh-tbx-refresh sale-icon" aria-label="Save and close draft" onClick={() => guard(() => reset())}>
                 {ico(FloppyDisk)}
               </button>
             )}
@@ -3138,7 +3169,7 @@ export default function Sale({ config }) {
                 {mode === "wait" ? "Cancel" : "Skip animation"}
               </button>
             )}
-            <button className="round" aria-label={night ? "Light mode" : "Dark mode"} onClick={changeTheme}>
+            <button className="agent-icon-btn agent-icon-btn-md fgsh-tbx-refresh sale-icon" aria-label={night ? "Light mode" : "Dark mode"} onClick={changeTheme}>
               {ico(night ? Sun : Moon, 21)}
             </button>
           </div>
@@ -3196,10 +3227,10 @@ export default function Sale({ config }) {
         {modal === "verify" && (
           <Confirmation d={data} src={source} focus={target} close={close} edit={edit} patch={D} />
         )}
-        {modal === "check-original" && <Reader source={source} keyAt={target} close={() => U("verify")} />}
-        {modal === "original" && <Reader source={source} keyAt={target} close={close} />}
+        {modal === "check-original" && <Reader book={book} memo={data.memo} source={source} keyAt={target} close={() => U("verify")} />}
+        {modal === "original" && <Reader book={book} memo={data.memo} source={source} keyAt={target} close={close} />}
         {["manual", "property"].includes(modal) && (
-          <Details
+          <Details book={book}
             type={modal}
             src={source}
             initial={target || modal}
@@ -3209,11 +3240,16 @@ export default function Sale({ config }) {
           />
         )}
         {modal === "error" && (
-          <Modal title="We couldn’t read the memorandum" sub={err} close={close}>
-            <div className="rows">
-              <Row label="Choose another file" Icon={UploadSimple} onClick={upload} />
-              <Row label="Start with a postcode" Icon={MapPin} onClick={() => U("post")} />
-              <Row label="Enter manually" Icon={NotePencil} onClick={() => manual()} />
+          <Modal title="We couldn’t read this file" close={close}>
+            <div className="memo-recovery">
+              <p role="status">{err}</p>
+              <Button type="button" size="lg" onClick={upload}>
+                {ico(UploadSimple, 19)} Choose another file
+              </Button>
+              <div className="memo-alternatives">
+                <Button type="button" variant="ghost" onClick={() => U("post")}>{ico(MapPin, 18)} Use postcode</Button>
+                <Button type="button" variant="ghost" onClick={() => manual()}>{ico(NotePencil, 18)} Enter manually</Button>
+              </div>
             </div>
           </Modal>
         )}

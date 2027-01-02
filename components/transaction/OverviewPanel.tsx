@@ -119,6 +119,7 @@ type Props = {
   // the agency on a fully in-house (self-managed) sale too. Forwarded to the
   // ContactsSection intro-call gate.
   allowIntroCall?: boolean;
+  appointments?: import("@/lib/services/appointments/direct").DirectView[];
   isDirectorRole: boolean;
   currentUserId: string;
   // Session role string — passed to the chain drawer so internal staff can edit
@@ -181,6 +182,7 @@ export async function OverviewPanel({
   agencyId,
   isInternalStaff,
   allowIntroCall = false,
+  appointments,
   isDirectorRole,
   currentUserId,
   currentUserRole,
@@ -604,6 +606,7 @@ export async function OverviewPanel({
             contacts={clientContacts}
             isInternalStaff={isInternalStaff}
             allowIntroCall={allowIntroCall}
+            appointments={appointments}
             address={transaction.propertyAddress}
             portalViewDates={Object.fromEntries(
               clientContacts

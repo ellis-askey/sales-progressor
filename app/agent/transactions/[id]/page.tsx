@@ -9,6 +9,8 @@ import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { getAvatarPublicUrl } from "@/lib/supabase-storage";
 import { loadFilePageContext } from "@/lib/services/file-page-context";
+import { contactCalls, directEnabled } from "@/lib/services/appointments/direct";
+import { getExperimentalAppearanceState } from "@/lib/agent/experimental-appearance";
 import { OverviewPanel } from "@/components/transaction/OverviewPanel";
 import { ClientMortgageExpiryCard } from "@/components/transaction/ClientMortgageExpiryCard";
 import { TabEnter } from "@/components/transaction/TabEnter";
@@ -53,13 +55,15 @@ export default async function AgentTransactionOverviewPage({
   // Parallel: the viewer's avatar + this file's open enquiry loop (for the
   // always-visible enquiries row, critique #295) + mailbox-connected flags.
   const scope = getAccessScope(session);
-  const [me, enqRows, outlookCount, imapCount] = await Promise.all([
+  const [me, enqRows, outlookCount, imapCount, appointments] = await Promise.all([
     session.user.role === "superadmin"
       ? Promise.resolve(null)
       : prisma.user.findUnique({ where: { id: session.user.id }, select: { image: true } }).catch(() => null),
     getOpenEnquiries(scope, { transactionId: id }).catch(() => []),
     prisma.outlookConnection.count({ where: { userId: session.user.id, needsReconnect: false } }).catch(() => 0),
     prisma.imapConnection.count({ where: { userId: session.user.id } }).catch(() => 0),
+    directEnabled() ? getExperimentalAppearanceState(session).then(appearance =>
+      appearance.enabled || appearance.coreUniversal ? contactCalls(prisma,session,id) : []).catch(() => []) : [],
   ]);
   const currentUserImage = getAvatarPublicUrl(me?.image);
 
@@ -76,6 +80,7 @@ export default async function AgentTransactionOverviewPage({
     <TabEnter stage>
       <OverviewPanel
         transaction={transaction}
+        appointments={appointments}
         agencyId={session.user.agencyId}
         isInternalStaff={isInternalStaff}
         allowIntroCall={isInternalStaff || transaction.serviceType === "self_managed"}

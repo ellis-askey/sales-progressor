@@ -86,13 +86,14 @@ const WIDTH_PRESETS = [
 type WidthKey = (typeof WIDTH_PRESETS)[number]["key"];
 
 const pageIcons = {
-  hub: Layout, "client-care": Users, reminders: ListChecks, enquiries: Chats,
+  hub: Layout, appointments: CalendarCheck, "client-care": Users, reminders: ListChecks, enquiries: Chats,
   completions: CalendarCheck, clients: Handshake, todo: CheckSquare, updates: Bell,
   "automated-emails": EnvelopeSimple, files: Folder, chains: LinkSimple, analytics: ChartBar,
 };
 const standaloneViews = [
   { value: "auth", label: "Auth", Icon: SignIn },
   { value: "welcome", label: "Welcome", Icon: Sparkle },
+  { value: "first-run", label: "First sale states", Icon: ListChecks },
   { value: "add-sale", label: "Add sale", Icon: Sparkle },
   { value: "first-looks", label: "First looks", Icon: Sparkle },
 ];
@@ -175,7 +176,7 @@ export function CanonicalTheme({ children, view, initialTheme, initialAccent, in
   const [compare, setCompare] = useState(false);
   const [role, setRole] = useState<ViewerRole>((initialRole as ViewerRole) ?? "director");
   const [immersive, setImmersive] = useState(Boolean(initialImmersive));
-  const [dockOpen, setDockOpen] = useState(true);
+  const [dockOpen, setDockOpen] = useState(view !== "appointments");
   const dockRef = useRef<HTMLDivElement>(null);
   const [dockPos, setDockPos] = useState<{ left: number; top: number } | null>(null);
   const widthPx = WIDTH_PRESETS.find((w) => w.key === width)?.px ?? null;

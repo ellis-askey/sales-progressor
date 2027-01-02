@@ -84,7 +84,6 @@ export async function sendDueExchangeDayClientEmails(now: Date = new Date()): Pr
       exchangeDayClientMorningEmailAt: true, exchangeDayClientAuthorityEmailAt: true,
       clientEmailsPaused: true, activeBuyerRoundId: true, vendorEmailsPaused: true, purchaserEmailsPaused: true,
       agencyId: true,
-      activeBuyerRoundId: true,
       progressionBusinessId: true,
       agentUserId: true, assignedUserId: true,
       agency: { select: { name: true } },

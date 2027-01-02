@@ -288,6 +288,7 @@ export async function sendEmail({
   replyToConversationId,
   audienceBucket,
   outboundMessageId,
+  disableClickTracking,
 }: {
   // Single address, or several (the agent composer can address multiple people
   // on the To line). Non-deliverable/reserved addresses are filtered per-address.
@@ -303,6 +304,8 @@ export async function sendEmail({
   from?: string;
   replyTo?: string;
   attachments?: EmailAttachment[];
+  /** Keep private access links out of the click-tracking redirect service. */
+  disableClickTracking?: boolean;
   // Which audience bucket this send belongs to. When set AND that bucket is
   // switched off (platform kill switch), the send is skipped and a
   // SuppressedResult is returned. Omit = always send (default, unchanged).
@@ -388,6 +391,9 @@ export async function sendEmail({
     from: sendFrom,
     replyTo: sendReplyTo,
     ...(attachments && attachments.length ? { attachments } : {}),
+    ...(disableClickTracking
+      ? { trackingSettings: { clickTracking: { enable: false, enableText: false } } }
+      : {}),
     ...(tags.categories ? { categories: tags.categories } : {}),
     ...(Object.keys(customArgs).length ? { customArgs } : {}),
     ...(headers ? { headers } : {}),

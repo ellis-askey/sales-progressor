@@ -1,3 +1,5 @@
+import { buildGreeting } from "@/lib/portal-copy";
+import { agencyLogoHeaderHtml } from "@/lib/email/logo-header";
 import { buildPortalInviteEmail } from "@/lib/email/portal-invite";
 import { buildOutsourceIntroEmail } from "@/lib/emails/outsource-intro-template";
 import { buildChainOverview } from "@/lib/emails/chain-overview";
@@ -150,8 +152,8 @@ export function mailRender(c, item, design = c.mail.design, local = c.mail.copie
   const contact = k && corporate(d, k) ? d[k + "Rep"] || "" : item.who;
   const saleWord = k?.startsWith("buyer") ? "purchase" : "sale";
   const address = [d.street, d.town, d.pc].filter(Boolean).join(", "),
-    greeting = contact && !contact.includes("@") ? "Hi " + short(contact) + "," : "Hello,";
-  const from = name + " · " + sender;
+    greeting = buildGreeting(contact && !contact.includes("@") ? contact : null);
+  const from = name + " @ " + sender;
   const material = styleFor(design),
     frame = resolveStudioTheme(material);
   if (kind === "intro") {
@@ -165,7 +167,7 @@ export function mailRender(c, item, design = c.mail.design, local = c.mail.copie
       saleNoun: saleWord,
       whatsappUrl: c.mail.whatsappUrl ?? null,
     });
-    return { ...built, from: built.fromName };
+    return { ...built, from };
   }
   if (kind === "chain") {
     const built = buildChainOverview({
@@ -189,6 +191,7 @@ export function mailRender(c, item, design = c.mail.design, local = c.mail.copie
       portalUrl: "#portal",
       theme: resolveEmailTheme(material),
       studioTheme: resolveStudioTheme(material),
+      logoBand: agencyLogoHeaderHtml({logoUrl:design?.logoUrl,tileColor:design?.tileColor,scale:design?.logoScale,align:design?.logoAlign}),
       identityName: sender,
       logoUrl: design?.logoUrl,
       tileColor: design?.tileColor,

@@ -108,6 +108,8 @@ async function loadSettings(agencyId: string | null, member: BusinessMember | nu
         name: true,
         feeTier: true,
         logoPath: true,
+        logoScale: true,
+        logoAlign: true,
         logoTileColor: true,
         emailTheme: true,
         chaseEmailsEnabled: true,
@@ -139,6 +141,8 @@ async function loadSettings(agencyId: string | null, member: BusinessMember | nu
       theme: row.emailTheme,
       logoUrl: getAgencyLogoUrl(row.logoPath),
       tileColor: row.logoTileColor,
+      logoScale: row.logoScale,
+      logoAlign: row.logoAlign,
     },
   };
   const firms = await Promise.all(

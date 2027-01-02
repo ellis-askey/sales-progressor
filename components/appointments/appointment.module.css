@@ -1,0 +1,440 @@
+.camera {
+  position: relative;
+  display: inline-flex;
+  pointer-events: none;
+}
+/* Keep the fine strokes legible on the tinted circle as well as white.
+   The light theme's plain amber on the resting circle is only 2.8:1. */
+.camera > svg {
+  color: color-mix(in srgb, currentColor 85%, var(--agent-text-primary));
+}
+/* Keep the lens clear and separate the status from the camera body. */
+.camera:has(.cameraMark) > :first-child {
+  transform: translate(1px, -2px);
+}
+.cameraMark {
+  position: absolute;
+  left: -4px;
+  bottom: -4px;
+  border-radius: 50%;
+  background: var(--agent-surface-elevated);
+}
+.bookedDate {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 3px;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--agent-text-secondary);
+}
+.offer {
+  margin: 0 24px;
+  padding: 14px 0;
+  max-height: 58%;
+  flex: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  color: var(--gd-text);
+  font-size: 14px;
+  border-bottom: 1px solid var(--gd-border-strong);
+  container-type: inline-size;
+}
+.offerRow,
+.offerTitle,
+.offerButtons {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.offerRow {
+  justify-content: space-between;
+  gap: 10px;
+}
+.offerTitle {
+  gap: 12px;
+  flex-wrap: nowrap;
+  padding-left: 5px;
+  overflow-wrap: anywhere;
+}
+.offerTitle [role="status"] {
+  display: block;
+  font-size: 13px;
+  color: var(--gd-text2);
+}
+.inlinePicker,
+.days {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.inlinePicker {
+  padding: 14px 4px 3px;
+}
+.days {
+  max-height: min(38dvh, 380px);
+  align-items: start;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+}
+.inlinePicker .days {
+  /* Leave the manual URL, both actions and the script visible together. */
+  max-height: clamp(94px, calc(55dvh - 315px), 260px);
+}
+.days > [role="group"] > strong {
+  position: sticky;
+  top: -4px;
+  background: var(--gd-surface);
+  padding-block: 4px;
+  z-index: 1;
+}
+.days button {
+  scroll-margin-block-start: 34px;
+}
+.inlinePicker .offerButtons {
+  justify-content: flex-end;
+}
+@container (min-width: 560px) {
+  .inlinePicker .days {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container (max-width: 440px) {
+  .offerButtons {
+    width: 100%;
+    gap: 4px;
+  }
+  .offerButtons > button {
+    flex: auto;
+  }
+}
+/* In an auto-height sheet, 100% on the body can resolve to the full content
+   height. Let the scroll area shrink between the fixed header and footer. */
+:global(.gdw-panel--sheet) :global(.gdw-bodywrap):has(.drawer) {
+  display: flex;
+  flex-direction: column;
+}
+:global(.gdw-panel--sheet) :global(.gdw-body):has(> .drawer) {
+  height: auto;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.drawer,
+.stack,
+.drawer label {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+.drawer {
+  color: var(--gd-text);
+  font-size: 15px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  padding-bottom: 12px;
+  gap: 18px;
+}
+.drawer small,
+.facts dt {
+  display: block;
+  color: var(--gd-text2);
+  font-size: 13px;
+}
+.person,
+.row,
+.actions,
+.status,
+.schedule,
+.platform,
+.recipient,
+.time,
+.caption,
+.facts {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.person,
+.row {
+  justify-content: space-between;
+}
+.actions,
+.time,
+.facts {
+  flex-wrap: wrap;
+}
+.actions {
+  justify-content: flex-end;
+  gap: 8px;
+  width: 100%;
+}
+.identity {
+  flex: 1;
+  font-size: 17px;
+  line-height: 1.3;
+}
+.status {
+  font-size: 13px;
+  color: var(--gd-text2);
+  font-weight: 600;
+  gap: 8px;
+  overflow-wrap: normal;
+  flex: none;
+  max-width: 100%;
+}
+.meeting {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 12px 8px;
+  padding: 16px;
+  border: 1px solid var(--gd-border-strong);
+  border-radius: 18px;
+  background: var(--gd-nested);
+  font-variant-numeric: tabular-nums;
+}
+.schedule,
+.previous,
+.recipient,
+.meeting > strong {
+  grid-column: 1 / -1;
+}
+.schedule,
+.meeting > strong {
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--gd-border-strong);
+}
+.calendar {
+  flex: none;
+  display: grid;
+  text-align: center;
+  width: 56px;
+  border-radius: 13px;
+  background: var(--agent-surface-elevated);
+  box-shadow: 0 2px 6px #0000000c, 0 0 0 1px var(--gd-border-strong);
+  font-size: 23px;
+  font-weight: 600;
+  overflow: hidden;
+  padding-bottom: 2px;
+}
+.calendar span {
+  font-size: 12px;
+  line-height: 21px;
+  background: color-mix(in srgb, var(--gd-coral) 19%, transparent);
+}
+.time {
+  gap: 0 9px;
+  font-weight: 600;
+  font-size: 23px;
+  letter-spacing: -0.035em;
+}
+.time small {
+  font-weight: 500;
+  letter-spacing: normal;
+}
+.platform,
+.recipient {
+  font-size: 14px;
+}
+.platform img,
+.recipient svg {
+  flex: none;
+  object-fit: contain;
+}
+.platform img {
+  width: 24px;
+  height: 24px;
+}
+.recipient {
+  border-top: 1px solid var(--gd-border-strong);
+  padding-top: 12px;
+}
+.recipient svg {
+  margin: 0 3px;
+  color: var(--gd-text2);
+}
+.caption {
+  gap: 7px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.caption svg {
+  color: var(--gd-coral);
+}
+.drawer p {
+  margin: 0;
+}
+.note p,
+.question p {
+  margin-top: 5px;
+  white-space: pre-wrap;
+}
+.question p {
+  font-size: 17px;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+}
+.intro {
+  border-top: 1px solid var(--gd-border-strong);
+  padding-top: 10px;
+}
+.intro p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  margin-top: 6px;
+  font-size: 14px;
+  color: var(--gd-text2);
+}
+.facts {
+  margin: 12px 0 0;
+  column-gap: 32px;
+}
+.facts dd {
+  margin: 1px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.sections:empty {
+  display: none;
+}
+.section {
+  border-top: 1px solid var(--gd-border-strong);
+}
+.drawer .disclose {
+  min-height: 46px;
+  padding: 0 4px 0 0;
+  font-weight: 600;
+  font-size: 14px;
+}
+.section .stack {
+  display: grid;
+  gap: 8px;
+  padding: 4px 0 12px;
+  font-size: 14px;
+  color: var(--gd-text2);
+}
+.slots {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fill, minmax(78px, 1fr));
+}
+@media (max-width: 460px) {
+  .drawer {
+    gap: 14px;
+  }
+  .meeting {
+    padding: 13px;
+    grid-template-columns: 1fr;
+  }
+  .meeting > small {
+    margin-top: -5px;
+  }
+  .time {
+    font-size: 20px;
+  }
+  .person,
+  .row {
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .identity {
+    min-width: 84px;
+  }
+  .actions {
+    justify-content: stretch;
+  }
+  .actions > button {
+    flex: auto;
+  }
+}
+@media (max-width: 365px) {
+  .status {
+    width: 100%;
+    padding-left: 48px;
+  }
+  .time {
+    font-size: 17px;
+  }
+  .schedule {
+    gap: 8px;
+  }
+  .calendar {
+    width: 46px;
+  }
+  .facts {
+    gap: 10px 16px;
+  }
+}
+.drawer input,
+.inlinePicker input,
+.drawer textarea {
+  width: 100%;
+  min-width: 0;
+  font-size: 16px;
+}
+.drawer .candidate {
+  --foreground: var(--gd-text);
+  --text-secondary: var(--gd-text2);
+  height: auto;
+  border-radius: var(--agent-radius-md, 12px);
+  min-width: 0;
+  justify-content: flex-start;
+  text-align: left;
+  white-space: normal;
+  padding-block: 12px;
+}
+.candidate span:has(.contactChoice) {
+  width: 100%;
+}
+.contactChoice {
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  width: 100%;
+  min-width: 0;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.candidate small {
+  font-weight: 400;
+}
+.delivery {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  padding-left: 14px;
+  border-left: 3px solid var(--agent-warning);
+}
+.delivery p {
+  margin-top: 6px;
+  font-size: 14px;
+  color: var(--gd-text2);
+}
+/* The account shell and the portalled drawer expose different colour tokens.
+   Feed both into the shared Input, which owns its own focus and error states. */
+.field {
+  --foreground: var(--gd-text, var(--agent-text-primary));
+  --text-muted: var(--gd-text2, var(--agent-text-secondary));
+  --danger: var(--agent-danger);
+  --text-xs: 13px;
+  --space-2: 6px;
+  --surface: var(--agent-surface-elevated);
+  --border-strong: color-mix(in srgb, var(--foreground) 14%, transparent);
+  --radius-control: var(--agent-radius-md, 12px);
+  --control-height-md: 44px;
+  --text-field: 16px;
+  --space-3: 12px;
+  --duration-fast: 150ms;
+  --ease-standard: ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .field {
+    --duration-fast: 0ms;
+  }
+}

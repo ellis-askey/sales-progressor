@@ -31,6 +31,11 @@ export async function logActivity(
     return;
   }
 
+  await appendAudit(prisma, transactionId, content, actorId);
+}
+
+// Transactional callers have already excluded ghost operators under their locked scope.
+export async function appendAudit(db: Prisma.TransactionClient | PrismaClient, transactionId: string, content: string, actorId: string | null) {
   await Promise.all([
     db.outboundMessage.create({
       data: {
