@@ -395,8 +395,10 @@ async function main() {
       const { drainOutboundQueue } = await import("@/lib/email/outboundQueue");
       const drained = await drainOutboundQueue();
       const row = await prisma.outboundEmailQueue.findUniqueOrThrow({ where: { id: mailResult.queueId } });
-      check("The queue drain leaves one unsent email on hold with a correspondence record", drained.sent === 0 &&
-        drained.skipped === 1 && row.sentAt === null && row.errorAt === null && !!row.outboundMessageId);
+      check("Held mail stays outside the delivery batch and retains its correspondence record",
+        drained.sent === 0 && drained.failed === 0 && drained.skipped === 0 &&
+        row.emailType.startsWith("MCP_") && row.sentAt === null && row.errorAt === null &&
+        !!row.outboundMessageId && await prisma.outboundEmailQueue.count() === 1);
       const other = await login();
       if (process.argv.includes("--client-import")) {
         const { canReviewApproval } = await import("@/lib/mcp/http/review-access");
@@ -13679,9 +13681,14 @@ async function main() {
         !(await saveMail(shift, other.access_token)).executed &&
         !(await saveMail({ ...shift, date: toUKDateStr(future) })).executed);
       const checkMail = (id: string) => prisma.outboundEmailQueue.findUniqueOrThrow({ where: { id } });
-      check("Weekend rolls forward through the TSP calendar, once", (await saveMail(shift)).executed &&
-        (await checkMail(movable.id)).scheduledFor.getTime() === rollToWorkingDay(weekend).getTime() &&
-        !(await saveMail(shift)).executed);
+      const moved = await saveMail(shift);
+      const scheduled = (await checkMail(movable.id)).scheduledFor;
+      const londonClock = new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Europe/London", hour: "2-digit", minute: "2-digit", second: "2-digit",
+      });
+      check("Weekend rolls forward once to the UK opening time on the next working day",
+        moved.executed && toUKDateStr(scheduled) === toUKDateStr(rollToWorkingDay(weekend)) &&
+        londonClock.format(scheduled) === "08:00:00" && !(await saveMail(shift)).executed);
       const cancel = await mailChange(movable.id);
       assert(cancel.approvalRef);
       await prisma.outboundEmailQueue.update({ where: { id: movable.id }, data: { editedAt: new Date() } });
