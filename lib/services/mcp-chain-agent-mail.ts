@@ -9,7 +9,7 @@ import { canEditNodeIntel, canViewNodeIntel, viewerProgressesChainFromTxs } from
 import { ownershipFromLinkRow } from "@/lib/chain/stub-permissions";
 import { AGENT_RECIPIENT_GUIDANCE, TONE_GUIDANCE, TONE_KEY_MAP } from "@/lib/chase/guidance";
 import { extractFirstName, greetingName } from "@/lib/contacts/displayName";
-import { isNonDeliverableRecipient, isSuppressed, resolveSenderForTransaction } from "@/lib/email";
+import { classifyChainSendError, isNonDeliverableRecipient, isSuppressed, resolveSenderForTransaction } from "@/lib/email";
 import { sendAgentEmail } from "@/lib/email/agent-log";
 import { isAudienceBucketEnabled } from "@/lib/email/bucket-toggles";
 import { resolveEmailSignature } from "@/lib/email/signature";
@@ -191,7 +191,8 @@ export async function deliverAgentMail(d: Destination, mail: Outgoing,
   const result = await send({ ...mail, cc: mail.cc.length ? mail.cc : undefined, kind: "chain_neighbour_chase",
     userId: d.who.id, agencyId: d.sale.agencyId, transactionId: d.ref,
     meta: { chainLinkId: d.id, ...(d.exchange ? { exchangePush: true, claimed: d.claimed } : { direction: d.direction }),
-      ccCount: mail.cc.length || undefined } }).catch(() => null);
+      ccCount: mail.cc.length || undefined } }).catch(error => classifyChainSendError(error) === "not_sent" ? false : null);
+  if (result === false) return blocked("rejected");
   if (isSuppressed(result)) return blocked("suppressed");
   if (!result) return uncertain;
   const updated = await db.chainLink.updateMany({

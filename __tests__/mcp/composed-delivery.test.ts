@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { composeCheck } from "@/lib/email/compose-check";
 import { drainOutboundQueue } from "@/lib/email/outboundQueue";
 import { prisma } from "@/lib/prisma";
 import { sendEmail, sendChainEmail } from "@/lib/email";
@@ -18,6 +19,7 @@ jest.mock("@/lib/email", () => ({ sendEmail: jest.fn(), sendChainEmail: jest.fn(
 jest.mock("@/lib/integrations/mail/outbound-attachments", () => ({ storeOutboundEmailAttachments: async () => [] }));
 jest.mock("@/lib/services/mcp-onward-mail", () => ({ resolveNudgeDelivery: jest.fn() }));
 jest.mock("@/lib/services/mcp-composed-mail", () => ({ matchesReviewedCompose: jest.fn() }));
+jest.mock("@/lib/email/compose-check", () => ({ composeCheck: jest.fn() }));
 jest.mock("@/lib/services/mcp-controls", () => ({ isMcpDeliveryLive: jest.fn() }));
 jest.mock("@/lib/services/mcp-confirm/system-effects-runner", () => ({ processConfirmationEffects: async () => ({ claimed: 0 }) }));
 jest.mock("@/lib/services/mcp-confirm/client-notification", () => ({
@@ -58,7 +60,9 @@ test("a held composer row never reaches claim, provider or sent history", async 
 
 test("held mail has a separate recovery query and consumes no ordinary delivery slots", async () => {
   jest.mocked(isMcpDeliveryLive).mockResolvedValue(false);
-  (db.findMany as jest.Mock).mockResolvedValueOnce([]).mockResolvedValueOnce([{ ...row, sourceId: "tsp:compose" }]);
+  jest.mocked(composeCheck).mockResolvedValue("matches");
+  (db.findMany as jest.Mock).mockResolvedValueOnce([]).mockResolvedValueOnce([{ ...row,
+    sourceId: "compose:sample:sender:" + row.scheduledFor.getTime(), payload: { ...payload, recipientCheck: "matches" } }]);
   expect((await drainOutboundQueue()).sent).toBe(1);
   expect(db.findMany).toHaveBeenNthCalledWith(2, expect.objectContaining({
     take: 50, where: expect.objectContaining({ NOT: [
@@ -80,6 +84,25 @@ test.each([row, contactMail])("a receipt timeout never releases an accepted $ema
   expect((sendEmail as jest.Mock).mock.calls.length + (sendChainEmail as jest.Mock).mock.calls.length).toBe(1);
   expect(db.update).toHaveBeenCalledTimes(1);
   expect(db.update).toHaveBeenCalledWith(expect.objectContaining({ data: { sentAt: expect.any(Date) } }));
+});
+
+test("a withdrawn sale cannot send its pending client chase", async () => {
+  (prisma.contact.findUnique as jest.Mock).mockResolvedValue({ email: contactMail.recipientEmail, roleType: "vendor",
+    transaction: { status: "withdrawn" } });
+  (db.findMany as jest.Mock).mockResolvedValue([{ ...contactMail, emailType: "CLIENT_CHASE" }]);
+  expect((await drainOutboundQueue()).skipped).toBe(1);
+  expect(sendChainEmail).not.toHaveBeenCalled();
+  expect(db.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+    data: { errorAt: expect.any(Date), errorMessage: "withheld:sale_inactive" },
+  }));
+});
+test.each(["old", undefined])("withholds scheduled mail if the recipient check is stale or absent (%s)", async recipientCheck => {
+  jest.mocked(composeCheck).mockResolvedValue("current");
+  (db.findMany as jest.Mock).mockResolvedValue([{ ...row,
+    sourceId: "compose:sample:sender:" + row.scheduledFor.getTime(), payload: { ...payload, recipientCheck } }]);
+  expect((await drainOutboundQueue()).skipped).toBe(1);
+  expect(sendEmail).not.toHaveBeenCalled();
+  expect(log).not.toHaveBeenCalled();
 });
 
 test("a corrected contact address stops the scheduled send", async () => {
@@ -176,7 +199,9 @@ test("a reminder provider error cannot echo its private link into the queue or l
 });
 
 test("ordinary TSP scheduled mail remains independent of the assistant controls", async () => {
-  (db.findMany as jest.Mock).mockResolvedValue([{ ...row, sourceId: "compose:direct" }]);
+  jest.mocked(composeCheck).mockResolvedValue("confirmed");
+  (db.findMany as jest.Mock).mockResolvedValueOnce([]).mockResolvedValueOnce([{ ...row,
+    sourceId: "compose:sample:sender:" + row.scheduledFor.getTime(), payload: { ...payload, recipientCheck: "confirmed" } }]);
   jest.mocked(isMcpDeliveryLive).mockResolvedValue(false);
   expect((await drainOutboundQueue()).sent).toBe(1);
   expect(matchesReviewedCompose).not.toHaveBeenCalled();

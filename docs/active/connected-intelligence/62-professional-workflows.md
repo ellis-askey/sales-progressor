@@ -49,6 +49,12 @@ Three separate read-only reviewers verified GitHub revision eae66790. They revie
 - [x] 94 checks passed across seven focused suites, including expired sign-in, mixed recipient eligibility, a simulated receipt failure, claim contention and summer/winter timing. Private Help proposals only for W048, W069, W070, W113 and W114.
 - [ ] Recheck real queued mail on an isolated database and run simultaneous TSP and MCP sends with intercepted providers. Replay the latest private drafts, the agency import suite and the full browser journeys when disk space allows. Review the final integrated commit before any deployment.
 
+### Scheduled composer and chase recheck
+
+- [x] The follow-up review found four gaps. Native scheduled messages now bind the sender, file, buyer round, message, attachments and To, Cc and Bcc. Hold older unverifiable mail for review. Include pending compositions in buyer replacement checks. Block queued chases on inactive sales. A text edit preserves delivery times and requires one five-minute delivery window. A definite 4xx rejection allows a fresh chase. Ambiguous failures retain the reservation.
+- [x] Eight focused suites passed 102 checks with synthetic data including corrected addresses, returning buyers, all three address lists, pauses, changed attachments, withdrawn sales, different send dates, session expiry and the provider error classification. W018, W048, W067 and W070 have private proposals.
+- [ ] Verify the final branch with the real database role, concurrent sends and a test provider. Inspect held legacy mail before enabling delivery. Verify the merged former-buyer protections, full build and hosted journeys.
+
 ### Automatic chain update recipients
 
 - [x] [Task status](https://github.com/ellis-askey/sales-progressor/commit/d3936021) matched GitHub. W048. The [shared service](../../../lib/services/chain-neighbour-updates.ts) checks the progression company’s setting on its files. An agency’s switch controls its own files. The same rule applies at queue time and before sending. The existing ten-minute batch, daily expiry and excluded exchange and completion steps stay in place.

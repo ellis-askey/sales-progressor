@@ -9,7 +9,7 @@ import { assembleMilestoneDigest, collapseBilateralPairs, type MilestoneDigestPa
 import { groupByRecipient, decideSendForGroup, drainMilestoneDigestsForFile } from "@/lib/email/milestone-digest-drain";
 import { hashPayload } from "@/lib/mcp/actions/persistence";
 import { fileReply, FileRefusal } from "@/lib/mcp/actions/reviewed-file";
-import { cancelUpdates, editDigest, recordSentUpdates } from "./confirm-review-queue";
+import { cancelUpdates, editDigest, recordSentUpdates, sameDigestWindow } from "./confirm-review-queue";
 import { isMcpDeliveryLive } from "./mcp-controls";
 import { currentSale, liveWriter, reviewedState, reviewSaleChange, type SaleClient, type SaleDb } from "./mcp-reviewed-sale";
 import { checkNow } from "./pending-email";
@@ -83,7 +83,7 @@ async function groupFor(db: SaleDb, viewer: Viewer, contactId: string, rows: Row
     (who.role === "negotiator" && who.agencyId === sale.agencyId && sale.agentUserId === who.id) ||
     (who.role === "sales_progressor" && sale.assignedUserId === who.id);
   const view = { emailRef, recipient: person.name, role: person.roleType, address: rows[0].recipientEmail,
-    subject, text, canSend, canEdit: canSend && canEdit, combined: rows.length > 1, scheduledFor: rows.map(r => r.scheduledFor.toISOString()),
+    subject, text, canSend, canEdit: canSend && canEdit && sameDigestWindow(rows), combined: rows.length > 1, scheduledFor: rows.map(r => r.scheduledFor.toISOString()),
     edited: rows.some(r => r.editedAt !== null), steps: payloads.map(p => p.milestoneCode),
     removable: updates.map(({ line, emailRef }) => ({ line, emailRef })) };
   return { rows, view, updates, contactId, fingerprint: signature([rows, person, view]) };

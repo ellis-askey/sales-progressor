@@ -81,6 +81,7 @@ async function plan(db: Tx, ctx: Context, request: Request, executing = false) {
     where: { sentAt: null, errorAt: null, OR: [
       { recipientContact: { propertyTransactionId: file.id, roleType: "purchaser" } },
       { sourceId: file.id }, { sourceId: round.id },
+      { emailType: "AGENT_COMPOSE", payload: { path: ["transactionId"], equals: file.id } },
     ] }, select: { id: true },
   });
   if (queued) refuse("Review outstanding buyer or file emails in TSP before replacing the buyer. No messages were changed.");

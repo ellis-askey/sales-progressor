@@ -19,7 +19,7 @@ import { prisma } from "@/lib/prisma";
 import { claimAgentChase } from "@/lib/services/agent-chase-claim";
 import { getOnwardTrackerView } from "@/lib/services/onward";
 import { sendAgentEmail } from "@/lib/email/agent-log";
-import { isSuppressed, resolveSenderForTransaction } from "@/lib/email";
+import { classifyChainSendError, isSuppressed, resolveSenderForTransaction } from "@/lib/email";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { resolveEmailSignature } from "@/lib/email/signature";
@@ -514,7 +514,7 @@ export async function sendNeighbourChase(input: ChainRecipients & {
     agencyId: tx?.agencyId ?? null,
     transactionId: input.transactionId,
     meta: { chainLinkId: target.chainLinkId, direction: input.direction, ccCount: ccClients.length || undefined },
-  }).catch(() => null);
+  }).catch(error => classifyChainSendError(error) === "not_sent" ? undefined : null);
   if (isSuppressed(outcome) || outcome === undefined) {
     await prisma.mcpIdempotencyKey.deleteMany({ where: claim });
     return { ok: false, reason: "not_sent" };
@@ -843,7 +843,7 @@ export async function sendLinkChase(input: ChainRecipients & {
     agencyId: tx?.agencyId ?? null,
     transactionId: input.fileTransactionId,
     meta: { chainLinkId: target.chainLinkId, exchangePush: true, claimed: target.isClaimed, ccCount: ccClients.length || undefined },
-  }).catch(() => null);
+  }).catch(error => classifyChainSendError(error) === "not_sent" ? undefined : null);
   if (isSuppressed(outcome) || outcome === undefined) {
     await prisma.mcpIdempotencyKey.deleteMany({ where: claim });
     return { ok: false, reason: "not_sent" };

@@ -6,6 +6,13 @@ import { waitingMail } from "@/lib/email/pending-claim";
 // assistant. The caller checks the viewer and owns the transaction.
 export class QueueChanged extends Error {}
 
+// The digest job runs every five minutes. Milliseconds can differ for updates
+// entered together. Never change any row's delivery time to combine them.
+export function sameDigestWindow(rows: { scheduledFor: Date }[]) {
+  const tick = (row: typeof rows[number]) => Math.ceil(row.scheduledFor.getTime() / 300_000);
+  return rows.length > 0 && rows.every(row => tick(row) === tick(rows[0]));
+}
+
 type Db = Prisma.TransactionClient;
 type Caller = { id: string; name?: string | null };
 
@@ -109,14 +116,15 @@ export async function editDigest(db: Db, tx: { id: string }, actor: Caller, reci
 
   const now = new Date();
   const rowIds = rows.map(row => row.id).sort();
-  const scheduledFor = new Date(Math.max(...rows.map(row => row.scheduledFor.getTime())));
+  // A wording edit cannot change delivery times or combine different schedules.
+  if (!sameDigestWindow(rows)) throw new QueueChanged();
   for (const r of rows) {
     const p = (r.payload ?? {}) as Record<string, unknown>;
     const changed = await db.outboundEmailQueue.updateMany({
       where: { ...waitingMail, id: r.id },
       data: {
         payload: { ...p, digestOverride: { subject, text: bodyText, rowIds } },
-        scheduledFor, editedAt: now,
+        editedAt: now,
         editedById: actor.id,
       },
     });

@@ -9,11 +9,13 @@
 // the payload. See lib/email/outboundQueue.ts drain branch.
 
 import { prisma } from "@/lib/prisma";
+
 import type { Prisma } from "@prisma/client";
 
 export const AGENT_COMPOSE_TYPE = "AGENT_COMPOSE";
 
 export type ComposeQueuePayload = {
+  recipientCheck?: string;
   transactionId: string;
   saleLine1: string;
   to: string[];
@@ -40,6 +42,9 @@ export type ComposeQueuePayload = {
 };
 
 export async function enqueueComposedEmail(payload: ComposeQueuePayload, scheduledFor: Date): Promise<void> {
+  const { composeCheck } = await import("./compose-check");
+  const recipientCheck = await composeCheck(payload);
+  if (!recipientCheck) throw new Error("Review the sale and recipients before scheduling.");
   await prisma.outboundEmailQueue.create({
     data: {
       emailType: AGENT_COMPOSE_TYPE,
@@ -48,7 +53,7 @@ export async function enqueueComposedEmail(payload: ComposeQueuePayload, schedul
       sourceId: `compose:${payload.transactionId}:${payload.createdById}:${scheduledFor.getTime()}`,
       recipientEmail: payload.to[0],
       recipientUserId: payload.createdById, // the sender — see header note
-      payload: payload as unknown as Prisma.InputJsonValue,
+      payload: { ...payload, recipientCheck } as unknown as Prisma.InputJsonValue,
       scheduledFor,
     },
   });

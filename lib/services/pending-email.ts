@@ -38,7 +38,7 @@ export async function checkNow(db: Db, row: Row, saleId: string, rehearsal = fal
     where: { id: row.recipientContactId, propertyTransactionId: saleId },
     select: { id: true, name: true, roleType: true, email: true, buyerRoundId: true, unsubscribedAt: true, emailBouncedAt: true,
       emailsPausedAt: true, chasesPausedUntil: true, stepConfirmPausedAt: true,
-      transaction: { select: { isDemo: true, clientEmailsPaused: true, vendorEmailsPaused: true, purchaserEmailsPaused: true, activeBuyerRoundId: true,
+      transaction: { select: { isDemo: true, status: true, clientEmailsPaused: true, vendorEmailsPaused: true, purchaserEmailsPaused: true, activeBuyerRoundId: true,
         activeBuyerRound: { select: { createdAt: true, roundNumber: true } }, suppressPortalConfirmEmails: true,
         agency: { select: { stepConfirmEmailsEnabled: true } } } } },
   });
@@ -50,6 +50,9 @@ export async function checkNow(db: Db, row: Row, saleId: string, rehearsal = fal
   const [source, target] = row.sourceId.split(":");
   const round = contact.transaction.activeBuyerRound;
   const clientUpdate = ["CLIENT_CHASE", "MILESTONE_CONFIRMATION", "READY_TO_EXCHANGE", "COMPLETION_PACK", "OUTSOURCE_INTRO"].includes(row.emailType);
+  if (row.emailType === "CLIENT_CHASE" && contact.transaction.status !== "active") {
+    return rejected("withheld:sale_inactive", "This sale is no longer active. Nothing was sent.");
+  }
   if ((clientUpdate && source !== saleId) || (row.emailType === "CLIENT_CHASE" && target !== contact.id) ||
       (contact.roleType === "purchaser" && contact.buyerRoundId !== contact.transaction.activeBuyerRoundId) ||
       (round && round.roundNumber > 1 && row.createdAt < round.createdAt)) {

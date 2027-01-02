@@ -275,6 +275,19 @@ export async function drainOutboundQueue(): Promise<{
     if (record.emailType === AGENT_COMPOSE_TYPE) {
       const isNudge = assistantCompose && record.sourceId.startsWith("mcp-compose:nudge:");
       let reminder: { text: string; html: string; audienceBucket: import("./audience-buckets").AudienceBucket } | null = null;
+      if (!assistantCompose) {
+        const mail = record.payload as unknown as ComposeQueuePayload;
+        const { composeCheck } = await import("./compose-check");
+        const valid = mail.recipientCheck && mail.createdById === record.recipientUserId &&
+          record.sourceId === `compose:${mail.transactionId}:${mail.createdById}:${record.scheduledFor.getTime()}` &&
+          await composeCheck(mail) === mail.recipientCheck;
+        if (!valid) {
+          await prisma.outboundEmailQueue.updateMany({ where: pendingSnapshot(record),
+            data: { errorAt: now, errorMessage: "Withheld. Check the sale and recipients before scheduling again." } });
+          skipped++;
+          continue;
+        }
+      }
       if (assistantCompose) {
         const { isNonDeliverableRecipient } = await import("@/lib/email");
         const mail = record.payload as unknown as ComposeQueuePayload;
@@ -294,10 +307,10 @@ export async function drainOutboundQueue(): Promise<{
         }
       }
       const claim = await prisma.outboundEmailQueue.updateMany({
-        where: { id: record.id, sentAt: null, errorAt: null, ...(assistantCompose ? {
+        where: { id: record.id, sentAt: null, errorAt: null,
           scheduledFor: record.scheduledFor, sourceId: record.sourceId, recipientUserId: record.recipientUserId,
           payload: { equals: record.payload as Prisma.InputJsonValue },
-        } : {}) },
+        },
         data: { sentAt: now },
       });
       if (claim.count === 0) { skipped++; continue; }
@@ -437,7 +450,7 @@ export async function drainOutboundQueue(): Promise<{
       buyerRoundId: string | null;
       emailsPausedAt: Date | null;
       chasesPausedUntil: Date | null;
-      transaction: { activeBuyerRoundId: string | null; clientEmailsPaused: boolean; vendorEmailsPaused: boolean; purchaserEmailsPaused: boolean };
+      transaction: { status: string; activeBuyerRoundId: string | null; clientEmailsPaused: boolean; vendorEmailsPaused: boolean; purchaserEmailsPaused: boolean };
     } | null = null;
     if (record.recipientContactId) {
       recipientContact = await prisma.contact.findUnique({
@@ -447,7 +460,7 @@ export async function drainOutboundQueue(): Promise<{
           buyerRoundId: true,
           emailsPausedAt: true,
           chasesPausedUntil: true,
-          transaction: { select: { activeBuyerRoundId: true, clientEmailsPaused: true, vendorEmailsPaused: true, purchaserEmailsPaused: true } },
+          transaction: { select: { status: true, activeBuyerRoundId: true, clientEmailsPaused: true, vendorEmailsPaused: true, purchaserEmailsPaused: true } },
         },
       });
       if (
@@ -473,6 +486,14 @@ export async function drainOutboundQueue(): Promise<{
       await prisma.outboundEmailQueue.updateMany({
         where: pendingSnapshot(record),
         data: { errorAt: now, errorMessage: "suppressed:recipient_changed" },
+      });
+      skipped++;
+      continue;
+    }
+
+    if (record.emailType === "CLIENT_CHASE" && recipientContact?.transaction.status !== "active") {
+      await prisma.outboundEmailQueue.updateMany({
+        where: pendingSnapshot(record), data: { errorAt: now, errorMessage: "withheld:sale_inactive" },
       });
       skipped++;
       continue;
