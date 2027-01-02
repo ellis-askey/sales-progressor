@@ -1,6 +1,6 @@
 /** @jest-environment node */
 
-const properties = [
+const properties: { id: string; agencyId: string; propertyAddress: string; activeBuyerRoundId: string | null }[] = [
   { id: "sale", agencyId: "agency", propertyAddress: "5 Fixture Way", activeBuyerRoundId: null },
   { id: "other", agencyId: "agency", propertyAddress: "7 Fixture Way", activeBuyerRoundId: null },
   { id: "foreign", agencyId: "elsewhere", propertyAddress: "9 Fixture Way", activeBuyerRoundId: null },
@@ -22,6 +22,8 @@ function matches(row: Record<string, unknown>, where: Record<string, unknown>): 
 }
 
 const mockDb = {
+  // The send route checks recipients against previous-round buyers.
+  contact: { findMany: jest.fn(async (): Promise<{ email: string; buyerRoundId: string | null }[]> => []) },
   propertyTransaction: { findFirst: jest.fn(async ({ where }) => properties.find((property) => matches({ ...property, isDemo: false }, where)) ?? null) },
   chaseTask: {
     findFirst: jest.fn(async ({ where }) => [task, foreignTask].find((entry) => matches({
@@ -230,4 +232,17 @@ test("a genuine later chase (new operation) sends again", async () => {
   await postEmail(request({ ...payload, chaseOperationId: second }));
   expect(sendEmail).toHaveBeenCalledTimes(2); // distinct operation → fresh claim → real send
   expect(rows.size).toBe(2);
+});
+
+test.each([
+  { name: "blocks a previous-round buyer", rounds: ["old"], status: 409 },
+  { name: "allows a returning buyer who is also on the live round", rounds: ["old", "live"], status: 200 },
+])("chase email $name", async ({ rounds, status }) => {
+  properties[0].activeBuyerRoundId = "live";
+  mockDb.contact.findMany.mockResolvedValueOnce(rounds.map((buyerRoundId) => ({ email: "Buyer@fixture.invalid", buyerRoundId })));
+  try {
+    const res = await postEmail(request({ transactionId: "sale", toEmail: "buyer@fixture.invalid", messageText: "Update" }));
+    expect(res.status).toBe(status);
+    expect(sendEmail).toHaveBeenCalledTimes(status === 200 ? 1 : 0);
+  } finally { properties[0].activeBuyerRoundId = null; }
 });

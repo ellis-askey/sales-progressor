@@ -3,6 +3,7 @@ import { canReadTransaction } from "@/lib/security/access-scope";
 
 import { randomUUID } from "crypto";
 import { prisma } from "@/lib/prisma";
+import { isActiveRoundContact } from "@/lib/contacts/round-scope";
 import { resolveSolicitorContactForAgency } from "@/lib/services/solicitor-cc";
 import { scopeTransactionWhere, type AccessScope } from "@/lib/security/access-scope";
 import { TransactionStatus, ServiceType } from "@prisma/client";
@@ -778,15 +779,26 @@ export async function getChainV2(
     const clientRows = await prisma.contact
       .findMany({
         where: { propertyTransactionId: { in: prefillTxIds }, roleType: { in: ["vendor", "purchaser"] } },
-        select: { propertyTransactionId: true, name: true, phone: true, email: true, roleType: true },
+        select: { propertyTransactionId: true, name: true, phone: true, email: true, roleType: true, buyerRoundId: true },
         // Principals first (the real clients), then helpers/representatives, so the
         // first two we keep are the clients when present but a helper fills a spot.
         orderBy: [{ isPrincipal: "desc" }, { createdAt: "asc" }],
       })
       .catch(() => []);
+    // Active buyer round per prefill file, so a relisted neighbour contributes its
+    // CURRENT buyer — never the superseded (fallen-through) previous-round buyer.
+    const activeRoundByTx = new Map(
+      (await prisma.propertyTransaction
+        .findMany({ where: { id: { in: prefillTxIds } }, select: { id: true, activeBuyerRoundId: true } })
+        .catch(() => []))
+        .map((t) => [t.id, t.activeBuyerRoundId] as const),
+    );
     // Up to the first two people per side, so a joint pair both come through.
     const clientByTx = new Map<string, { vendor: PrefillContact[]; purchaser: PrefillContact[] }>();
     for (const c of clientRows) {
+      // Dead-round guard: skip a previous-round buyer so a neighbouring chain link
+      // is never prefilled with the fallen-through buyer's name/phone/email.
+      if (c.roleType === "purchaser" && !isActiveRoundContact({ roleType: "purchaser", buyerRoundId: c.buyerRoundId }, activeRoundByTx.get(c.propertyTransactionId) ?? null)) continue;
       const slot = clientByTx.get(c.propertyTransactionId) ?? { vendor: [], purchaser: [] };
       const pc: PrefillContact = { name: c.name?.trim() || null, phone: c.phone?.trim() || null, email: c.email?.trim() || null };
       if (c.roleType === "vendor" && slot.vendor.length < 2) slot.vendor.push(pc);

@@ -1,5 +1,6 @@
 import webpush from "web-push";
 import { prisma } from "@/lib/prisma";
+import { isActiveRoundContact } from "@/lib/contacts/round-scope";
 
 // VAPID keys must be set in env:
 //   VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT (mailto:...)
@@ -119,10 +120,23 @@ export async function pushToTransaction(
   only?: string[]
 ): Promise<void> {
   const audience = only && only.length ? new Set(only) : null;
+  // Dead-round guard: a relisted file keeps the superseded (fallen-through)
+  // buyer's Contact row — and their push subscription — on the OLD round. An
+  // unfiltered fan-out would alert that past buyer about the CURRENT buyer's
+  // sale (a wrong-client disclosure). We resolve the file's active round and drop
+  // any purchaser whose buyerRoundId no longer matches, mirroring the email
+  // drain's recipient_round_archived gate. Vendors (file-level) and the live
+  // buyer pass through. isActiveRoundContact is the single source of this rule.
+  const tx = await prisma.propertyTransaction.findUnique({
+    where: { id: transactionId },
+    select: { activeBuyerRoundId: true },
+  });
   const contacts = (await prisma.contact.findMany({
     where: { propertyTransactionId: transactionId },
-    select: { id: true, portalToken: true, roleType: true },
-  })).filter((c) => !audience || audience.has(c.id));
+    select: { id: true, portalToken: true, roleType: true, buyerRoundId: true },
+  }))
+    .filter((c) => isActiveRoundContact(c, tx?.activeBuyerRoundId ?? null))
+    .filter((c) => !audience || audience.has(c.id));
 
   await Promise.allSettled(
     contacts.map((c) =>

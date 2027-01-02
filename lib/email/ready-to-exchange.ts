@@ -15,6 +15,7 @@
 import { prisma } from "@/lib/prisma";
 import { enqueueEmail } from "@/lib/email/outboundQueue";
 import { greetingFirstName } from "@/lib/contacts/displayName";
+import { isActiveRoundContact } from "@/lib/contacts/round-scope";
 import { preheader } from "@/lib/email/preheader";
 import { resolveAgencySenderForTransaction } from "@/lib/email/agency-sender";
 import { resolveEmailTheme, type EmailTheme } from "@/lib/email/brand-theme";
@@ -80,7 +81,7 @@ export async function maybeSendReadyToExchangeEmail(transactionId: string): Prom
       contacts: {
         where: { roleType: { in: ["vendor", "purchaser"] } },
         // unsubscribedAt so a client who opted out of everything doesn't get it.
-        select: { id: true, name: true, email: true, roleType: true, unsubscribedAt: true },
+        select: { id: true, name: true, email: true, roleType: true, buyerRoundId: true, unsubscribedAt: true },
       },
     },
   });
@@ -116,6 +117,9 @@ export async function maybeSendReadyToExchangeEmail(transactionId: string): Prom
 
   for (const c of tx.contacts) {
     if (!c.email || c.unsubscribedAt) continue;
+    // Dead-round guard at source (the queue drain also backstops this, but we
+    // never enqueue for a superseded previous-round buyer in the first place).
+    if (!isActiveRoundContact(c, tx.activeBuyerRoundId)) continue;
     const first = greetingFirstName(c.name);
     const email = buildReadyToExchangeEmail({ first, address: tx.propertyAddress, agencyName, theme: emailTheme, studioTheme, identityName: brandName ?? agencyName, logoUrl, tileColor });
     await enqueueEmail({

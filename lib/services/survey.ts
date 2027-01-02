@@ -6,6 +6,7 @@ import { renderStudioEmail } from "@/lib/email/studio-render";
 import { resolveEmailTheme } from "@/lib/email/brand-theme";
 import { buildGreeting } from "@/lib/portal-copy";
 import { greetingFirstName } from "@/lib/contacts/displayName";
+import { isActiveRoundContact } from "@/lib/contacts/round-scope";
 
 export async function sendCompletionSurveys(transactionId: string): Promise<void> {
   const tx = await prisma.propertyTransaction.findUnique({
@@ -14,12 +15,13 @@ export async function sendCompletionSurveys(transactionId: string): Promise<void
       propertyAddress: true,
       serviceType: true,
       agencyId: true,
+      activeBuyerRoundId: true,
       agentUser: { select: { name: true } },
       assignedUser: { select: { name: true } },
       agency: { select: { name: true } },
       contacts: {
         where: { email: { not: null }, roleType: { in: ["purchaser", "vendor"] } },
-        select: { id: true, name: true, email: true, portalToken: true, roleType: true },
+        select: { id: true, name: true, email: true, portalToken: true, roleType: true, buyerRoundId: true },
       },
     },
   });
@@ -32,6 +34,9 @@ export async function sendCompletionSurveys(transactionId: string): Promise<void
 
   for (const contact of tx.contacts) {
     if (!contact.email || !contact.portalToken) continue;
+    // Dead-round guard: never send a "Congratulations on your purchase" survey to
+    // a superseded (fallen-through) buyer from a previous round on a relisted file.
+    if (!isActiveRoundContact(contact, tx.activeBuyerRoundId)) continue;
 
     const roleLabel = contact.roleType === "purchaser" ? "purchase" : "sale";
     const subject = `Congratulations on your ${roleLabel}. How was your experience?`;

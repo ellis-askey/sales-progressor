@@ -14,6 +14,7 @@ import type { Session } from "next-auth";
 import { getAccessScope, scopeOwnershipWhere } from "@/lib/security/access-scope";
 import { resolveSenderForTransaction } from "@/lib/email";
 import { solicitorToRecipient, recipientRoleLabel, type ChaseContact } from "@/lib/services/chase-recipients";
+import { isActiveRoundContact } from "@/lib/contacts/round-scope";
 import { applyAgencySolicitorOverrides } from "@/lib/services/solicitor-cc";
 
 export type ComposeRecipientKind = "vendor" | "purchaser" | "broker" | "solicitor" | "team" | "agent";
@@ -94,9 +95,10 @@ export async function getComposeContext(
       // The overseeing/submitting agent on an outsourced file (the customer-
       // agency agent). Emailable by internal staff / external progressors.
       agentUser: { select: { id: true, name: true, email: true, image: true } },
+      activeBuyerRoundId: true,
       contacts: {
         where: { email: { not: null } },
-        select: { id: true, name: true, email: true, roleType: true },
+        select: { id: true, name: true, email: true, roleType: true, buyerRoundId: true },
       },
       vendorSolicitorContact: { select: { id: true, name: true, email: true, phone: true, secondaryEmail: true } },
       vendorSolicitorFirm: { select: { name: true } },
@@ -112,6 +114,9 @@ export async function getComposeContext(
   // Clients (seller / buyer / broker).
   for (const c of tx.contacts) {
     if (!c.email || !CLIENT_ROLES.has(c.roleType)) continue;
+    // Dead-round guard: never offer a superseded (fallen-through) buyer from a
+    // previous round as a composable recipient on a relisted file.
+    if (!isActiveRoundContact(c, tx.activeBuyerRoundId)) continue;
     recipients.push({
       id: c.id,
       name: c.name,
