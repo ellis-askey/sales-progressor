@@ -16,6 +16,7 @@
 // Spec: docs/active/chain-agent-chase/00-spec.md Part C.
 
 import { prisma } from "@/lib/prisma";
+import { claimAgentChase } from "@/lib/services/agent-chase-claim";
 import { getOnwardTrackerView } from "@/lib/services/onward";
 import { sendAgentEmail } from "@/lib/email/agent-log";
 import { isSuppressed, resolveSenderForTransaction } from "@/lib/email";
@@ -497,6 +498,9 @@ export async function sendNeighbourChase(input: ChainRecipients & {
 
   const ccClients = await verifiedCopies(input, input.transactionId, input.direction, target.neighbourAgentEmail);
   if (!ccClients) return { ok: false, reason: "recipient_changed" };
+  if (!tx?.agencyId) return { ok: false, reason: "recipient_changed" };
+  const claim = await claimAgentChase(prisma, target.chainLinkId, target.lastChasedAt, input.user.id, tx.agencyId);
+  if (!claim) return { ok: false, reason: "unconfirmed" };
   const outcome = await sendAgentEmail({
     to: target.neighbourAgentEmail,
     subject,
@@ -511,11 +515,14 @@ export async function sendNeighbourChase(input: ChainRecipients & {
     transactionId: input.transactionId,
     meta: { chainLinkId: target.chainLinkId, direction: input.direction, ccCount: ccClients.length || undefined },
   }).catch(() => null);
-  if (isSuppressed(outcome) || outcome === undefined) return { ok: false, reason: "not_sent" };
+  if (isSuppressed(outcome) || outcome === undefined) {
+    await prisma.mcpIdempotencyKey.deleteMany({ where: claim });
+    return { ok: false, reason: "not_sent" };
+  }
   if (!outcome) return { ok: false, reason: "unconfirmed" };
 
   await prisma.chainLink
-    .update({ where: { id: target.chainLinkId }, data: { lastAgentChasedAt: new Date() } })
+    .updateMany({ where: { id: target.chainLinkId, lastAgentChasedAt: target.lastChasedAt }, data: { lastAgentChasedAt: new Date() } })
     .catch(() => {}); // stamp is best-effort; the send already succeeded
 
   return { ok: true, toEmail: target.neighbourAgentEmail };
@@ -820,6 +827,9 @@ export async function sendLinkChase(input: ChainRecipients & {
 
   const ccClients = await verifiedCopies(input, input.fileTransactionId, target.direction, target.recipientEmail);
   if (!ccClients) return { ok: false, reason: "recipient_changed" };
+  if (!tx?.agencyId) return { ok: false, reason: "recipient_changed" };
+  const claim = await claimAgentChase(prisma, target.chainLinkId, target.lastChasedAt, input.user.id, tx.agencyId);
+  if (!claim) return { ok: false, reason: "unconfirmed" };
   const outcome = await sendAgentEmail({
     to: target.recipientEmail,
     subject,
@@ -834,11 +844,14 @@ export async function sendLinkChase(input: ChainRecipients & {
     transactionId: input.fileTransactionId,
     meta: { chainLinkId: target.chainLinkId, exchangePush: true, claimed: target.isClaimed, ccCount: ccClients.length || undefined },
   }).catch(() => null);
-  if (isSuppressed(outcome) || outcome === undefined) return { ok: false, reason: "not_sent" };
+  if (isSuppressed(outcome) || outcome === undefined) {
+    await prisma.mcpIdempotencyKey.deleteMany({ where: claim });
+    return { ok: false, reason: "not_sent" };
+  }
   if (!outcome) return { ok: false, reason: "unconfirmed" };
 
   await prisma.chainLink
-    .update({ where: { id: target.chainLinkId }, data: { lastAgentChasedAt: new Date() } })
+    .updateMany({ where: { id: target.chainLinkId, lastAgentChasedAt: target.lastChasedAt }, data: { lastAgentChasedAt: new Date() } })
     .catch(() => {});
 
   return { ok: true, toEmail: target.recipientEmail };

@@ -30,6 +30,7 @@
 // All bilateral codes (VM18/PM25, VM19/PM26, VM20/PM27) are filtered out
 // upstream by isClientChaseable (A6's allowlist).
 
+import { clientMailPaused } from "@/lib/email/client-mail-paused";
 import { prisma } from "@/lib/prisma";
 import { isClientChaseable } from "@/lib/chase/chaseable-milestones";
 import { isExchangeDayActive } from "@/lib/services/exchange-day";
@@ -229,10 +230,10 @@ export async function findDueClientChases(now: Date): Promise<DueChaseTuple[]> {
       exchangedAt: true,
       // Whole-file pause (AutomationStopModal "pause" choice + legacy
       // sync). Per-PERSON pausing moved to Contact.emailsPausedAt
-      // (2026-08-11 email-settings drawer) — the per-side
-      // vendorEmailsPaused / purchaserEmailsPaused columns are no longer
-      // read here.
-      clientEmailsPaused: true,
+      // and is checked alongside the file and party pause switches.
+
+
+      clientEmailsPaused: true, vendorEmailsPaused: true, purchaserEmailsPaused: true,
       // An external business can switch client chases off for its whole book
       // (business automation settings) — gated like the agency master toggle below.
       progressionBusinessId: true,
@@ -546,10 +547,10 @@ export async function findDueClientChases(now: Date): Promise<DueChaseTuple[]> {
       // Pause gates, most-specific last (2026-08-11 email-settings drawer):
       // agency-wide master toggle, whole-file pause (clientEmailsPaused,
       // the AutomationStopModal "pause" choice), then per-CONTACT pause
-      // (Contact.emailsPausedAt) checked inside the loop. The old per-side
-      // vendorEmailsPaused / purchaserEmailsPaused reads are replaced by
-      // the per-contact flag (backfilled at migration time).
-      const fileOff = transaction.clientEmailsPaused;
+      // (Contact.emailsPausedAt) checked inside the loop. A paused side
+      // also blocks delivery to new contacts added while it is paused.
+
+      const fileOff = clientMailPaused(transaction, side);
 
       // Fail-soft handback: the chase is due but the WHOLE recipient side is
       // unreachable (every contact on that side is blocked — no email, no

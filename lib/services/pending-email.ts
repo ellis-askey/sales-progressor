@@ -1,4 +1,6 @@
 import "server-only";
+import { clientMailPaused } from "@/lib/email/client-mail-paused";
+
 import type { OutboundEmailQueue, Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
@@ -36,7 +38,7 @@ export async function checkNow(db: Db, row: Row, saleId: string, rehearsal = fal
     where: { id: row.recipientContactId, propertyTransactionId: saleId },
     select: { id: true, name: true, roleType: true, email: true, buyerRoundId: true, unsubscribedAt: true, emailBouncedAt: true,
       emailsPausedAt: true, chasesPausedUntil: true, stepConfirmPausedAt: true,
-      transaction: { select: { isDemo: true, clientEmailsPaused: true, activeBuyerRoundId: true,
+      transaction: { select: { isDemo: true, clientEmailsPaused: true, vendorEmailsPaused: true, purchaserEmailsPaused: true, activeBuyerRoundId: true,
         activeBuyerRound: { select: { createdAt: true, roundNumber: true } }, suppressPortalConfirmEmails: true,
         agency: { select: { stepConfirmEmailsEnabled: true } } } } },
   });
@@ -56,7 +58,7 @@ export async function checkNow(db: Db, row: Row, saleId: string, rehearsal = fal
   if (contact.unsubscribedAt || contact.emailBouncedAt) {
     return rejected("suppressed:unsubscribed", "The recipient opted out or their address is unavailable. Nothing was sent.");
   }
-  if (contact.emailsPausedAt || contact.transaction.clientEmailsPaused ||
+  if (contact.emailsPausedAt || clientMailPaused(contact.transaction, contact.roleType) ||
       (row.emailType === "CLIENT_CHASE" && contact.chasesPausedUntil && contact.chasesPausedUntil > new Date())) {
     return rejected("suppressed:paused", "Emails are paused. Nothing was sent.");
   }

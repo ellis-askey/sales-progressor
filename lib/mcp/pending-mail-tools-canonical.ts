@@ -11,7 +11,8 @@ import { requestRetry, retryReference } from "@/lib/services/mcp-mail-retry";
 import { cancelComposition, scheduledCompositions } from "@/lib/services/mcp-composed-mail";
 import { deliveryFields, queueDelivery } from "@/lib/email/queue-delivery";
 import { toUKDateStr } from "@/lib/utils";
-import { rollToWorkingDay, isWorkingDay } from "@/lib/emails/working-hours";
+import { movedMailTime } from "@/lib/email/business-hours";
+import { editedDigest } from "@/lib/email/pending-claim";
 import { buildTxWhere, emailScopeForFiles } from "@/lib/services/automated-emails-scope";
 import { scopeTransactionWhere } from "@/lib/security/access-scope";
 import type { McpIdentityRow } from "@/lib/mcp/oauth/identity";
@@ -72,14 +73,15 @@ function describe(row: Queued, file: Files[number] | undefined) {
   if (!file || !contact || contact.propertyTransactionId !== file.id ||
     (contact.roleType === "purchaser" && contact.buyerRoundId !== file.activeBuyerRoundId)) return null;
   const claimed = row.scheduledFor.getUTCFullYear() >= 2999;
-  const controlled = row.emailType.startsWith("MCP_");
+  const grouped = editedDigest(row);
+  const controlled = grouped || row.emailType.startsWith("MCP_");
   return {
     emailRef: row.id, saleRef: file.id, address: file.propertyAddress,
     category: row.emailType, recipient: contact.name, email: row.recipientEmail, scheduledFor: row.scheduledFor.toISOString(),
     scheduledDay: toUKDateStr(row.scheduledFor), reviewRef: pendingReference(row, contact, file),
     canMove: !claimed && !controlled && row.scheduledFor.getTime() > Date.now(),
     canCancel: !claimed && !controlled,
-    restriction: controlled ? "Check the assistant delivery hold in TSP." : claimed ? "Check sending status in TSP." : null,
+    restriction: grouped ? "Review the combined email on the file to change these updates." : controlled ? "Check the assistant delivery hold in TSP." : claimed ? "Check sending status in TSP." : null,
   };
 }
 
@@ -101,8 +103,8 @@ async function prepare(tx: Tx, ctx: MailContext, request: Change) {
   if (moving !== !!date || (date && date <= toUKDateStr(new Date()))) {
     throw new FileRefusal("For a move choose tomorrow or later. For cancellation leave the date out.");
   }
-  const when = date ? rollToWorkingDay(new Date(date + "T00:00:00Z")) : null;
-  if (when && (!isWorkingDay(when) || when.getUTCFullYear() >= 2999)) throw new FileRefusal("Choose a working day.");
+  const when = date ? movedMailTime(date) : null;
+  if (date && !when) throw new FileRefusal("Choose a working day.");
   if (when?.getTime() === row.scheduledFor.getTime()) throw new FileRefusal("The email already has that scheduled time.");
   const rows = [
     { label: "Property", value: file.propertyAddress }, { label: "Recipient", value: summary.recipient },
@@ -122,6 +124,7 @@ async function prepare(tx: Tx, ctx: MailContext, request: Change) {
       const result = await tx.outboundEmailQueue.updateMany({
         where: { ...pendingWhere(files), id: row.id, recipientContactId: row.recipientContact!.id,
           recipientEmail: row.recipientEmail, editedAt: row.editedAt, emailType: row.emailType,
+          payload: { equals: row.payload as Prisma.InputJsonValue },
           scheduledFor: { equals: row.scheduledFor, ...(when ? { gt: new Date() } : {}) } },
         data: when ? { scheduledFor: when } : { errorAt: new Date(), errorMessage: "Cancelled by " + (ctx.identity.name || ctx.identity.email || "an agent") },
       });

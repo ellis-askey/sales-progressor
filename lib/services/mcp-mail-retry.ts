@@ -1,4 +1,6 @@
 import "server-only";
+import { clientMailPaused } from "@/lib/email/client-mail-paused";
+
 import type { OutboundEmailQueue, Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
@@ -45,7 +47,7 @@ async function plan(db: SaleDb, ctx: SaleClient, request: Request, dispatch?: { 
     userId: who.id, agencyId: who.agencyId, accessScope: ctx.scope, fileId: saleRef });
   const file = await db.propertyTransaction.findFirst({
     where: { AND: [{ id: sale.id }, scope] },
-    select: { clientEmailsPaused: true, suppressPortalConfirmEmails: true, agency: { select: { stepConfirmEmailsEnabled: true } } },
+    select: { clientEmailsPaused: true, vendorEmailsPaused: true, purchaserEmailsPaused: true, suppressPortalConfirmEmails: true, agency: { select: { stepConfirmEmailsEnabled: true } } },
   });
   const row = await db.outboundEmailQueue.findFirst({
     where: { id: emailRef, recipientUserId: null, recipientContact: { propertyTransactionId: sale.id },
@@ -58,7 +60,7 @@ async function plan(db: SaleDb, ctx: SaleClient, request: Request, dispatch?: { 
   if (!row || !file || !contact || !["vendor", "purchaser"].includes(contact.roleType) ||
       (contact.roleType === "purchaser" && contact.buyerRoundId !== sale.activeBuyerRoundId) ||
       !z.string().email().safeParse(row.recipientEmail).success || contact.email?.trim().toLowerCase() !== row.recipientEmail.toLowerCase() ||
-      contact.unsubscribedAt || contact.emailBouncedAt || contact.emailsPausedAt || file.clientEmailsPaused ||
+      contact.unsubscribedAt || contact.emailBouncedAt || contact.emailsPausedAt || clientMailPaused(file, contact.roleType) ||
       (contact.chasesPausedUntil && contact.chasesPausedUntil > new Date()) ||
       /^(?:cancel|suppressed|recipient_round_archived|no_recipient|withheld|notify:)/i.test(row.errorMessage?.trim() ?? "")) throw denied();
   if (!dispatch && (!row.errorAt || !row.errorMessage || retryReference(row) !== reviewRef)) throw denied();

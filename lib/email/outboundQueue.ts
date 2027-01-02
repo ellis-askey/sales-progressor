@@ -5,6 +5,7 @@
 import type { Prisma } from "@prisma/client";
 import * as Sentry from "@sentry/nextjs";
 import { prisma } from "@/lib/prisma";
+import { clientMailPaused } from "@/lib/email/client-mail-paused";
 import { PARKED, pendingSnapshot } from "@/lib/email/pending-claim";
 import { sendChainEmail, sendEmail, isUserEmailSuppressed, isContactEmailSuppressed, buildOutboundMessageId, isTransientSendError, isSenderIdentityError, MAX_SEND_RETRY_MS } from "@/lib/email";
 import { recordEvent } from "@/lib/command/events/write";
@@ -12,96 +13,8 @@ import { AGENT_COMPOSE_TYPE, type ComposeQueuePayload } from "@/lib/email/compos
 import { releaseReviewedRetry } from "@/lib/email/reviewed-retry";
 import { isMcpDeliveryLive } from "@/lib/services/mcp-controls";
 import { storeOutboundEmailAttachments } from "@/lib/integrations/mail/outbound-attachments";
-import { isHolidayOrClosureKey } from "@/lib/dates/closed-days";
-
-// ─── Business-hours scheduling ─────────────────────────────────────────────────
-
-function getLondonParts(d: Date) {
-  const dateFmt = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Europe/London",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  });
-  const hourFmt = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Europe/London",
-    hour: "2-digit",
-    hour12: false,
-  });
-  const weekdayFmt = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Europe/London",
-    weekday: "short",
-  });
-  const [yearStr, monthStr, dayStr] = dateFmt.format(d).split("-");
-  return {
-    year: parseInt(yearStr),
-    month: parseInt(monthStr) - 1, // 0-indexed for Date.UTC
-    day: parseInt(dayStr),
-    hour: parseInt(hourFmt.format(d)),
-    weekday: weekdayFmt.format(d), // "Mon"–"Sun"
-  };
-}
-
-// London "YYYY-MM-DD" key for the shared closed-day lookup.
-function londonKeyOf(parts: { year: number; month: number; day: number }): string {
-  return `${parts.year}-${String(parts.month + 1).padStart(2, "0")}-${String(parts.day).padStart(2, "0")}`;
-}
-
-// Is the business open on the London day these parts describe — Mon–Fri, not a
-// bank holiday, not inside a closure window (the Christmas shutdown)?
-function isOpenLondonDay(parts: { year: number; month: number; day: number; weekday: string }): boolean {
-  if (["Sat", "Sun"].includes(parts.weekday)) return false;
-  return !isHolidayOrClosureKey(londonKeyOf(parts));
-}
-
-// The next open business day strictly after `d`: skips weekends, bank holidays
-// AND closure windows. Bounded generously to clear the longest shutdown.
-function nextOpenDayAfter(d: Date): { year: number; month: number; day: number } {
-  let candidate = new Date(d.getTime() + 24 * 60 * 60 * 1000);
-  for (let i = 0; i < 20; i++) {
-    const parts = getLondonParts(candidate);
-    if (isOpenLondonDay(parts)) {
-      return { year: parts.year, month: parts.month, day: parts.day };
-    }
-    candidate = new Date(candidate.getTime() + 24 * 60 * 60 * 1000);
-  }
-  const parts = getLondonParts(candidate);
-  return { year: parts.year, month: parts.month, day: parts.day };
-}
-
-function getLondon8amUTC(year: number, month: number, day: number): Date {
-  // London is UTC+0 (GMT) or UTC+1 (BST) — 08:00 London = 07:00 or 08:00 UTC
-  for (const utcHour of [6, 7, 8]) {
-    const candidate = new Date(Date.UTC(year, month, day, utcHour, 0, 0));
-    const londonHour = parseInt(
-      new Intl.DateTimeFormat("en-CA", {
-        timeZone: "Europe/London",
-        hour: "2-digit",
-        hour12: false,
-      }).format(candidate),
-    );
-    if (londonHour === 8) return candidate;
-  }
-  return new Date(Date.UTC(year, month, day, 8, 0, 0));
-}
-
-export function scheduleForBusinessHours(now: Date): Date {
-  const OPEN = 8;
-  const CLOSE = 19;
-  const parts = getLondonParts(now);
-  const openToday = isOpenLondonDay(parts); // Mon–Fri, not a bank holiday, not a closure day
-
-  if (openToday && parts.hour >= OPEN && parts.hour < CLOSE) return now;
-
-  let target: { year: number; month: number; day: number };
-  if (!openToday || parts.hour >= CLOSE) {
-    target = nextOpenDayAfter(now);
-  } else {
-    // Open day, before 08:00 — use today at 08:00
-    target = { year: parts.year, month: parts.month, day: parts.day };
-  }
-  return getLondon8amUTC(target.year, target.month, target.day);
-}
+import { scheduleForBusinessHours } from "@/lib/email/business-hours";
+export { scheduleForBusinessHours };
 
 // ─── Enqueue ───────────────────────────────────────────────────────────────────
 
@@ -264,6 +177,22 @@ export async function drainOutboundQueue(): Promise<{
   failed: number;
 }> {
   const now = new Date();
+  const mcpDeliveryLive = await isMcpDeliveryLive();
+  // Held tests must never occupy the delivery budget. Recover missing history
+  // separately, since an intercepted message may still belong on the file.
+  if (!mcpDeliveryLive) {
+    try {
+      const repairs = await prisma.outboundEmailQueue.findMany({
+        where: { emailType: { startsWith: "MCP_" }, sentAt: null, errorAt: null,
+          scheduledFor: { lte: now }, outboundMessageId: null },
+        select: { id: true }, orderBy: { scheduledFor: "asc" }, take: 50,
+      });
+      if (repairs.length) {
+        const { ensureMcpCorrespondence } = await import("@/lib/services/mcp-comm-record");
+        for (const row of repairs) await ensureMcpCorrespondence(row.id).catch(() => undefined);
+      }
+    } catch { /* History recovery must not block ordinary mail. */ }
+  }
   const due = await prisma.outboundEmailQueue.findMany({
     where: {
       sentAt: null,
@@ -273,6 +202,10 @@ export async function drainOutboundQueue(): Promise<{
       // /api/cron/send-milestone-digests cron (digest assembly + send).
       // Excluded here to avoid double-processing under the hourly drain.
       emailType: { not: "MILESTONE_CONFIRMATION" },
+      ...(!mcpDeliveryLive && { NOT: [
+        { emailType: { startsWith: "MCP_" } },
+        { emailType: AGENT_COMPOSE_TYPE, sourceId: { startsWith: "mcp-compose:" } },
+      ] }),
     },
     // Oldest-scheduled first, so a backlog drains in order and a rotating set of
     // rows can't starve the queue (the batch was previously unordered).
@@ -285,7 +218,7 @@ export async function drainOutboundQueue(): Promise<{
   let failed = 0;
   // ADR-021: MCP-originated rows (emailType MCP_*) are HELD at this delivery boundary when
   // MCP delivery mode isn't live (fail-closed). Read once per drain. Non-MCP rows unaffected.
-  const mcpDeliveryLive = await isMcpDeliveryLive();
+
 
   for (const record of due) {
    // Canonical correspondence RECOVERY: ensure an MCP-originated row is recorded on the file
@@ -381,7 +314,7 @@ export async function drainOutboundQueue(): Promise<{
           messageId: p.outboundMessageId, inReplyTo: p.inReplyTo, references: p.references,
           replyToConversationId: p.replyToConversationId,
         });
-        if (assistantCompose && composeSendRes && typeof composeSendRes === "object" && "suppressedBucket" in composeSendRes) {
+        if (composeSendRes && typeof composeSendRes === "object" && "suppressedBucket" in composeSendRes) {
           await prisma.outboundEmailQueue.update({ where: { id: record.id },
             data: { sentAt: null, errorAt: now, errorMessage: "Withheld by the email audience setting." } });
           skipped++;
@@ -396,7 +329,10 @@ export async function drainOutboundQueue(): Promise<{
             ? (composeSendRes as { sendRoute?: string | null }).sendRoute!
             : (p.outboundMessageId ? "standard" : null);
         const sentAtNow = new Date();
-        await prisma.outboundEmailQueue.update({ where: { id: record.id }, data: { sentAt: sentAtNow } });
+        // The provider accepted the mail. The durable claim already has a
+        // timestamp. A receipt write failure must never release it for retry.
+        await prisma.outboundEmailQueue.update({ where: { id: record.id }, data: { sentAt: sentAtNow } })
+          .catch(() => console.error(`[compose receipt] retained claim id=${record.id}`));
         // File the sent attachments onto the property (same as send-now), and
         // keep metadata to mark the email on the timeline.
         const composeAttachmentMeta = await storeOutboundEmailAttachments(
@@ -496,27 +432,28 @@ export async function drainOutboundQueue(): Promise<{
     // (rather than tx.activeBuyerRoundId) — belt-and-braces against any
     // future regression of this gate.
     let recipientContact: {
+      email: string | null;
       roleType: string;
       buyerRoundId: string | null;
       emailsPausedAt: Date | null;
       chasesPausedUntil: Date | null;
-      transaction: { activeBuyerRoundId: string | null; clientEmailsPaused: boolean };
+      transaction: { activeBuyerRoundId: string | null; clientEmailsPaused: boolean; vendorEmailsPaused: boolean; purchaserEmailsPaused: boolean };
     } | null = null;
     if (record.recipientContactId) {
       recipientContact = await prisma.contact.findUnique({
         where: { id: record.recipientContactId },
         select: {
-          roleType: true,
+          email: true, roleType: true,
           buyerRoundId: true,
           emailsPausedAt: true,
           chasesPausedUntil: true,
-          transaction: { select: { activeBuyerRoundId: true, clientEmailsPaused: true } },
+          transaction: { select: { activeBuyerRoundId: true, clientEmailsPaused: true, vendorEmailsPaused: true, purchaserEmailsPaused: true } },
         },
       });
       if (
         recipientContact &&
         recipientContact.roleType === "purchaser" &&
-        recipientContact.buyerRoundId !== null &&
+
         recipientContact.buyerRoundId !== recipientContact.transaction.activeBuyerRoundId
       ) {
         await prisma.outboundEmailQueue.updateMany({
@@ -531,6 +468,16 @@ export async function drainOutboundQueue(): Promise<{
       }
     }
 
+    if (record.recipientContactId && (!recipientContact?.email ||
+        recipientContact.email.trim().toLowerCase() !== record.recipientEmail.toLowerCase())) {
+      await prisma.outboundEmailQueue.updateMany({
+        where: pendingSnapshot(record),
+        data: { errorAt: now, errorMessage: "suppressed:recipient_changed" },
+      });
+      skipped++;
+      continue;
+    }
+
     // Pause re-check at send time (client chase only). The chase is enqueued by
     // the morning cron but drained up to an hour later; if the file or the client
     // was paused in that window, honour it now rather than send a chase the agent
@@ -538,7 +485,7 @@ export async function drainOutboundQueue(): Promise<{
     if (
       record.emailType === "CLIENT_CHASE" &&
       recipientContact &&
-      (recipientContact.transaction.clientEmailsPaused ||
+      (clientMailPaused(recipientContact.transaction, recipientContact.roleType) ||
         recipientContact.emailsPausedAt !== null ||
         (recipientContact.chasesPausedUntil !== null && recipientContact.chasesPausedUntil > new Date()))
     ) {
@@ -577,6 +524,7 @@ export async function drainOutboundQueue(): Promise<{
       continue;
     }
 
+    let accepted = false;
     try {
       await sendChainEmail({
         to: record.recipientEmail,
@@ -603,11 +551,12 @@ export async function drainOutboundQueue(): Promise<{
         from:    typeof payload.from    === "string" ? payload.from    : undefined,
         replyTo: typeof payload.replyTo === "string" ? payload.replyTo : undefined,
       });
+      accepted = true;
       const sentAtNow = new Date();
       await prisma.outboundEmailQueue.update({
         where: { id: record.id },
         data: { sentAt: sentAtNow },
-      });
+      }).catch(() => console.error(`[queue receipt] retained claim id=${record.id}`));
       console.log(`[EMAIL_SENT] type=${record.emailType} to=${record.recipientEmail}`);
 
       // Activity-timeline mirror for client chases. The Activity tab reads
@@ -728,6 +677,11 @@ export async function drainOutboundQueue(): Promise<{
       }
       sent++;
     } catch (err: unknown) {
+      if (accepted) {
+        console.error(`[queue history] retained claim id=${record.id}`);
+        sent++;
+        continue;
+      }
       const message = err instanceof Error ? err.message : "send error";
 
       // Fix 6: a verified-sender lapse (403) shouldn't strand the message. If a

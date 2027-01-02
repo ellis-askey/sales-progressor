@@ -5,6 +5,26 @@ import { Prisma, type PrismaClient, type OutboundEmailQueue } from "@prisma/clie
 export const PARKED = new Date("2999-12-31T00:00:00.000Z");
 export const waitingMail = { sentAt: null, errorAt: null, scheduledFor: { lt: PARKED } } as const;
 
+// An edited email belongs to the complete set of steps the person reviewed.
+export function editedDigest(row: Pick<OutboundEmailQueue, "emailType" | "payload">) {
+  return row.emailType === "MILESTONE_CONFIRMATION" && !!row.payload &&
+    typeof row.payload === "object" && "digestOverride" in row.payload;
+}
+
+export function completeDigest(rows: Pick<OutboundEmailQueue, "id" | "emailType" | "payload">[]) {
+  if (!rows.some(editedDigest)) return true;
+  if (rows.length < 2 || !rows.every(editedDigest)) return false;
+  const ids = rows.map(row => row.id).sort();
+  const override = (row: typeof rows[number]) => (row.payload as Prisma.JsonObject).digestOverride as Prisma.JsonObject | null;
+  const first = override(rows[0]);
+  return !!first && typeof first.subject === "string" && !!first.subject.trim() &&
+    typeof first.text === "string" && !!first.text.trim() && rows.every(row => {
+      const draft = override(row);
+      return !!draft && draft.subject === first.subject && draft.text === first.text &&
+        JSON.stringify(draft.rowIds) === JSON.stringify(ids);
+    });
+}
+
 export function pendingSnapshot(row: OutboundEmailQueue): Prisma.OutboundEmailQueueWhereInput {
   return {
     ...waitingMail, id: row.id, emailType: row.emailType, sourceId: row.sourceId,

@@ -1,5 +1,5 @@
 import "server-only";
-import { randomUUID } from "node:crypto";
+import { claimAgentChase } from "@/lib/services/agent-chase-claim";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { agencyUserHasSelfManagedFiles } from "@/lib/agent/self-managed-nav";
@@ -224,17 +224,13 @@ async function plan(db: SaleDb, ctx: SaleClient, input: ChainMail): Promise<Sale
       };
       if (!mail) throw unavailable();
       if (!d.live) return { note: "Held for testing. No email was sent or recorded as a chase.", result: blocked("intercepted_held") };
-      const claim = randomUUID();
-      const key = "agent-chase:" + hashPayload([d.id, d.last]);
-      const reserved = await db.mcpIdempotencyKey.createMany({
-        data: [{ id: claim, key, actorUserId: ctx.actor.userId, agencyId }], skipDuplicates: true,
-      });
-      if (!reserved.count) throw new FileRefusal("This agent chase was already attempted. Check delivery in TSP.");
+      const claim = await claimAgentChase(db, d.id, d.last, ctx.actor.userId, agencyId);
+      if (!claim) throw new FileRefusal("This agent chase was already attempted. Check delivery in TSP.");
       return { note: "Check the delivery and chase record below. Do not retry an uncertain result.", result: { delivery: "unconfirmed", sent: null, chaseRecorded: false },
         afterCommit: async () => {
           const result = await deliverAgentMail(d, mail, refresh);
           if (result.sent === false) {
-            await prisma.mcpIdempotencyKey.deleteMany({ where: { key, id: claim, actorUserId: ctx.actor.userId, agencyId } });
+            await prisma.mcpIdempotencyKey.deleteMany({ where: claim });
           }
           await recordPersistentAudit(ctx.mcp, { actorUserId: ctx.actor.userId, agencyId, correlationId, saleId: d.ref,
             tool: "send_email", action: "chain_neighbour_chase", outcome: result.delivery,

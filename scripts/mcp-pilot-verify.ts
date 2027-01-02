@@ -11794,8 +11794,8 @@ async function main() {
         const rw = await tools();
         const ro = await tools(read);
         check("Enabled agency can see the two import actions only with write access",
-          rw.length === 131 && [list, preview, save].every(n => rw.includes(n)) &&
-          ro.length === 41 && ro.includes(list) && !ro.includes(preview) && !ro.includes(save) &&
+          rw.length === 130 && !rw.includes("get_billing") && [list, preview, save].every(n => rw.includes(n)) &&
+          ro.length === 40 && !ro.includes("get_billing") && ro.includes(list) && !ro.includes(preview) && !ro.includes(save) &&
           await hidden(read, preview, { sale }));
         const all = (await invoke(list, type, read)).steps as { code: string; prerequisites: string[]; paired: string | null }[];
         const cash = (await invoke(list, { ...type, purchaseType: "cash_buyer" })).steps as typeof all;

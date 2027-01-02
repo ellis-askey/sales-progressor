@@ -520,7 +520,8 @@ test("genuine browser round-trip: real login + TOTP -> OAuth -> bearer MCP -> hu
   const partial = await mcpClient(selected.access_token);
   try {
     const names = (await partial.listTools()).tools.map(t => t.name);
-    expect(names).toHaveLength(withImport ? 43 : 42);
+    expect(names).toHaveLength(withImport ? 42 : 41);
+    expect(names).not.toContain("get_billing");
     expect(names).toContain("get_sale_drafts");
     expect(names).not.toContain("preview_change_sale_draft");
     expect(names).toContain("get_personal_settings");

@@ -20,12 +20,12 @@
 jest.mock("@/lib/prisma", () => ({
   prisma: {
     outboundEmailQueue: { findMany: jest.fn(), updateMany: jest.fn() },
-    contact: { findUnique: jest.fn() },
+    contact: { findFirst: jest.fn() },
   },
 }));
 jest.mock("@/lib/email", () => ({
   sendEmail: jest.fn().mockResolvedValue(undefined),
-  isContactEmailSuppressed: jest.fn().mockResolvedValue(false),
+  isNonDeliverableRecipient: () => false,
   isTransientSendError: jest.fn().mockReturnValue(false),
   MAX_SEND_RETRY_MS: 24 * 60 * 60 * 1000,
 }));
@@ -48,7 +48,7 @@ const HOUR = 60 * 60 * 1000;
 function rowWith(createdAgoMs: number, scheduledAgoMs: number) {
   const now = Date.now();
   return {
-    id: "q1",
+    id: "q1", emailType: "MILESTONE_CONFIRMATION",
     recipientContactId: "c1",
     recipientEmail: "client@x.com",
     sourceId: "t1:VM1",
@@ -68,8 +68,8 @@ beforeEach(() => {
   jest.clearAllMocks();
   // Win the atomic claim by default, so a fresh row reaches the send.
   p.outboundEmailQueue.updateMany.mockResolvedValue({ count: 1 });
-  p.contact.findUnique.mockResolvedValue({
-    roleType: "vendor",
+  p.contact.findFirst.mockResolvedValue({
+    email: "client@x.com", roleType: "vendor",
     buyerRoundId: null,
     stepConfirmPausedAt: null,
     transaction: { activeBuyerRoundId: null, suppressPortalConfirmEmails: false },

@@ -1,7 +1,7 @@
 /** @jest-environment node */
 import { drainOutboundQueue } from "@/lib/email/outboundQueue";
 import { prisma } from "@/lib/prisma";
-import { sendEmail } from "@/lib/email";
+import { sendEmail, sendChainEmail } from "@/lib/email";
 import { isMcpDeliveryLive } from "@/lib/services/mcp-controls";
 import { resolveNudgeDelivery } from "@/lib/services/mcp-onward-mail";
 import { matchesReviewedCompose } from "@/lib/services/mcp-composed-mail";
@@ -10,10 +10,11 @@ jest.mock("@sentry/nextjs", () => ({ captureMessage: jest.fn() }));
 jest.mock("@/lib/command/events/write", () => ({}));
 jest.mock("@/lib/prisma", () => ({ prisma: {
   outboundEmailQueue: { findMany: jest.fn(), updateMany: jest.fn(), update: jest.fn() },
+  contact: { findUnique: jest.fn() },
   outboundMessage: { create: jest.fn() },
 } }));
-jest.mock("@/lib/email", () => ({ sendEmail: jest.fn(), isTransientSendError: () => false,
-  isNonDeliverableRecipient: () => false, MAX_SEND_RETRY_MS: 86400000 }));
+jest.mock("@/lib/email", () => ({ sendEmail: jest.fn(), sendChainEmail: jest.fn(), isTransientSendError: (err: Error) => err.message === "timeout",
+  isContactEmailSuppressed: async () => false, isNonDeliverableRecipient: () => false, MAX_SEND_RETRY_MS: 86400000 }));
 jest.mock("@/lib/integrations/mail/outbound-attachments", () => ({ storeOutboundEmailAttachments: async () => [] }));
 jest.mock("@/lib/services/mcp-onward-mail", () => ({ resolveNudgeDelivery: jest.fn() }));
 jest.mock("@/lib/services/mcp-composed-mail", () => ({ matchesReviewedCompose: jest.fn() }));
@@ -53,6 +54,42 @@ test("a held composer row never reaches claim, provider or sent history", async 
   expect(db.updateMany).not.toHaveBeenCalled();
   expect(sendEmail).not.toHaveBeenCalled();
   expect(log).not.toHaveBeenCalled();
+});
+
+test("held mail has a separate recovery query and consumes no ordinary delivery slots", async () => {
+  jest.mocked(isMcpDeliveryLive).mockResolvedValue(false);
+  (db.findMany as jest.Mock).mockResolvedValueOnce([]).mockResolvedValueOnce([{ ...row, sourceId: "tsp:compose" }]);
+  expect((await drainOutboundQueue()).sent).toBe(1);
+  expect(db.findMany).toHaveBeenNthCalledWith(2, expect.objectContaining({
+    take: 50, where: expect.objectContaining({ NOT: [
+      { emailType: { startsWith: "MCP_" } },
+      { emailType: "AGENT_COMPOSE", sourceId: { startsWith: "mcp-compose:" } },
+    ] }),
+  }));
+  expect(sendEmail).toHaveBeenCalledTimes(1);
+});
+
+const contactMail = { ...row, emailType: "READY_TO_EXCHANGE", recipientUserId: null,
+  recipientContactId: "contact", recipientEmail: "client@example.invalid", sourceId: "sale:contact" };
+test.each([row, contactMail])("a receipt timeout never releases an accepted $emailType", async mail => {
+  (prisma.contact.findUnique as jest.Mock).mockResolvedValue({ email: contactMail.recipientEmail, roleType: "vendor",
+    transaction: { activeBuyerRoundId: null } });
+  (db.findMany as jest.Mock).mockResolvedValue([mail]);
+  (db.update as jest.Mock).mockRejectedValueOnce(new Error("timeout"));
+  expect((await drainOutboundQueue()).sent).toBe(1);
+  expect((sendEmail as jest.Mock).mock.calls.length + (sendChainEmail as jest.Mock).mock.calls.length).toBe(1);
+  expect(db.update).toHaveBeenCalledTimes(1);
+  expect(db.update).toHaveBeenCalledWith(expect.objectContaining({ data: { sentAt: expect.any(Date) } }));
+});
+
+test("a corrected contact address stops the scheduled send", async () => {
+  (prisma.contact.findUnique as jest.Mock).mockResolvedValue({ email: "changed@example.invalid", roleType: "vendor" });
+  (db.findMany as jest.Mock).mockResolvedValue([contactMail]);
+  expect((await drainOutboundQueue()).skipped).toBe(1);
+  expect(sendChainEmail).not.toHaveBeenCalled();
+  expect(db.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+    data: { errorAt: expect.any(Date), errorMessage: "suppressed:recipient_changed" },
+  }));
 });
 
 test("a changed decision cannot reach the provider or become a sent message", async () => {

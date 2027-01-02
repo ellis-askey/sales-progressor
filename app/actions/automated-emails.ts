@@ -12,9 +12,9 @@ import { requireSession } from "@/lib/session";
 import { releaseReviewedRetry } from "@/lib/email/reviewed-retry";
 import { getAccessScope, scopeOwnershipWhere } from "@/lib/security/access-scope";
 import { prisma } from "@/lib/prisma";
-import { waitingMail, PARKED } from "@/lib/email/pending-claim";
+import { editedDigest, pendingSnapshot, waitingMail, PARKED } from "@/lib/email/pending-claim";
 import { claimNow, dispatchNow } from "@/lib/services/pending-email";
-import { rollToWorkingDay } from "@/lib/emails/working-hours";
+import { movedMailTime } from "@/lib/email/business-hours";
 import { toUKDateStr } from "@/lib/utils";
 
 export type PendingActionResult = { ok: true; message: string } | { ok: false; error: string };
@@ -216,8 +216,8 @@ export async function getMessageForPreview(messageId: string): Promise<
 // on (sentAt null, errorAt null) so a row the drain has already sent or a
 // teammate has cancelled can't be moved. Weekend picks roll forward — the
 // drain only sends in working hours, so the stored date matches the real send
-// day. Stored as midnight UTC of the chosen day: before the UK morning drain
-// in both GMT and BST.
+// day. Start at 08:00 London time on the next open day.
+
 export async function movePendingEmail(emailId: string, dateISO: string): Promise<PendingActionResult> {
   const session = await requireSession();
   const scope = getAccessScope(session);
@@ -226,10 +226,15 @@ export async function movePendingEmail(emailId: string, dateISO: string): Promis
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateISO)) return { ok: false, error: "Pick a date." };
   if (dateISO <= toUKDateStr(new Date())) return { ok: false, error: "Pick a date from tomorrow onwards." };
 
-  const when = rollToWorkingDay(new Date(`${dateISO}T00:00:00Z`));
-  if (!Number.isFinite(+when) || when >= PARKED) return { ok: false, error: "Pick a valid date." };
-  const res = await prisma.outboundEmailQueue.updateMany({
+  const when = movedMailTime(dateISO);
+  if (!when || when >= PARKED) return { ok: false, error: "Pick a valid date." };
+  const row = await prisma.outboundEmailQueue.findFirst({
     where: { id: emailId, ...waitingMail, recipientContact: { propertyTransactionId: txId } },
+  });
+  if (!row) return { ok: false, error: "This email is being sent or is no longer pending." };
+  if (editedDigest(row)) return { ok: false, error: "Review the combined email on the file to change these updates." };
+  const res = await prisma.outboundEmailQueue.updateMany({
+    where: { ...pendingSnapshot(row), recipientContact: { propertyTransactionId: txId } },
     data: { scheduledFor: when },
   });
   if (res.count === 0) return { ok: false, error: "This email is being sent or is no longer pending." };
@@ -245,8 +250,13 @@ export async function cancelPendingEmail(emailId: string): Promise<PendingAction
   if (!txId) return { ok: false, error: "You don't have permission to change this email." };
 
   const who = session.user.name || session.user.email || "an agent";
-  const res = await prisma.outboundEmailQueue.updateMany({
+  const row = await prisma.outboundEmailQueue.findFirst({
     where: { id: emailId, ...waitingMail, recipientContact: { propertyTransactionId: txId } },
+  });
+  if (!row) return { ok: false, error: "This email is being sent or is no longer pending." };
+  if (editedDigest(row)) return { ok: false, error: "Review the combined email on the file to change these updates." };
+  const res = await prisma.outboundEmailQueue.updateMany({
+    where: { ...pendingSnapshot(row), recipientContact: { propertyTransactionId: txId } },
     data: { errorAt: new Date(), errorMessage: `Cancelled by ${who}` },
   });
   if (res.count === 0) return { ok: false, error: "This email is being sent or is no longer pending." };

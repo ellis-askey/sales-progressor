@@ -13,16 +13,15 @@
 //
 // Suppression: PR 2 bilateral pair-complete suppression runs at enqueue
 // time (sendRichMilestoneEmails) so the drain never sees a row for a
-// suppressed recipient. No re-evaluation here.
+// suppressed recipient. Recheck current contact details and pauses at handoff.
 
 import * as Sentry from "@sentry/nextjs";
 import { prisma } from "@/lib/prisma";
-import { claimDigest, pendingSnapshot, waitingMail } from "@/lib/email/pending-claim";
+import { claimDigest, completeDigest, pendingSnapshot, waitingMail } from "@/lib/email/pending-claim";
 import { checkNow } from "@/lib/services/pending-email";
 import { releasableMessages } from "@/lib/email/reviewed-retry";
-import { stepConfirmFileEmailsAllowed } from "@/lib/email/step-confirm-emails";
 import { sendEmail } from "@/lib/email";
-import { isContactEmailSuppressed, isTransientSendError, MAX_SEND_RETRY_MS } from "@/lib/email";
+import { isTransientSendError, MAX_SEND_RETRY_MS } from "@/lib/email";
 import { logAutomatedEmail } from "@/lib/services/portal";
 import { resolveAgencySenderForTransaction } from "@/lib/email/agency-sender";
 import { resolveEmailTheme, type EmailTheme } from "@/lib/email/brand-theme";
@@ -184,66 +183,29 @@ export async function drainMilestoneDigests(): Promise<DrainResult> {
   let suppressed = 0;
 
   for (const [contactId, rows] of grouped) {
-    // Suppression check (e.g. recipient hit Unsubscribe). Mark every
-    // row in the group as sentAt + errorMessage="suppressed:unsubscribed"
-    // so the digest semantics never produce a half-sent group.
-    let isSuppressed = false;
+    // Match Send now. Never deliver part of a group or redirect an old draft
+    // to a new address. If a check is unavailable, leave the group pending.
+    let reason: string | undefined = completeDigest(rows) ? undefined : "withheld:review_digest";
     try {
-      isSuppressed = await isContactEmailSuppressed(contactId);
+      const fileId = transactionIdFromSourceId(rows[0].sourceId);
+      for (const row of rows) {
+        if (!fileId || transactionIdFromSourceId(row.sourceId) !== fileId) {
+          reason = "suppressed:recipient_changed";
+          break;
+        }
+        const result = await checkNow(prisma, row, fileId);
+        if (!result.ok) { reason = result.code; break; }
+      }
     } catch {
-      // Defensive: treat suppression-check failure as not suppressed
-      // (better to send than to silently drop).
-      isSuppressed = false;
+      Sentry.captureMessage("Milestone recipient check unavailable", "warning");
+      continue;
     }
-    if (isSuppressed) {
+    if (reason) {
       await prisma.outboundEmailQueue.updateMany({
         where: { OR: rows.map(pendingSnapshot) },
-        data: { sentAt: now, errorMessage: "suppressed:unsubscribed" },
+        data: { errorAt: now, errorMessage: reason },
       });
       suppressed += rows.length;
-      continue;
-    }
-
-    // Phase-2 PR 3 (dead-round gate, mirrors PR 1.5 outboundQueue gate):
-    // if the recipient contact is a purchaser whose BuyerRound has been
-    // archived (sale fell through), skip the whole group's send. The
-    // milestone-confirmation digest is buyer-facing and shouldn't reach
-    // a dead buyer's inbox post-relist any more than the chase drain
-    // should. Mark every row in the group with errorAt + a structured
-    // errorMessage so the audit trail preserves them while preventing
-    // retry.
-    const recipientContact = await prisma.contact.findUnique({
-      where: { id: contactId },
-      select: {
-        roleType: true,
-        buyerRoundId: true,
-        stepConfirmPausedAt: true,
-        transaction: { select: { activeBuyerRoundId: true, suppressPortalConfirmEmails: true, agency: { select: { stepConfirmEmailsEnabled: true } } } },
-      },
-    });
-    // Step-confirmation toggles re-checked at send time (belt-and-braces —
-    // enqueue already skips paused recipients). Catches rows that were already
-    // queued when the agent flipped the switch inside the batching window.
-    // sentAt is stamped (not errorAt) so the row never retries; the structured
-    // errorMessage keeps the suppression auditable, same as unsubscribes.
-    if (recipientContact && (recipientContact.stepConfirmPausedAt || !stepConfirmFileEmailsAllowed(recipientContact.transaction))) {
-      await prisma.outboundEmailQueue.updateMany({
-        where: { OR: rows.map(pendingSnapshot) },
-        data: { sentAt: now, errorMessage: "suppressed:step_confirm_paused" },
-      });
-      continue;
-    }
-    if (
-      recipientContact &&
-      recipientContact.roleType === "purchaser" &&
-      recipientContact.buyerRoundId !== null &&
-      recipientContact.buyerRoundId !== recipientContact.transaction.activeBuyerRoundId
-    ) {
-      await prisma.outboundEmailQueue.updateMany({
-        where: { OR: rows.map(pendingSnapshot) },
-        data: { errorAt: now, errorMessage: "recipient_round_archived" },
-      });
-      failed += rows.length;
       continue;
     }
 
@@ -414,7 +376,7 @@ export async function drainMilestoneDigestsForFile(transactionId: string, review
     if (reviewed && !await reviewed.check(rows)) break;
     // Never send only part of an edited digest to a changed address.
     // Repeat the individual Send now checks for every row in this group.
-    let withheld: string | undefined;
+    let withheld: string | undefined = completeDigest(rows) ? undefined : "withheld:review_digest";
     for (const row of rows) {
       const outcome = await checkNow(prisma, row, transactionId);
       if (!outcome.ok) { withheld = outcome.code; break; }

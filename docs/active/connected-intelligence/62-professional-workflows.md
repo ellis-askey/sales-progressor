@@ -42,6 +42,13 @@ Three separate read-only reviewers verified GitHub revision eae66790. They revie
 - [x] Signed-out approval and connection links return to the TSP review page via the usual account checks. Signing in does not approve anything. Local tests covered permitted paths, unrelated and ambiguous links, normal sign-in, signup completion and privileged accounts (21 passed). W114 finish has a private proposal. W001, W002 and W004 sign-in instructions are unchanged.
 - [ ] Run the updated browser test on a machine with space for the build. Exercise password, second factor and provider sign-in, decline and approve, and repeat on the reviewed staging build in Claude and ChatGPT.
 
+### Independent review follow-up • 2 January
+
+- [x] GitHub recheck through 0185fbb4 confirmed the invoice boundary, To-Do disclosure and restricted duplicate corrections. Addressed its expired-session finding and corrected the partial-consent and import test expectations.
+- [x] Local checks with intercepted transport. Recheck scheduled contact addresses, buyer rounds and pauses. Reserve one agent chase across both TSP buttons and the MCP. Keep held tests out of the ordinary delivery batch. Retain the send claim when a receipt write fails. Require a complete edited group and use the file review to remove lines. Move to the UK opening time. No cron or 6am schedule change.
+- [x] 94 checks passed across seven focused suites, including expired sign-in, mixed recipient eligibility, a simulated receipt failure, claim contention and summer/winter timing. Private Help proposals only for W048, W069, W070, W113 and W114.
+- [ ] Recheck real queued mail on an isolated database and run simultaneous TSP and MCP sends with intercepted providers. Replay the latest private drafts, the agency import suite and the full browser journeys when disk space allows. Review the final integrated commit before any deployment.
+
 ### Automatic chain update recipients
 
 - [x] [Task status](https://github.com/ellis-askey/sales-progressor/commit/d3936021) matched GitHub. W048. The [shared service](../../../lib/services/chain-neighbour-updates.ts) checks the progression company’s setting on its files. An agency’s switch controls its own files. The same rule applies at queue time and before sending. The existing ten-minute batch, daily expiry and excluded exchange and completion steps stay in place.

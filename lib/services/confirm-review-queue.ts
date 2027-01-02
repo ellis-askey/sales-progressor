@@ -53,7 +53,7 @@ export async function cancelUpdates(db: Db, tx: { id: string }, actor: Caller, e
           recipientContactId: { in: affected },
           recipientContact: { propertyTransactionId: tx.id },
         },
-        select: { id: true, payload: true },
+        select: { id: true, payload: true, scheduledFor: true },
       });
       for (const s of survivors) {
         const p = (s.payload ?? {}) as Record<string, unknown>;
@@ -103,18 +103,20 @@ export async function editDigest(db: Db, tx: { id: string }, actor: Caller, reci
       recipientContactId,
       recipientContact: { propertyTransactionId: tx.id },
     },
-    select: { id: true, payload: true },
+    select: { id: true, payload: true, scheduledFor: true },
   });
   if (rows.length < 2) throw new QueueChanged();
 
   const now = new Date();
+  const rowIds = rows.map(row => row.id).sort();
+  const scheduledFor = new Date(Math.max(...rows.map(row => row.scheduledFor.getTime())));
   for (const r of rows) {
     const p = (r.payload ?? {}) as Record<string, unknown>;
     const changed = await db.outboundEmailQueue.updateMany({
       where: { ...waitingMail, id: r.id },
       data: {
-        payload: { ...p, digestOverride: { subject, text: bodyText } },
-        editedAt: now,
+        payload: { ...p, digestOverride: { subject, text: bodyText, rowIds } },
+        scheduledFor, editedAt: now,
         editedById: actor.id,
       },
     });

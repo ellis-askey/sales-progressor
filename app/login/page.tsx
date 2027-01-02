@@ -15,7 +15,7 @@ export const metadata: Metadata = {
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ callbackUrl?: string | string[] }> }) {
   const review = reviewDestination((await searchParams).callbackUrl);
   const session = await getSession();
-  if (session?.user) {
+  if (session?.user?.id) {
     if (session.user.needsSignupCompletion) redirect("/signup/complete");
     if (session.user.role === "superadmin") redirect("/command/overview");
     redirect(review ?? "/agent/hub");
